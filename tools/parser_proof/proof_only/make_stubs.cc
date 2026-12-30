@@ -127,17 +127,20 @@ Raw<EntryReply> EntryOfTmpfile(void *absl_nonnull, InodeId id,
 RawFd OpenParent(Context &, InodeId,
                  int) __asm__("_ZN4dcfs8OpenNodeERNS_7ContextEli");
 RawFd OpenParent(Context &, InodeId, int) { return NewFd("open-parent"); }
-RawFd MakeUnnamed(Context &, const Credentials &, const int &parent, int, uint32_t) __asm__(
-    "_ZN4dcfs9TmpfileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14File"
-    "DescriptorEij");
-RawFd MakeUnnamed(Context &, const Credentials &, const int &parent, int,
-                  uint32_t) {
+RawFd MakeUnnamed(Context &, Request &, const Credentials &, const int &parent, int, uint32_t) __asm__(
+    "_ZN4dcfs9TmpfileAtERNS_7ContextERNS_"
+    "7RequestERKN7bedrock11CredentialsERKNS4_"
+    "14FileDescriptorEij");
+RawFd MakeUnnamed(Context &, Request &, const Credentials &, const int &parent,
+                  int, uint32_t) {
   CheckIsOpen(parent);
   return NewFd("make-unnamed");
 }
-Raw<NewChild> RecordUnnamed(Context &, const int &fd) __asm__(
-    "_ZN4dcfs13RecordTmpfileERNS_7ContextERKN7bedrock14FileDescriptorE");
-Raw<NewChild> RecordUnnamed(Context &, const int &fd) {
+Raw<NewChild> RecordUnnamed(Context &, Request &, const int &fd) __asm__(
+    "_ZN4dcfs13RecordTmpfileERNS_7ContextERNS_"
+    "7RequestERKN7bedrock14FileDescriptor"
+    "E");
+Raw<NewChild> RecordUnnamed(Context &, Request &, const int &fd) {
   CheckIsOpen(fd);
   g_make.said_writable = true;
   if (OpenFails("record-unnamed")) {

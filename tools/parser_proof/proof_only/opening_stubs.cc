@@ -40,7 +40,8 @@ Object &Made() { return g_names.objects[kDestination]; }
 
 // It may do all that the kernel's openat with O_CREAT does where the name held
 // nothing (harness_name_steps.cc).
-absl::StatusOr<FileDescriptor> CreateAt(Context &, const Credentials &caller,
+absl::StatusOr<FileDescriptor> CreateAt(Context &, Request &,
+                                        const Credentials &caller,
                                         const FileDescriptor &,
                                         std::string_view name, int flags,
                                         mode_t mode) {
@@ -54,7 +55,8 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &, const Credentials &caller,
 
 // Asked only of a file that something behind dcfs made, which is not covered:
 // nothing is there that can be opened.
-absl::StatusOr<FileDescriptor> OpenFileAt(Context &, const Credentials &caller,
+absl::StatusOr<FileDescriptor> OpenFileAt(Context &, Request &,
+                                          const Credentials &caller,
                                           const FileDescriptor &,
                                           std::string_view name, int flags) {
   Check(g_names.asked && !g_names.done && !g_names.by_a_program,

@@ -214,15 +214,16 @@ absl::Status OfTheStub() {
   InodeId first = kIds[kOldDirectory];
   switch (kCall) {
     case Call::kRename:
-      return RenameAt(ctx.value, caller, first, "a", kIds[g_names.directory[1]],
-                      "b", g_names.flags);
+      return RenameAt(ctx.value, ctx.value.request, caller, first, "a",
+                      kIds[g_names.directory[1]], "b", g_names.flags);
     case Call::kLink:
       return LinkAt(ctx.value, caller, kIds[kDestination], first, "a");
     case Call::kMake:
       return MakeObject(caller, "a");
     case Call::kCreate:
-      return CreateAt(ctx.value, caller, FileDescriptor(), "a",
-                      static_cast<int>(g_names.flags), S_IFREG | g_names.mode)
+      return CreateAt(ctx.value, ctx.value.request, caller, FileDescriptor(),
+                      "a", static_cast<int>(g_names.flags),
+                      S_IFREG | g_names.mode)
           .status();
   }
   __builtin_unreachable();

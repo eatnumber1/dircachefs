@@ -3158,8 +3158,8 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
-    "_ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsElNSt3__117basi" +
-    "c_string_viewIcNS6_11char_traitsIcEEEEi",
+    "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basi" +
+    "c_string_viewIcNS8_11char_traitsIcEEEEi",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZNK7bedrock7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
@@ -3286,8 +3286,9 @@ call_proof(
         (
             "removed_as_root",
             "unlink-caller",
-            "UnlinkAt(ctx_, caller, parent, name, flags));",
-            "UnlinkAt(ctx_, Credentials{}, parent, name, flags));",
+            "UnlinkAt(ctx_, ctx_.request, caller, parent, name, flags));",
+            "UnlinkAt(ctx_, ctx_.request, Credentials{}, parent, name, " +
+            "flags));",
         ),
         (
             "dropped_after_the_reply",
@@ -9975,8 +9976,8 @@ SETATTR_REPLACED = [
     ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewI" +
      "cNS2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
     "_ZN4dcfs17RestoreAtimeStampERNS_7ContextElN4absl12lts_202608174TimeE",
-    ("_ZN4dcfs7SetAttrERNS_7ContextERKN7bedrock11CredentialsElRKNS_10AttrU" +
-     "pdateEN4absl12lts_2026081711FunctionRefIFNS2_13CapabilitySetEjjEEE"),
+    ("_ZN4dcfs7SetAttrERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElRKNS_10AttrU" +
+     "pdateEN4absl12lts_2026081711FunctionRefIFNS4_13CapabilitySetEjjEEE"),
     "_ZN4dcfs8StatNodeERNS_7ContextEl",
     ("_ZN4dcfs9SetAttrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorER" +
      "KNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS0_13Capability" +
@@ -10041,36 +10042,43 @@ SETATTR_DEPS = [
                 (
                     "ended_before_the_syscall",
                     "changed-not-dirty",
-                    "  absl::Status set_status =\n" +
-                    "      SetAttr(ctx_, caller, id, update, " +
+                    "  absl::Status set_status = " +
+                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
+                    "                                    " +
                     "InItsOwnNamespace(req, opts_.proc_dir));\n",
                     "  mutation.End();\n" +
-                    "  absl::Status set_status =\n" +
-                    "      SetAttr(ctx_, caller, id, update, " +
+                    "  absl::Status set_status = " +
+                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
+                    "                                    " +
                     "InItsOwnNamespace(req, opts_.proc_dir));\n",
                 ),
                 (
                     "as_root",
                     "changed-as-another",
-                    "  absl::Status set_status =\n" +
-                    "      SetAttr(ctx_, caller, id, update, " +
+                    "  absl::Status set_status = " +
+                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
+                    "                                    " +
                     "InItsOwnNamespace(req, opts_.proc_dir));\n",
                     "  caller.uid = 0;\n" +
-                    "  absl::Status set_status =\n" +
-                    "      SetAttr(ctx_, caller, id, update, " +
+                    "  absl::Status set_status = " +
+                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
+                    "                                    " +
                     "InItsOwnNamespace(req, opts_.proc_dir));\n",
                 ),
                 (
                     "asked_again",
                     "a-second-change",
-                    "  absl::Status set_status =\n" +
-                    "      SetAttr(ctx_, caller, id, update, " +
+                    "  absl::Status set_status = " +
+                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
+                    "                                    " +
                     "InItsOwnNamespace(req, opts_.proc_dir));\n",
-                    "  absl::Status set_status =\n" +
-                    "      SetAttr(ctx_, caller, id, update, " +
+                    "  absl::Status set_status = " +
+                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
+                    "                                    " +
                     "InItsOwnNamespace(req, opts_.proc_dir));\n" +
                     "  if (!set_status.ok()) {\n" +
-                    "    set_status = SetAttr(ctx_, caller, id, update,\n" +
+                    "    set_status = SetAttr(ctx_, ctx_.request, caller, " +
+                    "id, update,\n" +
                     "                         InItsOwnNamespace(req, " +
                     "opts_.proc_dir));\n" +
                     "  }\n",
@@ -18754,10 +18762,10 @@ MAKE_STUBS = [
     "EEE",
     "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
-    "_ZN4dcfs13RecordTmpfileERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs13RecordTmpfileERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs9TmpfileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
+    "_ZN4dcfs9TmpfileAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
     "escriptorEij",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZN4dcfs13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEE4St" +
@@ -19261,7 +19269,7 @@ FORGET_STUBS = [
     "_ZN4dcfs14EndWrittenHoldERNS_7ContextEl",
     "_ZN4dcfs15MarkUnseenStoreERNS_7ContextEl",
     "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_12FillSnapshotERK5statx",
-    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextEljRKN7bedrock14FileDescripto" +
+    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextERNS_7RequestEljRKN7bedrock14FileDescripto" +
     "rENS_14ReinstatedHoldE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs8GetXattrERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char" +
@@ -27601,8 +27609,8 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
-    "_ZN4dcfs8RenameAtERNS_7ContextERKN7bedrock11CredentialsElNSt3__117basi" +
-    "c_string_viewIcNS6_11char_traitsIcEEEElSA_j",
+    "_ZN4dcfs8RenameAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basi" +
+    "c_string_viewIcNS8_11char_traitsIcEEEElSC_j",
     "_ZN4dcfs9BeginLinkERNS_7ContextEllNSt3__117basic_string_viewIcNS2_11ch" +
     "ar_traitsIcEEEENS2_4spanIKlLm18446744073709551615EEE",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
@@ -27853,7 +27861,8 @@ RENAME_PLANTS = {
             "      ctx_, parent, name, newparent, newname, *plan, " +
             "crossing);\n" +
             "  if (!begun.ok()) {\n" +
-            "    RenameAt(ctx_, caller, parent, name, newparent, " +
+            "    RenameAt(ctx_, ctx_.request, caller, parent, name, " +
+            "newparent, " +
             "newname, flags)\n" +
             "        .IgnoreError();\n" +
             "    return begun.status();\n" +
@@ -28950,14 +28959,14 @@ MAKING_STUBS = [
     "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
     "usE",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
-    "_ZN4dcfs7MkdirAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileDes" +
-    "criptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEj",
-    "_ZN4dcfs7MknodAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileDes" +
-    "criptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEjm",
+    "_ZN4dcfs7MkdirAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileDes" +
+    "criptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEj",
+    "_ZN4dcfs7MknodAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileDes" +
+    "criptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEjm",
     "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615E" +
     "EENS_10DirtyNeedsE",
-    "_ZN4dcfs9SymlinkAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
-    "escriptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEESD_",
+    "_ZN4dcfs9SymlinkAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
+    "escriptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEESF_",
     "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
 ]
 
@@ -28970,12 +28979,12 @@ OPENING_STUBS = [
     "_ZN4dcfs9FileHolds14HoldForReadingElb",
     "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
     "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
-    "_ZN4dcfs10OpenFileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
-    "escriptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEi",
+    "_ZN4dcfs10OpenFileAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
+    "escriptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEi",
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
-    "_ZN4dcfs8CreateAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileDe" +
-    "scriptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEij",
+    "_ZN4dcfs8CreateAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileDe" +
+    "scriptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEij",
 ]
 
 # What a proof of a request that makes an object has beside.
@@ -29069,9 +29078,11 @@ MAKE_PLANTS = {
             "ended_before_it_is_recorded",
             "probe-name",
             "  bool probed = false;\n" +
-            "  absl::StatusOr<NewChild> child = RecordNewChild(",
+            "  absl::StatusOr<NewChild> child =\n" +
+            "      RecordNewChild(",
             "  bool probed = false;\n  mutation.End();\n" +
-            "  absl::StatusOr<NewChild> child = RecordNewChild(",
+            "  absl::StatusOr<NewChild> child =\n" +
+            "      RecordNewChild(",
         ),
         (
             "name_not_owned",
@@ -29092,20 +29103,32 @@ MAKE_PLANTS = {
         (
             "made_as_another",
             "make-caller",
-            "return MknodAt(ctx_, caller, parent_fd,",
-            "return MknodAt(ctx_, Credentials{}, parent_fd,",
+            "return MknodAt(ctx_, ctx_.request,\n" +
+            "                                                        caller, " +
+            "parent_fd,",
+            "return MknodAt(ctx_, ctx_.request,\n" +
+            "                                                        Credenti" +
+            "als{}, parent_fd,",
         ),
         (
             "made_with_another_mode",
             "make-mode",
-            "name, mode, rdev);",
-            "name, S_IFREG, rdev);",
+            "name,\n" +
+            "                                                        mode, " +
+            "rdev);",
+            "name,\n" +
+            "                                                        S_IFREG," +
+            " rdev);",
         ),
         (
             "made_with_another_device",
             "make-device",
-            "name, mode, rdev);",
-            "name, mode, rdev + 1);",
+            "name,\n" +
+            "                                                        mode, " +
+            "rdev);",
+            "name,\n" +
+            "                                                        mode, " +
+            "rdev + 1);",
         ),
         (
             "object_not_recorded",
@@ -29247,9 +29270,9 @@ MAKE_PLANTS = {
             "another_flag",
             "create-flags",
             "open_flags, request.mode)\n" +
-            "                .status();",
+            "                                  .status();",
             "open_flags | O_TRUNC, request.mode)\n" +
-            "                .status();",
+            "                                  .status();",
         ),
         (
             "not_opened_but_another_error",
@@ -29325,9 +29348,12 @@ MAKE_PLANTS = {
         (
             "the_open_of_what_is_there_not_told",
             "another-errno",
-            "        return OpenFileAt(ctx_, caller, parent_fd, " +
-            "name, open_flags).status();\n",
-            "        OpenFileAt(ctx_, caller, parent_fd, name, open_flags)\n" +
+            "        return OpenFileAt(ctx_, ctx_.request, caller, " +
+            "parent_fd, name,\n" +
+            "                          open_flags)\n" +
+            "            .status();\n",
+            "        OpenFileAt(ctx_, ctx_.request, caller, parent_fd, name, " +
+            "open_flags)\n" +
             "            .IgnoreError();\n" +
             "        return status;\n",
         ),
@@ -30209,11 +30235,11 @@ NAME_CALLS = {
                 "opened_a_third_time",
                 "a-third-open",
                 "newparent, O_RDONLY | O_DIRECTORY));\n" +
-                "  BackingCall(ctx, ctx.request, \"renameat2\");\n",
+                "  BackingCall(ctx, request, \"renameat2\");\n",
                 "newparent, O_RDONLY | O_DIRECTORY));\n" +
                 "  RETURN_IF_ERROR(OpenNode(ctx, parent, O_RDONLY)" +
                 ".status());\n" +
-                "  BackingCall(ctx, ctx.request, \"renameat2\");\n",
+                "  BackingCall(ctx, request, \"renameat2\");\n",
             ),
             (
                 "directories_swapped",
@@ -30258,8 +30284,8 @@ NAME_CALLS = {
                 "without_its_capabilities",
                 "capabilities",
                 "  judged.Add(CAP_FOWNER);\n" +
-                "  BackingCall(ctx, ctx.request, \"linkat\");",
-                "  BackingCall(ctx, ctx.request, \"linkat\");",
+                "  BackingCall(ctx, request, \"linkat\");",
+                "  BackingCall(ctx, request, \"linkat\");",
             ),
             (
                 "through_a_symlink",
@@ -30377,8 +30403,8 @@ NAME_CALLS = {
             (
                 "a_device_not_made",
                 "no-syscall",
-                "  BackingCall(ctx, ctx.request, \"mknodat\");\n",
-                "  BackingCall(ctx, ctx.request, \"mknodat\");\n" +
+                "  BackingCall(ctx, request, \"mknodat\");\n",
+                "  BackingCall(ctx, request, \"mknodat\");\n" +
                 "  if (rdev == 1) return absl::OkStatus();\n",
             ),
             (
@@ -31967,7 +31993,7 @@ TMPFILE_STUBS = [
     "_ZN4dcfs9BackingIdD1Ev",
     "_ZN4dcfs9BackingIdD2Ev",
     "_ZN4dcfs9EndWritesERNS_7ContextEl",
-    "_ZN4dcfs9TmpfileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
+    "_ZN4dcfs9TmpfileAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
     "escriptorEij",
 ]
 
@@ -31982,23 +32008,26 @@ call_proof(
             "  ASSIGN_OR_RETURN(FileDescriptor parent_fd,\n" +
             "                   OpenNode(ctx_, parent, O_RDONLY | " +
             "O_DIRECTORY));\n" +
-            "  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(",
+            "  ASSIGN_OR_RETURN(FileDescriptor fd,\n" +
+            "                   TmpfileAt(",
             "  absl::StatusOr<FileDescriptor> opened_parent =\n" +
             "      OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY);\n" +
             "  if (!opened_parent.ok()) return " +
             "ErrnoToStatus(ENOTDIR, \"\");\n" +
             "  FileDescriptor parent_fd = *std::move(opened_parent);\n" +
-            "  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(",
+            "  ASSIGN_OR_RETURN(FileDescriptor fd,\n" +
+            "                   TmpfileAt(",
         ),
         (
             "the_backings_error_not_told",
             "another-errno",
-            "  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(ctx_, " +
-            "caller, parent_fd,\n" +
-            "                                                " +
-            "open_flags, request.mode));\n",
+            "  ASSIGN_OR_RETURN(FileDescriptor fd,\n" +
+            "                   TmpfileAt(ctx_, ctx_.request, " +
+            "caller, parent_fd, open_flags,\n" +
+            "                             request.mode));\n",
             "  absl::StatusOr<FileDescriptor> new_file =\n" +
-            "      TmpfileAt(ctx_, caller, parent_fd, open_flags, " +
+            "      TmpfileAt(ctx_, ctx_.request, caller, parent_fd, " +
+            "open_flags, " +
             "request.mode);\n" +
             "  if (!new_file.ok()) return ErrnoToStatus(EOPNOTSUPP, \"\");\n" +
             "  FileDescriptor fd = *std::move(new_file);\n",
@@ -32016,8 +32045,8 @@ call_proof(
         (
             "unrecorded_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, fd));\n",
-            "  absl::StatusOr<NewChild> recorded = RecordTmpfile(ctx_, fd);\n" +
+            "  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, ctx_.request, fd));\n",
+            "  absl::StatusOr<NewChild> recorded = RecordTmpfile(ctx_, ctx_.request, fd);\n" +
             "  if (!recorded.ok()) return ErrnoToStatus(EIO, \"\");\n" +
             "  NewChild child = *std::move(recorded);\n",
         ),
@@ -32053,23 +32082,27 @@ call_proof(
         (
             "made_as_another",
             "make-caller",
-            "TmpfileAt(ctx_, caller, parent_fd,",
-            "TmpfileAt(ctx_, Credentials{}, parent_fd,",
+            "TmpfileAt(ctx_, ctx_.request, caller, parent_fd,",
+            "TmpfileAt(ctx_, ctx_.request, Credentials{}, parent_fd,",
         ),
         (
             "made_with_another_mode",
             "make-mode",
-            "open_flags, request.mode));\n" +
+            "open_flags,\n" +
+            "                             request.mode));\n" +
             "  // The file's shared descriptor",
-            "open_flags, 0));\n" +
+            "open_flags,\n" +
+            "                             0));\n" +
             "  // The file's shared descriptor",
         ),
         (
             "made_without_a_flag",
             "create-flags",
-            "open_flags, request.mode));\n" +
+            "open_flags,\n" +
+            "                             request.mode));\n" +
             "  // The file's shared descriptor",
-            "open_flags & ~O_EXCL, request.mode));\n" +
+            "open_flags & ~O_EXCL,\n" +
+            "                             request.mode));\n" +
             "  // The file's shared descriptor",
         ),
         (

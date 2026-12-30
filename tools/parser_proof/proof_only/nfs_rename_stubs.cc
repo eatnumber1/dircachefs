@@ -79,8 +79,9 @@ absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
   CheckIsReplaced(file.id);
   Check(!replaced.is_dir && file.is_open == replaced.open, "hides-another");
   g_nfs_names.hides = true;
-  absl::Status renamed = RenameAt(ctx, caller, names.parent, names.name,
-                                  names.newparent, names.newname, 0);
+  absl::Status renamed =
+      RenameAt(ctx, ctx.request, caller, names.parent, names.name,
+               names.newparent, names.newname, 0);
   if (!g_nfs_names.hides_as_chosen) {
     g_nfs_names.hidden = Any(g_nfs_names.hidden, Either("hidden"));
   }

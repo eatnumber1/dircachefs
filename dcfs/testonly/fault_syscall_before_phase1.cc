@@ -26,9 +26,9 @@ RealBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId chi
     "__real__ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
     "viewIcNS2_11char_traitsIcEEEEl");
 absl::Status
-RealUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
-    "__real__ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
-    "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi");
+RealUnlinkAt(Context &ctx, Request &request, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
+    "__real__ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock"
+    "11CredentialsElNSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEi");
 
 // The unlinkat, moved before phase 1 with its event; then phase 1.
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
@@ -48,8 +48,9 @@ absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
   calls.Fired();
   ctx.events->MutationSyscallStarting(ctx);
   const absl::Status unlinked = RealUnlinkAt(
-      ctx, Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}},
-      parent, name, 0);
+      ctx, ctx.request,
+      Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}}, parent,
+      name, 0);
   ctx.events->MutationSyscall(ctx, unlinked);
   return RealBeginRemove(ctx, parent, name, child);
 }
@@ -58,19 +59,19 @@ absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::Status
-WrapUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
-    "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
-    "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi");
+WrapUnlinkAt(Context &ctx, Request &request, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
+    "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock"
+    "11CredentialsElNSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEi");
 // NOLINTEND(misc-use-internal-linkage)
-absl::Status WrapUnlinkAt(Context & /*ctx*/, const Credentials & /*caller*/,
-                          InodeId /*parent*/, std::string_view /*name*/,
-                          int /*flags*/) {
+absl::Status WrapUnlinkAt(Context & /*ctx*/, Request & /*request*/,
+                          const Credentials & /*caller*/, InodeId /*parent*/,
+                          std::string_view /*name*/, int /*flags*/) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
-          "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi"){
-          WrapperScope::kScenario, ""};
+          "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock"
+          "11CredentialsElNSt3__117basic_string_viewIcNS8_11char_"
+          "traitsIcEEEEi"){WrapperScope::kScenario, ""};
   calls.Fired();
   return absl::OkStatus();
 }

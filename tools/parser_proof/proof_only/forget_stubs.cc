@@ -187,11 +187,11 @@ absl::Status DeleteInode(Context &, InodeId id) {
 // descriptor.
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name.
 absl::Status
-NamedRecorded(Context &, InodeId id, uint32_t, const int &fd, ReinstatedHold hold) __asm__(
-    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextEljRKN7bedrock14FileDescr"
-    "iptorENS_14ReinstatedHoldE");
-absl::Status NamedRecorded(Context &, InodeId id, uint32_t, const int &fd,
-                           ReinstatedHold hold) {
+NamedRecorded(Context &, Request &, InodeId id, uint32_t, const int &fd, ReinstatedHold hold) __asm__(
+    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextERNS_7RequestEljRKN7bedrock14"
+    "FileDescriptorENS_14ReinstatedHoldE");
+absl::Status NamedRecorded(Context &, Request &, InodeId id, uint32_t,
+                           const int &fd, ReinstatedHold hold) {
   Check(id == g_open.id, "named-inode");
   Check(!g_open.exists, "a-second-row");
   CheckIsOpen(fd);

@@ -91,14 +91,14 @@ absl::Status OfTheMade(InodeId id, const void *absl_nonnull name) {
 
 }  // namespace
 
-absl::Status MkdirAt(Context &, const Credentials &caller,
+absl::Status MkdirAt(Context &, Request &, const Credentials &caller,
                      const FileDescriptor &, std::string_view name,
                      mode_t mode) {
   Check(Made().is_dir, "make-kind");
   Check(mode == g_names.mode, "make-mode");
   return MakeObject(caller, name);
 }
-absl::Status MknodAt(Context &, const Credentials &caller,
+absl::Status MknodAt(Context &, Request &, const Credentials &caller,
                      const FileDescriptor &, std::string_view name, mode_t mode,
                      dev_t rdev) {
   Check(!Made().is_dir && !Made().is_symlink, "make-kind");
@@ -106,7 +106,7 @@ absl::Status MknodAt(Context &, const Credentials &caller,
   Check(rdev == g_names.device, "make-device");
   return MakeObject(caller, name);
 }
-absl::Status SymlinkAt(Context &, const Credentials &caller,
+absl::Status SymlinkAt(Context &, Request &, const Credentials &caller,
                        const FileDescriptor &, std::string_view name,
                        std::string_view target) {
   Check(Made().is_symlink && target == "t", "make-kind");

@@ -336,8 +336,8 @@ absl::Status RestoreAtimeStamp(Context &, InodeId id, absl::Time stamp) {
 }
 
 // Phase 2.
-absl::Status SetAttr(Context &, const Credentials &caller, InodeId id,
-                     const AttrUpdate &update,
+absl::Status SetAttr(Context &, Request &, const Credentials &caller,
+                     InodeId id, const AttrUpdate &update,
                      NamespacedCapabilitiesOver in_own_namespace) {
   CheckIsAsked(caller, update, in_own_namespace);
   Check(id == kRequestInode && !g_request.removed, "changed-another");
