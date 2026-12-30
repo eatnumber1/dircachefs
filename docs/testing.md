@@ -331,7 +331,9 @@ exceptions are listed after the mechanisms. The mechanisms:
   (`test/qemu/README.md`, "A UML guest with time travel"). `cancel_test_uml`,
   `cancel_inventory_test`, `mount_dcfs_test_uml`, `nfs_test_uml`, the pynfs
   shards, `idle_long_test_uml` and the pjdfstest `chown` shards have no QEMU
-  run.
+  run. The same holds for `cthon04_tlock1_ext4_nfs3_uml` and
+  `cthon04_tlock1_ext4_nfs4_uml`. Both run the three Connectathon lock
+  binaries on the plain export and through dcfs. The local cell keeps QEMU.
 - The kernel is made quiet: writeback timers, expiry and the vCPU count are
   fixed so that a test's behaviour and coverage depend on nothing but the test
   (`test/qemu/README.md`, "A quiet kernel"; self-check

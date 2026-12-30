@@ -2817,11 +2817,22 @@ binaries added. Run them with
 
 ```sh
 tools/bazel test //test/qemu:cthon04_tlock1_ext4_local \
-    //test/qemu:cthon04_tlock1_ext4_nfs3 //test/qemu:cthon04_tlock1_ext4_nfs4
+    //test/qemu:cthon04_tlock1_ext4_nfs3_uml //test/qemu:cthon04_tlock1_ext4_nfs4_uml
 ```
 
 and see `@fsgauntlet//third_party/cthon04:README.md` for the pin and for what
 each lock test asserts.
+
+NFSv3 and NFSv4 use two UML boots with `time_travel = "ext"`. The runner
+compares the disk requests across boots. The local cell keeps QEMU.
+
+After NFSv3 stops nfsd, lockd's deferred closes can keep the export
+busy. In Linux 6.18 `nlm_fclose` queues the file for `delayed_fput`.
+The worker calls `fuse_passthrough_release`, which queues a second close.
+The backing file keeps the path on the FUSE mount until `file_free`.
+The fixture detaches the mount and waits for the daemon to exit. The
+last mount reference must go before FUSE tears down the connection.
+The daemon must exit zero and log no errors.
 
 ### Findings from getting `nfs_test` green
 

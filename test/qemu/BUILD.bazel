@@ -4667,15 +4667,24 @@ CTHON04_TEST_DEPS = [
         "--gtest_fail_if_no_test_selected",
     ],
     dcfs = True,
-    disks = [("vdb", "ext4", "64M")],
+    disks = [(
+        "vda" if travel else "vdb",
+        "ext4",
+        "64M",
+    )],
     mem = 320,
     modules = CTHON04_MODULES[mount],
     rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
+    time_travel = "ext" if travel else False,
+    time_travel_request_log = travel,
+    uml = travel,
+    uml_boots = 2 if travel else 1,
+    uml_sanitizers = travel,
     deps = CTHON04_TEST_DEPS + [":dcfs_cthon04"],
-) for mount, cell in [
-    ("local", "Locally"),
-    ("nfs3", "OverNfs3"),
-    ("nfs4", "OverNfs4"),
+) for mount, cell, travel in [
+    ("local", "Locally", False),
+    ("nfs3", "OverNfs3", True),
+    ("nfs4", "OverNfs4", True),
 ]]
 
 # What an NFS client's mount offers as a backing of dcfs
