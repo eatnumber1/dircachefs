@@ -1275,10 +1275,13 @@ call_proof(
     test = "InlineIoTest.AnOperationIsCalledOnceAndAnsweredAtOnce",
     deps = [
         "//dcfs:inline_io",
+        "@absl//absl/status:status_matchers",
         "@bedrock//bedrock/proof:proved_test",
         "@googletest//:gtest",
+        "@ringwork//ringwork:co",
         "@ringwork//ringwork:inbox",
         "@ringwork//ringwork:io",
+        "@ringwork//ringwork:turns",
     ],
 )
 
@@ -8310,7 +8313,7 @@ call_proof(
             "  InlineIo io;\n" +
             "  co::Request<absl::StatusOr<std::optional<std::string>>> request(\n" +
             "      io, RefreshXattr(ctx, id, name, *fd));\n" +
-            "  return AnswerAtOnce(request);",
+            "  return AnswerAtOnce(io, request);",
         ),
     ],
     replaced = XATTR_RECORD_REPLACED,
@@ -13702,7 +13705,7 @@ call_proof(
 """,
             """      InlineIo io;
       co::Request<absl::StatusOr<std::string>> again(io, ReadTarget(id));
-      ASSIGN_OR_RETURN(cached, AnswerAtOnce(again));
+      ASSIGN_OR_RETURN(cached, AnswerAtOnce(io, again));
       StampAtime(id);
       return req.ReplyReadlink(*cached);
 """,
@@ -13842,16 +13845,16 @@ call_proof(
         (
             "another_errno_than_the_calls",
             "another-errno",
-            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(request));\n",
-            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(request),\n" +
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request));\n",
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request),\n" +
             "                   ErrnoToStatus(ENXIO, \"\"));\n",
         ),
         (
             "nothing_told_for_a_failure",
             "answer",
-            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(request));\n",
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request));\n",
             "  struct statvfs none = {};\n" +
-            "  struct statvfs st = AnswerAtOnce(request).value_or(none);\n",
+            "  struct statvfs st = AnswerAtOnce(io, request).value_or(none);\n",
         ),
         (
             "a_missing_stub_told_as_another_error",

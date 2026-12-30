@@ -2014,7 +2014,7 @@ absl::StatusOr<ReachedObject> AskAttrsAtOnce(Context &ctx,
   InlineIo io;
   co::Request<absl::StatusOr<ReachedObject>> request(io,
                                                      AskAttrs(ctx, question));
-  return AnswerAtOnce(request);
+  return AnswerAtOnce(io, request);
 }
 
 }  // namespace
@@ -5655,7 +5655,7 @@ absl::Status StampOnSource(Context &ctx, InodeId id) {
     InlineIo io;
     co::Request<absl::StatusOr<std::string>> request(io,
                                                      ReadSymlinkFd(ctx, fd));
-    return AnswerAtOnce(request).status();
+    return AnswerAtOnce(io, request).status();
   }
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    OpenNode(ctx, id, O_RDONLY | O_DIRECTORY));

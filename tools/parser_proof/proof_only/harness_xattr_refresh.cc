@@ -116,13 +116,13 @@ Answer Whole(absl::StatusOr<std::optional<std::string>> read) {
 // What `request` answers, whose calls each answer at once here, while the
 // request's state is another's.
 template <typename T>
-absl::StatusOr<T> AnswerOf(Context &ctx,
+absl::StatusOr<T> AnswerOf(Context &ctx, InlineIo &io,
                            co::Request<absl::StatusOr<T>> &request) {
   constexpr uint64_t kUnique = 7;  // chosen: any
   RequestState &state = ctx.request;
   state.unique = kUnique;
   g_xattr.request = &state;
-  absl::StatusOr<T> answer = AnswerAtOnce(request);
+  absl::StatusOr<T> answer = AnswerAtOnce(io, request);
   g_xattr.request = nullptr;
   // The read, and a client's own after it.
   constexpr uint64_t kMostNoted = 2;
@@ -140,12 +140,12 @@ Answer AskOn(Context &ctx, const Case &c,
     case Read::kRefresh: {
       co::Request<absl::StatusOr<std::optional<std::string>>> request(
           io, RefreshXattr(ctx, kXattrInode, name, open));
-      return Whole(AnswerOf(ctx, request));
+      return Whole(AnswerOf(ctx, io, request));
     }
     case Read::kForClient: {
       co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
           io, ResolveXattrForClient(ctx, kXattrInode, name, c.size, open));
-      return AnswerOf(ctx, request);
+      return AnswerOf(ctx, io, request);
     }
     case Read::kPhase3:
       return Whole(ReadPhase3Xattr(ctx, kXattrInode, name, open));
@@ -153,7 +153,7 @@ Answer AskOn(Context &ctx, const Case &c,
       Credentials caller = XattrCaller();
       co::Request<absl::StatusOr<XattrBytes>> request(
           io, ReadDerivedXattr(ctx, caller, kXattrInode, name, c.size, open));
-      absl::StatusOr<XattrBytes> read = AnswerOf(ctx, request);
+      absl::StatusOr<XattrBytes> read = AnswerOf(ctx, io, request);
       if (!read.ok()) return read.status();
       return *std::move(read);
     }
