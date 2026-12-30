@@ -297,7 +297,7 @@ Raw<LookupResult> AnyLookup(Context &, InodeId parent, std::string_view name) {
 }
 
 // Whether the name goes back is ReturnName's own proof (hidden_step_settle).
-absl::Status SettleTakenName(Context &, HiddenFiles &hidden_files) {
+absl::Status SettleTakenName(Context &, Request &, HiddenFiles &hidden_files) {
   Check(g_earlier.taken && !g_earlier.settled, "settled-in-vain");
   const std::optional<HiddenFiles::Unreturned> &taken =
       hidden_files.unreturned();

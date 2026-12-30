@@ -157,7 +157,7 @@ absl::Status Hide(Context &ctx, HiddenFiles &hidden_files,
   FileLosingName file = AnyFile();
 
   absl::StatusOr<bool> hidden =
-      HideAt(ctx, hidden_files, caller, kDirectory, kName, file);
+      HideAt(ctx, ctx.request, hidden_files, caller, kDirectory, kName, file);
 
   if (!hidden.ok()) {
     Check(g_hidden.calls == 0 || g_hidden.could_not_ask, "error-in-vain");
@@ -203,7 +203,7 @@ absl::Status Replace(Context &ctx, HiddenFiles &hidden_files,
   g_hidden.at_source = Holds::kTheOther;
   bool has_another = file.before.valid && g_hidden.links > 1;
 
-  absl::Status replaced = ReplaceAt(ctx, hidden_files, caller,
+  absl::Status replaced = ReplaceAt(ctx, ctx.request, hidden_files, caller,
                                     {.parent = g_hidden.source_directory,
                                      .name = kSourceName,
                                      .newparent = kDirectory,
@@ -252,7 +252,7 @@ absl::Status Settle(Context &ctx, HiddenFiles &hidden_files) {
        .hidden_name = std::string(kHiddenName),
        .ino = kFileIno});
 
-  absl::Status settled = SettleTakenName(ctx, hidden_files);
+  absl::Status settled = SettleTakenName(ctx, ctx.request, hidden_files);
 
   Check(settled.ok() == !g_hidden.taken, "note");
   Check(g_hidden.at_name == Holds::kTheFile ||
@@ -400,7 +400,7 @@ absl::Status CheckAsked(const absl::StatusOr<bool> &answer, bool is_so) {
 absl::Status AskName(Context &ctx) {
   g_hidden.at_name = AnyHeld();
   g_hidden.may_be_old = true;
-  return CheckAsked(ServerHasName(ctx, kDirectory, kName),
+  return CheckAsked(ServerHasName(ctx, ctx.request, kDirectory, kName),
                     g_hidden.at_name != Holds::kNothing);
 }
 
@@ -414,7 +414,7 @@ absl::Status AskAsBefore(Context &ctx) {
   if (is_known) before.kind = was_there ? Kind::kFound : Kind::kNegative;
   if (before.kind == Kind::kFound) before.id = kFile;
   return CheckAsked(
-      ServerHasAsBefore(ctx, kDirectory, kName, before),
+      ServerHasAsBefore(ctx, ctx.request, kDirectory, kName, before),
       is_known &&
           g_hidden.at_name == (was_there ? Holds::kTheFile : Holds::kNothing));
 }
@@ -426,7 +426,8 @@ absl::Status AskUnlessDone(Context &ctx) {
   absl::Status answered = was_done ? absl::OkStatus() : AnyErrno();
   int told = CarriedErrno(answered);
 
-  absl::Status answer = UnlessDone(ctx, kDirectory, kName, std::move(answered));
+  absl::Status answer =
+      UnlessDone(ctx, ctx.request, kDirectory, kName, std::move(answered));
 
   Check(g_hidden.calls == 0, "changed");
   if (was_done) {

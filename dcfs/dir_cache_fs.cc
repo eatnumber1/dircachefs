@@ -859,7 +859,7 @@ absl::Status DirCacheFS::PrepareNames(
     InodeId directory = name.directory;
     // Missing row -> ESTALE; see RequireAttr().
     RETURN_IF_ERROR(RequireAttr(directory).status());
-    RETURN_IF_ERROR(SettleNamesIn(ctx_, directory));
+    RETURN_IF_ERROR(SettleNamesIn(ctx_, ctx_.request, directory));
     if (!ctx_.hidden_files.has_value()) continue;
     HiddenFiles &hidden_files = *ctx_.hidden_files;
     for (const HiddenFiles::HiddenName &hidden :
@@ -898,7 +898,7 @@ absl::Status DirCacheFS::RemoveName(
     std::optional<FileDescriptor> &held) {
   auto unlink = [&](int flags) {
     return UnlessDone(
-        ctx_, parent, name,
+        ctx_, ctx_.request, parent, name,
         UnlinkAt(ctx_, ctx_.request, caller, parent, name, flags));
   };
   if (is_dir) {
@@ -913,8 +913,8 @@ absl::Status DirCacheFS::RemoveName(
   }
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
-  ASSIGN_OR_RETURN(bool hidden,
-                   HideAt(ctx_, hidden_files, caller, parent, name, *file));
+  ASSIGN_OR_RETURN(bool hidden, HideAt(ctx_, ctx_.request, hidden_files, caller,
+                                       parent, name, *file));
   if (!hidden) return unlink(0);
   HoldByHiddenName(hidden_files, *file, held);
   return absl::OkStatus();
@@ -949,16 +949,17 @@ absl::StatusOr<bool> DirCacheFS::EmptyOfHiddenNames(
     HiddenFiles &hidden_files, InodeId parent,
     const FileLosingName &directory) {
   ASSIGN_OR_RETURN(std::optional<std::vector<HiddenFiles::HiddenName>> names,
-                   OnlyHiddenNamesIn(ctx_, directory.id));
+                   OnlyHiddenNamesIn(ctx_, ctx_.request, directory.id));
   if (!names.has_value()) return false;
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
   // The directories' rows are unknown for the removal already.
   DropKernelAttrs(std::to_array({parent, directory.id}),
                   "the move of hidden names");
-  RETURN_IF_ERROR(
-      KeepTimeOf(ctx_, hidden_files, directory.id, directory.before));
-  RETURN_IF_ERROR(KeepTimeOf(ctx_, hidden_files, parent, directory.directory));
+  RETURN_IF_ERROR(KeepTimeOf(ctx_, ctx_.request, hidden_files, directory.id,
+                             directory.before));
+  RETURN_IF_ERROR(KeepTimeOf(ctx_, ctx_.request, hidden_files, parent,
+                             directory.directory));
   std::vector<HiddenFiles::HiddenName> waiting =
       hidden_files.WaitingIn(directory.id);
   // Those that no program needs first, whatever becomes of the others.
@@ -988,7 +989,7 @@ absl::Status DirCacheFS::RenameName(
     std::optional<FileDescriptor> &held_dst) {
   auto rename = [&] {
     return UnlessDone(
-        ctx_, names.parent, names.name,
+        ctx_, ctx_.request, names.parent, names.name,
         RenameAt(ctx_, ctx_.request, caller, names.parent, names.name,
                  names.newparent, names.newname, flags));
   };
@@ -1006,7 +1007,8 @@ absl::Status DirCacheFS::RenameName(
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
-  RETURN_IF_ERROR(ReplaceAt(ctx_, hidden_files, caller, names, *dst));
+  RETURN_IF_ERROR(
+      ReplaceAt(ctx_, ctx_.request, hidden_files, caller, names, *dst));
   HoldByHiddenName(hidden_files, *dst, held_dst);
   return absl::OkStatus();
 }
@@ -1062,7 +1064,7 @@ absl::Status DirCacheFS::ChangeHiddenName(
     HiddenFiles &hidden_files, const HiddenFiles::HiddenName &hidden,
     absl::FunctionRef<absl::Status()> change) {
   // It may be the only name of a file that is to have its own back.
-  RETURN_IF_ERROR(SettleTakenName(ctx_, hidden_files));
+  RETURN_IF_ERROR(SettleTakenName(ctx_, ctx_.request, hidden_files));
   InodeId directory = hidden.name.directory;
   ASSIGN_OR_RETURN(CachedAttr before, GetAttr(ctx_, directory));
   InodeId directories[] = {directory};
@@ -1076,7 +1078,8 @@ absl::Status DirCacheFS::ChangeHiddenName(
   // Before the server is asked: a program of a dead mount hears of no later
   // change.
   DropKernelAttrs(mutation.Ids(), "the change of a hidden name");
-  RETURN_IF_ERROR(KeepTimeOf(ctx_, hidden_files, directory, before));
+  RETURN_IF_ERROR(
+      KeepTimeOf(ctx_, ctx_.request, hidden_files, directory, before));
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status changed = change();
   AskForNameOfClient(directory, mutation.Ids());
@@ -3846,7 +3849,7 @@ bool DirCacheFS::MadeAllTheSame(InodeId parent, std::string_view name,
   // The kernel asks only for a name that it knows to be of no file.
   bool exists = CarriedErrno(failed) == EEXIST;
   absl::StatusOr<bool> there =
-      exists ? true : ServerHasName(ctx_, parent, name);
+      exists ? true : ServerHasName(ctx_, ctx_.request, parent, name);
   LogIfFailed(there, "whether a name was made by a call that failed");
   if (!there.value_or(true)) return false;
   NamesChanged({parent});
@@ -3859,8 +3862,8 @@ absl::Status DirCacheFS::AnswerToFailedChange(
   if (!ctx_.hidden_files.has_value()) return failed;
   absl::Status answer = failed;
   for (const KernelEntry &entry : entries) {
-    absl::StatusOr<bool> as_before =
-        ServerHasAsBefore(ctx_, entry.directory, entry.name, entry.is);
+    absl::StatusOr<bool> as_before = ServerHasAsBefore(
+        ctx_, ctx_.request, entry.directory, entry.name, entry.is);
     LogIfFailed(as_before, "whether a change of names that failed was made");
     if (as_before.value_or(false)) continue;
     LOG(WARNING) << "a change of " << EscapeBytes(entry.name)
@@ -4142,7 +4145,8 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // (newparent, newname) is re-resolved from the backing filesystem, as
   // CreateChild does, before the error is replied (AnswerToFailedMake).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status linked = LinkAt(ctx_, caller, src, newparent, newname);
+  absl::Status linked =
+      LinkAt(ctx_, ctx_.request, caller, src, newparent, newname);
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
@@ -4163,8 +4167,9 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   tmpfiles_.erase(src);
   // Linked, so not removed (an O_TMPFILE file whose row's delete was refused).
   deletes_.Drop(src);
-  LogPhase3Failure(
-      "Link", RecordNewLink(ctx_, mutation, src, newparent, newname).status());
+  LogPhase3Failure("Link", RecordNewLink(ctx_, ctx_.request, mutation, src,
+                                         newparent, newname)
+                               .status());
   mutation.End();
   // The kernel marks newparent's modify fields stale without moving its
   // attr_version (fs/fuse/dir.c: create_new_entry, fuse_dir_changed, Linux

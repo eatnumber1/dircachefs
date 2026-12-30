@@ -844,7 +844,7 @@ void ExchangeOrMove(unsigned flags) {
 // Phase 2. What the database says now is what a power cut leaves beside
 // whatever the syscall did. That these two may do all that the kernel's linkat
 // and renameat2 do is proved (harness_name_steps.cc).
-absl::Status LinkAt(Context &, const Credentials &, InodeId src,
+absl::Status LinkAt(Context &, Request &, const Credentials &, InodeId src,
                     InodeId newparent, std::string_view newname) {
   Object &linked = g_names.objects[kDestination];
   Check(NameOf(newparent, newname) == 0 && src == kIds[kDestination],

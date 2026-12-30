@@ -169,7 +169,7 @@ class LeftHiddenNamesTest : public DirCacheFSTest {
     RETURN_IF_ERROR(last->ExecuteOnce());
     HideRemovedFiles(boot_id);
     RETURN_IF_ERROR(hidden_->BeginRun());
-    return FindNamesOfEarlierRuns(ctx_, *hidden_, boot_id);
+    return FindNamesOfEarlierRuns(ctx_, ctx_.request, *hidden_, boot_id);
   }
 
   // Removes the directory `dir`, at `path`, and `name`, its one name, if the

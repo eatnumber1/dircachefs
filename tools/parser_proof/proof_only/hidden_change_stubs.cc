@@ -81,7 +81,7 @@ absl::Status Asked() {
 
 }  // namespace
 
-absl::Status SettleTakenName(Context &, HiddenFiles &) {
+absl::Status SettleTakenName(Context &, Request &, HiddenFiles &) {
   Check(g_change.changing == 0, "settled-in-a-change");
   if (Fails("settle")) return AnyErrno();
   g_change.settled = true;
@@ -152,7 +152,7 @@ void Mutation::End() {
   g_change.changing = 0;
 }
 
-absl::Status KeepTimeOf(Context &, HiddenFiles &, InodeId dir,
+absl::Status KeepTimeOf(Context &, Request &, HiddenFiles &, InodeId dir,
                         const CachedAttr &before) {
   Check(std::cmp_equal(before.backing_ino, dir), "time-of-another");
   Check(dir == kNamesDirectory || dir == kOtherDirectory, "time-of-another");
@@ -195,7 +195,7 @@ absl::Status MoveHiddenTo(Context &, Request &, HiddenFiles &hidden_files,
 }
 
 absl::StatusOr<std::optional<std::vector<HiddenFiles::HiddenName>>>
-OnlyHiddenNamesIn(Context &, InodeId dir) {
+OnlyHiddenNamesIn(Context &, Request &, InodeId dir) {
   Check(dir == kNamesDirectory, "listed-another");
   if (Fails("list")) return AnyErrno();
   // It gives such a name back first, before it lists.

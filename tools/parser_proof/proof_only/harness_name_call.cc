@@ -68,7 +68,7 @@ absl::Status Ask(Context &ctx, const Credentials &caller,
       return RenameAt(ctx, ctx.request, caller, kParent, kName,
                       g_calls.new_parent, kNewName, g_calls.flags);
     case Call::kLink:
-      return LinkAt(ctx, caller, kSource, kParent, kName);
+      return LinkAt(ctx, ctx.request, caller, kSource, kParent, kName);
     case Call::kUnlink:
       return UnlinkAt(ctx, ctx.request, caller, kParent, kName, flags);
     case Call::kMkdir:

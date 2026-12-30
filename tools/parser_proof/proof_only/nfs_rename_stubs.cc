@@ -71,17 +71,17 @@ void MayMoveTimes() {
 // that it was not made, or that this could not be asked. After one the file may
 // be without the name that dcfs took from it, which is noted. Even if it is
 // not, the times may have moved.
-absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
-                       const Credentials &caller, const RenamedNames &names,
-                       const FileLosingName &file) {
+absl::Status ReplaceAt(Context &ctx, Request &request,
+                       HiddenFiles &hidden_files, const Credentials &caller,
+                       const RenamedNames &names, const FileLosingName &file) {
   Object &replaced = g_names.objects[kDestination];
   Check(hidden_files.Changing(), "hidden-unannounced");
   CheckIsReplaced(file.id);
   Check(!replaced.is_dir && file.is_open == replaced.open, "hides-another");
   g_nfs_names.hides = true;
   absl::Status renamed =
-      RenameAt(ctx, ctx.request, caller, names.parent, names.name,
-               names.newparent, names.newname, 0);
+      RenameAt(ctx, request, caller, names.parent, names.name, names.newparent,
+               names.newname, 0);
   if (!g_nfs_names.hides_as_chosen) {
     g_nfs_names.hidden = Any(g_nfs_names.hidden, Either("hidden"));
   }
@@ -201,10 +201,10 @@ void HiddenFiles::Renamed(int64_t id, const NameInDirectory &from,
 // error, if the server cannot be asked. Unless it does, the caller is told
 // EINTR: any other error says that nothing was done.
 Raw<bool>
-HasAsBefore(Context &, InodeId dir, std::string_view, const LookupResult &before) __asm__(
-    "_ZN4dcfs17ServerHasAsBeforeERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEERKNS_12LookupResultE");
-Raw<bool> HasAsBefore(Context &, InodeId dir, std::string_view text,
+HasAsBefore(Context &, Request &, InodeId dir, std::string_view, const LookupResult &before) __asm__(
+    "_ZN4dcfs17ServerHasAsBeforeERNS_7ContextERNS_7RequestElNSt3__117basi"
+    "c_string_viewIcNS4_11char_traitsIcEEEERKNS_12LookupResultE");
+Raw<bool> HasAsBefore(Context &, Request &, InodeId dir, std::string_view text,
                       const LookupResult &before) {
   size_t name = text == "a" ? 0 : 1;
   Check(g_names.asked && !g_names.in_flight, "asked-early");
