@@ -95,6 +95,11 @@
 #   cross_memory_attach
 #                     process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH): the test
 #                     calls it, or dcfs does for a FS_IOC_SHUTDOWN (row F1442).
+#   dnotify           fcntl(2) F_NOTIFY (CONFIG_DNOTIFY): the test attaches a
+#                     dnotify watch on a directory.
+#   fanotify          fanotify_init(2) and fanotify_mark(2) (CONFIG_FANOTIFY,
+#                     CONFIG_FANOTIFY_ACCESS_PERMISSIONS): the test sets
+#                     fanotify marks, including permission events.
 #   ia32_emulation    the system calls of i386 programs (CONFIG_IA32_EMULATION):
 #                     the test makes one with `int $0x80`. UML cannot
 #                     provide it: the option is arch/x86's.
