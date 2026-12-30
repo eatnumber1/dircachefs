@@ -58,15 +58,6 @@ std::vector<CodeMatch> CallsOfFunctions(std::string_view code) {
   return calls;
 }
 
-// The name of the function that `offset` is in, or empty.
-std::string FunctionAround(const std::vector<FunctionBody> &bodies,
-                           size_t offset) {
-  for (const FunctionBody &body : bodies) {
-    if (body.begin < offset && offset < body.end) return body.name;
-  }
-  return "";
-}
-
 }  // namespace
 
 PathWrappers PathWrappersOf(std::string_view header) {

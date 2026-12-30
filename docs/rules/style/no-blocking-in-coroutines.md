@@ -1,7 +1,7 @@
 ---
 id: rule-no-blocking-in-coroutines
 kind: local
-mechanized: style_matcher:blocking_in_coroutine
+mechanized: [style_matcher:blocking_in_coroutine, repo_shape:blocking_steps]
 audience: [author, style-review]
 strength: rule
 section: 1.5
@@ -45,3 +45,10 @@ Three checks look for such calls, and each sees what the others cannot:
 `bedrock::BlockOnPurpose("why", call)` (`bedrock/blocking.h`) is the one
 exemption, for a call that is known to be short. All three know it, and it turns
 RealtimeSanitizer off for the call. There is no allowlist to add a line to.
+
+In dcfs, `co::Blocking` is for a step that has to stay on one thread, such as a
+call with the credentials of the caller. russ, 2026-12-30: "We should be
+creating coroutine syscall wrappers in ringwork and calling those instead of
+writing them in dcfs". `repo_shape:blocking_steps` refuses any other use:
+`tools/repo_shape_blocking_steps.txt` has the functions that may, each with its
+reason.

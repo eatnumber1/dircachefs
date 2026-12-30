@@ -1,0 +1,10 @@
+# The functions of dcfs that give a blocking call to co::Blocking
+# (tools/repo_shape/cxx_checks.h; docs/rules/style/no-blocking-in-coroutines.md).
+# Any other call is a wrapper of co::syscalls. A row is for a step that has to
+# stay on one thread. The check reads calls by function, so a row also covers
+# one that is added to the same function later.
+# shrink-only: lines
+#
+# path | function | reason
+dcfs/backing.cc | ReadDerivedXattr | reads as the caller, and credentials belong to a thread
+dcfs/backing.cc | ListXattrsFdSized | lists as the caller, and credentials belong to a thread
