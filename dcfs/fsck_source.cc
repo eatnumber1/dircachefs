@@ -783,7 +783,7 @@ absl::Status Comparison::CompareXattrs(InodeId id, const std::string &path,
     return !keeps_attributes && name == kCapabilityXattr;
   };
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> read =
-      ReadXattrs(ctx_, fd);
+      ReadXattrs(ctx_, ctx_.request, fd);
   if (!read.ok()) {
     Unread(path, read.status());
     return absl::OkStatus();

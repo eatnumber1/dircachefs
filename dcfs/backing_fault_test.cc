@@ -1117,7 +1117,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
     mounts_.SetNoAtime(std::move(no_atime), /*id_map=*/"");
     ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
-    ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
+    ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(owned)), IsOk());
   }
 
   void TearDown() override {

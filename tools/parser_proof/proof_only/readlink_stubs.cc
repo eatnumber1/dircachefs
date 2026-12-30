@@ -97,9 +97,10 @@ absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
   attr.st.st_mode = g_link.is_link ? S_IFLNK : S_IFREG;
   return attr;
 }
-absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id) {
+absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &, Request &request,
+                                                 InodeId id) {
   Check(id == kLink && g_link.is_link, "other-inode");
-  Check(ctx.request.unique == kUnique, "state-of-another");
+  Check(request.unique == kUnique, "state-of-another");
   if (LinkFails("begin-read-symlink")) return AnyDatabaseError();
   return SymlinkQuestion{.id = id, .snapshot = {}, .row = {}};
 }

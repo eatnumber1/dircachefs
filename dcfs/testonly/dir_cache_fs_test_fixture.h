@@ -365,7 +365,8 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
       ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
       ASSERT_THAT(Migrate(db_, root), ::absl_testing::IsOk());
-      ASSERT_THAT(InitRoot(ctx_, std::move(owned)), ::absl_testing::IsOk());
+      ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(owned)),
+                  ::absl_testing::IsOk());
       // As StartRun does: no name of mountpoints= was set before.
       ASSERT_THAT(SetClosedMountpoints(db_, "/"), ::absl_testing::IsOk());
       ASSERT_THAT(SetSourceIdMap(db_, id_map_), ::absl_testing::IsOk());

@@ -568,7 +568,8 @@ co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
   co_return StatFd(ctx, fd);
 }
 
-absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, InodeId id, FdRef fd) {
+absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, Request &, InodeId id,
+                                             FdRef fd) {
   CheckMayRead(id, fd);
   if (Fails(Step::kStatx)) return TheError();
   struct statx stx = {};
@@ -578,7 +579,7 @@ absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, InodeId id, FdRef fd) {
 }
 
 absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
-    Context &, InodeId id, std::string_view name, FdRef fd) {
+    Context &, Request &, InodeId id, std::string_view name, FdRef fd) {
   CheckMayRead(id, fd);
   Check(!g_request.other.empty() && name == g_request.other,
         "read-of-no-such-xattr");
@@ -659,7 +660,8 @@ absl::Status RefreshAttrs(Context &, InodeId id, struct statx *absl_nullable) {
   Check(!g_request.open, "refresh-by-handle");
   return Refreshes(id);
 }
-absl::Status RefreshAttrsFromFd(Context &, InodeId id, const FileDescriptor &fd,
+absl::Status RefreshAttrsFromFd(Context &, Request &, InodeId id,
+                                const FileDescriptor &fd,
                                 struct statx *absl_nullable) {
   Check(g_request.open && NumberOf(fd) == kRequestOpenFd, "descriptor");
   return Refreshes(id);

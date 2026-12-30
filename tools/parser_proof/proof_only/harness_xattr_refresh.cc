@@ -139,7 +139,7 @@ Answer AskOn(Context &ctx, const Case &c,
   switch (kRead) {
     case Read::kRefresh: {
       co::Request<absl::StatusOr<std::optional<std::string>>> request(
-          io, RefreshXattr(ctx, kXattrInode, name, open));
+          io, RefreshXattr(ctx, ctx.request, kXattrInode, name, open));
       return Whole(AnswerOf(ctx, io, request));
     }
     case Read::kForClient: {
@@ -148,11 +148,12 @@ Answer AskOn(Context &ctx, const Case &c,
       return AnswerOf(ctx, io, request);
     }
     case Read::kPhase3:
-      return Whole(ReadPhase3Xattr(ctx, kXattrInode, name, open));
+      return Whole(ReadPhase3Xattr(ctx, ctx.request, kXattrInode, name, open));
     case Read::kDerived: {
       Credentials caller = XattrCaller();
       co::Request<absl::StatusOr<XattrBytes>> request(
-          io, ReadDerivedXattr(ctx, caller, kXattrInode, name, c.size, open));
+          io, ReadDerivedXattr(ctx, ctx.request, caller, kXattrInode, name,
+                               c.size, open));
       absl::StatusOr<XattrBytes> read = AnswerOf(ctx, io, request);
       if (!read.ok()) return read.status();
       return *std::move(read);

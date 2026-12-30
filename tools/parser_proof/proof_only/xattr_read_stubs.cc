@@ -169,7 +169,7 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
   co_return ReadOnce(g_read.xattr, g_read.room);
 }
 
-co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(Context &,
+co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(Context &, Request &,
                                                     const Credentials &caller,
                                                     InodeId id,
                                                     std::string_view name,
@@ -191,7 +191,7 @@ co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(Context &,
 }
 
 co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
-    Context &, InodeId id, std::string_view name, FdRef open_fd) {
+    Context &, Request &, InodeId id, std::string_view name, FdRef open_fd) {
   CheckMayRead(id, open_fd);
   Check(name == kAccessAcl, "read-of-another");
   Check(!g_read.acl_known || g_read.acl.gone != 0, "read-though-known");
@@ -271,7 +271,7 @@ FillSnapshot BeginFill(const Context &) {
   return {.seq = kReadSnapshot};
 }
 co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-ReadXattrs(Context &, InodeId id) {
+ReadXattrs(Context &, Request &, InodeId id) {
   Check(id == kRequestInode && !g_request.removed, "read-of-another");
   Check(!g_read.known, "read-though-known");
   g_read.read = true;
@@ -337,8 +337,8 @@ absl::Status AccessFdAs(const Credentials &caller, const FileDescriptor &fd,
   CheckRemoved(fd);
   return TheServer(caller, mode);
 }
-absl::Status AccessAs(Context &, const Credentials &caller, InodeId id,
-                      int mode, FdRef open_fd) {
+absl::Status AccessAs(Context &, Request &, const Credentials &caller,
+                      InodeId id, int mode, FdRef open_fd) {
   CheckMayRead(id, open_fd);
   return TheServer(caller, mode);
 }

@@ -114,7 +114,8 @@ void Prove() {
 
   FileDescriptor fd;
   struct statx fetched = {};
-  absl::Status answer = RefreshAttrsFromFd(ctx.value, g_cache.id, fd, &fetched);
+  absl::Status answer = RefreshAttrsFromFd(ctx.value, ctx.value.request,
+                                           g_cache.id, fd, &fetched);
 
   Check(g_cache.transactions == 0, "transaction-left-open");
   Check(g_cache.asked, "no-statx");

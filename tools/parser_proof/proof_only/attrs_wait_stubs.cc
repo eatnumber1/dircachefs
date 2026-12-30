@@ -34,10 +34,11 @@ bool IsHeld(const FileDescriptor *absl_nullable fd) {
 }  // namespace
 
 absl::StatusOr<AttrsQuestion> BeginReadAttrs(
-    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> held) {
+    Context &ctx, Request &request, InodeId id,
+    absl::optional_ref<const FileDescriptor> held) {
   Check(id == kLink, "other-inode");
   Check(held.has_value() == g_link.held, "other-descriptor");
-  Check(ctx.request.unique == kUnique, "state-of-another");
+  Check(request.unique == kUnique, "state-of-another");
   if (LinkFails("begin-read-attrs")) return AnyDatabaseError();
   return AttrsQuestion{.id = id,
                        .snapshot = {.seq = ctx.fills.seq},

@@ -79,8 +79,8 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
 }
 
 // The server's check of the caller, before anything is done.
-absl::Status AccessAs(Context &, const Credentials &, InodeId id, int,
-                      absl::optional_ref<const FileDescriptor>) {
+absl::Status AccessAs(Context &, Request &, const Credentials &, InodeId id,
+                      int, absl::optional_ref<const FileDescriptor>) {
   Check(!g_names.in_flight && !g_names.asked, "access-late");
   Check(id == kIds[g_names.directory[0]], "access-inode");
   if (Either("access")) {

@@ -2617,7 +2617,7 @@ CACHE_STUBS = [
 FILL_BEGINS = "    const FillSnapshot snapshot = BeginFill(ctx);\n"
 
 STATX_BY_FD = (
-    "    BackingCall(ctx, ctx.request, \"statx\");\n" +
+    "    BackingCall(ctx, request, \"statx\");\n" +
     "    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));\n"
 )
 
@@ -3038,7 +3038,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
     "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
-    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
@@ -3697,7 +3697,7 @@ RELEASE_STUBS = [
     "_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS3" +
     "_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEESB" +
     "_EELm18446744073709551615EEE",
-    "_ZN4dcfs10ReadXattrsERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs10ReadXattrsERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
     "IcEEEE",
@@ -8412,12 +8412,12 @@ call_proof(
         (
             "recorded_at_once",
             "recorded",
-            "  BackingCall(ctx, ctx.request, \"XattrOf\");\n" +
+            "  BackingCall(ctx, request, \"XattrOf\");\n" +
             "  return XattrOf(ctx.filesystem, *fd, name);",
             "  InlineIo io;\n" +
-            "  co::Request<absl::StatusOr<std::optional<std::string>>> request(\n" +
-            "      io, RefreshXattr(ctx, id, name, *fd));\n" +
-            "  return AnswerAtOnce(io, request);",
+            "  co::Request<absl::StatusOr<std::optional<std::string>>> run(\n" +
+            "      io, RefreshXattr(ctx, request, id, name, *fd));\n" +
+            "  return AnswerAtOnce(io, run);",
         ),
     ],
     replaced = XATTR_RECORD_REPLACED,
@@ -8908,10 +8908,10 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
     ("_ZN4dcfs14CachedSetXattrERNS_7ContextElNSt3__117basic_string_viewIcN" +
      "S2_11char_traitsIcEEEES6_"),
     "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
-    ("_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712option" +
+    ("_ZN4dcfs15ReadPhase3AttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712option" +
      "al_refIKN7bedrock14FileDescriptorEEE"),
-    ("_ZN4dcfs15ReadPhase3XattrERNS_7ContextElNSt3__117basic_string_viewIc" +
-     "NS2_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock" +
+    ("_ZN4dcfs15ReadPhase3XattrERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIc" +
+     "NS4_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock" +
      "14FileDescriptorEEE"),
     ("_ZN4dcfs16BeginXattrChangeERNS_7ContextElNSt3__117basic_string_viewI" +
      "cNS2_11char_traitsIcEEEE"),
@@ -8919,7 +8919,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     ("_ZN4dcfs17CachedRemoveXattrERNS_7ContextElNSt3__117basic_string_view" +
      "IcNS2_11char_traitsIcEEEE"),
-    ("_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescript" +
+    ("_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescript" +
      "orEP5statx"),
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
@@ -9817,7 +9817,7 @@ READ_ATTR = "_ZN4dcfs10DirCacheFS8ReadAttrElNS_9ReplyAttrE"
 READ_ATTRS_STUBS = [
     "_ZN4dcfs12EndReadAttrsERNS_7ContextENS_13AttrsQuestionEN4absl12lts_" +
     "202608178StatusOrINS_13ReachedObjectEEE",
-    "_ZN4dcfs14BeginReadAttrsERNS_7ContextElN4absl12lts_2026081712optional_" +
+    "_ZN4dcfs14BeginReadAttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712optional_" +
     "refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs17NoteHeldAttrsReadERNS_7ContextElRK5statx",
     "_ZN4dcfs8AskAttrsERNS_7ContextERKNS_13AttrsQuestionE",
@@ -10810,20 +10810,20 @@ XATTR_READ_REPLACED = XATTR_REQUEST_REPLACED + [
      "S3_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEE" +
      "EESB_EELm18446744073709551615EEE"),
     "_ZN4dcfs10ListXattrsERNS_7ContextEl",
-    "_ZN4dcfs10ReadXattrsERNS_7ContextEl",
+    "_ZN4dcfs10ReadXattrsERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs11FuseRequest14ReplyXattrSizeEm",
     ("_ZN4dcfs11FuseRequest8ReplyBufENSt3__117basic_string_viewIcNS1_11cha" +
      "r_traitsIcEEEE"),
     ("_ZN4dcfs11ModeSaysAllENSt3__117basic_string_viewIcNS0_11char_traitsI" +
      "cEEEEj"),
     "_ZN4dcfs12KnownOutsideERNS_7ContextEl",
-    ("_ZN4dcfs12RefreshXattrERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
-     "_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock14F" +
+    ("_ZN4dcfs12RefreshXattrERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIcNS4_" +
+     "11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock14F" +
      "ileDescriptorEEE"),
     "_ZN4dcfs15ListXattrsSizedERNS_7ContextERKN7bedrock11CredentialsElm",
-    ("_ZN4dcfs16ReadDerivedXattrERNS_7ContextERKN7bedrock11CredentialsElNS" +
-     "t3__117basic_string_viewIcNS6_11char_traitsIcEEEEmN4absl12lts_202608" +
-     "1712optional_refIKNS2_14FileDescriptorEEE"),
+    ("_ZN4dcfs16ReadDerivedXattrERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNS" +
+     "t3__117basic_string_viewIcNS8_11char_traitsIcEEEEmN4absl12lts_202608" +
+     "1712optional_refIKNS4_14FileDescriptorEEE"),
     ("_ZN4dcfs16ReadXattrFdSizedERNS_7ContextERKN7bedrock14FileDescriptorE" +
      "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEm"),
     ("_ZN4dcfs17ListXattrsFdSizedERNS_7ContextERKN7bedrock11CredentialsERK" +
@@ -10833,8 +10833,8 @@ XATTR_READ_REPLACED = XATTR_REQUEST_REPLACED + [
     ("_ZN4dcfs21ResolveXattrForClientERNS_7ContextElNSt3__117basic_string_" +
      "viewIcNS2_11char_traitsIcEEEEmN4absl12lts_2026081712optional_refIKN7" +
      "bedrock14FileDescriptorEEE"),
-    ("_ZN4dcfs8AccessAsERNS_7ContextERKN7bedrock11CredentialsEliN4absl12lt" +
-     "s_2026081712optional_refIKNS2_14FileDescriptorEEE"),
+    ("_ZN4dcfs8AccessAsERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsEliN4absl12lt" +
+     "s_2026081712optional_refIKNS4_14FileDescriptorEEE"),
     ("_ZN4dcfs8GetXattrERNS_7ContextElNSt3__117basic_string_viewIcNS2_11ch" +
      "ar_traitsIcEEEE"),
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
@@ -11027,9 +11027,11 @@ call_proof(
         (
             "asked_as_root",
             "read-as-another",
-            "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
+            "  return AccessAs(ctx_, ctx_.request, caller, id, mode, " +
+            "OpenFdOf(id));\n",
             "  caller.uid = 0;\n" +
-            "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
+            "  return AccessAs(ctx_, ctx_.request, caller, id, mode, " +
+            "OpenFdOf(id));\n",
         ),
         (
             "asked_for_another_right",
@@ -11040,10 +11042,12 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
+            "  return AccessAs(ctx_, ctx_.request, caller, id, mode, " +
+            "OpenFdOf(id));\n",
             "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
+            "  return AccessAs(ctx_, ctx_.request, caller, id, mode, " +
+            "OpenFdOf(id));\n",
         ),
         (
             "another_owner",
@@ -11308,13 +11312,13 @@ call_proof(
             "  FillSnapshot snapshot = BeginFill(ctx);\n" +
             "  InlineIo io;\n" +
             "  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>\n" +
-            "      request(io, ReadXattrs(ctx, id));\n" +
+            "      request(io, ReadXattrs(ctx, ctx.request, id));\n" +
             "  absl::StatusOr<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
             "      AnswerAtOnce(io, request);\n",
             "  InlineIo io;\n" +
             "  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>\n" +
-            "      request(io, ReadXattrs(ctx, id));\n" +
+            "      request(io, ReadXattrs(ctx, ctx.request, id));\n" +
             "  absl::StatusOr<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
             "      AnswerAtOnce(io, request);\n" +
@@ -11606,16 +11610,16 @@ READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[len(XATTR
     "_ZN4dcfs10AskSymlinkERNS_7ContextERKNS_15SymlinkQuestionE",
     "_ZN4dcfs14EndReadSymlinkERNS_7ContextENS_15SymlinkQuestionENS_13" +
     "SymlinkAnswerE",
-    "_ZN4dcfs16BeginReadSymlinkERNS_7ContextEl",
+    "_ZN4dcfs16BeginReadSymlinkERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs13ReadSymlinkFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs14CachedReadlinkERNS_7ContextEl",
     "_ZN4dcfs14FsyncTellsOnceERKNS_7ContextEj",
     "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
-    "_ZN4dcfs14StatFilesystemERNS_7ContextE",
+    "_ZN4dcfs14StatFilesystemERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs14TellWriteErrorERNS_7ContextElRm",
     "_ZN4dcfs16MakeCacheDurableERNS_7ContextE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
-    "_ZN4dcfs8FsyncDirERNS_7ContextElb",
+    "_ZN4dcfs8FsyncDirERNS_7ContextERNS_7RequestElb",
 ]
 
 READ_REQUEST_STUBS = XATTR_READ_STUBS + [":read_request_stubs"]
@@ -11880,9 +11884,9 @@ call_proof(
         (
             "an_open_file_read_by_handle",
             "read-by",
-            """BeginReadAttrs(ctx_, id, held));
+            """BeginReadAttrs(ctx_, ctx_.request, id, held));
 """,
-            """BeginReadAttrs(ctx_, id, std::nullopt));
+            """BeginReadAttrs(ctx_, ctx_.request, id, std::nullopt));
 """,
         ),
         (
@@ -13897,9 +13901,9 @@ call_proof(
         (
             "another_errno_than_the_rows",
             "another-errno",
-            "CO_ASSIGN_OR_RETURN(SymlinkQuestion question, " +
-            "BeginReadSymlink(ctx_, id));",
-            """CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id),
+            "CO_ASSIGN_OR_RETURN(SymlinkQuestion question,\n" +
+            "                      BeginReadSymlink(ctx_, ctx_.request, id));",
+            """CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, ctx_.request, id),
                       ErrnoToStatus(ENXIO, ""));""",
         ),
         (
@@ -13931,10 +13935,12 @@ call_proof(
             "a_late_snapshot",
             "snapshot-after-the-read",
             """  FillSnapshot snapshot = BeginFill(ctx_);
-  CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
+  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
+                      BeginReadSymlink(ctx_, ctx_.request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
 """,
-            """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
+            """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
+                      BeginReadSymlink(ctx_, ctx_.request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
   FillSnapshot snapshot = BeginFill(ctx_);
 """,
@@ -14195,8 +14201,8 @@ call_proof(
         (
             "always_fsync",
             "datasync",
-            "FsyncDir(ctx_, id, request.datasync);",
-            "FsyncDir(ctx_, id, false);",
+            "FsyncDir(ctx_, ctx_.request, id, request.datasync);",
+            "FsyncDir(ctx_, ctx_.request, id, false);",
         ),
         (
             "marked_by_another_errno",
@@ -14343,9 +14349,9 @@ call_proof(
         (
             "synced_again_after_a_failure",
             "called-after-a-failure",
-            "  BackingCall(ctx, ctx.request, \"FsyncFd\");\n" +
+            "  BackingCall(ctx, request, \"FsyncFd\");\n" +
             "  return FsyncFd(fd, datasync);\n",
-            "  BackingCall(ctx, ctx.request, \"FsyncFd\");\n" +
+            "  BackingCall(ctx, request, \"FsyncFd\");\n" +
             "  absl::Status synced = FsyncFd(fd, datasync);\n" +
             "  return synced.ok() ? synced : FsyncFd(fd, datasync);\n",
         ),
@@ -14358,9 +14364,9 @@ call_proof(
         (
             "a_failed_sync_passed_over",
             "another-errno",
-            "  BackingCall(ctx, ctx.request, \"FsyncFd\");\n" +
+            "  BackingCall(ctx, request, \"FsyncFd\");\n" +
             "  return FsyncFd(fd, datasync);\n",
-            "  BackingCall(ctx, ctx.request, \"FsyncFd\");\n" +
+            "  BackingCall(ctx, request, \"FsyncFd\");\n" +
             "  FsyncFd(fd, datasync).IgnoreError();\n" +
             "  return absl::OkStatus();\n",
         ),
@@ -25389,7 +25395,7 @@ PROBE_STUBS = [
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
-    "_ZN4dcfs8InitRootERNS_7ContextEN7bedrock14FileDescriptorE",
+    "_ZN4dcfs8InitRootERNS_7ContextERNS_7RequestEN7bedrock14FileDescriptorE",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN4dcfs8StartRunERNS_7ContextENSt3__117basic_string_viewIcNS2_11cha" +
     "r_traitsIcEEEEmb",
@@ -25867,17 +25873,17 @@ DATA_STUBS = [
     "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
     "_ZN4dcfs15CopyFileRangeFdERKN7bedrock11CredentialsERKNS0_14FileDescrip" +
     "torElS6_lmj",
-    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
-    "_ZN4dcfs15ReadPhase3XattrERNS_7ContextElNSt3__117basic_string_viewIcNS" +
-    "2_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock14Fi" +
+    "_ZN4dcfs15ReadPhase3XattrERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIcNS4_" +
+    "11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock14Fi" +
     "leDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs17RecordPhase3AttrsERNS_7ContextERKNS_8MutationElRK5statx",
     "_ZN4dcfs17RecordPhase3XattrERNS_7ContextERKNS_8MutationElNSt3__117basi" +
     "c_string_viewIcNS5_11char_traitsIcEEEERKNS5_8optionalINS5_12basic_stri" +
     "ngIcS8_NS5_9allocatorIcEEEEEE",
-    "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptor" +
+    "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptor" +
     "EP5statx",
     "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
     "usE",
@@ -26463,7 +26469,7 @@ call_proof(
             "                                             FileIoOf(open_flags)));\n" +
             "  return req.ReplyBuf(buf);\n",
             "                                             FileIoOf(open_flags)));\n" +
-            "  RefreshAttrsFromFd(ctx_, found.open.ino, " +
+            "  RefreshAttrsFromFd(ctx_, ctx_.request, found.open.ino, " +
             "fd.get()).IgnoreError();\n" +
             "  return req.ReplyBuf(buf);\n",
         ),
@@ -26705,7 +26711,7 @@ IOCTL_STUBS = [
     "_ZN4dcfs11FuseRequest10ReplyIoctlEiNSt3__117basic_string_viewIcNS1_11c" +
     "har_traitsIcEEEE",
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
-    "_ZN4dcfs14LearnAtimeFlagERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs14LearnAtimeFlagERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE",
     "_ZN4dcfs16StopFilesystemFdERKN7bedrock11CredentialsERKNS0_14FileDescri" +
     "ptorENSt3__18optionalIjEE",
     "_ZN4dcfs17FilesystemIoctlFdERKN7bedrock11CredentialsERKNS0_14FileDescr" +
@@ -26879,9 +26885,9 @@ call_proof(
             "refresh-before-the-end",
             "  mutation->End();\n" +
             "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
-            "                 RefreshAttrsFromFd(ctx_, id, fd));\n",
+            "                 RefreshAttrsFromFd(ctx_, ctx_.request, id, fd));\n",
             "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
-            "                 RefreshAttrsFromFd(ctx_, id, fd));\n" +
+            "                 RefreshAttrsFromFd(ctx_, ctx_.request, id, fd));\n" +
             "  mutation->End();\n",
         ),
         (
@@ -27266,14 +27272,14 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "edsES5_",
     "_ZN4dcfs10LookAtSideERNS_7ContextEl",
     "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
-    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl",
-    "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptor" +
+    "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptor" +
     "EP5statx",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs6LinkAtERNS_7ContextERKN7bedrock11CredentialsEllNSt3__117basic" +
@@ -27397,7 +27403,7 @@ RENAME_PLANTS = {
             "syscall-attributes-cached",
             "  absl::Status renamed = RenameName(caller,",
             "  if (absl::StatusOr<struct statx> early =\n" +
-            "          ReadPhase3Attrs(ctx_, src.id, std::nullopt);\n" +
+            "          ReadPhase3Attrs(ctx_, ctx_.request, src.id, std::nullopt);\n" +
             "      early.ok()) {\n" +
             "    RecordPhase3Attrs(ctx_, mutation, src.id, *early)" +
             ".IgnoreError();\n  }\n" +
@@ -28121,8 +28127,8 @@ ENTRY_STUBS = [
     "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
     "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
-    "_ZN4dcfs8AccessAsERNS_7ContextERKN7bedrock11CredentialsEliN4absl12lts_" +
-    "2026081712optional_refIKNS2_14FileDescriptorEEE",
+    "_ZN4dcfs8AccessAsERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsEliN4absl12lts_" +
+    "2026081712optional_refIKNS4_14FileDescriptorEEE",
     "_ZN4dcfs8StatNodeERNS_7ContextEl",
     "_ZNK4dcfs10DirCacheFS14KernelMayWriteEl",
     OWNER_MAY_SHOW_OTHERWISE,
@@ -31867,7 +31873,7 @@ OPEN_NODE_STUBS = [
     "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Unty" +
     "pedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
     "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
-    "_ZN4dcfs15AskForLostNamesERNS_7ContextEl",
+    "_ZN4dcfs15AskForLostNamesERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs10FileHandle12FromDirEntryERKN7bedrock14FileDescriptorENSt" +
     "3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
@@ -32118,14 +32124,14 @@ OPEN_NODE_PLANTS = {
         (
             "the_lost_names_not_asked_for",
             "lost-names-not-asked-for",
-            "  RETURN_IF_ERROR(AskForLostNames(ctx, id));\n",
+            "  RETURN_IF_ERROR(AskForLostNames(ctx, ctx.request, id));\n",
             "",
         ),
         (
             "opened_though_the_caller_is_killed",
             "opened-for-a-killed-caller",
-            "  RETURN_IF_ERROR(AskForLostNames(ctx, id));\n",
-            "  AskForLostNames(ctx, id).IgnoreError();\n",
+            "  RETURN_IF_ERROR(AskForLostNames(ctx, ctx.request, id));\n",
+            "  AskForLostNames(ctx, ctx.request, id).IgnoreError();\n",
         ),
     ],
 }
@@ -33645,7 +33651,7 @@ READLINK_REPLACED = LOG_STUBS + SMALL_TABLE_STUB + READLINK_NOT_INLINED + [
     "_ZN4dcfs10AskSymlinkERNS_7ContextERKNS_15SymlinkQuestionE",
     "_ZN4dcfs14EndReadSymlinkERNS_7ContextENS_15SymlinkQuestionENS_13" +
     "SymlinkAnswerE",
-    "_ZN4dcfs16BeginReadSymlinkERNS_7ContextEl",
+    "_ZN4dcfs16BeginReadSymlinkERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs13ReadSymlinkFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcNS2_" +
     "11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
@@ -33672,10 +33678,12 @@ call_proof(
             "snapshot_after_the_wait",
             "row-of-another",
             """  FillSnapshot snapshot = BeginFill(ctx_);
-  CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
+  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
+                      BeginReadSymlink(ctx_, ctx_.request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
 """,
-            """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
+            """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
+                      BeginReadSymlink(ctx_, ctx_.request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
   FillSnapshot snapshot = BeginFill(ctx_);
 """,
@@ -33757,8 +33765,8 @@ call_proof(
         (
             "a_held_one_read_by_handle",
             "other-descriptor",
-            "BeginReadAttrs(ctx_, id, held));\n",
-            "BeginReadAttrs(ctx_, id, std::nullopt));\n",
+            "BeginReadAttrs(ctx_, ctx_.request, id, held));\n",
+            "BeginReadAttrs(ctx_, ctx_.request, id, std::nullopt));\n",
         ),
         (
             "not_recorded",
@@ -33853,7 +33861,7 @@ call_proof(
     auto keeps = KeepsRequestState(ctx);
     size = co_await co::syscalls::fstatvfs(*mount_fd);
   }
-  BackingCall(ctx, ctx.request, "fstatvfs");
+  BackingCall(ctx, request, "fstatvfs");
   co_return size;
 """,
         ),

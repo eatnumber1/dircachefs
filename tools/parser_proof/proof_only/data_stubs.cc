@@ -333,10 +333,10 @@ struct RawStatx {
   uintptr_t status;
   struct statx value;
 };
-RawStatx Phase3Statx(Context &, InodeId id, FdRef) __asm__(
-    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional_"
-    "refIKN7bedrock14FileDescriptorEEE");
-RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
+RawStatx Phase3Statx(Context &, Request &, InodeId id, FdRef) __asm__(
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextERNS_7RequestElN4absl12lts_"
+    "2026081712optional_refIKN7bedrock14FileDescriptorEEE");
+RawStatx Phase3Statx(Context &, Request &, InodeId id, FdRef fd) {
   CheckRowOf(id);
   Check(g_data.in_flight, "statx-after-the-mutation");
   Check(g_data.transactions == 0, "statx-in-a-transaction");
@@ -440,7 +440,8 @@ absl::Status RecordPhase3Attrs(Context &, const Mutation &mutation, InodeId id,
 
 // A read of its own, as a fill: nothing while a mutation is in flight or where
 // another came between (CanFill). harness_refresh_attrs.cc proves the function.
-absl::Status RefreshAttrsFromFd(Context &, InodeId id, const FileDescriptor &fd,
+absl::Status RefreshAttrsFromFd(Context &, Request &, InodeId id,
+                                const FileDescriptor &fd,
                                 struct statx *absl_nullable) {
   CheckRowOf(id);
   Check(g_data.transactions == 0, "statx-in-a-transaction");
@@ -454,7 +455,7 @@ absl::Status RefreshAttrsFromFd(Context &, InodeId id, const FileDescriptor &fd,
 }
 
 absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
-    Context &, InodeId id, std::string_view name, FdRef fd) {
+    Context &, Request &, InodeId id, std::string_view name, FdRef fd) {
   CheckRowOf(id);
   CheckIsTheCapability(name);
   Check(g_data.in_flight, "xattr-after-the-mutation");

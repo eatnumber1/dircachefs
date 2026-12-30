@@ -145,13 +145,13 @@ absl::StatusOr<Xattrs> ReadThem(Context &ctx) {
   if constexpr (kWaiting) {
     g_xattr_change = {};
     InlineIo io;
-    co::Request<absl::StatusOr<Xattrs>> request(io,
-                                                ReadXattrs(ctx, kXattrInode));
+    co::Request<absl::StatusOr<Xattrs>> request(
+        io, ReadXattrs(ctx, ctx.request, kXattrInode));
     return AnswerAtOnce(io, request);
   } else {
     FileDescriptor fd;
     g_xattr.fd = -1;
-    return ReadXattrs(ctx, fd);
+    return ReadXattrs(ctx, ctx.request, fd);
   }
 }
 

@@ -108,8 +108,9 @@ Answer AnswerOf(Context &ctx, co::Request<Answer> &request) {
 void ProveSync(Context &ctx, const FileDescriptor &fd) {
   g_calls.datasync = Either("datasync");
   // (An open and a sync.)
-  CheckTold(g_calls.by_nodeid ? FsyncDir(ctx, kReadInode, g_calls.datasync)
-                              : FsyncDirFd(fd, g_calls.datasync),
+  CheckTold(g_calls.by_nodeid
+                ? FsyncDir(ctx, ctx.request, kReadInode, g_calls.datasync)
+                : FsyncDirFd(fd, g_calls.datasync),
             /*calls=*/2);
 }
 

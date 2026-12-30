@@ -135,7 +135,7 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
 // Pinned: CloneFactsTest.ASubvolumesHandleOfNoSubvolumeIsStale
 // Pinned: NfsFactsTest.OpenByHandleWithNothingCachedOnEachVersion
 // Pinned: NfsFactsTest.ADirectoryIsSearchedAsWhoSendsTheHandleOfWhatIsInIt
-absl::StatusOr<ObjectNow> LookAtObject(Context &ctx,
+absl::StatusOr<ObjectNow> LookAtObject(Context &ctx, Request &request,
                                        const FileDescriptor &source_fd,
                                        const CachedObject &object);
 
@@ -169,7 +169,7 @@ absl::StatusOr<std::optional<std::string_view>> WhyNamesCannotBeKept(
 // (fs/fhandle.c:get_path_anchor, Linux v6.18, named get_path_from_fd in
 // v6.12), which rejects O_PATH descriptors with EBADF. Read, not pinned:
 // nothing rests on it.
-absl::Status InitRoot(Context &ctx, FileDescriptor source_fd);
+absl::Status InitRoot(Context &ctx, Request &request, FileDescriptor source_fd);
 
 // The inode generation (FS_IOC_GETVERSION) of the object `opath_fd` refers
 // to, whose file type is `mode & S_IFMT`. 0 means "unknown": the
@@ -235,7 +235,7 @@ absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
 // read, after an interrupt by a signal that ends the program
 // (Interrupts::Killed); any other signal is no matter. Nor is what cannot be
 // read: the open that follows tells what is wrong with the object.
-absl::Status AskForLostNames(Context &ctx, InodeId id);
+absl::Status AskForLostNames(Context &ctx, Request &request, InodeId id);
 // Whether OpenNode's error `status` is of an object that may be gone: its
 // handle is stale, and no name in the cache can tell. (Not one whose name still
 // holds it, or could not be read: that is there, or the backing filesystem has
@@ -276,7 +276,8 @@ struct AttrsQuestion {
   AttrAndHandle row;
 };
 absl::StatusOr<AttrsQuestion> BeginReadAttrs(
-    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> held);
+    Context &ctx, Request &request, InodeId id,
+    absl::optional_ref<const FileDescriptor> held);
 // (Its descriptor is none if the question has `held`.)
 co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
                                                const AttrsQuestion &question);
@@ -327,7 +328,7 @@ absl::Status RefreshAttrs(Context &ctx, InodeId id,
 // too) instead of reopening it via OpenNode. Used by DirCacheFS::Release
 // when the open being released was writable, to pick up the passthrough
 // writes' effect on size/mtime/etc. before the fd closes.
-absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
+absl::Status RefreshAttrsFromFd(Context &ctx, Request &request, InodeId id,
                                 const FileDescriptor &fd,
                                 struct statx *absl_nullable fetched = nullptr);
 
@@ -352,7 +353,7 @@ absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, FillSnapshot snapshot,
                                 const struct statx &stx);
 
 absl::StatusOr<struct statx> ReadPhase3Attrs(
-    Context &ctx, InodeId id,
+    Context &ctx, Request &request, InodeId id,
     absl::optional_ref<const FileDescriptor> fd = std::nullopt);
 
 // Inside a mutation's phase-3 transaction: `stx` (ReadPhase3Attrs') as
@@ -369,7 +370,7 @@ absl::Status RecordPhase3Attrs(Context &ctx, const Mutation &mutation,
 // nothing: its value, or nullopt if it does not exist. ERANGE: it changed
 // between its sizing and its read.
 absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
-    Context &ctx, InodeId id, std::string_view name,
+    Context &ctx, Request &request, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 
 // Inside a mutation's phase-3 transaction: `value` (ReadPhase3Xattr's) as
@@ -666,8 +667,8 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, const FileDescriptor &fd);
 // Pinned: NfsFactsTest.AccessThroughADescriptorIsTheServersAnswerForTheCaller
 absl::Status AccessFdAs(const Credentials &caller, const FileDescriptor &fd,
                         int mode);
-absl::Status AccessAs(Context &ctx, const Credentials &caller, InodeId id,
-                      int mode,
+absl::Status AccessAs(Context &ctx, Request &request, const Credentials &caller,
+                      InodeId id, int mode,
                       absl::optional_ref<const FileDescriptor> open_fd);
 
 // Says once, at ERROR, that the server refuses root (`status` is EACCES of
@@ -687,7 +688,8 @@ absl::Status FsyncFd(const FileDescriptor &fd, bool datasync);
 // As FsyncFd, for a directory: opens `id` O_RDONLY|O_DIRECTORY via OpenNode
 // (a plain read is enough; fsync needs no write access) and syncs it. dcfs
 // tracks no separate directory state that would need flushing first.
-absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync);
+absl::Status FsyncDir(Context &ctx, Request &request, InodeId id,
+                      bool datasync);
 
 // The target of symlink `id`, read from the backing filesystem, in three parts:
 //
@@ -708,7 +710,8 @@ struct SymlinkAnswer {
   // Says nothing if nothing was reached.
   absl::StatusOr<std::string> target;
 };
-absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id);
+absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, Request &request,
+                                                 InodeId id);
 co::Co<SymlinkAnswer> AskSymlink(Context &ctx, const SymlinkQuestion &question);
 // `answer` is told only if it is of the object of the question's row.
 absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
@@ -733,13 +736,13 @@ std::string XattrListBytes(std::vector<std::string> names);
 // each value are sized once and read once: ERANGE if one grew in between
 // (getxattr(2), listxattr(2)), which the callers answer for.
 co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-ReadXattrs(Context &ctx, InodeId id);
+ReadXattrs(Context &ctx, Request &request, InodeId id);
 // The same with blocking calls through `fd`, any descriptor on the object
 // (O_PATH included):
 // DirCacheFS::Release's read of a written file's xattrs through the shared
 // descriptor, which reopens nothing.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
-    Context &ctx, const FileDescriptor &fd);
+    Context &ctx, Request &request, const FileDescriptor &fd);
 
 // The last release's read of written file `id`'s whole xattr set through
 // `fd` (row F3014: while the disk is up, so that no request after it reads
@@ -783,7 +786,7 @@ co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &ctx,
 // The value is read whole, sized once and read once: ERANGE if it grew in
 // between, which the callers log, leaving `name` unknown.
 co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
-    Context &ctx, InodeId id, std::string_view name,
+    Context &ctx, Request &request, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 
 // Xattr `name` of `id` for a client's getxattr(2) that offers a buffer of
@@ -829,8 +832,9 @@ std::optional<int> KnownErrnoWithoutXattrHandler(const Context &ctx,
 // the backing's own error where there is none, ENODATA or EOPNOTSUPP, or where
 // it refuses `caller`.
 co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(
-    Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
-    size_t size, absl::optional_ref<const FileDescriptor> open_fd);
+    Context &ctx, Request &request, const Credentials &caller, InodeId id,
+    std::string_view name, size_t size,
+    absl::optional_ref<const FileDescriptor> open_fd);
 
 // Xattr `name` of `id` for a client's getxattr(2) that offers `size` bytes,
 // the cache not knowing it: RefreshXattr (sized once, read once, recorded),
@@ -884,7 +888,8 @@ absl::Status RemoveXattr(Context &ctx, const Credentials &caller, InodeId id,
 
 // The statvfs of the source's filesystem, which every object dcfs serves is
 // on, from its mount fd.
-co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx);
+co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx,
+                                                      Request &request);
 
 // What a population of a directory did.
 struct Populated {
@@ -1761,12 +1766,14 @@ class WritebackWatch {
 // is nothing left to stamp. `now`: the clock's time.
 // MountRuleTest.WhereTheSourceTakesNoAccessTimeDcfsGivesNone compares each with
 // the same read without dcfs.
-absl::StatusOr<bool> SourceStamps(Context &ctx, const ProcDir &proc, InodeId id,
+absl::StatusOr<bool> SourceStamps(Context &ctx, Request &request,
+                                  const ProcDir &proc, InodeId id,
                                   absl::Time now);
 // Asks the open directory `fd`, `id`'s, whether it is chattr +A, for
 // SourceStamps: no disk access. If it cannot be told it is taken for one that
 // is not.
-void LearnAtimeFlag(Context &ctx, InodeId id, const FileDescriptor &fd);
+void LearnAtimeFlag(Context &ctx, Request &request, InodeId id,
+                    const FileDescriptor &fd);
 
 }  // namespace dcfs
 

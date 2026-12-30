@@ -1414,39 +1414,42 @@ TEST_F(DirCacheFSTest, AnObjectIsUnchangedByItsNumberAndChangeTime) {
                            .ino = row.attr.backing_ino,
                            .ctime = row.attr.times->ctime};
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
               IsOkAndHolds(ObjectNow::kUnchanged));
   CachedObject object = as_it_is;
   object.ino += 1;
-  EXPECT_THAT(LookAtObject(ctx_, source, object),
+  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, object),
               IsOkAndHolds(ObjectNow::kChanged));
   object = as_it_is;
   object.ctime += absl::Nanoseconds(1);
-  EXPECT_THAT(LookAtObject(ctx_, source, object),
+  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, object),
               IsOkAndHolds(ObjectNow::kChanged));
   // No change time, or one that the filesystem made up.
   NotATime().ctime = true;
-  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
   NotATime() = {.ctime_in_second_0 = true};
-  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
   ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
   EXPECT_EQ(root.ctime, std::nullopt);
   NotATime() = {};
   // The client's inode opens, and the server does not know it.
   StatxFailure() = ESTALE;
-  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
   StatxFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(LookAtObject(ctx_, source, as_it_is).status()), EIO);
+  EXPECT_EQ(StatusToErrno(
+                LookAtObject(ctx_, ctx_.request, source, as_it_is).status()),
+            EIO);
   EXPECT_EQ(
-      StatusToErrno(LookAtObject(ctx_, FileDescriptor(), as_it_is).status()),
+      StatusToErrno(LookAtObject(ctx_, ctx_.request, FileDescriptor(), as_it_is)
+                        .status()),
       EBADF);
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   // The kernel's last inode of it goes with the lookup.
   Forget(static_cast<InodeId>(entry.nodeid), 1);
-  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
 }
 

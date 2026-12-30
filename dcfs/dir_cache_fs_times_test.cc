@@ -2816,7 +2816,7 @@ TEST_F(ListingAtimeTest, TheFlagIsKnownWhileTheKernelHoldsTheDirectory) {
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(d, &flags), IsOk());
   for (bool batch : {false, true}) {
     SCOPED_TRACE(batch);
-    LearnAtimeFlag(ctx_, d_, d);
+    LearnAtimeFlag(ctx_, ctx_.request, d_, d);
     EXPECT_TRUE(ctx_.keeps_atime.contains(d_));
     if (batch) {
       BatchForget({{d_, 1}});
@@ -2832,7 +2832,7 @@ TEST_F(ListingAtimeTest, TheFlagIsKnownWhileTheKernelHoldsTheDirectory) {
 TEST_F(ListingAtimeTest, ADirectoryWhoseFlagsCannotBeReadIsStamped) {
   StartOverOldDirectory();
   WarningCapture capture;
-  LearnAtimeFlag(ctx_, d_, FileDescriptor());
+  LearnAtimeFlag(ctx_, ctx_.request, d_, FileDescriptor());
   EXPECT_THAT(capture.lines,
               ElementsAre(HasSubstr("could not read the flags")));
   ASSERT_THAT(List(d_, false), IsOk());
@@ -2846,7 +2846,7 @@ TEST_F(ListingAtimeTest, AFilesystemWithoutTheFlagsIsNoFailure) {
   WarningCapture capture;
   for (int err : {ENOTTY, EOPNOTSUPP, EINVAL}) {
     FsIoctl() = {.enabled = true, .cmd = FS_IOC_GETFLAGS, .err = err};
-    LearnAtimeFlag(ctx_, d_, source);
+    LearnAtimeFlag(ctx_, ctx_.request, d_, source);
     EXPECT_EQ(FsIoctl().calls, 1);
   }
   EXPECT_THAT(capture.lines, IsEmpty());
@@ -2885,11 +2885,13 @@ TEST_F(ListingAtimeTest, AReplyIsStampedOnce) {
 TEST_F(ListingAtimeTest, WhetherTheSourceStampsNeedsARowAndTheMount) {
   constexpr InodeId kNoRow = 12345;  // chosen
   StartOverOldDirectory();
-  EXPECT_THAT(SourceStamps(ctx_, options_.proc_dir, kNoRow, clock_.TimeNow()),
+  EXPECT_THAT(SourceStamps(ctx_, ctx_.request, options_.proc_dir, kNoRow,
+                           clock_.TimeNow()),
               StatusIs(absl::StatusCode::kNotFound));
   mounts_ = MountFds();
-  EXPECT_THAT(SourceStamps(ctx_, options_.proc_dir, d_, clock_.TimeNow()),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(
+      SourceStamps(ctx_, ctx_.request, options_.proc_dir, d_, clock_.TimeNow()),
+      StatusIs(absl::StatusCode::kNotFound));
 }
 
 // An idmapped source that maps the disk's root alone, to the id by which a stat
@@ -3014,7 +3016,7 @@ TEST_F(IdmappedSourceTest, AnUnmappedOwnersTimeDoesNot) {
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
                                                        O_RDONLY | O_DIRECTORY));
-  LearnAtimeFlag(ctx_, d_, d);
+  LearnAtimeFlag(ctx_, ctx_.request, d_, d);
   ASSERT_THAT(List(d_, false), IsOk());
   EXPECT_EQ(source_reads_.count(), 2);
   struct fuse_setattr_in chown = {};
@@ -3109,12 +3111,12 @@ TEST_F(IdmappedSourceTest, ATimeThatWasNotDueSaysNothingOfTheOwner) {
   // is not due.
   SetTimes(Path("d"), 1, kOldMtimeAgo);
   absl::Time later = BackingAtime(Path("d"));
-  EXPECT_THAT(SourceStamps(ctx_, options_.proc_dir, d_, later),
+  EXPECT_THAT(SourceStamps(ctx_, ctx_.request, options_.proc_dir, d_, later),
               IsOkAndHolds(false));
   EXPECT_TRUE(ctx_.owner_is_mapped.empty());
-  EXPECT_THAT(
-      SourceStamps(ctx_, options_.proc_dir, d_, later + absl::Nanoseconds(1)),
-      IsOkAndHolds(false));
+  EXPECT_THAT(SourceStamps(ctx_, ctx_.request, options_.proc_dir, d_,
+                           later + absl::Nanoseconds(1)),
+              IsOkAndHolds(false));
   auto learnt = ctx_.owner_is_mapped.find(d_);
   ASSERT_NE(learnt, ctx_.owner_is_mapped.end());
   EXPECT_FALSE(learnt->second);

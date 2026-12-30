@@ -76,7 +76,8 @@ void Prove() {
   // Startup finds it out before.
   ctx.value.source_read_only_at_start = Either("read-only-at-start");
 
-  absl::Status answer = InitRoot(ctx.value, FileDescriptor());
+  absl::Status answer =
+      InitRoot(ctx.value, ctx.value.request, FileDescriptor());
 
   if (owed && !g.owed) {
     Check(!data_error, "data-error-unheard");

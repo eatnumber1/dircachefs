@@ -184,7 +184,8 @@ void Serve(Context &ctx, DirCacheFS &fs, bool) {
 #elif defined(FILESYSTEM)
 void Serve(Context &ctx, DirCacheFS &, bool) {
   OneWaits io;
-  co::Request<absl::StatusOr<struct statvfs>> request(io, StatFilesystem(ctx));
+  co::Request<absl::StatusOr<struct statvfs>> request(
+      io, StatFilesystem(ctx, ctx.request));
   Finish(ctx, io, request);
   const std::optional<absl::StatusOr<struct statvfs>> &result =
       request.result();

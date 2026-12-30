@@ -139,10 +139,12 @@ TEST_F(DirCacheFSTest, ASourceThatCannotBeReadIsAnError) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   NameToHandleFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, std::move(source))), EIO);
+  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, ctx_.request, std::move(source))),
+            EIO);
   ASSERT_OK_AND_ASSIGN(source, OpenSource());
   GetxattrFailures() = {{"user.", EIO}};
-  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, std::move(source))), EIO);
+  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, ctx_.request, std::move(source))),
+            EIO);
   ctx_.mounts = MountFds();
   EXPECT_EQ(Send(FUSE_STATFS, kRootInode, "").error, -ENOENT);
 }

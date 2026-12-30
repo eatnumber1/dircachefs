@@ -23,7 +23,8 @@ int g_parts = 0;
 }  // namespace
 
 absl::StatusOr<AttrsQuestion> BeginReadAttrs(
-    Context &, InodeId id, absl::optional_ref<const FileDescriptor> held) {
+    Context &, Request &, InodeId id,
+    absl::optional_ref<const FileDescriptor> held) {
   Check(g_parts == 0, "read-attributes-parts");
   g_parts = 1;
   return AttrsQuestion{
