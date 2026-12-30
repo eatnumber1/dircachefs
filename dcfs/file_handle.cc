@@ -17,6 +17,9 @@
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
 #include "dcfs/mount_fds.h"
+#include "ringwork/co.h"
+#include "ringwork/status_macros.h"
+#include "ringwork/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -42,6 +45,26 @@ absl::StatusOr<FileHandle> NameToHandle(DirFd dirfd, std::string_view pathname,
   fh.bytes.assign(bytes.begin(), bytes.end());
   return fh;
 }
+
+// `handle`, as open_by_handle_at(2) takes it.
+class KernelHandle {
+ public:
+  explicit KernelHandle(const FileHandle &handle)
+      : buf_(sizeof(struct file_handle) + handle.bytes.size()) {
+    auto *kernels = reinterpret_cast<struct file_handle *>(buf_.data());
+    kernels->handle_bytes = static_cast<unsigned int>(handle.bytes.size());
+    kernels->handle_type = handle.handle_type;
+    // f_handle is a zero-length array: the copy runs into the buffer past it.
+    absl::c_copy(handle.bytes, static_cast<uint8_t *>(kernels->f_handle));
+  }
+
+  const struct file_handle &get() const {
+    return *reinterpret_cast<const struct file_handle *>(buf_.data());
+  }
+
+ private:
+  absl::FixedArray<uint8_t> buf_;
+};
 
 }  // namespace
 
@@ -74,16 +97,17 @@ absl::StatusOr<FileDescriptor> FileHandle::OpenQuietly(const MountFds &mounts,
   return OpenOn(*mount_fd, flags);
 }
 
+co::Co<absl::StatusOr<FileDescriptor>> FileHandle::CoOpenQuietly(
+    const MountFds &mounts, int flags) const {
+  CO_ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.GetNoAtime());
+  KernelHandle handle(*this);
+  co_return co_await co::syscalls::open_by_handle_at(*mount_fd, handle.get(),
+                                                     flags);
+}
+
 absl::StatusOr<FileDescriptor> FileHandle::OpenOn(
     const FileDescriptor &mount_fd, int flags) const {
-  absl::FixedArray<uint8_t> buf(sizeof(struct file_handle) + bytes.size());
-  auto *handle = reinterpret_cast<struct file_handle *>(buf.data());
-  handle->handle_bytes = static_cast<unsigned int>(bytes.size());
-  handle->handle_type = handle_type;
-  // f_handle is a zero-length array: the copy runs into the buffer past it.
-  absl::c_copy(bytes, static_cast<uint8_t *>(handle->f_handle));
-
-  return BackingOpenByHandleAt(mount_fd, *handle, flags);
+  return BackingOpenByHandleAt(mount_fd, KernelHandle(*this).get(), flags);
 }
 
 }  // namespace dcfs

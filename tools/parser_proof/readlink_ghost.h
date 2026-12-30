@@ -76,6 +76,9 @@ void Others(Context &ctx);
 void CheckTheRowIsTrue();
 // Whether the call or statement `name` fails, which is any answer.
 bool LinkFails(const void *absl_nonnull name);
+// What a read of the link that is waited for does, when it does not fail: 0, or
+// it is negative.
+int LinkIsRead(const void *absl_nonnull name);
 // A record of `read`, what was read since `snapshot`: whether it was made.
 absl::StatusOr<bool> FillLink(FillSnapshot snapshot, char read);
 

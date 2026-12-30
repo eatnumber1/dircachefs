@@ -69,6 +69,7 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -79,6 +80,7 @@
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "ringwork/co.h"
 
 // The f_namelen fstatfs(2) reports for every descriptor while set: a
 // filesystem with a small name limit, which no mkfs we have can make. And the
@@ -448,7 +450,12 @@ TEST_F(BackingTest, BackingReadsByInode) {
   ASSERT_OK_AND_ASSIGN(struct statx file_stx, StatNode(ctx_, file));
   EXPECT_EQ(file_stx.stx_size, 5u);
   ASSERT_OK_AND_ASSIGN(SymlinkQuestion question, BeginReadSymlink(ctx_, link));
-  SymlinkAnswer answer = AskSymlink(ctx_.mounts, question);
+  InlineIo io;
+  co::Request<SymlinkAnswer> request(io, AskSymlink(ctx_, question));
+  request.Start();
+  ASSERT_TRUE(request.result().has_value());
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
+  SymlinkAnswer answer = *std::move(request.result());
   EXPECT_THAT(EndReadSymlink(ctx_, std::move(question), std::move(answer)),
               IsOkAndHolds("file"));
   EXPECT_THAT(ReadXattrs(ctx_, link), IsOk());
@@ -465,6 +472,17 @@ TEST_F(BackingTest, BackingReadsByInode) {
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
 }
 
+// What ReadGeneration says, and CoReadGeneration too.
+absl::StatusOr<uint64_t> GenerationOfBoth(const FileDescriptor &fd,
+                                          mode_t mode) {
+  InlineIo io;
+  co::Request<absl::StatusOr<uint64_t>> request(io, CoReadGeneration(fd, mode));
+  absl::StatusOr<uint64_t> waited_for = AnswerAtOnce(request);
+  absl::StatusOr<uint64_t> read = ReadGeneration(fd, mode);
+  EXPECT_EQ(waited_for, read);
+  return read;
+}
+
 TEST_F(BackingTest, ReadGeneration) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                        BackingOpenat(DirFd::kCwd, Path("file"), O_PATH));
@@ -472,17 +490,17 @@ TEST_F(BackingTest, ReadGeneration) {
       FileDescriptor link,
       BackingOpenat(DirFd::kCwd, Path("link"), O_PATH | O_NOFOLLOW));
 
-  EXPECT_THAT(ReadGeneration(link, S_IFLNK), IsOkAndHolds(0u));
-  EXPECT_THAT(ReadGeneration(file, S_IFIFO), IsOkAndHolds(0u));
+  EXPECT_THAT(GenerationOfBoth(link, S_IFLNK), IsOkAndHolds(0u));
+  EXPECT_THAT(GenerationOfBoth(file, S_IFIFO), IsOkAndHolds(0u));
 
   ASSERT_OK_AND_ASSIGN(struct statfs sfs, BackingFstatfs(file));
   if (sfs.f_type != EXT4_SUPER_MAGIC) {
     GTEST_SKIP() << "generations are only known to be nonzero on ext4";
   }
-  ASSERT_OK_AND_ASSIGN(uint64_t gen, ReadGeneration(file, S_IFREG));
+  ASSERT_OK_AND_ASSIGN(uint64_t gen, GenerationOfBoth(file, S_IFREG));
   EXPECT_NE(gen, 0u);
   // Stable across calls, which is what identity checks rely on.
-  EXPECT_THAT(ReadGeneration(file, S_IFREG), IsOkAndHolds(gen));
+  EXPECT_THAT(GenerationOfBoth(file, S_IFREG), IsOkAndHolds(gen));
 }
 
 // Regression test: tmpfs doesn't implement FS_IOC_GETVERSION (ENOTTY), and
@@ -498,7 +516,7 @@ TEST_F(BackingTest, ReadGenerationOnTmpfsFileIsZero) {
   ASSERT_OK_AND_ASSIGN(struct statfs sfs, BackingFstatfs(file));
   ASSERT_EQ(sfs.f_type, TMPFS_MAGIC) << "/tmp is not tmpfs in this guest";
 
-  EXPECT_THAT(ReadGeneration(file, S_IFREG), IsOkAndHolds(0u));
+  EXPECT_THAT(GenerationOfBoth(file, S_IFREG), IsOkAndHolds(0u));
   EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, path, 0), IsOk());
 }
 
@@ -566,6 +584,14 @@ TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
               IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
+// ReadSymlinkFd, for a caller that is no coroutine.
+absl::StatusOr<std::string> TargetOf(Context &ctx, const FileDescriptor &link) {
+  InlineIo io;
+  co::Request<absl::StatusOr<std::string>> request(io,
+                                                   ReadSymlinkFd(ctx, link));
+  return AnswerAtOnce(request);
+}
+
 TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {
   const std::string long_target(500, 'a');
   ASSERT_THAT(BackingSymlinkat(long_target, DirFd::kCwd, Path("long_link")),
@@ -573,7 +599,7 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
       BackingOpenat(DirFd::kCwd, Path("long_link"), O_PATH | O_NOFOLLOW));
-  EXPECT_THAT(ReadSymlinkFd(link), IsOkAndHolds(long_target));
+  EXPECT_THAT(TargetOf(ctx_, link), IsOkAndHolds(long_target));
 }
 
 // A magic link reports size 0 (procfs's /proc/self sets no i_size), so the
@@ -584,7 +610,7 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALinkThatReportsSizeZero) {
       BackingOpenat(DirFd::kCwd, "/proc/self", O_PATH | O_NOFOLLOW));
   ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(ctx_, link));
   ASSERT_EQ(stx.stx_size, 0u);
-  EXPECT_THAT(ReadSymlinkFd(link),
+  EXPECT_THAT(TargetOf(ctx_, link),
               IsOkAndHolds(absl::StrCat(syscalls::getpid())));
 }
 

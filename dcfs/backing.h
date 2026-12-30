@@ -181,6 +181,10 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd);
 absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
                                         mode_t mode);
 
+// The same, for a coroutine.
+co::Co<absl::StatusOr<uint64_t>> CoReadGeneration(
+    const FileDescriptor &opath_fd, mode_t mode);
+
 // ReadGeneration, 0 with no question where the filesystem has none
 // (BackingFilesystem::has_generations).
 absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
@@ -258,7 +262,7 @@ struct ReachedObject {
 // are served.
 //
 //   ASSIGN_OR_RETURN(AttrsQuestion question, BeginReadAttrs(ctx, id, held));
-//   absl::StatusOr<ReachedObject> answer = AskAttrs(ctx.mounts, question);
+//   absl::StatusOr<ReachedObject> answer = co_await AskAttrs(ctx, question);
 //   return EndReadAttrs(ctx, std::move(question), std::move(answer));
 //
 // What `held` is on, if it is given, is read through that, and with no row:
@@ -274,8 +278,8 @@ struct AttrsQuestion {
 absl::StatusOr<AttrsQuestion> BeginReadAttrs(
     Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> held);
 // (Its descriptor is none if the question has `held`.)
-absl::StatusOr<ReachedObject> AskAttrs(MountFds &mounts,
-                                       const AttrsQuestion &question);
+co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
+                                               const AttrsQuestion &question);
 // `answer` is told only if it is of the object of the question's row.
 absl::StatusOr<struct statx> EndReadAttrs(Context &ctx, AttrsQuestion question,
                                           absl::StatusOr<ReachedObject> answer);
@@ -685,7 +689,7 @@ absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync);
 // The target of symlink `id`, read from the backing filesystem, in three parts:
 //
 //   ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx, id));
-//   SymlinkAnswer answer = AskSymlink(ctx.mounts, question);
+//   SymlinkAnswer answer = co_await AskSymlink(ctx, question);
 //   return EndReadSymlink(ctx, std::move(question), std::move(answer));
 //
 // The first and the last use the database. The second is system calls alone, so
@@ -698,11 +702,11 @@ struct SymlinkQuestion {
 };
 struct SymlinkAnswer {
   absl::StatusOr<ReachedObject> reached;
-  // The error of `reached` if nothing was.
+  // Says nothing if nothing was reached.
   absl::StatusOr<std::string> target;
 };
 absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id);
-SymlinkAnswer AskSymlink(MountFds &mounts, const SymlinkQuestion &question);
+co::Co<SymlinkAnswer> AskSymlink(Context &ctx, const SymlinkQuestion &question);
 // `answer` is told only if it is of the object of the question's row.
 absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
                                            SymlinkQuestion question,
@@ -1396,7 +1400,8 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
                                              const FileDescriptor &fd,
                                              size_t size);
 // The target of the symlink `fd` refers to.
-absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd);
+co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
+                                                  const FileDescriptor &fd);
 
 // Reads the directory or symlink `id` once on the mount that dcfs serves from,
 // for no other purpose than that the source stamps its access time, by its own

@@ -3,7 +3,11 @@
 #define DCFS_INLINE_IO_H_
 
 #include <optional>
+#include <utility>
 
+#include "absl/status/statusor.h"
+#include "bedrock/ret_check.h"
+#include "ringwork/co.h"
 #include "ringwork/inbox.h"
 #include "ringwork/io.h"
 
@@ -22,6 +26,19 @@ class InlineIo final : public co::Io {
  private:
   std::optional<co::Inbox> inbox_;
 };
+
+// What `request` answers, whose Io is an InlineIo, so that nothing makes it
+// wait. One that waits needs more first: the descriptor of a removed or held
+// object has to stay open and in its place meanwhile, and nothing may set or
+// close one of Context::mounts, which is not thread-safe and which the calls
+// read.
+template <typename T>
+absl::StatusOr<T> AnswerAtOnce(co::Request<absl::StatusOr<T>> &request) {
+  request.Start();
+  RET_CHECK(request.result().has_value());
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
+  return *std::move(request.result());
+}
 
 }  // namespace dcfs
 

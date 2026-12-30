@@ -94,6 +94,7 @@
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/interrupted_readings.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/ioctl_allowing_o_path.h"
@@ -166,11 +167,11 @@ auto KeepsRequestState(Context &ctx) {
 // so the buffer never fills on 4 KiB pages.
 // Pinned: BackingCallsFactsTest.ReadlinkOfTheLinkIsDPathAtMostPathMaxMinusOne
 // Pinned: SymlinkFactsTest.ReadlinkTruncatesAndVirtualLinksReportZeroSize
-absl::StatusOr<std::string> ReadLinkAt(const FileDescriptor &fd,
-                                       uint64_t size) {
-  absl::FixedArray<char> buf(size == 0 ? PATH_MAX : size + 1);
-  ASSIGN_OR_RETURN(size_t length,
-                   BackingReadlinkat(fd, "", buf.data(), buf.size()));
+size_t RoomForTarget(uint64_t size) { return size == 0 ? PATH_MAX : size + 1; }
+
+// What one readlinkat read into all of `buf`, for a symlink of `size` bytes.
+absl::StatusOr<std::string> WholeTarget(const absl::FixedArray<char> &buf,
+                                        size_t length, uint64_t size) {
   if (length == buf.size()) {
     return ProducedErrnoToStatus(
         ERANGE, size == 0
@@ -180,6 +181,14 @@ absl::StatusOr<std::string> ReadLinkAt(const FileDescriptor &fd,
                                    size, " bytes its symlink reported"));
   }
   return std::string(buf.data(), length);
+}
+
+co::Co<absl::StatusOr<std::string>> ReadLinkAt(const FileDescriptor &fd,
+                                               uint64_t size) {
+  absl::FixedArray<char> buf(RoomForTarget(size));
+  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::readlinkat(
+                                         fd, "", buf.data(), buf.size()));
+  co_return WholeTarget(buf, length, size);
 }
 
 // ReadLinkAt of the symlink of `handle`, for dcfs itself, which reads it before
@@ -192,7 +201,10 @@ absl::StatusOr<std::string> ReadTarget(const Context &ctx,
                                        uint64_t size) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    handle.OpenQuietly(ctx.mounts, O_PATH | O_NOFOLLOW));
-  return ReadLinkAt(fd, size);
+  absl::FixedArray<char> buf(RoomForTarget(size));
+  ASSIGN_OR_RETURN(size_t length,
+                   BackingReadlinkat(fd, "", buf.data(), buf.size()));
+  return WholeTarget(buf, length, size);
 }
 
 // FS_IOC_GETVERSION: the inode generation of the file `fd` (not O_PATH)
@@ -1122,16 +1134,17 @@ absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
   return ReadGeneration(fd, mode);
 }
 
-absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
-                                        mode_t mode) {
-  if (!S_ISREG(mode) && !S_ISDIR(mode)) return 0;
-  // FS_IOC_GETVERSION rejects O_PATH fds, so ask through a real one.
-  // O_NONBLOCK and O_NOCTTY are belt and braces: only regular files and
-  // directories get here.
-  absl::StatusOr<FileDescriptor> fd =
-      ReopenFd(opath_fd, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
-  absl::StatusOr<uint32_t> gen =
-      fd.ok() ? GetInodeGeneration(*fd) : absl::StatusOr<uint32_t>(fd.status());
+namespace {
+
+bool MayHaveGeneration(mode_t mode) { return S_ISREG(mode) || S_ISDIR(mode); }
+
+// FS_IOC_GETVERSION rejects O_PATH fds, so it is asked through a real one,
+// which is opened with these. O_NONBLOCK and O_NOCTTY are belt and braces: only
+// regular files and directories get here.
+constexpr int kGenerationFlags = O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC;
+
+// The generation that `gen` tells, or 0 if it says that there is none to read.
+absl::StatusOr<uint64_t> GenerationOrNone(const absl::StatusOr<uint32_t> &gen) {
   if (gen.ok()) return *gen;
   switch (ErrnoOf(gen.status())) {
     case ENOTTY:
@@ -1145,6 +1158,31 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
     default:
       return gen.status();
   }
+}
+
+}  // namespace
+
+co::Co<absl::StatusOr<uint64_t>> CoReadGeneration(
+    const FileDescriptor &opath_fd, mode_t mode) {
+  if (!MayHaveGeneration(mode)) co_return 0;
+  absl::StatusOr<FileDescriptor> fd = co_await co::syscalls::openat(
+      DirFd::Cwd(), ProcFdPath(opath_fd), kGenerationFlags);
+  uint32_t generation = 0;
+  absl::Status asked = fd.status();
+  if (asked.ok()) {
+    asked = (co_await co::syscalls::ioctl<FS_IOC_GETVERSION>(*fd, &generation))
+                .status();
+  }
+  co_return GenerationOrNone(asked.ok() ? absl::StatusOr<uint32_t>(generation)
+                                        : asked);
+}
+
+absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
+                                        mode_t mode) {
+  if (!MayHaveGeneration(mode)) return 0;
+  absl::StatusOr<FileDescriptor> fd = ReopenFd(opath_fd, kGenerationFlags);
+  return GenerationOrNone(fd.ok() ? GetInodeGeneration(*fd)
+                                  : absl::StatusOr<uint32_t>(fd.status()));
 }
 
 absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
@@ -1257,8 +1295,27 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
 
 namespace {
 
-// The two below are system calls alone, which know no Context: a request may
-// wait for them while others are served.
+// What is below, to AskQuietly, knows no Context: a request may wait for
+// AskQuietly while others are served.
+
+// Whether the generation of what a handle reached is to be compared with that
+// of the row `attr`. (Another inode number says already that it is another
+// object.)
+bool ComparesGeneration(const struct statx &stx, const CachedAttr &attr) {
+  return stx.stx_ino == attr.backing_ino && attr.backing_gen != 0;
+}
+
+// What open_by_handle_at(2) answered.
+absl::StatusOr<FileDescriptor> OpenedByHandle(
+    absl::StatusOr<FileDescriptor> fd) {
+  if (ErrnoOf(fd.status()) != EPERM) return fd;
+  // open_by_handle_at needs CAP_DAC_READ_SEARCH; dcfs is required to
+  // run as root (see the design doc), so this is a misconfiguration,
+  // not a condition to work around.
+  return ProducedErrnoToStatus(EPERM,
+                               "open_by_handle_at: dcfs must run as root "
+                               "(CAP_DAC_READ_SEARCH)");
+}
 
 // `fd`, which was opened as the object of the row `attr`, with what is compared
 // with that.
@@ -1268,7 +1325,7 @@ absl::StatusOr<ReachedObject> AskOpened(absl::StatusOr<FileDescriptor> fd,
   ASSIGN_OR_RETURN(reached.fd, std::move(fd));
   ASSIGN_OR_RETURN(reached.stx,
                    BackingStatx(reached.fd, "", AT_EMPTY_PATH, kAttrMask));
-  if (reached.stx.stx_ino == attr.backing_ino && attr.backing_gen != 0) {
+  if (ComparesGeneration(reached.stx, attr)) {
     ASSIGN_OR_RETURN(reached.generation,
                      ReadGeneration(reached.fd, reached.stx.stx_mode));
   }
@@ -1294,15 +1351,26 @@ absl::StatusOr<ReachedObject> AskByHandle(MountFds &mounts,
       by == OpenBy::kHandleQuietly
           ? row.handle.OpenQuietly(mounts, flags)
           : row.handle.Open(mounts, row.attr.st.st_mode, flags);
-  if (ErrnoOf(fd.status()) == EPERM) {
-    // open_by_handle_at needs CAP_DAC_READ_SEARCH; dcfs is required to
-    // run as root (see the design doc), so this is a misconfiguration,
-    // not a condition to work around.
-    return ProducedErrnoToStatus(EPERM,
-                                 "open_by_handle_at: dcfs must run as root "
-                                 "(CAP_DAC_READ_SEARCH)");
+  return AskOpened(OpenedByHandle(std::move(fd)), row.attr);
+}
+
+// AskByHandle by OpenBy::kHandleQuietly and with kQuietFlags, for a coroutine.
+constexpr int kQuietFlags = O_PATH | O_NOFOLLOW;
+co::Co<absl::StatusOr<ReachedObject>> AskQuietly(const MountFds &mounts,
+                                                 const AttrAndHandle &row) {
+  ReachedObject reached;
+  CO_ASSIGN_OR_RETURN(
+      reached.fd,
+      OpenedByHandle(co_await row.handle.CoOpenQuietly(mounts, kQuietFlags)));
+  CO_ASSIGN_OR_RETURN(
+      reached.stx,
+      co_await co::syscalls::statx(reached.fd, "", AT_EMPTY_PATH, kAttrMask));
+  if (ComparesGeneration(reached.stx, row.attr)) {
+    CO_ASSIGN_OR_RETURN(
+        reached.generation,
+        co_await CoReadGeneration(reached.fd, reached.stx.stx_mode));
   }
-  return AskOpened(std::move(fd), row.attr);
+  co_return reached;
 }
 
 // Notes the calls of AskOpened for a row of `attr`, before they are made.
@@ -1877,22 +1945,23 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
   return question;
 }
 
-absl::StatusOr<ReachedObject> AskAttrs(MountFds &mounts,
-                                       const AttrsQuestion &question) {
-  constexpr int kFlags = O_PATH | O_NOFOLLOW;
+co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
+                                               const AttrsQuestion &question) {
+  auto keeps = KeepsRequestState(ctx);
   if (question.held == nullptr && question.id != kRootInode) {
-    return AskByHandle(mounts, question.row, kFlags, OpenBy::kHandleQuietly);
+    co_return co_await AskQuietly(ctx.mounts, question.row);
   }
   ReachedObject reached;
   if (question.held == nullptr) {
-    ASSIGN_OR_RETURN(const FileDescriptor *mount, mounts.GetNoAtime());
-    ASSIGN_OR_RETURN(reached.fd, BackingOpenat(*mount, ".", kFlags));
+    CO_ASSIGN_OR_RETURN(const FileDescriptor *mount, ctx.mounts.GetNoAtime());
+    CO_ASSIGN_OR_RETURN(
+        reached.fd, co_await co::syscalls::openat(*mount, ".", kQuietFlags));
   }
-  ASSIGN_OR_RETURN(
-      reached.stx,
-      BackingStatx(question.held == nullptr ? reached.fd : *question.held, "",
-                   AT_EMPTY_PATH, kAttrMask));
-  return reached;
+  CO_ASSIGN_OR_RETURN(
+      reached.stx, co_await co::syscalls::statx(
+                       question.held == nullptr ? reached.fd : *question.held,
+                       "", AT_EMPTY_PATH, kAttrMask));
+  co_return reached;
 }
 
 absl::StatusOr<struct statx> EndReadAttrs(
@@ -1912,10 +1981,23 @@ absl::StatusOr<struct statx> EndReadAttrs(
   return stx;
 }
 
+namespace {
+
+// AskAttrs for a caller that is no coroutine.
+absl::StatusOr<ReachedObject> AskAttrsAtOnce(Context &ctx,
+                                             const AttrsQuestion &question) {
+  InlineIo io;
+  co::Request<absl::StatusOr<ReachedObject>> request(io,
+                                                     AskAttrs(ctx, question));
+  return AnswerAtOnce(request);
+}
+
+}  // namespace
+
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(AttrsQuestion question,
                    BeginReadAttrs(ctx, id, std::nullopt));
-  absl::StatusOr<ReachedObject> answer = AskAttrs(ctx.mounts, question);
+  absl::StatusOr<ReachedObject> answer = AskAttrsAtOnce(ctx, question);
   return EndReadAttrs(ctx, std::move(question), std::move(answer));
 }
 
@@ -2092,7 +2174,7 @@ void NoteHeldAttrsRead(Context &ctx, InodeId id, const struct statx &stx) {
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
                                              const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(AttrsQuestion question, BeginReadAttrs(ctx, id, fd));
-  absl::StatusOr<ReachedObject> answer = AskAttrs(ctx.mounts, question);
+  absl::StatusOr<ReachedObject> answer = AskAttrsAtOnce(ctx, question);
   ASSIGN_OR_RETURN(struct statx stx,
                    EndReadAttrs(ctx, std::move(question), std::move(answer)));
   NoteHeldAttrsRead(ctx, id, stx);
@@ -2528,14 +2610,16 @@ absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id) {
   return question;
 }
 
-SymlinkAnswer AskSymlink(MountFds &mounts, const SymlinkQuestion &question) {
+co::Co<SymlinkAnswer> AskSymlink(Context &ctx,
+                                 const SymlinkQuestion &question) {
+  auto keeps = KeepsRequestState(ctx);
   // Quietly, as ReadTarget: no access time moves.
-  absl::StatusOr<ReachedObject> reached = AskByHandle(
-      mounts, question.row, O_PATH | O_NOFOLLOW, OpenBy::kHandleQuietly);
-  absl::StatusOr<std::string> target =
-      reached.ok() ? ReadLinkAt(reached->fd, reached->stx.stx_size)
-                   : absl::StatusOr<std::string>(reached.status());
-  return {.reached = std::move(reached), .target = std::move(target)};
+  SymlinkAnswer answer = {
+      .reached = co_await AskQuietly(ctx.mounts, question.row), .target = ""};
+  if (!answer.reached.ok()) co_return answer;
+  answer.target =
+      co_await ReadLinkAt(answer.reached->fd, answer.reached->stx.stx_size);
+  co_return answer;
 }
 
 absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
@@ -5440,18 +5524,23 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
   return AsCaller(caller, [&] { return ListXattrsFdSized(fd, size); });
 }
 
-absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(fd, "", AT_EMPTY_PATH, STATX_SIZE));
-  return ReadLinkAt(fd, stx.stx_size);
+co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
+                                                  const FileDescriptor &fd) {
+  BackingCall(ctx, "statx, readlinkat");
+  auto keeps = KeepsRequestState(ctx);
+  CO_ASSIGN_OR_RETURN(struct statx stx, co_await co::syscalls::statx(
+                                            fd, "", AT_EMPTY_PATH, STATX_SIZE));
+  co_return co_await ReadLinkAt(fd, stx.stx_size);
 }
 
 absl::Status StampOnSource(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
   if (S_ISLNK(attr.st.st_mode)) {
     ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-    BackingCall(ctx, "statx, readlinkat");
-    return ReadSymlinkFd(fd).status();
+    InlineIo io;
+    co::Request<absl::StatusOr<std::string>> request(io,
+                                                     ReadSymlinkFd(ctx, fd));
+    return AnswerAtOnce(request).status();
   }
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    OpenNode(ctx, id, O_RDONLY | O_DIRECTORY));

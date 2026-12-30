@@ -3,7 +3,9 @@
 // a symlink, an object's attributes or the filesystem's size, or sync a
 // directory (harness_read_calls.cc): the opens and the calls. Each stub checks
 // what it is asked for, and answers as its call may: any errno, or what the
-// ghost has (read_calls_ghost.h).
+// ghost has (read_calls_ghost.h). The calls that a coroutine waits for are
+// ringwork's, which are none of bedrock's here: one that is made without a wait
+// has no stub.
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/types.h>
@@ -22,9 +24,9 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
-#include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/read_calls_ghost.h"
 
@@ -61,6 +63,13 @@ absl::Status Calls(const void *absl_nonnull name) {
   return failed;
 }
 
+// The same of a call that a coroutine waits for, while another is served.
+absl::Status Waits(const void *absl_nonnull name) {
+  g_calls.request->unique = Any64("unique-of-another");
+  g_calls.request->backing_calls = Any64("calls-of-another");
+  return Calls(name);
+}
+
 absl::StatusOr<struct statx> Statx() {
   struct statx stx = {};
   stx.stx_size = g_calls.size;
@@ -89,16 +98,6 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
   absl::Status opened = Calls("reopen");
   if (!opened.ok()) return opened;
   return Descriptor(ReadFd::kOpened);
-}
-
-absl::StatusOr<FileDescriptor> FileHandle::OpenOn(const FileDescriptor &mount,
-                                                  int flags) const {
-  Check(Is(mount, ReadFd::kQuietMount), "moves-the-access-time");
-  Check(handle_type == kReadHandleType, "another-object");
-  Check(flags == (O_PATH | O_NOFOLLOW), "another-open");
-  absl::Status opened = Calls("open-by-handle");
-  if (!opened.ok()) return opened;
-  return Descriptor(ReadFd::kQuiet);
 }
 
 namespace {
@@ -136,58 +135,84 @@ absl::Status BackingFdatasync(const FileDescriptor &fd) {
   return dcfs::Syncs(fd, /*datasync=*/true);
 }
 
-// Of the root: "." on a mount.
-absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dir, std::string_view path,
-                                             int flags, mode_t) {
-  dcfs::Check(dcfs::Is(*dir.descriptor(), dcfs::ReadFd::kQuietMount),
-              "moves-the-access-time");
-  dcfs::Check(path == ".", "another-object");
-  dcfs::Check(flags == (O_PATH | O_NOFOLLOW), "another-open");
-  absl::Status opened = dcfs::Calls("open");
-  if (!opened.ok()) return opened;
-  return dcfs::Descriptor(dcfs::ReadFd::kQuiet);
+}  // namespace bedrock
+
+namespace dcfs {
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names.
+
+co::Co<absl::StatusOr<FileDescriptor>>
+OpenedByHandle(const FileDescriptor &mount_fd, const file_handle &handle, int flags) __asm__(
+    "_ZN2co8syscalls17open_by_handle_atERKN7bedrock14FileDescriptorERK11file_"
+    "handlei");
+co::Co<absl::StatusOr<FileDescriptor>> OpenedByHandle(
+    const FileDescriptor &mount_fd, const file_handle &handle, int flags) {
+  Check(Is(mount_fd, ReadFd::kQuietMount), "moves-the-access-time");
+  Check(handle.handle_type == kReadHandleType, "another-object");
+  Check(flags == (O_PATH | O_NOFOLLOW), "another-open");
+  absl::Status opened = Waits("open-by-handle");
+  if (!opened.ok()) co_return opened;
+  co_return Descriptor(ReadFd::kQuiet);
 }
 
-absl::StatusOr<struct statx> BackingStatx(DirFd fd, std::string_view path,
-                                          int flags, unsigned int mask) {
-  dcfs::Check(dcfs::IsTheObject(*fd.descriptor()), "another-descriptor");
-  dcfs::Check(path.empty() && flags == AT_EMPTY_PATH, "statx-of-a-path");
-  dcfs::Check((mask & STATX_SIZE) != 0, "size-not-asked-for");
+// Of the root: "." on a mount.
+co::Co<absl::StatusOr<FileDescriptor>>
+OpenedAt(DirFd dirfd, std::string_view path, int flags) __asm__(
+    "_ZN2co8syscalls6openatEN7bedrock5DirFdENSt3__117basic_string_viewIcNS3_"
+    "11char_traitsIcEEEEi");
+co::Co<absl::StatusOr<FileDescriptor>> OpenedAt(DirFd dirfd,
+                                                std::string_view path,
+                                                int flags) {
+  Check(Is(*dirfd.descriptor(), ReadFd::kQuietMount), "moves-the-access-time");
+  Check(path == ".", "another-object");
+  Check(flags == (O_PATH | O_NOFOLLOW), "another-open");
+  absl::Status opened = Waits("open");
+  if (!opened.ok()) co_return opened;
+  co_return Descriptor(ReadFd::kQuiet);
+}
+
+co::Co<absl::StatusOr<struct statx>>
+StatOfIt(DirFd dirfd, std::string_view path, int flags, unsigned int mask) __asm__(
+    "_ZN2co8syscalls5statxEN7bedrock5DirFdENSt3__117basic_string_viewIcNS3_"
+    "11char_traitsIcEEEEij");
+co::Co<absl::StatusOr<struct statx>> StatOfIt(DirFd dirfd,
+                                              std::string_view path, int flags,
+                                              unsigned int mask) {
+  Check(IsTheObject(*dirfd.descriptor()), "another-descriptor");
+  Check(path.empty() && flags == AT_EMPTY_PATH, "statx-of-a-path");
+  Check((mask & STATX_SIZE) != 0, "size-not-asked-for");
   constexpr unsigned int kStored = STATX_BASIC_STATS | STATX_BTIME;
-  dcfs::Check(!dcfs::g_calls.every_attribute || (mask & kStored) == kStored,
-              "attributes-not-asked-for");
-  absl::Status read = dcfs::Calls("statx");
-  if (!read.ok()) return read;
-  return dcfs::Statx();
+  Check(!g_calls.every_attribute || (mask & kStored) == kStored,
+        "attributes-not-asked-for");
+  absl::Status read = Waits("statx");
+  if (!read.ok()) co_return read;
+  co_return Statx();
 }
 
 // As much of the target as has room (readlinkat(2)). A read through the
 // descriptor that is given is a program's own; one by a nodeid is dcfs's, and
-// may move no access time. (BackingReadlinkat, whose room is a char * by the
-// shape of its syscall.)
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name, as the
-// symbol it overrides (`__asm__`).
-absl::StatusOr<size_t>
-ReadTarget(DirFd fd, std::string_view path, signed char *absl_nonnull buf, size_t size) __asm__(
-    "_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcNS1_1"
-    "1char_traitsIcEEEEPcm");
-absl::StatusOr<size_t> ReadTarget(DirFd fd, std::string_view path,
-                                  signed char *absl_nonnull buf, size_t size) {
-  dcfs::Check(dcfs::IsTheObject(*fd.descriptor()), "another-descriptor");
-  dcfs::Check(path.empty(), "readlink-of-a-path");
-  absl::Status read = dcfs::Calls("readlink");
-  if (!read.ok()) return read;
-  size_t length = std::min(size, dcfs::g_calls.target.length);
-  std::span<signed char> to = SpanOf(buf, size);
+// may move no access time.
+co::Co<absl::StatusOr<size_t>>
+TargetOfIt(DirFd dirfd, std::string_view path, void *absl_nonnull buf, size_t size) __asm__(
+    "_ZN2co8syscalls10readlinkatEN7bedrock5DirFdENSt3__117basic_string_"
+    "viewIcNS3_11char_traitsIcEEEEPvm");
+co::Co<absl::StatusOr<size_t>> TargetOfIt(DirFd dirfd, std::string_view path,
+                                          void *absl_nonnull buf, size_t size) {
+  Check(IsTheObject(*dirfd.descriptor()), "another-descriptor");
+  Check(path.empty(), "readlink-of-a-path");
+  absl::Status read = Waits("readlink");
+  if (!read.ok()) co_return read;
+  size_t length = std::min(size, g_calls.target.length);
+  std::span<signed char> to = SpanOf(static_cast<signed char *>(buf), size);
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
   for (size_t i = 0; i < length; ++i) {
-    to[i] = static_cast<signed char>(dcfs::g_calls.target.bytes[i]);
+    to[i] = static_cast<signed char>(g_calls.target.bytes[i]);
   }
-  return length;
+  co_return length;
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-}  // namespace bedrock
+}  // namespace dcfs
 
 namespace dcfs {
 
