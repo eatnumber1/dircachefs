@@ -4664,7 +4664,7 @@ CTHON04_TEST_DEPS = [
 
 # What an NFS client's mount offers as a backing of dcfs
 # (guest/nfs_backing_test.cc), measured on the guest's kernel against its own
-# knfsd; no dcfs runs. SCSI disks (README "SCSI disks"), as nfs_source_test's.
+# knfsd; no dcfs runs. SCSI disks (README "SCSI disks").
 qemu_cc_test(
     name = "nfs_backing_test",
     size = "small",
@@ -4701,20 +4701,25 @@ cc_library(
 
 # Whose cache a start over an NFS export may take, of two disks each exported
 # with fsid=0 (guest/nfs_source_test.cc). On btrfs the files' handles are equal
-# too. mem as the cthon04 cells above; SCSI disks, as a microvm guest has no
-# slot for a second virtio one beside the image.
+# too. The two exports and the Debian image fill the three disk slots of
+# the time-travel host. Both boots must issue the same disk requests.
 [qemu_cc_test(
     name = "nfs_source_test_%s" % fstype,
     size = "small",
     srcs = ["guest/nfs_source_test.cc"],
     dcfs = True,
     disks = [
-        ("sda", fstype, size),
-        ("sdb", fstype, size),
+        ("vda", fstype, size),
+        ("vdb", fstype, size),
     ],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
     rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
     deps = CTHON04_TEST_DEPS + [
         ":dcfs_cthon04",
         "//dcfs:backing",
@@ -5035,7 +5040,7 @@ qemu_cc_test(
 )
 
 # A directory where the NFS client would mount another export is a stub
-# (guest/nfs_automount_test.cc). Disks and mem as nfs_source_test's.
+# (guest/nfs_automount_test.cc). SCSI disks as in nfs_backing_test.
 qemu_cc_test(
     name = "nfs_automount_test",
     size = "small",

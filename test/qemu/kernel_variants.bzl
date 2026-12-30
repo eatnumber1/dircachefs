@@ -141,14 +141,6 @@ PUSH = {
         "NFS client: what the client keeps of an object after its " +
         "removal",
     ),
-    "//test/qemu:nfs_source_test_btrfs": _both(
-        "NFS client: the handles and the file system id of an export " +
-        "of btrfs",
-    ),
-    "//test/qemu:nfs_source_test_ext4": _both(
-        "NFS client: the handles and the file system id of an export " +
-        "of ext4",
-    ),
     "//test/qemu:nfs_sync_test": _both(
         "NFS client: what a sync says of a COMMIT that the server " +
         "refuses",

@@ -320,8 +320,8 @@ TEST_F(NfsSourceTest, ACacheOfAnotherExportOfTheSameFsidIsRefused) {
                        BackingOpenat(DirFd::kCwd, this_disk, O_RDONLY));
   ASSERT_OK_AND_ASSIGN(struct statfs stats, BackingFstatfs(disk));
   bool on_btrfs = std::cmp_equal(stats.f_type, BTRFS_SUPER_MAGIC);
-  ASSERT_THAT(BackingMount("/dev/dcfs-scsi/sdb", other_disk,
-                           on_btrfs ? "btrfs" : "ext4", 0, nullptr),
+  ASSERT_THAT(BackingMount("/dev/vdb", other_disk, on_btrfs ? "btrfs" : "ext4",
+                           0, nullptr),
               IsOk());
   ASSERT_THAT(StartServer(NfsVersion::kV3AndV4), IsOk());
 
@@ -343,6 +343,9 @@ TEST_F(NfsSourceTest, ACacheOfAnotherExportOfTheSameFsidIsRefused) {
       ASSERT_THAT(MakeFile(here), IsOk());
       ASSERT_THAT(MakeFile(there), IsOk());
     }
+    // A chmod of a cached inode need not advance the virtual clock.
+    // Finish the first disk's transaction before stamping the other copy.
+    ASSERT_THAT(BackingSyncfs(disk), IsOk());
     ASSERT_THAT(ChangeApart(here, there), IsOk());
     ASSERT_THAT(ChangeApart(this_disk, other_disk), IsOk());
 
