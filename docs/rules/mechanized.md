@@ -78,7 +78,7 @@
 | [Never lower the coverage baseline](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:check_test`, `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [A new guest script is thin glue](/docs/rules/style/new-guest-script-thin-glue.md) | `repo_shape:guest_shell_lines`, `repo_shape:new_guest_script_thin_glue` |
 | [No binary blobs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-binary-blobs.md) | `groundrules:binary_files` |
-| [No blocking call in a coroutine](/docs/rules/style/no-blocking-in-coroutines.md) | `style_matcher:blocking_in_coroutine` |
+| [No blocking call in a coroutine](/docs/rules/style/no-blocking-in-coroutines.md) | `style_matcher:blocking_in_coroutine`, `repo_shape:blocking_steps` |
 | [No char * for strings](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
 | [No intentional crashes, the checks](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
 | [No environment variables](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-environment-variables.md) | `groundrules:environment_variables` |

@@ -21,6 +21,10 @@ std::vector<Refusal> ProjectPrefix(const SourceTree &tree);
 // tools/repo_shape_filesystem_choices.txt counts.
 std::vector<Refusal> FilesystemChoices(const SourceTree &tree);
 
+// Only the functions of dcfs that tools/repo_shape_blocking_steps.txt lists,
+// each with a reason, name co::Blocking. Tests may.
+std::vector<Refusal> BlockingSteps(const SourceTree &tree);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_REPO_SHAPE_CXX_CHECKS_H_

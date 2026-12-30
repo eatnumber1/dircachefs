@@ -10,11 +10,16 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "checks/source_tree.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
+#include "tools/repo_shape/carried_copies.h"
+#include "tools/repo_shape/code_search.h"
+#include "tools/repo_shape/function_bodies.h"
 #include "tools/repo_shape/known_counts.h"
 #include "tools/style/cxx_text.h"
 
@@ -27,6 +32,12 @@ constexpr std::array<std::string_view, 3> kProduct = {"bedrock/", "dcfs/",
 bool IsOfTests(std::string_view path) {
   return path.ends_with("_test.cc") || absl::StrContains(path, "/testonly/");
 }
+
+constexpr std::string_view kStepsList = "tools/repo_shape_blocking_steps.txt";
+constexpr Rule kStepsRule("docs/rules/style/no-blocking-in-coroutines.md");
+
+// A source and a function in it.
+using Place = std::pair<std::string, std::string>;
 
 int NumberOf(size_t index) { return static_cast<int>(index) + 1; }
 
@@ -174,6 +185,52 @@ std::vector<Refusal> FilesystemChoices(const SourceTree &tree) {
        .fix = "do what works on any file system as the generic default, and "
               "put the exception for this one in the place that holds them all",
        .rule = Rule("docs/rules/design/filesystem-choices-in-one-place.md")});
+}
+
+std::vector<Refusal> BlockingSteps(const SourceTree &tree) {
+  static const absl::NoDestructor<RE2> kBlocking(R"(\b(Blocking)\b)");
+  absl::btree_set<Place> listed;
+  std::vector<Refusal> refusals;
+  for (const std::vector<std::string> &row : TableRows(tree, kStepsList)) {
+    constexpr size_t kFields = 3;  // path, function, reason
+    if (row.size() == kFields && !absl::c_linear_search(row, "") &&
+        listed.emplace(row[0], row[1]).second) {
+      continue;
+    }
+    refusals.emplace_back(
+        Phrase::About(kStepsList, "has the row `", absl::StrJoin(row, " | "),
+                      "`, which gives no reason or is there twice"),
+        Phrase("write one row `path | function | reason` for it"), kStepsRule);
+  }
+  absl::btree_set<Place> unused = listed;
+  for (const SourceFile &file : FilesOf(tree, [](std::string_view path) {
+         return IsCxxFile(path) && path.starts_with("dcfs/") &&
+                !IsOfTests(path);
+       })) {
+    std::string code = CodeText(file.text);
+    std::vector<FunctionBody> bodies = FunctionBodies(code);
+    for (const CodeMatch &match : MatchesOf(code, *kBlocking)) {
+      Place place(file.path, FunctionAround(bodies, match.begin));
+      unused.erase(place);
+      if (listed.contains(place)) continue;
+      refusals.emplace_back(
+          Phrase::About(absl::StrCat(file.path, ":", LineOf(code, match.begin)),
+                        "names co::Blocking in `", place.second,
+                        "` (a request waits for the calls of co::syscalls)"),
+          Phrase("await the wrapper of co::syscalls, and add to ringwork the "
+                 "one that is missing; a step that has to stay on one thread "
+                 "gets a row `path | function | reason` in ",
+                 kStepsList),
+          kStepsRule);
+    }
+  }
+  for (const auto &[path, function] : unused) {
+    refusals.emplace_back(
+        Phrase::About(kStepsList, "lists ", path, " | ", function,
+                      ", which does not name co::Blocking"),
+        Phrase("remove the row"), kStepsRule);
+  }
+  return refusals;
 }
 
 }  // namespace dcfs

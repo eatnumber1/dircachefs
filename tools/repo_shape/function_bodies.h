@@ -23,6 +23,10 @@ struct FunctionBody {
 // with braces has a body for each such brace and one for its own.
 std::vector<FunctionBody> FunctionBodies(std::string_view code);
 
+// The name of the function of `bodies` that `offset` is in, or empty.
+std::string FunctionAround(const std::vector<FunctionBody> &bodies,
+                           size_t offset);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_REPO_SHAPE_FUNCTION_BODIES_H_

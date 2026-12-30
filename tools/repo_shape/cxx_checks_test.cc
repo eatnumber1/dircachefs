@@ -115,5 +115,49 @@ TEST(FilesystemChoices, AllowsANameInItsFileAlone) {
               SizeIs(1));
 }
 
+constexpr std::string_view kSteps = "tools/repo_shape_blocking_steps.txt";
+constexpr std::string_view kStep =
+    "Co F() {\n  co_await co::Blocking([&] { return Do(); });\n}\n";
+
+// No proof: tried crux-llvm on this test, which ends in the absl::btree_map of
+// the SourceTree, before the check runs.
+TEST(BlockingSteps, RefusesAStepWithoutARow) {
+  EXPECT_THAT(
+      TextsOfRealRules(BlockingSteps(Tree(
+          {{"dcfs/x.cc", std::string(kStep)},
+           {std::string(kSteps), "dcfs/y.cc | F | why\ndcfs/x.cc | G | why\n"},
+           {"dcfs/y.cc", std::string(kStep)}}))),
+      ElementsAre(AllOf(StartsWith("dcfs/x.cc:2: "), HasSubstr("`F`"),
+                        HasSubstr("co::syscalls")),
+                  HasSubstr("lists dcfs/x.cc | G,")));
+}
+
+// No proof: tried in the first one, whose SourceTree this has too.
+TEST(BlockingSteps, PassesOverTestsTextAndOtherNames) {
+  for (std::string_view path :
+       {"dcfs/x_test.cc", "dcfs/testonly/x.cc", "tools/x.cc"}) {
+    EXPECT_THAT(TextsOfRealRules(BlockingSteps(With(path, kStep))), IsEmpty())
+        << path;
+  }
+  EXPECT_THAT(
+      TextsOfRealRules(BlockingSteps(With(
+          "dcfs/x.cc",
+          "// co::Blocking\nvoid F() { SetNonBlocking(\"Blocking\"); }\n"))),
+      IsEmpty());
+}
+
+// No proof: tried in the first one, whose SourceTree this has too.
+TEST(BlockingSteps, RefusesARowWithoutAReasonOrThereTwice) {
+  for (std::string_view rows : {"dcfs/x.cc | F\ndcfs/x.cc | F | why\n",
+                                "dcfs/x.cc | F |\ndcfs/x.cc | F | why\n",
+                                "dcfs/x.cc | F | why\ndcfs/x.cc | F | why\n"}) {
+    EXPECT_THAT(TextsOfRealRules(BlockingSteps(
+                    Tree({{"dcfs/x.cc", std::string(kStep)},
+                          {std::string(kSteps), std::string(rows)}}))),
+                ElementsAre(HasSubstr("gives no reason or is there twice")))
+        << rows;
+  }
+}
+
 }  // namespace
 }  // namespace dcfs
