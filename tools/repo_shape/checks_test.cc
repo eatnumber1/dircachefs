@@ -64,6 +64,8 @@ absl::btree_map<std::string, Fault> Faults() {
   return {
       {"agents_md_rules_say_when",
        {.path = "docs/rules/style/a.md", .text = "x\n"}},
+      {"blocking_steps",
+       {.path = "dcfs/a.cc", .text = "int F() { co::Blocking(g); }\n"}},
       {"carried_copies",
        {.path = "tools/a.c",
         .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"}},

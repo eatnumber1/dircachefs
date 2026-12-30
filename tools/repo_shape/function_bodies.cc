@@ -118,4 +118,12 @@ std::vector<FunctionBody> FunctionBodies(std::string_view code) {
   return BodyReader(code).Read();
 }
 
+std::string FunctionAround(const std::vector<FunctionBody> &bodies,
+                           size_t offset) {
+  for (const FunctionBody &body : bodies) {
+    if (body.begin < offset && offset < body.end) return body.name;
+  }
+  return "";
+}
+
 }  // namespace dcfs

@@ -144,9 +144,13 @@ cc_library(
     srcs = ["cxx_checks.cc"],
     hdrs = ["cxx_checks.h"],
     deps = [
+        ":carried_copies",
+        ":code_search",
+        ":function_bodies",
         ":known_counts",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@bedrock//checks:source_tree",
         "@bedrock//groundrules:refusal",
