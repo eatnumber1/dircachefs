@@ -32,12 +32,11 @@ struct ReadCallsGhost {
   bool by_nodeid = false;
   // Whether its statx is to be of all the attributes that the cache stores.
   bool every_attribute = false;
-  // What is asked: fdatasync(2) rather than fsync(2), or a symlink's target,
-  // the size that its statx says, and the filesystem's size.
+  // What is asked: fdatasync(2) rather than fsync(2), or a symlink's target and
+  // the size that its statx says.
   bool datasync = false;
   ShortBytes target;
   uint64_t size = 0;
-  uint64_t blocks = 0;
 
   // The calls made, and the errno that one of them ended with.
   int calls = 0;

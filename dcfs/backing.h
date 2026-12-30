@@ -41,6 +41,7 @@
 #include "dcfs/subvolume.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
+#include "ringwork/co.h"
 
 // The backing layer: the layering rule is that the cache (metadata_cache.h)
 // and the FUSE-op layer (dir_cache_fs.cc) never touch the backing
@@ -871,7 +872,7 @@ absl::Status RemoveXattr(Context &ctx, const Credentials &caller, InodeId id,
 
 // The statvfs of the source's filesystem, which every object dcfs serves is
 // on, from its mount fd.
-absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx);
+co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx);
 
 // What a population of a directory did.
 struct Populated {

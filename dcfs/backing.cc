@@ -113,6 +113,9 @@
 #include "fusewire/fuse_wire.h"
 #include "fusewire/interrupts.h"
 #include "fusewire/proc_dir.h"
+#include "ringwork/co.h"
+#include "ringwork/status_macros.h"
+#include "ringwork/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -140,6 +143,12 @@ void BackingCall(Context &ctx, std::string_view what,
                  absl::SourceLocation site = absl::SourceLocation::current()) {
   ctx.NoteBackingCall(what);
   ctx.events->BackingCall(ctx, what, site);
+}
+
+// For the scope of a wait, after the BackingCall of what is waited for: others
+// may be served meanwhile, and at its end `ctx` has this request's state again.
+auto KeepsRequestState(Context &ctx) {
+  return absl::Cleanup([&ctx, state = ctx.request] { ctx.request = state; });
 }
 
 // --- Helpers over the plain syscalls:: wrappers -----------------------------
@@ -2988,10 +2997,11 @@ absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
   return ApplyXattrOpOn(fd, std::nullopt, name, apply_real, apply_opath);
 }
 
-absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx) {
-  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get());
+co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx) {
+  CO_ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get());
   BackingCall(ctx, "fstatvfs");
-  return BackingFstatvfs(*mount_fd);
+  auto keeps = KeepsRequestState(ctx);
+  co_return co_await co::syscalls::fstatvfs(*mount_fd);
 }
 
 namespace {

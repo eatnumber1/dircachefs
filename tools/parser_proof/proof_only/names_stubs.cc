@@ -11,10 +11,8 @@
 #include <asm-generic/errno.h>
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
+#include <linux/fs.h>  // IWYU pragma: keep (RENAME_EXCHANGE)
 #include <linux/stat.h>
-// RENAME_*: include-cleaner attributes them to this C header.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
-#include <stdio.h>
 #include <sys/stat.h>
 
 #include <array>
