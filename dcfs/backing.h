@@ -915,7 +915,8 @@ struct Populated {
 // time there: a program's READDIR is stamped in the cache
 // (DirCacheFS::StampAtime), and nothing else that lists would natively move
 // one.
-absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
+absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
+                                            InodeId dir);
 
 // A readdir's first steps (formal/dcfs.tla, RDFrom and ReaddirStep): whether
 // every name of `dir` has a row (ChildrenComplete, the list check); if not, one
@@ -954,10 +955,8 @@ struct BackingDirent {
 };
 // The names in directory `id` from offset `off` on, "." and ".." among them, as
 // many as one getdents64 into `size` bytes gives; none at the end.
-absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(Context &ctx,
-                                                             InodeId id,
-                                                             off_t off,
-                                                             size_t size);
+absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
+    Context &ctx, Request &request, InodeId id, off_t off, size_t size);
 
 // Before anything of directory `id` is served or recorded for a request: if
 // nothing is known yet, finds out whether it is at or below a name of
@@ -977,7 +976,7 @@ absl::Status LookAtSide(Context &ctx, InodeId id);
 // `interruption_point`, if any, comes before the backing reads: there,
 // EINTR and nothing recorded, for a listing that has entries to reply.
 absl::StatusOr<InodeId> ParentOf(
-    Context &ctx, InodeId dir,
+    Context &ctx, Request &request, InodeId dir,
     std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
 // Makes the row of the object that `id`, a derived nodeid with no row, names:
@@ -1007,7 +1006,8 @@ struct FoundSubvolume {
                                // on SOURCE's own st_dev
 };
 // `id` is a subvolume stub's (IsSubvolumeStub).
-absl::StatusOr<FoundSubvolume> FindSubvolume(Context &ctx, InodeId id);
+absl::StatusOr<FoundSubvolume> FindSubvolume(Context &ctx, Request &request,
+                                             InodeId id);
 
 // The directory holding subvolume stub `id` (its ".."), found by
 // FindSubvolume and identified and recorded as ParentOf records one.
@@ -1272,7 +1272,7 @@ absl::StatusOr<bool> HideAt(Context &ctx, HiddenFiles &hidden_files,
                             std::string_view name, const FileLosingName &file);
 // The file of the hidden name `hidden` on the dentry of that name (rule 1),
 // O_PATH.
-absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx,
+absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx, Request &request,
                                           const NameInDirectory &hidden);
 // Gives back a name that a rename took from its file and could not return
 // (rule 4), whichever directory it is in, or the one in `dir`. An error if the
@@ -1282,15 +1282,17 @@ absl::Status SettleTakenName(Context &ctx, HiddenFiles &hidden_files);
 absl::Status SettleNamesIn(Context &ctx, InodeId dir);
 // Removes the hidden name `name` of the file `ino`, as dcfs itself. After an
 // error the name is still known.
-absl::Status RemoveHiddenAt(Context &ctx, HiddenFiles &hidden_files,
-                            uint64_t ino, const NameInDirectory &name);
+absl::Status RemoveHiddenAt(Context &ctx, Request &request,
+                            HiddenFiles &hidden_files, uint64_t ino,
+                            const NameInDirectory &name);
 // The hidden names in directory `dir`, or nullopt if the server has another
 // name there.
 absl::StatusOr<std::optional<std::vector<HiddenFiles::HiddenName>>>
 OnlyHiddenNamesIn(Context &ctx, InodeId dir);
 // Renames the hidden name `hidden` to one in directory `to`, as dcfs itself
 // (rule 14). After an error it is where it was, or that is not known.
-absl::Status MoveHiddenTo(Context &ctx, HiddenFiles &hidden_files,
+absl::Status MoveHiddenTo(Context &ctx, Request &request,
+                          HiddenFiles &hidden_files,
                           const HiddenFiles::HiddenName &hidden, InodeId to);
 // Before that, or another change of dcfs's own: keeps the directory's
 // modification time, which StatFd gives back before it tells of it (rule 7).
@@ -1308,7 +1310,7 @@ absl::Status KeepTimeOf(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
 absl::Status FindNamesOfEarlierRuns(Context &ctx, HiddenFiles &hidden_files,
                                     std::string_view boot_id);
 // Whether the file of `hidden` has a name that programs are told of.
-absl::StatusOr<bool> HasShownName(Context &ctx,
+absl::StatusOr<bool> HasShownName(Context &ctx, Request &request,
                                   const HiddenFiles::HiddenName &hidden);
 
 // What a rename moves, and to where.
@@ -1341,7 +1343,9 @@ absl::Status RenameAt(Context &ctx, Request &request, const Credentials &caller,
 // nullopt if its handle answers ESTALE. That is no proof that the object is
 // gone, and the row stays, but for one whose handle reached another object,
 // whose row went (VerifyBackingIdentity). Does not update the cache otherwise.
-absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id);
+absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx,
+                                                     Request &request,
+                                                     InodeId id);
 
 // What ReadRemovedAttrs learned: the attributes, if the handle decoded;
 // `stale` if it did not.
@@ -1358,7 +1362,8 @@ struct RemovedRead {
 // they cannot read (see OpenNode). Unlike OpenNode no name is asked whether
 // it still holds the object (its name is gone, and the kernel holds the
 // parent's lock until the reply).
-absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id);
+absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, Request &request,
+                                             InodeId id);
 
 // --- Pinned subvolume roots -----------------------------------------------
 //
@@ -1379,7 +1384,8 @@ struct PinnedRoot {
 // generation). One that is gone or holds another object is an out-of-band
 // change: the name is marked unknown, so that the kernel's LOOKUP_REVAL
 // retry probes it again, and the result is ESTALE.
-absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub);
+absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, Request &request,
+                                       const SubvolumeRow &stub);
 
 // OK while `stub`'s pinned root lives: `handle` (PinnedRoot::handle)
 // reopens through the clone of SOURCE, which reads no disk for a pinned
@@ -1393,7 +1399,8 @@ absl::Status CheckPinLive(Context &ctx, const SubvolumeRow &stub,
 // the reopen CheckPinLive makes, for a pin whose stub has no row any more,
 // so that nothing is marked unknown. True on ESTALE; any other error comes
 // back as it is.
-absl::StatusOr<bool> PinGone(Context &ctx, const FileHandle &handle);
+absl::StatusOr<bool> PinGone(Context &ctx, Request &request,
+                             const FileHandle &handle);
 
 // --- Removed objects the kernel still references --------------------------
 //

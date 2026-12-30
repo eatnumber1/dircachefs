@@ -415,7 +415,7 @@ absl::StatusOr<InodeId> SyncPoint::Above(Context &ctx, InodeId directory) {
   // A start after a crash forgets the names of the directories the run had
   // changed, all of them, and each would wait for another: its ".." says.
   asked_backing_ = true;
-  return ParentOf(ctx, directory, std::nullopt);
+  return ParentOf(ctx, ctx.request, directory, std::nullopt);
 }
 
 absl::StatusOr<std::optional<DirtyRow>> SyncPoint::TopDirty(

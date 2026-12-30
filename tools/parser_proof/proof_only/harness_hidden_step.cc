@@ -272,7 +272,7 @@ absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
   g_hidden.directory_gone = !is_there && Either("directory-gone");
 
   absl::Status removed = RemoveHiddenAt(
-      ctx, hidden_files, kFileIno,
+      ctx, ctx.request, hidden_files, kFileIno,
       {.directory = kDirectory, .name = std::string(kHiddenName)});
 
   Check(removed.ok() == !g_hidden.known, "answer");
@@ -296,7 +296,7 @@ absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
   g_hidden.may_be_old = g_hidden.doubted;
 
   absl::Status moved = MoveHiddenTo(
-      ctx, hidden_files,
+      ctx, ctx.request, hidden_files,
       {.ino = kFileIno,
        .name = {.directory = kDirectory, .name = std::string(kHiddenName)}},
       g_hidden.source_directory);

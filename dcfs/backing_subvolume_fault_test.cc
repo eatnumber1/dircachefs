@@ -314,9 +314,10 @@ TEST_F(SubvolumeFaultTest, ThePinnedRootsHandleFailureIsReturned) {
   ASSERT_OK_AND_ASSIGN(SubvolumeRow stub,
                        GetSubvolume(ctx_, StubId(Boundary())));
   g_fault = Fault{.call = "FromFd"};
-  EXPECT_EQ(StatusToErrno(PinBoundary(ctx_, stub).status()), EIO);
+  EXPECT_EQ(StatusToErrno(PinBoundary(ctx_, ctx_.request, stub).status()), EIO);
   EXPECT_EQ(g_fault.call, "");
-  EXPECT_THAT(PinBoundary(ctx_, stub), IsOk()) << "once the fault is spent";
+  EXPECT_THAT(PinBoundary(ctx_, ctx_.request, stub), IsOk())
+      << "once the fault is spent";
 }
 
 // A pin asks which subvolume a stub's name holds. When that cannot be read
@@ -330,12 +331,13 @@ TEST_F(SubvolumeFaultTest,
                                   StatPath(Path("boundary")), Boundary()));
   ASSERT_OK_AND_ASSIGN(SubvolumeRow stub, GetSubvolume(ctx_, id));
   g_fault = Fault{.call = "GetSubvolumeInfo"};
-  EXPECT_EQ(StatusToErrno(PinBoundary(ctx_, stub).status()), EIO);
+  EXPECT_EQ(StatusToErrno(PinBoundary(ctx_, ctx_.request, stub).status()), EIO);
   EXPECT_EQ(g_fault.call, "");
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "boundary"),
               IsOkAndHolds(Field("kind", &LookupResult::kind,
                                  LookupResult::Kind::kRefused)));
-  EXPECT_THAT(PinBoundary(ctx_, stub), IsOk()) << "once the fault is spent";
+  EXPECT_THAT(PinBoundary(ctx_, ctx_.request, stub), IsOk())
+      << "once the fault is spent";
 }
 
 }  // namespace

@@ -597,9 +597,9 @@ struct RawRemovedRead {
   uintptr_t status;
   RemovedRead value;
 };
-RawRemovedRead RemovedStatx(Context &, InodeId id) __asm__(
-    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl");
-RawRemovedRead RemovedStatx(Context &, InodeId id) {
+RawRemovedRead RemovedStatx(Context &, Request &, InodeId id) __asm__(
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextERNS_7RequestEl");
+RawRemovedRead RemovedStatx(Context &, Request &, InodeId id) {
   CheckMayRead();
   Check(id == g_removal.child && !g_removal.open && !g_removal.held,
         "statx-by-handle");

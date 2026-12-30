@@ -839,7 +839,8 @@ void DirCacheFS::HoldByHiddenName(const HiddenFiles &hidden_files,
   std::vector<NameInDirectory> names =
       hidden_files.NamesOf(file.before.backing_ino);
   if (names.empty() || !lookups_.Counted(file.id).has_value()) return;
-  absl::StatusOr<FileDescriptor> fd = OpenHidden(ctx_, names.front());
+  absl::StatusOr<FileDescriptor> fd =
+      OpenHidden(ctx_, ctx_.request, names.front());
   if (fd.ok()) {
     held = *std::move(fd);
   } else {
@@ -876,7 +877,8 @@ absl::Status DirCacheFS::GiveWay(HiddenFiles &hidden_files,
   for (const HiddenFiles::HiddenName &hidden : hidden_files.Names()) {
     if (hidden.name == made) {
       return ChangeHiddenName(hidden_files, hidden, [&] {
-        return MoveHiddenTo(ctx_, hidden_files, hidden, name.directory);
+        return MoveHiddenTo(ctx_, ctx_.request, hidden_files, hidden,
+                            name.directory);
       });
     }
   }
@@ -969,8 +971,9 @@ absl::StatusOr<bool> DirCacheFS::EmptyOfHiddenNames(
     DropKernelAttrs(mutation.Ids(), "the move of a hidden name");
     absl::Status changed =
         absl::c_linear_search(waiting, hidden)
-            ? RemoveHiddenAt(ctx_, hidden_files, hidden.ino, hidden.name)
-            : MoveHiddenTo(ctx_, hidden_files, hidden, parent);
+            ? RemoveHiddenAt(ctx_, ctx_.request, hidden_files, hidden.ino,
+                             hidden.name)
+            : MoveHiddenTo(ctx_, ctx_.request, hidden_files, hidden, parent);
     AskForNameOfClient(directory.id, mutation.Ids());
     RETURN_IF_ERROR(changed);
   }
@@ -1048,7 +1051,8 @@ void DirCacheFS::RemoveHiddenName(HiddenFiles &hidden_files,
 absl::Status DirCacheFS::TryRemoveHiddenName(
     HiddenFiles &hidden_files, const HiddenFiles::HiddenName &hidden) {
   return ChangeHiddenName(hidden_files, hidden, [&] {
-    return RemoveHiddenAt(ctx_, hidden_files, hidden.ino, hidden.name);
+    return RemoveHiddenAt(ctx_, ctx_.request, hidden_files, hidden.ino,
+                          hidden.name);
   });
 }
 
@@ -1090,7 +1094,7 @@ void DirCacheFS::EndPriorHiddenNames() {
   if (!ctx_.hidden_files.has_value()) return;
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   for (const HiddenFiles::HiddenName &hidden : hidden_files.EndPrior()) {
-    absl::StatusOr<bool> shown = HasShownName(ctx_, hidden);
+    absl::StatusOr<bool> shown = HasShownName(ctx_, ctx_.request, hidden);
     // One that cannot be asked of waits too.
     LogIfFailed(shown.status(), "asking for the names of a removed file");
     if (shown.value_or(true)) {
@@ -1258,9 +1262,9 @@ bool DirCacheFS::ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
   // whether or not links remain; else its handle, unless it is gone.
   absl::optional_ref<const FileDescriptor> fd =
       open ? open_fd : absl::optional_ref<const FileDescriptor>(removal.held);
-  absl::StatusOr<RemovedRead> read = fd.has_value()
-                                         ? ReadThrough(ctx_, removal.id, *fd)
-                                         : ReadRemovedAttrs(ctx_, removal.id);
+  absl::StatusOr<RemovedRead> read =
+      fd.has_value() ? ReadThrough(ctx_, removal.id, *fd)
+                     : ReadRemovedAttrs(ctx_, ctx_.request, removal.id);
   if (read.ok() && read->stx.has_value()) {
     read->stx->stx_nlink = std::min(read->stx->stx_nlink, most_links);
   }
@@ -1495,7 +1499,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::SubvolumeEntry(InodeId id) {
-  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx_, id));
+  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx_, ctx_.request, id));
   EntryReply entry{};
   entry.nodeid = found.identity.nodeid;
   entry.generation = found.identity.generation;
@@ -1524,7 +1528,7 @@ absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
     BackingCall(kPinnedRootCall);
     return StatFd(ctx_, pin->second.fd);
   }
-  ASSIGN_OR_RETURN(PinnedRoot pinned, PinBoundary(ctx_, stub));
+  ASSIGN_OR_RETURN(PinnedRoot pinned, PinBoundary(ctx_, ctx_.request, stub));
   // A mountpoint's is held no longer than this (formal/subvol_pins.tla,
   // MountpointsNeverPinned).
   if (ctx_.mountpoints.Covers(stub.id)) return pinned.stx;
@@ -1552,7 +1556,7 @@ void DirCacheFS::SweepPins() {
       all_checked = all_checked && row.ok();  // unreadable: ask again
       continue;
     }
-    absl::StatusOr<bool> gone = PinGone(ctx_, pin->second.handle);
+    absl::StatusOr<bool> gone = PinGone(ctx_, ctx_.request, pin->second.handle);
     if (!gone.ok()) {
       LOG(WARNING) << "could not check the pin of subvolume nodeid "
                    << static_cast<uint64_t>(id)
@@ -2986,7 +2990,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     return ReplyEntry(req, entry);
   }
   if (name == "..") {
-    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, parent));
+    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, parent));
     ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));
     return ReplyEntry(req, entry);
   }
@@ -5375,7 +5379,7 @@ absl::StatusOr<std::optional<InodeId>> DirCacheFS::ParentToList(
     InodeId dir, const OpenDirectory &open,
     std::optional<InterruptionPoint> interruption_point) {
   if (open.read_failed) return CachedParentOf(ctx_, dir);
-  return ParentOf(ctx_, dir, interruption_point);
+  return ParentOf(ctx_, ctx_.request, dir, interruption_point);
 }
 
 namespace {
@@ -5563,7 +5567,7 @@ absl::StatusOr<std::vector<BackingDirent>> DirCacheFS::NamesBelow(InodeId dir,
                                                                   size_t size) {
   for (;;) {
     ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
-                     ReadDirectoryFrom(ctx_, dir, off, size));
+                     ReadDirectoryFrom(ctx_, ctx_.request, dir, off, size));
     if (!ctx_.hidden_files.has_value() || listed.empty()) return listed;
     off = listed.back().next;
     std::erase_if(listed, [&](const BackingDirent &dirent) {
@@ -5742,8 +5746,9 @@ absl::Status DirCacheFS::ReaddirOfWalk(FuseRequest &req, InodeId mountpoint,
   // kernel's children has are read past here. (One entry fits any reply: the
   // kernel offers a page or more.)
   while (entries.empty()) {
-    ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
-                     ReadDirectoryFrom(ctx_, mountpoint, off, size));
+    ASSIGN_OR_RETURN(
+        std::vector<BackingDirent> listed,
+        ReadDirectoryFrom(ctx_, ctx_.request, mountpoint, off, size));
     if (listed.empty()) break;
     for (const BackingDirent &dirent : listed) {
       off = dirent.next;

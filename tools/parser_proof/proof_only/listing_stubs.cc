@@ -405,7 +405,7 @@ absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &, InodeId dir) {
   if (!g_listing.has_parent) return std::optional<InodeId>();
   return std::optional<InodeId>(UpOf(dir));
 }
-absl::StatusOr<InodeId> ParentOf(Context &, InodeId dir,
+absl::StatusOr<InodeId> ParentOf(Context &, Request &, InodeId dir,
                                  std::optional<InterruptionPoint> point) {
   ChecksTheDirectory(dir);
   absl::Status failed = OfTheObject(dir, point.has_value());

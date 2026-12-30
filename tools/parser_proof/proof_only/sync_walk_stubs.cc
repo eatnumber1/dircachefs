@@ -123,10 +123,11 @@ void CachedParent(RawParent *absl_nonnull answer, void *absl_nonnull,
 
 // What the backing filesystem's ".." says. It records the row of the directory
 // above if there was none, dirty if so, its names durable.
-void Parent(RawAnswer *absl_nonnull answer, void *absl_nonnull, InodeId id, std::optional<InterruptionPoint> interrupted) __asm__(
-    "_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17InterruptionPoint"
-    "EEE");
-void Parent(RawAnswer *absl_nonnull answer, void *absl_nonnull, InodeId id,
+void Parent(RawAnswer *absl_nonnull answer, void *absl_nonnull, void *absl_nonnull, InodeId id, std::optional<InterruptionPoint> interrupted) __asm__(
+    "_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optionalINS_"
+    "17InterruptionPointEEE");
+void Parent(RawAnswer *absl_nonnull answer, void *absl_nonnull,
+            void *absl_nonnull, InodeId id,
             std::optional<InterruptionPoint> interrupted) {
   GhostDirectory directory = Directory(id);
   Check(!interrupted.has_value(), "a-point-is-not-interrupted");

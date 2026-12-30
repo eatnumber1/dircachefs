@@ -103,7 +103,8 @@ absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
   return renamed;
 }
 
-absl::StatusOr<FileDescriptor> OpenHidden(Context &, const NameInDirectory &) {
+absl::StatusOr<FileDescriptor> OpenHidden(Context &, Request &,
+                                          const NameInDirectory &) {
   Object &replaced = g_names.objects[kDestination];
   CheckIsPhase2(true);
   Check(g_nfs_names.hidden && replaced.counted, "held-by-no-name");

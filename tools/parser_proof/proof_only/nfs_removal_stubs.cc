@@ -157,7 +157,8 @@ RawBool Hide(Context &, HiddenFiles &hidden_files, const Credentials &caller,
 
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::StatusOr<FileDescriptor> OpenHidden(Context &, const NameInDirectory &) {
+absl::StatusOr<FileDescriptor> OpenHidden(Context &, Request &,
+                                          const NameInDirectory &) {
   Check(g_nfs.hidden && g_removal.counted, "held-by-no-name");
   if (Fails("open-hidden")) {
     g_removal.hold_refused = true;

@@ -254,9 +254,9 @@ Raw<struct statx> SettledStat(Context &, const FileDescriptor &fd,
 }
 
 // What a population of a directory may do (PopulateDirectory).
-Raw<Populated> AnyPopulation(Context &, InodeId dir) __asm__(
-    "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl");
-Raw<Populated> AnyPopulation(Context &, InodeId dir) {
+Raw<Populated> AnyPopulation(Context &, Request &, InodeId dir) __asm__(
+    "_ZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestEl");
+Raw<Populated> AnyPopulation(Context &, Request &, InodeId dir) {
   EarlierDirectory &directory = DirectoryOf(dir);
   Check(directory.suspect, "listed-before-it-is-suspect");
   Check(!directory.whole, "listed-twice");

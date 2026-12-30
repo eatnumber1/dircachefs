@@ -162,8 +162,8 @@ absl::Status KeepTimeOf(Context &, HiddenFiles &, InodeId dir,
   return absl::OkStatus();
 }
 
-absl::Status RemoveHiddenAt(Context &, HiddenFiles &hidden_files, uint64_t ino,
-                            const NameInDirectory &name) {
+absl::Status RemoveHiddenAt(Context &, Request &, HiddenFiles &hidden_files,
+                            uint64_t ino, const NameInDirectory &name) {
   HiddenOne &hidden = HiddenOf(ino);
   CheckMayChange(hidden_files, hidden, name);
   Check(!hidden.needed, "needed-file-lost");
@@ -175,7 +175,7 @@ absl::Status RemoveHiddenAt(Context &, HiddenFiles &hidden_files, uint64_t ino,
   return answer;
 }
 
-absl::Status MoveHiddenTo(Context &, HiddenFiles &hidden_files,
+absl::Status MoveHiddenTo(Context &, Request &, HiddenFiles &hidden_files,
                           const HiddenFiles::HiddenName &hidden, InodeId to) {
   HiddenOne &moved = HiddenOf(hidden.ino);
   CheckMayChange(hidden_files, moved, hidden.name);
@@ -295,9 +295,12 @@ bool IsPrior(const HiddenFiles *absl_nonnull,
   return HiddenOf(hidden.ino).prior;
 }
 
-Raw<bool> HasShown(Context &, const HiddenFiles::HiddenName &hidden) __asm__(
-    "_ZN4dcfs12HasShownNameERNS_7ContextERKNS_11HiddenFiles10HiddenNameE");
-Raw<bool> HasShown(Context &, const HiddenFiles::HiddenName &hidden) {
+Raw<bool>
+HasShown(Context &, Request &, const HiddenFiles::HiddenName &hidden) __asm__(
+    "_ZN4dcfs12HasShownNameERNS_7ContextERNS_7RequestERKNS_"
+    "11HiddenFiles10HiddenNameE");
+Raw<bool> HasShown(Context &, Request &,
+                   const HiddenFiles::HiddenName &hidden) {
   HiddenOne &one = HiddenOf(hidden.ino);
   one.looked_up = true;
   bool fails = Fails("look-up");

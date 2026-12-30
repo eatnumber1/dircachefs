@@ -251,9 +251,10 @@ RawAttr AnyAttr(Context &, InodeId id) {
   return raw;
 }
 
-Raw<std::optional<uint64_t>> LinksByHandle(Context &ctx, InodeId id) __asm__(
-    "_ZN4dcfs12BackingNlinkERNS_7ContextEl");
-Raw<std::optional<uint64_t>> LinksByHandle(Context &, InodeId id) {
+Raw<std::optional<uint64_t>> LinksByHandle(
+    Context &ctx, Request &,
+    InodeId id) __asm__("_ZN4dcfs12BackingNlinkERNS_7ContextERNS_7RequestEl");
+Raw<std::optional<uint64_t>> LinksByHandle(Context &, Request &, InodeId id) {
   CheckMayAskTheBacking();
   switch (ShapeOf(id).reached) {
     case Reached::kObject:
@@ -384,9 +385,9 @@ struct RawPopulated {
     Populated value;
   };
 };
-RawPopulated ListedDirectory(Context &, InodeId dir) __asm__(
-    "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl");
-RawPopulated ListedDirectory(Context &ctx, InodeId dir) {
+RawPopulated ListedDirectory(Context &, Request &, InodeId dir) __asm__(
+    "_ZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestEl");
+RawPopulated ListedDirectory(Context &ctx, Request &, InodeId dir) {
   CheckMayAskTheBacking();
   CheckRereading(ctx);
   Check(AskedOf(dir).side, "listed-before-its-side");
