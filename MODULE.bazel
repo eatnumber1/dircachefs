@@ -11,7 +11,7 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
 bazel_dep(name = "bedrock", version = "0.1.0")
 git_override(
     module_name = "bedrock",
-    commit = "4329d00170b2835c45250f00f89a016b5722b32d",
+    commit = "0e84497dbd78b326adeffe7ca7ad4fac1e5735e2",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
@@ -38,7 +38,7 @@ git_override(
 bazel_dep(name = "fsgauntlet", version = "0.1.0")
 git_override(
     module_name = "fsgauntlet",
-    commit = "c4b6b3d19c22d793e7e31702cda2dfdbb20175a2",
+    commit = "9e47a469f69d8c87078797871695b16a8acdeede",
     remote = "https://github.com/eatnumber1/fsgauntlet.git",
 )
 

@@ -6,6 +6,7 @@ The root `AGENTS.md` is the process page. This file holds the rule files of
 <!-- rules: no-polling-loops -->
 <!-- rules: no-pkill-self -->
 <!-- rules: read-the-docs -->
+<!-- rules: choose-the-model -->
 
 ## Read before you start
 
