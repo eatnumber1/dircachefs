@@ -94,7 +94,7 @@ TEST_F(DirCacheFSTest, StartupAfterACrashForgetsUnnamedRows) {
   // The daemon "crashes": no release; the next start finds an unclean
   // shutdown.
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetAttr(ctx_, named), IsOk());
@@ -112,7 +112,7 @@ TEST_F(DirCacheFSTest, StartupGoesOnIfTheUnnamedRowSweepFails) {
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
                        "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
               IsOk());
-  EXPECT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id), IsOk());  // Left for next time.
 }
@@ -567,7 +567,7 @@ TEST_F(DirCacheFSTest, CleanStartSweepsTheRowOfAFileOpenAtDestroy) {
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
@@ -582,7 +582,7 @@ TEST_F(DirCacheFSTest, TmpfileRowGoesAtTheStartAfterACrash) {
   StartTrace();
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }

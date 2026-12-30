@@ -119,7 +119,7 @@ void Prove() {
   SyncPointLog log =
       Either("log") ? SyncPointLog::kInfo : SyncPointLog::kVerbose;
 
-  absl::Status answer = SyncBacking(ctx.value, log);
+  absl::Status answer = SyncBacking(ctx.value, ctx.value.request, log);
 
   bool clears = g.scheme == SyncScheme::kOneCommit ||
                 g.scheme == SyncScheme::kEachObjectAndAsk;

@@ -374,7 +374,7 @@ void Prove() {
   bool lives = kStart == Start::kDead ||
                (kStart == Start::kRebooted && Either("seems-to-live"));
   absl::StatusOr<RowsToRecover> rows =
-      StartRun(ctx.value, {kBoot, 1}, kThisMount, lives);
+      StartRun(ctx.value, ctx.value.request, {kBoot, 1}, kThisMount, lives);
 
   CheckNothingOwedIsLost();
   for (size_t i = 0; i < kStartRows; ++i) {

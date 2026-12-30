@@ -128,10 +128,12 @@ Answer Ask(const Credentials &caller, By by) {
   if (by == By::kInodeAndFd) open = NumberedFd(kOpenFd);
   Answer answer;
   if (kRemove) {
-    answer.status = RemoveXattr(ctx.get(), caller, kXattrInode, name, open);
+    answer.status = RemoveXattr(ctx.get(), ctx.get().request, caller,
+                                kXattrInode, name, open);
   } else {
     absl::StatusOr<XattrReadBack> set =
-        SetXattr(ctx.get(), caller, kXattrInode, name, value, flags, open);
+        SetXattr(ctx.get(), ctx.get().request, caller, kXattrInode, name, value,
+                 flags, open);
     answer.status = set.status();
     if (set.ok()) answer.read_back = *std::move(set);
   }

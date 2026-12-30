@@ -514,8 +514,9 @@ absl::Status CheckInterrupted(Context &, const Request &, InterruptionPoint) {
 }
 
 // Phase 2.
-absl::StatusOr<XattrReadBack> SetXattr(Context &, const Credentials &caller,
-                                       InodeId id, std::string_view name,
+absl::StatusOr<XattrReadBack> SetXattr(Context &, Request &,
+                                       const Credentials &caller, InodeId id,
+                                       std::string_view name,
                                        std::string_view value, int flags,
                                        FdRef open_fd) {
   CheckMayChange(caller, name);
@@ -528,8 +529,8 @@ absl::StatusOr<XattrReadBack> SetXattr(Context &, const Credentials &caller,
   return XattrReadBack(std::string(g_request.after.value.view()));
 }
 
-absl::Status RemoveXattr(Context &, const Credentials &caller, InodeId id,
-                         std::string_view name, FdRef open_fd) {
+absl::Status RemoveXattr(Context &, Request &, const Credentials &caller,
+                         InodeId id, std::string_view name, FdRef open_fd) {
   CheckMayChange(caller, name);
   Check(g_request.remove, "remove-for-a-set");
   CheckUnknown(id, open_fd);

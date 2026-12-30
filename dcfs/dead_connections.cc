@@ -137,7 +137,8 @@ void DeadConnections::LetGo(absl::FunctionRef<bool(InodeId)> holds) {
     // hold's, which the kernel's last FORGET ends (formal/dcfs_steps.tla,
     // DeadGone).
     if (holds(id)) continue;
-    if (absl::Status closed = LateClose(ctx_, id, /*rebooted=*/false);
+    if (absl::Status closed =
+            LateClose(ctx_, ctx_.request, id, /*rebooted=*/false);
         !closed.ok()) {
       // Kept, so the late close is tried again at the next end check and
       // the file stays unknown meanwhile; said once.

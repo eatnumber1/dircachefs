@@ -161,12 +161,14 @@ co::Co<SymlinkAnswer> AskSymlink(Context &, const SymlinkQuestion &question) {
       .target = TheTarget()};
 }
 // (An error of this one is told as one of the second.)
-// NOLINTNEXTLINE(performance-unnecessary-value-param): the product's signature
-absl::StatusOr<std::string> EndReadSymlink(Context &, SymlinkQuestion question,
+// NOLINTBEGIN(performance-unnecessary-value-param): the product's signature
+absl::StatusOr<std::string> EndReadSymlink(Context &, Request &,
+                                           SymlinkQuestion question,
                                            SymlinkAnswer answer) {
   CheckHasARow(question.id);
   return std::move(answer.target);
 }
+// NOLINTEND(performance-unnecessary-value-param)
 
 co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &, Request &,
                                                   const FileDescriptor &fd) {

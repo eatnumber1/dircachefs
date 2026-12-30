@@ -1527,7 +1527,8 @@ absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
     // A deleted subvolume's pin would still answer (B7 of
     // kernel_facts_btrfs_subvol_test; formal/subvol_pins.tla,
     // DeadNotServed).
-    absl::Status live = CheckPinLive(ctx_, stub, pin->second.handle);
+    absl::Status live =
+        CheckPinLive(ctx_, ctx_.request, stub, pin->second.handle);
     if (CarriedErrno(live) == ESTALE) pins_.erase(pin);
     RETURN_IF_ERROR(live);
     BackingCall(kPinnedRootCall);
@@ -3278,8 +3279,8 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
                       BeginReadSymlink(ctx_, ctx_.request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
-  absl::StatusOr<std::string> read =
-      EndReadSymlink(ctx_, std::move(question), std::move(answer));
+  absl::StatusOr<std::string> read = EndReadSymlink(
+      ctx_, ctx_.request, std::move(question), std::move(answer));
   CO_ASSIGN_OR_RETURN(std::string target, std::move(read));
   AnswerUnrecorded(ctx_, id, "symlink target",
                    FillSymlink(ctx_, snapshot, id, target).status());
@@ -6060,8 +6061,8 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   // XATTR_REPLACE in `flags`, and EPERM for "user." on a symlink or
   // special file, pass straight through from the real syscall.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::StatusOr<XattrReadBack> stored =
-      SetXattr(ctx_, caller, id, name, value, flags, OpenFdOf(id));
+  absl::StatusOr<XattrReadBack> stored = SetXattr(
+      ctx_, ctx_.request, caller, id, name, value, flags, OpenFdOf(id));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, stored.status(), /*journaled=*/true);
   if (!stored.ok()) {
@@ -6161,7 +6162,8 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> DirCacheFS::ReadSourceXattr(
   // Unknown: resolve just this name (a sizing and a read), record it and
   // answer from what was read; a refresh that raced is the backing's own
   // answer to the client's request.
-  co_return co_await ResolveXattrForClient(ctx_, id, name, size, OpenFdOf(id));
+  co_return co_await ResolveXattrForClient(ctx_, ctx_.request, id, name, size,
+                                           OpenFdOf(id));
 }
 
 absl::StatusOr<std::optional<XattrBytes>> DirCacheFS::ReadKnownXattr(
@@ -6317,7 +6319,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   auto list_as_caller = [&](const Credentials &caller) -> absl::Status {
     InlineIo io;
     co::Request<absl::StatusOr<XattrBytes>> request(
-        io, ListXattrsSized(ctx_, caller, id, size));
+        io, ListXattrsSized(ctx_, ctx_.request, caller, id, size));
     ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, request));
     return ReplyXattr(req, size, read.length, read.bytes);
   };
@@ -6406,7 +6408,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   // through from the real syscall.
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status remove_status =
-      RemoveXattr(ctx_, caller, id, name, OpenFdOf(id));
+      RemoveXattr(ctx_, ctx_.request, caller, id, name, OpenFdOf(id));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, remove_status, /*journaled=*/true);
   if (!remove_status.ok()) {

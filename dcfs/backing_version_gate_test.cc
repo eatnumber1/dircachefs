@@ -48,11 +48,11 @@ TEST_F(BackingTest, ASyncPointFsyncsTheRootOnlyIfSyncfsMissesAStoppedExt4) {
   // A journal proves itself; this is for an ext4 without one.
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
   ctx_.syncfs_fails_if_stopped = true;
-  EXPECT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs"));
   calls.names.clear();
   ctx_.syncfs_fails_if_stopped = false;
-  EXPECT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs", "fsync"));
   ctx_.events = &NoProtocolEvents();
 }
@@ -97,7 +97,7 @@ TEST_F(F2fsSourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
   EXPECT_FALSE(ctx_.syncfs_fails_if_stopped);
   BackingCallNames calls;
   ctx_.events = &calls;
-  EXPECT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs", "fsync"));
   ctx_.events = &NoProtocolEvents();
 }
@@ -124,7 +124,7 @@ TEST_F(XfsSourceTest, InitRootSkipsTheFsync) {
   EXPECT_TRUE(ctx_.syncfs_fails_if_stopped);
   BackingCallNames calls;
   ctx_.events = &calls;
-  EXPECT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs"));
   ctx_.events = &NoProtocolEvents();
 }

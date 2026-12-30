@@ -3509,7 +3509,7 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
 }
 
@@ -4112,7 +4112,8 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingWentReadOnly) {
   ASSERT_THAT(Dirty(), Contains(kRootInode));
   StatvfsReadOnly() = true;
   for (bool asked : {false, true}) {
-    absl::Status synced = asked ? SyncBacking(ctx_) : SyncDirty(ctx_);
+    absl::Status synced =
+        asked ? SyncBacking(ctx_, ctx_.request) : SyncDirty(ctx_);
     EXPECT_THAT(GetErrnoFromStatus(synced), IsOkAndHolds(EROFS));
     EXPECT_THAT(synced, StatusIs(absl::StatusCode::kPermissionDenied,
                                  HasSubstr("read-only")));
@@ -4155,7 +4156,8 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
                        BackingFstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
   for (bool asked : {false, true}) {
-    EXPECT_THAT(GetErrnoFromStatus(asked ? SyncBacking(ctx_) : SyncDirty(ctx_)),
+    EXPECT_THAT(GetErrnoFromStatus(asked ? SyncBacking(ctx_, ctx_.request)
+                                         : SyncDirty(ctx_)),
                 IsOkAndHolds(EIO));
     EXPECT_THAT(Dirty(), Contains(kRootInode));
   }
@@ -4178,7 +4180,7 @@ TEST_F(DirCacheFSTest, ASyncOfASourceReadOnlyFromTheStartIsOkWithNoFsync) {
                        BackingFstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
   ASSERT_THAT(Dirty(), IsEmpty());
-  EXPECT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(SyncDirty(ctx_), IsOk());
 }
 
@@ -4206,7 +4208,8 @@ TEST_F(DirCacheFSTest, ASyncOfASourceThatTookAChangeSinceTheStartFails) {
     StatvfsReadOnly() = false;
     EXPECT_EQ(change(), 0);
     StatvfsReadOnly() = true;
-    EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_)), IsOkAndHolds(EROFS));
+    EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_, ctx_.request)),
+                IsOkAndHolds(EROFS));
   }
   StatvfsReadOnly() = false;
 }

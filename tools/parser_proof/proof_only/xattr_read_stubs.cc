@@ -155,7 +155,8 @@ absl::StatusOr<std::optional<std::string>> GetXattr(Context &, InodeId id,
 
 // The whole value, or the answer to the caller's own request.
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ResolveXattrForClient(
-    Context &, InodeId id, std::string_view name, size_t size, FdRef open_fd) {
+    Context &, Request &, InodeId id, std::string_view name, size_t size,
+    FdRef open_fd) {
   CheckMayRead(id, open_fd);
   Check(name == g_request.name && size == g_read.size, "read-of-another");
   Check(!g_read.known, "read-though-known");
@@ -306,7 +307,7 @@ RawBoolOr Record(Context &, FillSnapshot snapshot, InodeId id,
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &,
+co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &, Request &,
                                                    const Credentials &caller,
                                                    InodeId id, size_t size) {
   Check(id == kRequestInode && !g_request.removed, "read-of-another");

@@ -174,10 +174,11 @@ Raw<struct statvfs> SourceStatvfs(const FileDescriptor &) {
 // What the proof of StartRun shows: the rows it forgot are in its lists, each
 // once and in inode order, and unknown, and so are the names.
 Raw<RowsToRecover>
-Started(Context &ctx, std::string_view, uint64_t, bool) __asm__(
-    "_ZN4dcfs8StartRunERNS_7ContextENSt3__117basic_string_viewIcNS2_11char_"
-    "traitsIcEEEEmb");
-Raw<RowsToRecover> Started(Context &ctx, std::string_view, uint64_t, bool) {
+Started(Context &ctx, Request &, std::string_view, uint64_t, bool) __asm__(
+    "_ZN4dcfs8StartRunERNS_7ContextERNS_7RequestENSt3__117basic_string_vi"
+    "ewIcNS4_11char_traitsIcEEEEmb");
+Raw<RowsToRecover> Started(Context &ctx, Request &, std::string_view, uint64_t,
+                           bool) {
   Check(ctx.source_read_only_at_start == g_probe.read_only,
         "read-only-not-known");
   RowsToRecover rows;

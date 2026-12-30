@@ -726,7 +726,7 @@ absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, Request &request,
                                                  InodeId id);
 co::Co<SymlinkAnswer> AskSymlink(Context &ctx, const SymlinkQuestion &question);
 // `answer` is told only if it is of the object of the question's row.
-absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
+absl::StatusOr<std::string> EndReadSymlink(Context &ctx, Request &request,
                                            SymlinkQuestion question,
                                            SymlinkAnswer answer);
 
@@ -786,6 +786,7 @@ absl::Status RefreshXattrs(Context &ctx, Request &request, InodeId id);
 // (listxattr(2): the program asks again, with a bigger buffer); no retry
 // here. Empty on a filesystem without xattrs. Records nothing.
 co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &ctx,
+                                                   Request &request,
                                                    const Credentials &caller,
                                                    InodeId id, size_t size);
 
@@ -808,7 +809,8 @@ co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
 // if it does not exist, as RefreshXattr. A value longer than `size` is
 // ERANGE, as it is natively; no retry here. Records nothing.
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrSized(
-    Context &ctx, InodeId id, std::string_view name, size_t size,
+    Context &ctx, Request &request, InodeId id, std::string_view name,
+    size_t size,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 
 // The derived ones (BackingFilesystem::derived_xattrs) that `fd`'s object
@@ -856,7 +858,8 @@ co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(
 // request goes to the backing once, as ReadXattrSized. Nullopt if it does not
 // exist. The caller checks the value against `size`.
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ResolveXattrForClient(
-    Context &ctx, InodeId id, std::string_view name, size_t size,
+    Context &ctx, Request &request, InodeId id, std::string_view name,
+    size_t size,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 
 // What the backing filesystem stores under an xattr's name right after a
@@ -892,10 +895,11 @@ using XattrReadBack = absl::StatusOr<std::optional<std::string>>;
 // SetXattr's error is the setxattr's; on success it returns the read-back
 // (see XattrReadBack), which phase 3 records instead of `value`.
 absl::StatusOr<XattrReadBack> SetXattr(
-    Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
-    std::string_view value, int flags,
+    Context &ctx, Request &request, const Credentials &caller, InodeId id,
+    std::string_view name, std::string_view value, int flags,
     absl::optional_ref<const FileDescriptor> open_fd);
-absl::Status RemoveXattr(Context &ctx, const Credentials &caller, InodeId id,
+absl::Status RemoveXattr(Context &ctx, Request &request,
+                         const Credentials &caller, InodeId id,
                          std::string_view name,
                          absl::optional_ref<const FileDescriptor> open_fd);
 
@@ -1407,8 +1411,8 @@ absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, Request &request,
 // root, and the reopened descriptor is closed at once. ESTALE once the
 // subvolume is deleted, with the name marked unknown, as PinBoundary does.
 // Any other error comes back as it is: it says nothing of the subvolume.
-absl::Status CheckPinLive(Context &ctx, const SubvolumeRow &stub,
-                          const FileHandle &handle);
+absl::Status CheckPinLive(Context &ctx, Request &request,
+                          const SubvolumeRow &stub, const FileHandle &handle);
 
 // Whether the subvolume `handle` (PinnedRoot::handle) names is deleted:
 // the reopen CheckPinLive makes, for a pin whose stub has no row any more,
@@ -1538,7 +1542,8 @@ absl::Status RequireFullPrivileges(std::string_view program);
 // one's line would then flood the log. Only a running daemon makes one: the
 // stop and the start make none (FinishRun, StartRun).
 enum class SyncPointLog { kInfo, kVerbose };
-absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
+absl::Status SyncBacking(Context &ctx, Request &request,
+                         SyncPointLog log = SyncPointLog::kInfo);
 
 // No program is left that may read through a dead mount: ends
 // Context::files_unseen, after a sync of the backing filesystem, since the
@@ -1602,7 +1607,8 @@ absl::Status FilesystemHasNotFailed(Context &ctx, Request &request);
 // lives. Returns the rows it recovered (none if it carried them), as they
 // were before: Startup probes them and reads again what was forgotten, once
 // the mount fds exist.
-absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
+absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
+                                       std::string_view boot_id,
                                        uint64_t mount_id,
                                        bool dead_connection_lives = false);
 
@@ -1615,7 +1621,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
 // them current while the row stands (KnownCopyOnlyWhenHeld, HeldUnknown).
 // One transaction, after the statx if one is made. A failure is the
 // cache's: the hold stays, for the caller to try again.
-absl::Status LateClose(Context &ctx, InodeId id, bool rebooted);
+absl::Status LateClose(Context &ctx, Request &request, InodeId id,
+                       bool rebooted);
 
 // What CheckMountpointsOnBacking found of a mountpoint on the backing: its
 // identity as the cache records one (UpsertInode's), if it is on SOURCE's

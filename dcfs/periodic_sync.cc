@@ -248,7 +248,7 @@ absl::Status PeriodicSync::SyncNow() {
   // WarnFailedSync (a line a minute while it fails the same way), so that a
   // program that asks again and again does not flood the log. A success
   // resets what the warning counts from, as a periodic point's does.
-  absl::Status synced = SyncBacking(ctx_, SyncPointLog::kVerbose);
+  absl::Status synced = SyncBacking(ctx_, ctx_.request, SyncPointLog::kVerbose);
   if (!synced.ok()) {
     WarnFailedSync(now, synced);
     failed_at_seq_ = seq_before;
