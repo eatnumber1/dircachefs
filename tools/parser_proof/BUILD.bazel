@@ -30255,6 +30255,7 @@ cc_library(
         "//dcfs:hidden_files",
         "//dcfs:hidden_names",
         "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -30730,13 +30731,12 @@ HIDDEN_MEMORY = {
 # What hidden_step_stubs.cc defines of dcfs's and bedrock's.
 HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     RUN_AS_CALLER,
-    "_Znwm",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs11HiddenFiles3AddEmNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles4MakeERKNS_14HiddenNameFileEllm",
     "_ZN4dcfs11HiddenFiles4MoveEmRKNS_15NameInDirectoryES3_",
-    "_ZN4dcfs11HiddenFiles4NoteERKNS_10FileHandleEN7bedrock7sqlite310Dura" +
-    "bilityE",
+    "_ZN4dcfs11HiddenFiles4NoteERKNS_10FileHandleEN7bedrock7sqlite310Durab" +
+    "ilityE",
     "_ZN4dcfs11HiddenFiles4TakeENS0_10UnreturnedERKNS_10FileHandleE",
     "_ZN4dcfs11HiddenFiles4WaitEmRKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles5DoubtEmNS_15NameInDirectoryE",
@@ -30745,25 +30745,35 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "_ZN4dcfs11HiddenFiles8EndDoubtEmRKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles8GiveBackEv",
     "_ZN4dcfs11HiddenFiles8KeepTimeEmlN4absl12lts_202608174TimeE",
-    "_ZN4dcfs14MakeHiddenNameERKNS_13HiddenNameKeyERKNS_14HiddenNameFileE" +
-    "m",
+    "_ZN4dcfs14IsGoneOnServerERNS_7ContextEl",
+    "_ZN4dcfs14MakeHiddenNameERKNS_13HiddenNameKeyERKNS_14HiddenNameFileEm",
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
-    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
-    "char_traitsIcEEEEij",
-    "_ZN7bedrock13BackingLinkatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
-    "1char_traitsIcEEEES0_S5_i",
-    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+    "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615" +
+    "EEENS_10DirtyNeedsE",
+    "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
     "1char_traitsIcEEEEij",
-    "_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
-    "_11char_traitsIcEEEEi",
-    "_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_string_viewIcNS" +
-    "1_11char_traitsIcEEEES0_S5_j",
+    "_ZN7bedrock13BackingLinkatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEES0_S5_i",
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEEij",
+    "_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS" +
+    "1_11char_traitsIcEEEEi",
+    "_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_string_viewIcN" +
+    "S1_11char_traitsIcEEEES0_S5_j",
+    "_ZN7bedrock16BackingUtimensatENS_5DirFdENSt3__117basic_string_viewIcN" +
+    "S1_11char_traitsIcEEEEPK8timespeci",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+    "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
     "_ZNK4dcfs11HiddenFiles11MayBeOpenByElRKNS_15NameInDirectoryE",
+    "_ZNK4dcfs11HiddenFiles7LinksOfEm",
     "_ZNK4dcfs11HiddenFiles8KeptTimeEm",
+    "_ZNK4dcfs11HiddenFiles9DoubtedOfEm",
+    "_Znwm",
 ]
 
 # dcfs's steps with hidden names (harness_hidden_step.cc), and the mistakes that
@@ -30908,6 +30918,38 @@ HIDDEN_STEPS = {
     "remove": (
         "kRemove",
         [
+            (
+                "a_directory_that_is_gone_kept",
+                "gone-not-believed",
+                "  bool is_gone = ErrnoOf(dir.status()) == ESTALE && " +
+                "!MayBeGone(dir.status());\n",
+                "  bool is_gone = false;\n",
+            ),
+            (
+                "a_directory_that_may_be_gone",
+                "hidden-name-forgotten",
+                " == ESTALE && !MayBeGone(dir.status());\n" +
+                "  if (!is_gone)",
+                " == ESTALE;\n" +
+                "  if (!is_gone)",
+            ),
+            (
+                "an_estale_of_the_file",
+                "hidden-name-forgotten",
+                "  if (ErrnoOf(removed) == ESTALE && " +
+                "IsGoneOnServer(ctx, name.directory)) {\n",
+                "  if (ErrnoOf(removed) == ESTALE) {\n",
+            ),
+            (
+                "a_directory_that_the_client_has",
+                "gone-not-believed",
+                "  if (ErrnoOf(removed) == ESTALE && " +
+                "IsGoneOnServer(ctx, name.directory)) {\n" +
+                "    return absl::OkStatus();\n",
+                "  if (ErrnoOf(removed) == ESTALE && " +
+                "IsGoneOnServer(ctx, name.directory)) {\n" +
+                "    return removed;\n",
+            ),
             (
                 "no_doubt_after_an_error",
                 "a-link-too-few",
@@ -31063,19 +31105,154 @@ HIDDEN_STEPS = {
             ),
         ],
     ),
+    "stat_file": (
+        "kStatFile",
+        [
+            (
+                "a_doubt_for_ever",
+                "gone-not-believed",
+                "  if (may_be_gone && IsGoneOnServer(ctx, name.directory)) " +
+                "return false;\n",
+                "  if (may_be_gone) IsGoneOnServer(ctx, name.directory);\n",
+            ),
+            (
+                "an_export_that_is_not_loaded_yet",
+                "hidden-name-forgotten",
+                "  if (may_be_gone && IsGoneOnServer(ctx, name.directory)) " +
+                "return false;\n",
+                "  if (may_be_gone && (ErrnoOf(asked) == ESTALE ||\n" +
+                "      IsGoneOnServer(ctx, name.directory))) return false;\n",
+            ),
+            (
+                "one_without_a_handle",
+                "hidden-name-forgotten",
+                "  if (may_be_gone && IsGoneOnServer(ctx, name.directory)) " +
+                "return false;\n",
+                "  if (may_be_gone && (absl::IsNotFound(asked) ||\n" +
+                "      IsGoneOnServer(ctx, name.directory))) return false;\n",
+            ),
+            (
+                "a_row_that_went_with_its_directory",
+                "error-in-vain",
+                " == ESTALE || absl::IsNotFound(asked);\n",
+                " == ESTALE;\n",
+            ),
+            (
+                "the_client_is_believed",
+                "believed-the-client",
+                "  if (absl::Status asked = AskForNamesAgain(ctx, request, " +
+                "*opened.fd);\n      !asked.ok()) {\n" +
+                "    opened.fd = std::move(asked);\n" +
+                "  }\n",
+                "",
+            ),
+            (
+                "a_hidden_link_told",
+                "links",
+                "    hidden_files.DropTimeOf(stx.stx_ino);\n" +
+                "  }\n" +
+                "  return WithoutHiddenLinks(ctx, stx);\n",
+                "    hidden_files.DropTimeOf(stx.stx_ino);\n" +
+                "  }\n" +
+                "  return stx;\n",
+            ),
+        ],
+    ),
+    "stat_directory": (
+        "kStatDirectory",
+        [],
+    ),
+    "stat_in_a_change": (
+        "kStatInAChange",
+        [
+            (
+                "given_back_during_a_change",
+                "time-of-nothing",
+                "      kept.has_value() && !hidden_files.Changing()) {\n",
+                "      kept.has_value()) {\n",
+            ),
+        ],
+    ),
+    "give_time_back": (
+        "kGiveTimeBack",
+        [
+            (
+                "a_change_without_a_mark",
+                "changed-though-unmarked",
+                "    RETURN_IF_ERROR(MarkDirty(ctx, directory));\n" +
+                "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));\n",
+                "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));\n",
+            ),
+            (
+                "the_row_still_known",
+                "changed-though-known",
+                "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));\n" +
+                "    ASSIGN",
+                "    ASSIGN",
+            ),
+            (
+                "given_back_again",
+                "time-lost",
+                "    hidden_files.DropTimeOf(stx.stx_ino);\n",
+                "",
+            ),
+        ],
+    ),
+    "ask_name": (
+        "kAskName",
+        [
+            (
+                "the_client_is_believed",
+                "believed-the-client",
+                "  RETURN_IF_ERROR(AskForNamesAgain(ctx, ctx.request, dir_fd));\n" +
+                "  return HeldBy(ctx, ctx.request, dir_fd, name);\n",
+                "  return HeldBy(ctx, ctx.request, dir_fd, name);\n",
+            ),
+        ],
+    ),
+    "ask_as_before": (
+        "kAskAsBefore",
+        [
+            (
+                "another_file_taken_for_it",
+                "answer",
+                "  return held == row.handle;\n",
+                "  return held.has_value() && row.attr.backing_ino != 0;\n",
+            ),
+        ],
+    ),
+    "unless_done": (
+        "kUnlessDone",
+        [
+            (
+                "not_asked_and_so_done",
+                "answer",
+                "  return there.value_or(true) ? answered",
+                "  return there.value_or(false) ? answered",
+            ),
+        ],
+    ),
 }
 
 [
     call_proof(
         name = "hidden_step_" + name,
         src = "backing.cc",
+        asserts = name not in [
+            "give_time_back",
+            "stat_in_a_change",
+        ],
         defines = ["STEP=" + step],
         flags = MOVED_STRINGS_FLAGS,
         last = [
             ":any_heap_stub",
             ":hidden_step_stubs",
         ],
-        not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
+        not_inlined = [
+            "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+            "_ZN4dcfs14IsGoneOnServerERNS_7ContextEl",
+            "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
+        ],
         plants = plants,
         replaced = HIDDEN_STEPS_REPLACED,
         rewrite = ANY_STACK_REWRITE,
@@ -32043,6 +32220,38 @@ OPEN_NODE_PLANTS = {
             "row.row.attr));\n",
         ),
     ],
+    "is_gone_on_server_in_root_2": [
+        (
+            "any_error_is_gone",
+            "gone-though-there",
+            "  return row.ok() &&\n",
+            "  return !row.ok() ||\n",
+        ),
+        (
+            "one_without_a_handle",
+            "gone-though-there",
+            "  return row.ok() &&\n",
+            "  if (absl::IsNotFound(row.status())) return true;\n" +
+            "  return row.ok() &&\n",
+        ),
+    ],
+    "is_gone_on_server_in_root_3": [
+        (
+            "the_client_is_believed",
+            "believed-the-client",
+            "  if (absl::Status asked = AskForNamesAgain(ctx, request, " +
+            "*opened.fd);\n      !asked.ok()) {\n" +
+            "    opened.fd = std::move(asked);\n  }\n",
+            "",
+        ),
+        (
+            "an_export_that_is_not_loaded_yet",
+            "gone-though-there",
+            ".row = *std::move(row)}, open).ok();\n",
+            ".row = *std::move(row)}, open)\n" +
+            "             .status().raw_code() >= 0;\n",
+        ),
+    ],
     "open_node_2": [
         (
             "a_directory_with_no_name_is_gone",
@@ -32177,6 +32386,19 @@ OPEN_NODE_PLANTS = {
             "",
             "_replaced",
         ] if stale < 3 else [""])
+    ] + [
+        # Whether a directory that answers ESTALE is gone.
+        (
+            "is_gone_on_server_%s%d" % (of, stale),
+            lowest,
+            stale,
+            ["ASK"],
+        )
+        for of, lowest in [
+            ("", 0),
+            ("in_root_", 2),
+        ]
+        for stale in range(lowest, 5)
     ] + [
         # The target of a symlink in the root.
         (

@@ -62,6 +62,16 @@ struct HiddenSteps {
   bool was_hidden = false;
   // Whether the server said that there is no hidden name to remove.
   bool said_gone = false;
+  // Whether the server has no `kDirectory` any more, nor a name in it. A client
+  // that still has it in memory may open it all the same.
+  bool directory_gone = false;
+  // Whether dcfs was told so for certain, by OpenNode or IsGoneOnServer, and
+  // whether the last OpenNode said that it may be so.
+  bool told_gone = false;
+  bool may_be_gone = false;
+  // Whether a step that asks, of any kind, failed, and whether one was tried.
+  bool asking_failed = false;
+  bool asked = false;
   // Whether a step that asks the server, opens a directory or reads the
   // database failed after the first such call.
   bool could_not_ask = false;
@@ -98,6 +108,15 @@ struct HiddenSteps {
   bool time_kept = false;
   bool time_was_kept = false;
   bool times_are_none = false;
+  // Whether the kept time is in HiddenFiles too, whose own functions give it
+  // back.
+  bool time_is_given_back = false;
+  // The directory's modification time on the server, and what is noted of the
+  // directory before that is changed.
+  int64_t directory_time = kTimeOfPrograms;
+  bool directory_marked = false;
+  bool directory_unknown = false;
+  bool time_was_put = false;
   // Whether a change of dcfs's own was noted for the next sync.
   bool change_noted = false;
 

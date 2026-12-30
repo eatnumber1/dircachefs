@@ -69,6 +69,12 @@ struct Identities {
   bool by_name = false;
   // The levels that the way up asked about, and the root.
   std::array<bool, kLevels + 1> asked = {};
+  // Whether dcfs has the client ask again for the names of each directory on
+  // the way up, and which it had, the root too.
+  bool asks_again = false;
+  std::array<bool, kLevels + 1> asked_again = {};
+  // Whether a row went, or its attributes are unknown.
+  bool a_row_changed = false;
   // The snapshot of a fill.
   uint64_t snapshot = 0;
   // Whether an object was opened since.

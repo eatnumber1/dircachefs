@@ -1730,9 +1730,10 @@ struct StaleRow {
 // present name is asked for in the next directory up (docs/design.md, "Matching
 // a row to a backing object"). One with no present name in the cache, as the
 // root, cannot be asked about. The loop ends whatever the cache holds: it asks
-// about each id once.
-absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(Context &ctx,
-                                                      StaleRow lowest) {
+// about each id once. `open` opens a directory for that.
+absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(
+    Context &ctx, StaleRow lowest,
+    absl::FunctionRef<OpenedOnce(InodeId)> open) {
   absl::flat_hash_set<InodeId> asked;
   std::vector<StaleRow> stale;
   stale.push_back(std::move(lowest));
@@ -1749,7 +1750,7 @@ absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(Context &ctx,
       status.SetPayload(kMayBeGoneTypeUrl, absl::Cord("yes"));
       return status;
     }
-    OpenedOnce dir = OpenOnce(ctx, named->parent, O_PATH | O_DIRECTORY);
+    OpenedOnce dir = open(named->parent);
     if (dir.fd.ok()) {
       RETURN_IF_ERROR(CheckNameHoldsAnother(ctx, ctx.request, *dir.fd, *named,
                                             stale.back().row.handle));
@@ -1783,8 +1784,9 @@ absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(Context &ctx,
 // an interruption must not happen, and this is an error path of a few opens.
 absl::Status ForgetIfGone(Context &ctx, StaleRow stale) {
   InodeId id = stale.id;
-  absl::StatusOr<std::vector<StaleRow>> gone =
-      GoneWithItsName(ctx, std::move(stale));
+  absl::StatusOr<std::vector<StaleRow>> gone = GoneWithItsName(
+      ctx, std::move(stale),
+      [&ctx](InodeId dir) { return OpenOnce(ctx, dir, O_PATH | O_DIRECTORY); });
   if (!gone.ok()) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     absl::Status kept = gone.status();
@@ -5173,19 +5175,65 @@ absl::Status AfterTakenName(Context &ctx, HiddenFiles &hidden_files,
   return renamed;
 }
 
+// Opens the directory `id` and has the client ask the server again for its
+// names. What is reached is not compared with the row (OpenOnce): that would
+// have doubts settled, which this is for.
+OpenedOnce OpenToAsk(Context &ctx, Request &request, InodeId id) {
+  OpenedOnce opened = {.row = {}, .fd = FileDescriptor()};
+  if (id == kRootInode) {
+    opened.fd =
+        OpenRoot(ctx, request, O_RDONLY | O_DIRECTORY, /*quietly=*/true);
+  } else {
+    absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, id);
+    if (!row.ok()) return {.row = {}, .fd = row.status()};
+    BackingCall(ctx, request, "open_by_handle_at");
+    opened.fd = row->handle.OpenQuietly(ctx.mounts, O_RDONLY | O_DIRECTORY);
+    opened.row = *std::move(row);
+  }
+  if (!opened.fd.ok()) return opened;
+  if (absl::Status asked = AskForNamesAgain(ctx, request, *opened.fd);
+      !asked.ok()) {
+    opened.fd = std::move(asked);
+  }
+  return opened;
+}
+
+}  // namespace
+
+bool IsGoneOnServer(Context &ctx, InodeId dir) {
+  if (absl::IsNotFound(GetAttr(ctx, dir).status())) return true;
+  absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, dir);
+  auto open = [&ctx](InodeId id) { return OpenToAsk(ctx, ctx.request, id); };
+  return row.ok() &&
+         GoneWithItsName(ctx, {.id = dir, .row = *std::move(row)}, open).ok();
+}
+
+namespace {
+
+// Whether the server has the hidden name `name`. It has none in a directory
+// that is gone, which a client that still has the directory in memory hears
+// only when it asks for the names. An error if that cannot be told: the doubt
+// stays, and is asked about again.
+absl::StatusOr<bool> ServerHasHiddenName(Context &ctx, Request &request,
+                                         const NameInDirectory &name) {
+  OpenedOnce dir = OpenToAsk(ctx, request, name.directory);
+  absl::Status asked = dir.fd.status();
+  // Both are also said of one that is there: NotFound where its row has no
+  // handle.
+  bool may_be_gone = ErrnoOf(asked) == ESTALE || absl::IsNotFound(asked);
+  if (may_be_gone && IsGoneOnServer(ctx, name.directory)) return false;
+  RETURN_IF_ERROR(asked);
+  ASSIGN_OR_RETURN(std::optional<FileHandle> there,
+                   HeldBy(ctx, request, *dir.fd, name.name));
+  return there.has_value();
+}
+
 // Has the doubts about hidden names of the file `ino` settled by the server.
 absl::Status SettleDoubts(Context &ctx, Request &request,
                           HiddenFiles &hidden_files, uint64_t ino) {
   for (const NameInDirectory &name : hidden_files.DoubtedOf(ino)) {
-    ASSIGN_OR_RETURN(AttrAndHandle dir, GetAttrAndHandle(ctx, name.directory));
-    BackingCall(ctx, request, "open_by_handle_at");
-    ASSIGN_OR_RETURN(
-        FileDescriptor dir_fd,
-        dir.handle.OpenQuietly(ctx.mounts, O_RDONLY | O_DIRECTORY));
-    RETURN_IF_ERROR(AskForNamesAgain(ctx, request, dir_fd));
-    ASSIGN_OR_RETURN(std::optional<FileHandle> there,
-                     HeldBy(ctx, request, dir_fd, name.name));
-    if (there.has_value()) {
+    ASSIGN_OR_RETURN(bool there, ServerHasHiddenName(ctx, request, name));
+    if (there) {
       hidden_files.EndDoubt(ino, name);
     } else {
       hidden_files.Remove(ino, name);
@@ -5303,12 +5351,35 @@ absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx,
   return BackingOpenat(dir, hidden.name, O_PATH | O_NOFOLLOW);
 }
 
+namespace {
+
+// Removes `name`, whose directory is open as `dir`. OK too if the directory is
+// gone, and the name with it: the client opens one that it still has in memory
+// without asking the server.
+absl::Status UnlinkHiddenName(Context &ctx, Request &request,
+                              const FileDescriptor &dir,
+                              const NameInDirectory &name) {
+  BackingCall(ctx, request, "unlinkat");
+  absl::Status removed = BackingUnlinkat(dir, name.name, 0);
+  // It may be the file's.
+  if (ErrnoOf(removed) == ESTALE && IsGoneOnServer(ctx, name.directory)) {
+    return absl::OkStatus();
+  }
+  return removed;
+}
+
+}  // namespace
+
 absl::Status RemoveHiddenAt(Context &ctx, HiddenFiles &hidden_files,
                             uint64_t ino, const NameInDirectory &name) {
-  ASSIGN_OR_RETURN(FileDescriptor dir,
-                   OpenNode(ctx, name.directory, O_RDONLY | O_DIRECTORY));
-  BackingCall(ctx, ctx.request, "unlinkat");
-  absl::Status removed = BackingUnlinkat(dir, name.name, 0);
+  absl::StatusOr<FileDescriptor> dir =
+      OpenNode(ctx, name.directory, O_RDONLY | O_DIRECTORY);
+  // The name went with its directory.
+  bool is_gone = ErrnoOf(dir.status()) == ESTALE && !MayBeGone(dir.status());
+  if (!is_gone) RETURN_IF_ERROR(dir.status());
+  absl::Status removed = is_gone
+                             ? absl::OkStatus()
+                             : UnlinkHiddenName(ctx, ctx.request, *dir, name);
   // ENOENT: an earlier try did it, or this one, which the client sent twice.
   if (!removed.ok() && ErrnoOf(removed) != ENOENT) {
     // The server may have done it all the same.

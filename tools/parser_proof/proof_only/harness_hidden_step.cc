@@ -2,7 +2,9 @@
 // What dcfs does with the hidden names of removed files, on a server that
 // forgets a file with its last name (dcfs/backing.cc: HideAt, ReplaceAt,
 // SettleTakenName, RemoveHiddenAt and MoveHiddenTo, as they are, with what they
-// call there), for crux-llvm, over an NFS server of three names
+// call there), and what it says of the attributes and of a name while there are
+// such names (SettleStat, ServerHasName, ServerHasAsBefore and UnlessDone), for
+// crux-llvm, over an NFS server of three names
 // (hidden_step_stubs.cc). They are formal/nfs_removal.tla's rules 1, 4 and 7.
 //
 // Proved, whatever fails, if the server does a call and the client is told that
@@ -28,24 +30,39 @@
 //   the other has it, and it is noted no more. After an error the note stays.
 //   The directory's time is kept before the name is given back.
 // - RemoveHiddenAt: OK if the hidden name is gone, and dcfs does not know it
-//   any more. After an error it knows it still.
+//   any more. After an error it knows it still. A name whose directory the
+//   server has no more is gone, but only where OpenNode or IsGoneOnServer says
+//   that of it: a call may say ESTALE of the file, and of a directory that is
+//   there.
 // - MoveHiddenTo: OK if the file has the new hidden name and not the old one.
 //   After an error it has one of them, the old one unless the server could not
 //   be asked. dcfs knows the one that it has.
+// - SettleStat, of a file: the links are those that the server counts without
+//   the hidden one, whose doubt has ended, also where IsGoneOnServer says
+//   that its directory is gone. After an error the doubt stays.
+//   Of a directory: it gets the time back that was kept, once, unless a change
+//   of dcfs's own is being made; its row is marked and unknown before that. If
+//   the server refuses it, the time stays as it is.
+// - ServerHasName and ServerHasAsBefore: what the server has now. UnlessDone:
+//   OK exactly if the change was done, or the name is known to be gone, else
+//   the change's own error.
 // - The caller's renames are made as the caller, and dcfs's own calls as dcfs.
 // - Every descriptor is closed.
 //
-// Not covered: OpenNode, RunAsCaller, the wrappers and HiddenFiles, whose own
-// tests and proofs these are; another writer on the server, which dcfs does not
-// allow (docs/nfs-source.md); a rename between two names of one file; names of
-// any other text than these; that dcfs's events are told; a name that an
-// earlier run took, of whose file no number is known (ReturnNameTakenBefore); a
-// call that the server does after the client was told that it failed, which a
-// hard mount does not have; that the directory's time may be the one that the
-// client remembers (KeepTime); and a directory that the server has no more
-// (ESTALE; F3214).
+// Not covered: OpenNode, IsGoneOnServer, RunAsCaller, the wrappers and
+// HiddenFiles, whose own tests and proofs these are; another writer on the
+// server, which dcfs does not allow (docs/nfs-source.md); a rename between two
+// names of one file; names of any other text than these; that dcfs's events are
+// told; a name that an earlier run took, of whose file no number is known
+// (ReturnNameTakenBefore); a call that the server does after the client was
+// told that it failed, which a hard mount does not have; that the directory's
+// time may be the one that the client remembers (KeepTime); and a directory
+// that the server has no more, but in SettleStat and RemoveHiddenAt.
 //
 // A run is of one STEP.
+
+#include <fcntl.h>
+#include <linux/stat.h>
 
 #include <cstdint>
 #include <optional>
@@ -58,6 +75,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/credentials.h"
+#include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
@@ -85,7 +103,14 @@ enum class Step : uint8_t {
   kReplaceUnnoted,
   kSettle,
   kRemove,
-  kMove
+  kMove,
+  kStatFile,
+  kStatDirectory,
+  kStatInAChange,
+  kGiveTimeBack,
+  kAskName,
+  kAskAsBefore,
+  kUnlessDone
 };
 constexpr Step kStep = Step::STEP;
 
@@ -244,6 +269,7 @@ absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
   bool is_there = Either("hidden-name-there");
   Assume(is_there || g_hidden.doubted);
   g_hidden.at_hidden = is_there ? Holds::kTheFile : Holds::kNothing;
+  g_hidden.directory_gone = !is_there && Either("directory-gone");
 
   absl::Status removed = RemoveHiddenAt(
       ctx, hidden_files, kFileIno,
@@ -251,7 +277,8 @@ absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
 
   Check(removed.ok() == !g_hidden.known, "answer");
   Check(!removed.ok() || g_hidden.at_hidden == Holds::kNothing, "answer");
-  Check(removed.ok() || !g_hidden.said_gone, "gone-not-believed");
+  Check(removed.ok() || (!g_hidden.said_gone && !g_hidden.told_gone),
+        "gone-not-believed");
   Check(!removed.ok() || g_hidden.change_noted, "change-not-noted");
   return removed;
 }
@@ -288,6 +315,129 @@ absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
   return moved;
 }
 
+// `links` are those that no hidden name is among.
+absl::Status StatFile(Context &ctx) {
+  g_hidden.known = Either("hidden-before");
+  g_hidden.doubted = g_hidden.known && Either("doubted-before");
+  bool is_there = g_hidden.known && Either("hidden-name-there");
+  Assume(is_there || g_hidden.doubted || !g_hidden.known);
+  g_hidden.at_hidden = is_there ? Holds::kTheFile : Holds::kNothing;
+  g_hidden.directory_gone = !is_there && Either("directory-gone");
+  g_hidden.may_be_old = true;
+  Assume(g_hidden.links < UINT32_MAX);
+  struct statx stx = {};
+  stx.stx_ino = kFileIno;
+  stx.stx_nlink = g_hidden.links + (is_there ? 1 : 0);
+  stx.stx_size = Any64("size");
+
+  absl::StatusOr<struct statx> settled = SettleStat(ctx, FileDescriptor(), stx);
+
+  Check(settled.ok() || g_hidden.asking_failed, "error-in-vain");
+  Check(settled.ok() || !g_hidden.told_gone, "gone-not-believed");
+  Check(g_hidden.calls == 0, "changed");
+  if (!settled.ok()) {
+    Check(g_hidden.known && g_hidden.doubted, "doubt-lost");
+    return settled.status();
+  }
+  Check(settled->stx_nlink == g_hidden.links, "links");
+  Check(settled->stx_size == stx.stx_size, "another-answer");
+  Check(!g_hidden.doubted, "doubted-in-vain");
+  Check(g_hidden.known == is_there, "hidden-name-forgotten");
+  return absl::OkStatus();
+}
+
+absl::Status StatDirectory(Context &ctx, HiddenFiles &hidden_files) {
+  constexpr int64_t kTimeOfDcfs = kTimeOfPrograms + 1;
+  g_hidden.time_is_given_back = true;
+  bool gives_back = kStep == Step::kGiveTimeBack;
+  bool is_kept = kStep != Step::kStatDirectory;
+  bool is_changing =
+      kStep == Step::kStatInAChange || (!is_kept && Either("changing"));
+  if (is_kept) {
+    hidden_files.KeepTime(kDirectoryIno, kDirectory,
+                          absl::FromUnixSeconds(kTimeOfPrograms));
+  }
+  if (is_changing) hidden_files.BeginChange();
+  g_hidden.directory_time = kTimeOfDcfs;
+  struct statx stx = {};
+  stx.stx_ino = kDirectoryIno;
+  stx.stx_nlink = g_hidden.links;
+  stx.stx_mtime.tv_sec = kTimeOfDcfs;
+  absl::StatusOr<FileDescriptor> fd =
+      OpenNode(ctx, kDirectory, O_RDONLY | O_DIRECTORY);
+  if (!fd.ok()) return fd.status();
+
+  absl::StatusOr<struct statx> settled = SettleStat(ctx, *fd, stx);
+
+  bool still_kept = hidden_files.KeptTime(kDirectoryIno).has_value();
+  Check(!g_hidden.time_was_put || gives_back, "time-of-nothing");
+  if (!settled.ok()) {
+    Check(gives_back && g_hidden.asking_failed, "error-in-vain");
+    // The next one gives it back.
+    Check(still_kept, "time-lost");
+    return settled.status();
+  }
+  Check(still_kept == (is_kept && !gives_back), "time-lost");
+  Check(settled->stx_mtime.tv_sec == g_hidden.directory_time, "answer");
+  Check(settled->stx_nlink == g_hidden.links, "links");
+  return absl::OkStatus();
+}
+
+Holds AnyHeld() {
+  if (Either("name-is-the-others")) return Holds::kTheOther;
+  return Either("name-is-the-files") ? Holds::kTheFile : Holds::kNothing;
+}
+
+// What `is_so` answers of the name, whatever its client remembers.
+absl::Status CheckAsked(const absl::StatusOr<bool> &answer, bool is_so) {
+  Check(g_hidden.calls == 0, "changed");
+  Check(answer.ok() || g_hidden.asking_failed, "error-in-vain");
+  Check(!answer.ok() || *answer == is_so, "answer");
+  return answer.status();
+}
+
+absl::Status AskName(Context &ctx) {
+  g_hidden.at_name = AnyHeld();
+  g_hidden.may_be_old = true;
+  return CheckAsked(ServerHasName(ctx, kDirectory, kName),
+                    g_hidden.at_name != Holds::kNothing);
+}
+
+absl::Status AskAsBefore(Context &ctx) {
+  using Kind = LookupResult::Kind;
+  g_hidden.at_name = AnyHeld();
+  g_hidden.may_be_old = true;
+  bool was_there = Either("was-there");
+  bool is_known = Either("was-known");
+  LookupResult before = {.kind = was_there ? Kind::kRefused : Kind::kUnknown};
+  if (is_known) before.kind = was_there ? Kind::kFound : Kind::kNegative;
+  if (before.kind == Kind::kFound) before.id = kFile;
+  return CheckAsked(
+      ServerHasAsBefore(ctx, kDirectory, kName, before),
+      is_known &&
+          g_hidden.at_name == (was_there ? Holds::kTheFile : Holds::kNothing));
+}
+
+absl::Status AskUnlessDone(Context &ctx) {
+  g_hidden.at_name = AnyHeld();
+  g_hidden.may_be_old = true;
+  bool was_done = Either("told-to-be-done");
+  absl::Status answered = was_done ? absl::OkStatus() : AnyErrno();
+  int told = CarriedErrno(answered);
+
+  absl::Status answer = UnlessDone(ctx, kDirectory, kName, std::move(answered));
+
+  Check(g_hidden.calls == 0, "changed");
+  if (was_done) {
+    Check(answer.ok() && !g_hidden.asked, "asked-in-vain");
+    return answer;
+  }
+  bool is_gone = g_hidden.at_name == Holds::kNothing;
+  Check(answer.ok() == (is_gone && !g_hidden.asking_failed), "answer");
+  Check(answer.ok() || CarriedErrno(answer) == told, "errno");
+  return answer;
+}
+
 absl::Status Do(Context &ctx, HiddenFiles &hidden_files,
                 const Credentials &caller) {
   switch (kStep) {
@@ -305,6 +455,18 @@ absl::Status Do(Context &ctx, HiddenFiles &hidden_files,
       return Remove(ctx, hidden_files);
     case Step::kMove:
       return Move(ctx, hidden_files);
+    case Step::kStatFile:
+      return StatFile(ctx);
+    case Step::kStatDirectory:
+    case Step::kStatInAChange:
+    case Step::kGiveTimeBack:
+      return StatDirectory(ctx, hidden_files);
+    case Step::kAskName:
+      return AskName(ctx);
+    case Step::kAskAsBefore:
+      return AskAsBefore(ctx);
+    case Step::kUnlessDone:
+      return AskUnlessDone(ctx);
   }
   __builtin_unreachable();
 }
@@ -317,7 +479,8 @@ void CheckVacuity([[maybe_unused]] const absl::Status &answer) {
   Check(!answer.ok(), "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  Assume(g_hidden.calls == 1);
+  // (The steps after kMove change no name.)
+  Assume(g_hidden.calls == (kStep <= Step::kMove ? 1 : 0));
   Check(answer.ok(), "vacuity-refuse");
 #endif
 }
