@@ -100,14 +100,6 @@ PUSH = {
     # NFS, which the kernels change on both sides, the client under dcfs and the
     # server over it. Three of the four variants that a landing found red
     # between 2026-12-25 and 2026-12-26 were NFS tests.
-    "//test/qemu:cthon04_tlock1_ext4_nfs3": _both(
-        "NFS server: the locks (lockd's) of an NFSv3 client of dcfs's " +
-        "export",
-    ),
-    "//test/qemu:cthon04_tlock1_ext4_nfs4": _both(
-        "NFS server: the locks (nfsd's) of an NFSv4 client of dcfs's " +
-        "export",
-    ),
     "//test/qemu:names_below_nfs_test": _both(
         "NFS server: the handles that nfsd's own threads decode below " +
         "a name of mountpoints",

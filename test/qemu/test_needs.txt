@@ -278,13 +278,13 @@
 //test/qemu:credentials_test_ext4 | ext4_acl | guest/credentials_test.cc sets system.posix_acl_access on an ext4 file
 //test/qemu:credentials_test_ext4_journal | ext4_acl | guest/credentials_test.cc sets system.posix_acl_access on an ext4 file
 //test/qemu:credentials_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:cthon04_tlock1_ext4_nfs3 | module_lockd | the modules bundle has lockd
-//test/qemu:cthon04_tlock1_ext4_nfs3 | module_nfsd | the modules bundle has nfsd
-//test/qemu:cthon04_tlock1_ext4_nfs3 | module_nfsv3 | the modules bundle has nfsv3
-//test/qemu:cthon04_tlock1_ext4_nfs3 | nfs_server | the modules bundle has nfsd
-//test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsd | the modules bundle has nfsd
-//test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:cthon04_tlock1_ext4_nfs4 | nfs_server | the modules bundle has nfsd
+//test/qemu:cthon04_tlock1_ext4_nfs3_uml | module_lockd | the modules bundle has lockd
+//test/qemu:cthon04_tlock1_ext4_nfs3_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:cthon04_tlock1_ext4_nfs3_uml | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:cthon04_tlock1_ext4_nfs3_uml | nfs_server | the modules bundle has nfsd
+//test/qemu:cthon04_tlock1_ext4_nfs4_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:cthon04_tlock1_ext4_nfs4_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:cthon04_tlock1_ext4_nfs4_uml | nfs_server | the modules bundle has nfsd
 //test/qemu:cut_removal_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:cut_removal_test_btrfs | module_lockd | the modules bundle has lockd
 //test/qemu:cut_removal_test_btrfs | module_nfsd | the modules bundle has nfsd
