@@ -92,6 +92,15 @@ using ::testing::Not;
 using ::testing::Optional;
 using ::testing::UnorderedElementsAre;
 
+// The names of a listxattr answer, whatever order the backing keeps them in.
+std::vector<std::string> XattrNamesIn(std::string_view list) {
+  std::vector<std::string> names;
+  for (std::string_view name : absl::StrSplit(list, '\0')) {
+    if (!name.empty()) names.emplace_back(name);
+  }
+  return names;
+}
+
 // An object whose xattrs the server keeps from root is not served.
 TEST_F(DirCacheFSTest, AServerThatRefusesRootTheXattrsRefusesTheLookup) {
   WriteFile(Path("f"));
@@ -200,6 +209,18 @@ class Nfs4AclsTest : public DirCacheFSTest {
   }
 };
 
+// A StatxHook that fails the statx after `left` others.
+struct FailStatxAfter {
+  void operator()() const {
+    if (left > 0) {
+      StatxHook() = FailStatxAfter{left - 1};
+    } else {
+      StatxFailure() = EIO;
+    }
+  }
+  size_t left = 0;
+};
+
 // As getxattr(2): a buffer that the ACL just fits gets it, a smaller one
 // ERANGE.
 TEST_F(Nfs4AclsTest, AnAclThatDoesNotFitIsERANGE) {
@@ -230,6 +251,17 @@ TEST_F(Nfs4AclsTest, TheKernelIsGivenTheAclItAsksFor) {
   EXPECT_THAT(Calls().getxattr, IsEmpty()) << "known by now";
   EXPECT_EQ(Listxattr(f, kRoom).payload,
             std::string_view("system.nfs4_acl", sizeof("system.nfs4_acl")));
+  // Nor one that has the names read.
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  EXPECT_EQ(Listxattr(f, kRoom).payload,
+            std::string_view("system.nfs4_acl", sizeof("system.nfs4_acl")));
+  // Without the file's type they stay unknown, and the client's own request is
+  // asked: of ext4 here, which has no such name.
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  StatxHook() = FailStatxAfter{1};  // The open's comes first.
+  EXPECT_THAT(XattrNamesIn(Listxattr(f, kRoom).payload), IsEmpty());
+  EXPECT_FALSE(StatxHook()) << "met";
+  ASSERT_EQ(Getxattr(f, kPosixAcl, kRoom).error, 0);
 
   // A chmod has the ACL read again.
   EXPECT_EQ(Chmod(f, kGroupless).error, 0);
@@ -341,6 +373,8 @@ TEST_F(Nfs4AclsTest, ARemovedObjectKeepsItsAcl) {
   GetxattrFailures() = {{"user.empty", EIO}};
   EXPECT_EQ(Getxattr(f, "user.empty", kRoom).error, -EIO);
   GetxattrFailures().clear();
+  ListxattrFailure() = EIO;
+  EXPECT_EQ(Listxattr(f, kRoom).error, -EIO);
   FakeNfs4Acl().reset();
   EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, -ENODATA) << "ext4 has none";
   EXPECT_EQ(Getxattr(f, "user.empty", kRoom).error, 0) << "there, and empty";
@@ -403,18 +437,6 @@ TEST_F(Nfs4AclsTest, TheAclOfADescriptor) {
   EXPECT_EQ(SetAtime(f, absl::FromUnixSeconds(1)).error, 0);
   EXPECT_THAT(Nfs4AclFailures(), testing::SizeIs(1)) << "not asked";
 }
-
-// A StatxHook that fails the statx after `left` others.
-struct FailStatxAfter {
-  void operator()() const {
-    if (left > 0) {
-      StatxHook() = FailStatxAfter{left - 1};
-    } else {
-      StatxFailure() = EIO;
-    }
-  }
-  size_t left = 0;
-};
 
 // A new ACL is followed by a chown to the same owner, which has the client ask
 // the server for the mode, only where the mode shown is not the ACL's. It would
@@ -749,7 +771,85 @@ TEST_F(DirCacheFSTest, AnUnknownXattrIsReadThoughItChangesMeanwhile) {
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<std::string>>> request(
       io, RefreshXattr(ctx_, f, "user.k"));
-  EXPECT_THAT(AnswerAtOnce(request).status(), Not(IsOk()));
+  EXPECT_THAT(AnswerAtOnce(io, request).status(), Not(IsOk()));
+}
+
+// As above, a client's own list of the names.
+// No proof: tried crux-llvm, which proves what such a list answers
+// (//tools/parser_proof:xattr_client_list_proof_test, xattr_whole_waiting) over
+// stubs of its calls. It cannot run the kernel's own, with the request and the
+// reply, as here.
+TEST_F(DirCacheFSTest, UnknownNamesAreListedThoughTheyChangeMeanwhile) {
+  constexpr uint32_t kRoom = 64;
+  // More than is asked for at once.
+  constexpr uint32_t kMuchRoom = 4096;
+  constexpr size_t kLongName = 200;
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto unknown = [&] {
+    ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+    Calls() = XattrCalls();
+  };
+  auto set = [&](std::string_view name) {
+    EXPECT_THAT(BackingSetxattr(Path("f"), name, BlobOf("v"), 0), IsOk());
+  };
+  auto remove = [&](std::string_view name) {
+    EXPECT_THAT(BackingRemovexattr(Path("f"), name), IsOk());
+  };
+  auto names = [&](uint32_t room) {
+    return XattrNamesIn(Listxattr(f, room).payload);
+  };
+
+  // The last one goes before the list is read.
+  set("user.a");
+  unknown();
+  ListxattrSizedHook() = [&] { remove("user.a"); };
+  EXPECT_THAT(names(kRoom), IsEmpty());
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, sizeof("user.a")));
+
+  // One goes before its value is read.
+  set("user.a");
+  set("user.b");
+  unknown();
+  GetxattrSizedHook() = [&] { remove("user.a"); };
+  // (Whose is read first is the filesystem's to say.)
+  EXPECT_THAT(names(kRoom), testing::IsSubsetOf({"user.a", "user.b"}));
+
+  // The list grew, or cannot be read: the client's own request is asked, with
+  // the client's room.
+  unknown();
+  ListxattrSizedHook() = [&] { set("user.c"); };
+  EXPECT_THAT(names(kRoom), UnorderedElementsAre("user.b", "user.c"));
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, sizeof("user.b"), kRoom));
+  unknown();
+  ListxattrFailure() = EIO;
+  EXPECT_THAT(names(kRoom), UnorderedElementsAre("user.b", "user.c"));
+
+  // A filesystem without xattrs has no names.
+  unknown();
+  ListxattrFailure() = EOPNOTSUPP;
+  EXPECT_THAT(names(kRoom), IsEmpty());
+
+  // With derived names, a list is asked for at once, and again if it is long.
+  ctx_.filesystem.derived_xattrs = "user.made.";
+  for (char last = 'a'; last < 'g'; ++last) {
+    set(absl::StrCat("user.", std::string(kLongName, 'n'),
+                     std::string(1, last)));
+  }
+  unknown();
+  EXPECT_THAT(names(kMuchRoom), testing::SizeIs(8));
+  EXPECT_THAT(Calls().listxattr, testing::SizeIs(testing::Ge(3)))
+      << "at once, then sized and read";
+  ctx_.filesystem.derived_xattrs = {};
+
+  // The file is gone when it is asked again.
+  unknown();
+  ListxattrSizedHook() = [&] {
+    set("user.d");
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  };
+  EXPECT_EQ(Listxattr(f, kMuchRoom).error, -ESTALE);
 }
 
 // Which those are, the start asks: none on ext4, and of procfs, which has no
@@ -897,15 +997,6 @@ TEST_F(DirCacheFSTest, ALookupWhoseListGrowsWhileItIsReadLeavesXattrsUnknown) {
   InodeId f = static_cast<InodeId>(entry.nodeid);
   EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_EQ(XattrSizeIn(Listxattr(f)), 2 * sizeof("user.a"));
-}
-
-// The names of a listxattr answer, whatever order the backing keeps them in.
-std::vector<std::string> XattrNamesIn(std::string_view list) {
-  std::vector<std::string> names;
-  for (std::string_view name : absl::StrSplit(list, '\0')) {
-    if (!name.empty()) names.emplace_back(name);
-  }
-  return names;
 }
 
 // Linking a closed O_TMPFILE file back into a name (LinkRemoved) reads its

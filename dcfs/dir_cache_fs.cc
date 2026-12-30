@@ -763,7 +763,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
   InlineIo io;
   co::Request<absl::StatusOr<ReplyAttr>> request(
       io, ReadRemovedAttr(id, it->second));
-  return AnswerAtOnce(request);
+  return AnswerAtOnce(io, request);
 }
 
 co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadRemovedAttr(
@@ -1860,7 +1860,7 @@ absl::StatusOr<std::string> DirCacheFS::AclOf(InodeId id) {
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<std::string>>> request(
       io, RefreshXattr(ctx_, id, kAclAccessXattr, OpenFdOf(id)));
-  ASSIGN_OR_RETURN(std::optional<std::string> read, AnswerAtOnce(request));
+  ASSIGN_OR_RETURN(std::optional<std::string> read, AnswerAtOnce(io, request));
   return std::move(read).value_or("");
 }
 
@@ -2225,7 +2225,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
   }
   InlineIo io;
   co::Request<absl::StatusOr<ReplyAttr>> request(io, ReadAttr(id, current));
-  return AnswerAtOnce(request);
+  return AnswerAtOnce(io, request);
 }
 
 absl::StatusOr<StatFields> DirCacheFS::OwnerNow(InodeId id,
@@ -3281,7 +3281,7 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
   }
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> request(io, ReadTarget(id));
-  ASSIGN_OR_RETURN(std::string target, AnswerAtOnce(request));
+  ASSIGN_OR_RETURN(std::string target, AnswerAtOnce(io, request));
   return req.ReplyReadlink(target);
 }
 
@@ -5961,7 +5961,7 @@ absl::Status DirCacheFS::Statfs(FuseRequest &req, InodeId id) {
   RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
   InlineIo io;
   co::Request<absl::StatusOr<struct statvfs>> request(io, StatFilesystem(ctx_));
-  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(request));
+  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request));
   return req.ReplyStatfs(st);
 }
 
@@ -6104,7 +6104,7 @@ absl::Status DirCacheFS::ReplyDerivedXattr(FuseRequest &req, InodeId id,
               it != removed_.end()
                   ? absl::optional_ref<const FileDescriptor>(it->second.fd)
                   : OpenFdOf(id)));
-  ASSIGN_OR_RETURN(XattrBytes made, AnswerAtOnce(request));
+  ASSIGN_OR_RETURN(XattrBytes made, AnswerAtOnce(io, request));
   return ReplyXattr(req, size, made.length, made.bytes);
 }
 
@@ -6136,7 +6136,7 @@ absl::StatusOr<std::optional<XattrBytes>> DirCacheFS::ReadKnownXattr(
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadSourceXattr(id, name, size));
-  return AnswerAtOnce(request);
+  return AnswerAtOnce(io, request);
 }
 
 absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
@@ -6157,7 +6157,7 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
       InlineIo io;
       co::Request<absl::StatusOr<int>> request(
           io, ErrnoWithoutXattrHandler(ctx_, name));
-      ASSIGN_OR_RETURN(error, AnswerAtOnce(request));
+      ASSIGN_OR_RETURN(error, AnswerAtOnce(io, request));
     }
     if (*error != 0) return req.ReplyErrno(*error);
   }
@@ -6210,8 +6210,11 @@ bool ListsTrustedXattrs(const Credentials &caller) {
 absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
     Context &ctx, InodeId id) {
   FillSnapshot snapshot = BeginFill(ctx);
+  InlineIo io;
+  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
+      request(io, ReadXattrs(ctx, id));
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
-      ReadXattrs(ctx, id);
+      AnswerAtOnce(io, request);
   if (!xattrs.ok()) {
     if (!IsXattrRace(xattrs.status())) {
       LOG(WARNING) << "listxattr: could not read the xattrs of inode " << id
@@ -6260,15 +6263,19 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   std::optional<std::vector<std::string>> names;
   if (auto it = removed_.Find(id); it != removed_.end()) {
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-    BackingCall("ListXattrsFdSized");
-    ASSIGN_OR_RETURN(XattrBytes read,
-                     ListXattrsFdSized(caller, it->second.fd, size));
+    InlineIo io;
+    co::Request<absl::StatusOr<XattrBytes>> request(
+        io, ListXattrsFdSized(ctx_, caller, it->second.fd, size));
+    ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, request));
     return ReplyXattr(req, size, read.length, read.bytes);
   }
   ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));
   // The backing's answer to the client's request, as `caller`.
   auto list_as_caller = [&](const Credentials &caller) -> absl::Status {
-    ASSIGN_OR_RETURN(XattrBytes read, ListXattrsSized(ctx_, caller, id, size));
+    InlineIo io;
+    co::Request<absl::StatusOr<XattrBytes>> request(
+        io, ListXattrsSized(ctx_, caller, id, size));
+    ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, request));
     return ReplyXattr(req, size, read.length, read.bytes);
   };
   if (!names.has_value()) {

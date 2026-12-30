@@ -27,16 +27,20 @@ class InlineIo final : public co::Io {
   std::optional<co::Inbox> inbox_;
 };
 
-// What `request` answers, whose Io is an InlineIo, so that nothing makes it
-// wait. One that waits needs more first: the descriptor of a removed or held
-// object has to stay open and in its place meanwhile, and nothing may set or
-// close one of Context::mounts, which is not thread-safe and which the calls
-// read.
+// What `request` answers, whose Io is `io`, so that nothing makes it wait. One
+// that awaits often is put off (co::Turns), and has its next turn right away.
+// One that waits needs more first: the descriptor of a removed or held object
+// has to stay open and in its place meanwhile, and nothing may set or close one
+// of Context::mounts, which is not thread-safe and which the calls read.
 template <typename T>
-absl::StatusOr<T> AnswerAtOnce(co::Request<absl::StatusOr<T>> &request) {
+absl::StatusOr<T> AnswerAtOnce(InlineIo &io,
+                               co::Request<absl::StatusOr<T>> &request) {
   request.Start();
-  RET_CHECK(request.result().has_value());
-  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
+  while (!request.result().has_value()) {
+    RET_CHECK(io.turns().any_put_off());
+    io.turns().RunPutOff();
+  }
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the loop ends then
   return *std::move(request.result());
 }
 

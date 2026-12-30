@@ -549,7 +549,7 @@ class BackingFaultTest : public ::testing::Test {
     InlineIo io;
     co::Request<absl::StatusOr<std::string>> request(io,
                                                      ReadSymlinkFd(ctx, link));
-    return AnswerAtOnce(request);
+    return AnswerAtOnce(io, request);
   }
 
   FileDescriptor tmpdir_fd_;

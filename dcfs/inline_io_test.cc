@@ -3,10 +3,15 @@
 
 #include <optional>
 
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "bedrock/proof/proved_test.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "ringwork/co.h"
 #include "ringwork/inbox.h"
 #include "ringwork/io.h"
+#include "ringwork/turns.h"
 
 namespace dcfs {
 namespace {
@@ -33,6 +38,24 @@ PROVED_TEST(InlineIoTest, AnOperationIsCalledOnceAndAnsweredAtOnce) {
   io.Cancel(operation);
   EXPECT_EQ(call.calls, 1);
   SOMETIMES(call.answer < 0);
+}
+
+co::Co<unsigned> One() { co_return 1; }
+
+// Awaits so often that it is put off twice.
+co::Co<absl::StatusOr<unsigned>> AwaitsOften() {
+  unsigned awaited = 0;
+  while (awaited < 2 * co::Turns::kHandovers) awaited += co_await One();
+  co_return awaited;
+}
+
+// No proof: tried crux-llvm, which can only run this one case, as here: nothing
+// in it is unknown.
+TEST(InlineIoTest, ARequestThatIsPutOffIsAnsweredToo) {
+  InlineIo io;
+  co::Request<absl::StatusOr<unsigned>> request(io, AwaitsOften());
+  EXPECT_THAT(AnswerAtOnce(io, request),
+              absl_testing::IsOkAndHolds(2 * co::Turns::kHandovers));
 }
 
 // No proof: tried in the one above, and crux ends in absl::Mutex, the inbox's
