@@ -18,10 +18,8 @@ using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
-using ::testing::Not;
 
 constexpr std::string_view kBuildBuddy = "BUILDBUDDY";
-constexpr std::string_view kLabelWorkflow = "LABEL_WORKFLOW";
 constexpr std::string_view kKeyAction = "KEY_ACTION";
 constexpr std::string_view kMergify = "MERGIFY";
 constexpr std::string_view kRunsThePresubmit =
@@ -224,9 +222,8 @@ TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
 }
 
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
-  for (std::string_view workflow :
-       {kLabelWorkflow, kCi, std::string_view("ROTATION_WORKFLOW"),
-        std::string_view("BACKFILL_WORKFLOW")}) {
+  for (std::string_view workflow : {kCi, std::string_view("ROTATION_WORKFLOW"),
+                                    std::string_view("BACKFILL_WORKFLOW")}) {
     EXPECT_THAT(KeyProblems(WorkflowOf(workflow)), IsEmpty()) << workflow;
   }
   EXPECT_THAT(KeyActionProblems(FileOf(kKeyAction)), IsEmpty());
@@ -234,25 +231,29 @@ TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
 }
 
 TEST(KeyTest, AWorkflowThatGivesTheKeyAwayIsRejected) {
-  std::string label = FileOf(kLabelWorkflow);
-  EXPECT_THAT(KeyProblems(ParseWorkflow(
-                  Edited(label, {.old_text = "\n  pull_request:\n",
-                                 .new_text = "\n  pull_request_target:\n"}))),
+  constexpr std::string_view kHarmless =
+      "on:\n  pull_request:\n\njobs:\n  a:\n    steps:\n"
+      "      - name: b\n        run: curl -sS\n"
+      "        env:\n          NUMBER: 1\n";
+  ASSERT_THAT(KeyProblems(ParseWorkflow(kHarmless)), IsEmpty());
+  EXPECT_THAT(KeyProblems(ParseWorkflow(Edited(
+                  kHarmless, {.old_text = "\n  pull_request:\n",
+                              .new_text = "\n  pull_request_target:\n"}))),
               ElementsAre(HasSubstr("pull_request_target")));
-  EXPECT_THAT(KeyProblems(ParseWorkflow(
-                  Edited(label, {.old_text = "          NUMBER:",
-                                 .new_text = "          KEY: ${{ "
-                                             "secrets.BUILDBUDDY_API_KEY }}\n"
-                                             "          NUMBER:"}))),
+  EXPECT_THAT(KeyProblems(ParseWorkflow(Edited(
+                  kHarmless, {.old_text = "          NUMBER:",
+                              .new_text = "          KEY: ${{ "
+                                          "secrets.BUILDBUDDY_API_KEY }}\n"
+                                          "          NUMBER:"}))),
               ElementsAre(HasSubstr("outside its action")));
   EXPECT_THAT(KeyProblems(ParseWorkflow(
                   "jobs:\n  a:\n    steps:\n      - name: b\n"
                   "        uses: somebody/else@v1\n        with:\n"
                   "          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}\n")),
               ElementsAre(HasSubstr("gets the BuildBuddy key")));
-  EXPECT_THAT(KeyProblems(ParseWorkflow(
-                  Edited(label, {.old_text = "curl -sS",
-                                 .new_text = "tools/bazel --announce_rc"}))),
+  EXPECT_THAT(KeyProblems(ParseWorkflow(Edited(
+                  kHarmless, {.old_text = "curl -sS",
+                              .new_text = "tools/bazel --announce_rc"}))),
               ElementsAre(HasSubstr("--announce_rc")));
 }
 
@@ -304,11 +305,13 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
     EXPECT_THAT(QueueProblems(
                     Edited(mergify, {.old_text = conditions, .new_text = ""})),
                 ElementsAre(HasSubstr(list)));
-    EXPECT_THAT(QueueProblems(Edited(
-                    mergify, {.old_text = conditions,
-                              .new_text = absl::StrReplaceAll(
-                                  conditions, {{"= //:presubmit", "= osv"}})})),
-                ElementsAre(HasSubstr(list)));
+    EXPECT_THAT(
+        QueueProblems(Edited(
+            mergify,
+            {.old_text = conditions,
+             .new_text = absl::StrReplaceAll(
+                 conditions, {{"success = //:presubmit", "success = osv"}})})),
+        ElementsAre(HasSubstr(list)));
     // The queue would test a fork's code on a branch here, with our secrets.
     EXPECT_THAT(
         QueueProblems(
@@ -333,37 +336,6 @@ TEST(QueueTest, AQueueWithoutALimitOfItsOwnIsRejected) {
   }
 }
 
-TEST(QueueTest, AQueueThatTakesAPullRequestNobodyLabelledIsRejected) {
-  std::string mergify = FileOf(kMergify);
-  constexpr std::string_view kLabel =
-      "  auto_merge_conditions:\n    - label = submit\n"
-      "    - check-success = take-off\n"
-      "    - -check-pending = //:presubmit\n";
-  for (
-      std::string_view other :
-      {"", "  auto_merge_conditions: true\n", "  auto_merge_conditions: []\n",
-       "  auto_merge_conditions:\n    - base = main\n",
-       "  auto_merge_conditions:\n    - label = submit-later\n",
-       "  auto_merge_conditions:\n    - or:\n      - label = submit\n",
-       // While the label is still to be taken off after a push, or could not
-       // be, or when nothing started that would.
-       "  auto_merge_conditions:\n    - label = submit\n"
-       "    - -check-pending = take-off\n    - -check-pending = //:presubmit\n",
-       "  auto_merge_conditions:\n    - label = submit\n"
-       "    - -check-failure = take-off\n    - -check-pending = //:presubmit\n",
-       "  auto_merge_conditions:\n    - label = submit\n"
-       "    - -check-pending = take-off\n    - -check-failure = take-off\n"
-       "    - -check-pending = //:presubmit\n",
-       // While a commit that passed before is tested again.
-       "  auto_merge_conditions:\n    - label = submit\n"
-       "    - check-success = take-off\n"}) {
-    EXPECT_THAT(
-        QueueProblems(Edited(mergify, {.old_text = kLabel, .new_text = other})),
-        ElementsAre(HasSubstr("label = submit")))
-        << other;
-  }
-}
-
 TEST(QueueTest, AnotherWayIntoTheQueueIsRejected) {
   std::string mergify = FileOf(kMergify);
   EXPECT_THAT(
@@ -372,6 +344,11 @@ TEST(QueueTest, AnotherWayIntoTheQueueIsRejected) {
           {.old_text = "    merge_method: rebase\n",
            .new_text = "    merge_method: rebase\n    autoqueue: true\n"})),
       ElementsAre(HasSubstr("autoqueue")));
+  EXPECT_THAT(QueueProblems(Edited(
+                  mergify, {.old_text = "  post_comment: false\n",
+                            .new_text = "  post_comment: false\n"
+                                        "  auto_merge_conditions: true\n"})),
+              ElementsAre(HasSubstr("auto_merge_conditions")));
   EXPECT_THAT(
       QueueProblems(Edited(
           mergify,
@@ -379,68 +356,6 @@ TEST(QueueTest, AnotherWayIntoTheQueueIsRejected) {
            .new_text = "pull_request_rules:\n  - actions:\n"
                        "      queue:\n    name: all\n\nqueue_rules:\n"})),
       ElementsAre(HasSubstr("pull_request_rules")));
-}
-
-TEST(LabelTest, APushTakesTheLabelOff) {
-  EXPECT_THAT(LabelProblems(WorkflowOf(kLabelWorkflow)), IsEmpty());
-}
-
-TEST(LabelTest, AJobThatMayLeaveTheLabelIsRejected) {
-  struct Case {
-    Edit edit;
-    std::string_view problem;
-  };
-  for (const Case &broken : {
-           // Nothing runs for a push while the pull request is closed.
-           Case{.edit = {.old_text = ", reopened]", .new_text = "]"},
-                .problem = "at each push and reopening"},
-           Case{.edit = {.old_text = "        run: |",
-                         .new_text = "        if: ${{ failure() }}\n"
-                                     "        run: |"},
-                .problem = "at each push and reopening"},
-           // The queue asks for the job's success on every pull request.
-           Case{.edit = {.old_text = "[opened, ", .new_text = "["},
-                .problem = "at each push and reopening"},
-           Case{.edit = {.old_text = "!startsWith(github.head_ref, "
-                                     "'mergify/merge-queue/')",
-                         .new_text = "!startsWith(github.head_ref, 'm')"},
-                .problem = "at each push and reopening"},
-           Case{.edit = {.old_text = "  take-off:", .new_text = "  other:"},
-                .problem = "one job, take-off"},
-           Case{.edit = {.old_text = "labels/submit",
-                         .new_text = "labels/other"},
-                .problem = "does not delete"},
-           Case{.edit = {.old_text = "== 404 ]]",
-                         .new_text = "== 404 ]] || true"},
-                .problem = "does not delete"},
-           Case{.edit = {.old_text = "          NUMBER: ${{ "
-                                     "github.event.pull_request.number }}\n",
-                         .new_text = "          NUMBER: ${{ "
-                                     "github.event.pull_request.title }}\n"},
-                .problem = "is given something else"},
-       }) {
-    EXPECT_THAT(LabelProblems(
-                    ParseWorkflow(Edited(FileOf(kLabelWorkflow), broken.edit))),
-                ElementsAre(HasSubstr(broken.problem)))
-        << broken.edit.new_text;
-  }
-}
-
-// The token may write to pull requests.
-TEST(LabelTest, ATokenThatTheBranchsCodeCouldUseIsRejected) {
-  for (const Edit &edit :
-       {Edit{.old_text = "  pull-requests: write\n",
-             .new_text = "  pull-requests: write\n  actions: write\n"},
-        Edit{.old_text = "    steps:\n",
-             .new_text = "    steps:\n      - uses: actions/checkout@v1\n"},
-        Edit{.old_text = "\njobs:\n",
-             .new_text = "\njobs:\n  other:\n    steps:\n"
-                         "      - run: tools/bazel info\n"}}) {
-    EXPECT_THAT(
-        LabelProblems(ParseWorkflow(Edited(FileOf(kLabelWorkflow), edit))),
-        Not(IsEmpty()))
-        << edit.new_text;
-  }
 }
 
 }  // namespace

@@ -58,28 +58,38 @@ them with merge commits, which the presubmit refuses, and then submit the
 commits by a rebase: the check makes that rebase first, checks that it changed
 no file, and judges its commits. Main stays one line.
 
-Mergify's queue (`.mergify.yml`) submits pull requests. Somebody with write
-access puts the label `submit` on one, and it enters the queue once it has
-passed `//:presubmit`. After a push or a reopening, the job `take-off`
-(`.github/workflows/submit-label.yml`) takes the label off, so put it on when
-the check has passed and not before. If the check is run again, put the label on
-again after it. If main has moved since, or others wait in the queue too,
-Mergify joins main, the pull requests ahead of it and a batch of up to seven in
-a draft pull request, and waits for `//:presubmit` there. If that fails, it
-splits the batch to find the one at fault. It submits the commits by a rebase:
-each keeps its message, but its id changes.
+Mergify's queue (`.mergify.yml`) submits pull requests. Once a pull request is
+reviewed, ask [Mergify's
+API](https://docs.mergify.com/api/merge-queue/) to queue it (202: the request is
+recorded). It may still be waiting for `//:presubmit`: it enters the queue when
+that has passed.
 
-An agent uses the label and no comment to Mergify. How a pull request that left
-the queue comes back depends on why it left (its check `Mergify Merge Queue`
-says it):
+```bash
+curl -sS -w '%{http_code}\n' -X POST \
+    https://api.mergify.com/v1/repos/eatnumber1/dircachefs/merge-queue/pull/NUMBER/queue
+```
 
-- Somebody took `submit` off: set it again. Pull request 49 came back that way
-  on 2026-12-27, though it still had Mergify's label `dequeued`.
-- Its checks failed or timed out: the label alone does not bring it back (pull
-  request 52, 2026-12-27). Mergify takes it again [once it is
-  updated](https://docs.mergify.com/merge-queue/lifecycle/). So rebase it on
-  `main`, with the fix if it needs one, and push. When `//:presubmit` has
-  passed, set `submit` again.
+In a cloud thread the environment adds the key to the request, and no thread
+sees it. russ's machine has no key yet. The key is for the merge queue alone. It
+may also pause the queue, by a `PUT` of a `reason` to `.../merge-queue/pause`,
+and end the pause, by a `DELETE` (russ, 2026-12-30: "I want you to be able to
+pause the queue"). russ can also comment `@mergifyio queue`; the comments of
+cloud threads do not reach a bot as written.
+
+If main has moved since, or others wait in the queue too, Mergify joins main,
+the pull requests ahead of it and a batch of up to seven in a draft pull
+request, and waits for `//:presubmit` there. If that fails, it splits the batch
+to find the one at fault. It submits the commits by a rebase: each keeps its
+message, but its id changes.
+
+A push [cancels the request, or takes the pull request out of the
+queue](https://docs.mergify.com/commands/queue/), so ask again once the new
+commits are reviewed. Dequeue a pull request before you close it (`POST` to
+`.../pull/NUMBER/dequeue`): GitHub reports no push to it while it is closed. A
+pull request can also leave the queue because its checks failed or timed out
+(its check `Mergify Merge Queue` says why). If the fault is its own, push the
+fix. If not, as when a test failed that also fails on `main` at times, ask
+again: it needs no push.
 
 A ruleset on `main` keeps everyone else out: it restricts updates, and only
 Mergify's app may bypass it, in the mode `exempt` (as Mergify's [page on

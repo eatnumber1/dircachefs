@@ -18,7 +18,6 @@
 namespace dcfs {
 namespace {
 
-constexpr std::string_view kLabelJob = "take-off";
 constexpr std::string_view kKeyAction = "./.github/actions/buildbuddy-key";
 constexpr std::string_view kKeyInput =
     "          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}";
@@ -52,26 +51,6 @@ constexpr std::string_view kDailySchedule =
     "\n      schedule:\n        crons: [\"0 8 * * *\"]\n";
 constexpr std::string_view kChecksTheRebase =
     R"(git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD)";
-// The whole script of the step that takes the label `submit` off, and what the
-// step is given. A missing label is no error.
-constexpr std::string_view kTakesTheLabelOff = R"( |
-          status=$(curl -sS -o "$RUNNER_TEMP/response.json" -w '%{http_code}' -X DELETE \
-            -H "Authorization: Bearer $TOKEN" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/submit")
-          cat "$RUNNER_TEMP/response.json"
-          [[ $status == 200 || $status == 404 ]])";
-constexpr std::string_view kLabelStepEnv =
-    "\n        env:\n"
-    "          NUMBER: ${{ github.event.pull_request.number }}\n"
-    "          TOKEN: ${{ github.token }}\n";
-// When submit-label.yml starts, and all that its token may do.
-constexpr std::string_view kAtEachPush =
-    "\non:\n  pull_request:\n    types: [opened, synchronize, reopened]\n\n"
-    "permissions:\n  pull-requests: write\n\n";
-
-// The queue's own pull requests have no label to take off.
-constexpr std::string_view kNotOnADraft =
-    "!startsWith(github.head_ref, 'mergify/merge-queue/')";
 
 Problems PrintingProblems(std::string_view text) {
   std::string code = CodeLines(text);
@@ -252,22 +231,12 @@ Problems QueueProblems(std::string_view mergify) {
   if (queues.size() < 2) return {"no queue"};
   queues.erase(queues.begin());
   Problems problems;
-  // Mergify joins the list's entries with "and", so more of them only narrow
-  // it. After a push the label is wrong until the job take-off has run, and
-  // stays if the job fails or never starts. The presubmit may have passed on
-  // the same commit before, so it must not be running again.
-  Require(absl::StrContains(code,
-                            "\nmerge_protections_settings:\n"
-                            "  auto_merge_conditions:\n    - label = submit\n"
-                            "    - check-success = take-off\n"
-                            "    - -check-pending = //:presubmit\n"),
-          "auto_merge_conditions does not ask for label = submit, for "
-          "take-off to have passed, and for //:presubmit not to be pending",
-          problems);
-  for (std::string_view key : {"autoqueue", "pull_request_rules"}) {
-    Require(!absl::StrContains(code, key),
-            absl::StrCat(key, " may queue a pull request nobody labelled"),
-            problems);
+  for (std::string_view key :
+       {"auto_merge_conditions", "autoqueue", "pull_request_rules"}) {
+    Require(
+        !absl::StrContains(code, key),
+        absl::StrCat(key, " may queue a pull request nobody asked to queue"),
+        problems);
   }
   for (std::string_view queue : queues) {
     std::string_view name = queue.substr(0, queue.find('\n'));
@@ -296,27 +265,6 @@ Problems QueueProblems(std::string_view mergify) {
           problems);
     }
   }
-  return problems;
-}
-
-Problems LabelProblems(const Workflow &label) {
-  std::vector<const WorkflowStep *> steps = JobSteps(label, kLabelJob);
-  if (label.jobs.size() != 1 || steps.size() != 1) {
-    return {"there is not one job, take-off, of one step"};
-  }
-  const WorkflowStep &step = *steps.front();
-  Problems problems;
-  Require(absl::StrContains(CodeLines(label.text), kAtEachPush) &&
-              label.jobs.front().condition == kNotOnADraft &&
-              step.condition.empty(),
-          "the label is not taken off at each push and reopening", problems);
-  Require(step.script == kTakesTheLabelOff,
-          "the script does not delete the label submit, or hides an error",
-          problems);
-  Require(absl::EndsWith(step.body, kLabelStepEnv),
-          "the step is given something else than the pull request's number and "
-          "the token",
-          problems);
   return problems;
 }
 
