@@ -454,7 +454,7 @@ void SyncIoctl(const Incoming &in) {
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   fs.spinups().Begins(fs.context().now());
-  absl::Status synced = fs.SyncNow();
+  absl::Status synced = fs.SyncNow(fs.context().request);
   // The program asked and is told; the daemon carries on (unless the
   // cache's durable point failed, which ends the run as any does). SyncNow
   // logged a failure: a backing's through WarnFailedSync's limit, the
@@ -592,7 +592,7 @@ void FuseDispatch::Destroy() {
   // to record, and no invariant of it to check.
   if (!fs_.CacheFailure().ok()) return;
   fs_.context().events->CheckDestroying(fs_.context(), fs_.bookkeeping());
-  fs_.Destroy();
+  fs_.Destroy(fs_.context().request);
   fs_.context().events->CheckDestroyed(fs_.context(), fs_.bookkeeping());
 }
 

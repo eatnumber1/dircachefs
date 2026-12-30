@@ -69,7 +69,7 @@ bool PeriodicSync::SyncDue(const DirtyBounds &old) const {
          due(ctx_.dirty.atime_seq, old.atime);
 }
 
-bool PeriodicSync::RunDueSyncPoint(ClockReading now,
+bool PeriodicSync::RunDueSyncPoint(Request &request, ClockReading now,
                                    absl::FunctionRef<void()> as_one_begins) {
   if (!now.ok()) {
     // No request may fail over it, and the rows stay. No timer is set: the
@@ -77,7 +77,7 @@ bool PeriodicSync::RunDueSyncPoint(ClockReading now,
     LogNoTime(now);
     return false;
   }
-  bool more = GoOnWithSyncPoint(*now, as_one_begins);
+  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);
   if (!more) SetSyncTimer(*now);
   ctx_.events->DaemonWorked(ctx_, more);
   return more;
@@ -85,7 +85,7 @@ bool PeriodicSync::RunDueSyncPoint(ClockReading now,
 
 // Inlined, since every request's end comes here.
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline bool PeriodicSync::GoOnWithSyncPoint(
-    absl::Time now, absl::FunctionRef<void()> as_one_begins) {
+    Request &request, absl::Time now, absl::FunctionRef<void()> as_one_begins) {
   DirtyState &dirty = ctx_.dirty;
   if (dirty.moved_seq != dirty.seq) {
     dirty.moved_seq = dirty.seq;
@@ -108,7 +108,7 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline bool PeriodicSync::GoOnWithSyncPoint(
     }
     if (within || !BeginDueSyncPoint(now, as_one_begins)) return false;
   }
-  return StepSyncPoint(now);
+  return StepSyncPoint(request, now);
 }
 
 bool PeriodicSync::BeginDueSyncPoint(absl::Time now,
@@ -173,10 +173,10 @@ void PeriodicSync::SayWhatMayBeGone(std::span<const InodeId> met) {
       << example << " is one); their rows stay (said once of each)";
 }
 
-bool PeriodicSync::StepSyncPoint(absl::Time now) {
+bool PeriodicSync::StepSyncPoint(Request &request, absl::Time now) {
   if (sync_point_.has_value()) {
     SyncPoint &point = *sync_point_;
-    absl::StatusOr<bool> stepped = point.Step(ctx_, ctx_.request);
+    absl::StatusOr<bool> stepped = point.Step(ctx_, request);
     if (stepped.ok() && *stepped) return true;
     EndSyncPoint(now, point, stepped.status());
     if (point.AwaitsProof()) unproved_ = std::move(point);
@@ -235,7 +235,7 @@ void PeriodicSync::OnSyncTimer() {
   timer_came_ = true;
 }
 
-absl::Status PeriodicSync::SyncNow() {
+absl::Status PeriodicSync::SyncNow(Request &request) {
   // Unconditional, unlike RunDueSyncPoint's backing half: a change written
   // through a passthrough file, or by a write the daemon served, may have no
   // due row (or none at all, once its row was cleared while the file stayed
@@ -248,7 +248,7 @@ absl::Status PeriodicSync::SyncNow() {
   // WarnFailedSync (a line a minute while it fails the same way), so that a
   // program that asks again and again does not flood the log. A success
   // resets what the warning counts from, as a periodic point's does.
-  absl::Status synced = SyncBacking(ctx_, ctx_.request, SyncPointLog::kVerbose);
+  absl::Status synced = SyncBacking(ctx_, request, SyncPointLog::kVerbose);
   if (!synced.ok()) {
     WarnFailedSync(now, synced);
     failed_at_seq_ = seq_before;

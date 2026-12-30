@@ -78,7 +78,7 @@ class PendingDeletesTest : public ::testing::Test {
     std::vector<InodeId> tried;
     had_descriptor_.clear();
     deletes_.Retry(
-        [&](InodeId id) { return id == open; },
+        ctx_.request, [&](InodeId id) { return id == open; },
         [&](InodeId id, std::optional<FileDescriptor> &held) -> absl::Status {
           tried.push_back(id);
           had_descriptor_.push_back(held.has_value());

@@ -49,7 +49,7 @@ class PeriodicSync {
   // logged at WARNING (WarnFailedSync), as no request may fail over it.
   // `now` is Context::now, read after the reply.
   // `as_one_begins` is called as a point begins, before its first step.
-  bool RunDueSyncPoint(ClockReading now,
+  bool RunDueSyncPoint(Request &request, ClockReading now,
                        absl::FunctionRef<void()> as_one_begins);
   // The sync timer (docs/rules/style/no-timers.md; russ, 2026-12-23: "Yes, I
   // approve that one timer."): `set` makes OnSyncTimer be called once, that
@@ -68,19 +68,19 @@ class PeriodicSync {
   // the cache). A failed durable point poisons the run, as
   // RunDueSyncPoint's does. Run between requests, as RunDueSyncPoint is
   // (fuse_dispatch.cc): it is no step of a request on a node.
-  absl::Status SyncNow();
+  absl::Status SyncNow(Request &request);
 
  private:
   // Whether a sync point's backing half has a reason to run now: a dirty
   // row past the kernel's expiry for its kind (see RunDueSyncPoint).
   bool SyncDue(const DirtyBounds &old) const;
   // Begins a sync point if one is due: whether it did.
-  bool GoOnWithSyncPoint(absl::Time now,
+  bool GoOnWithSyncPoint(Request &request, absl::Time now,
                          absl::FunctionRef<void()> as_one_begins);
   bool BeginDueSyncPoint(absl::Time now,
                          absl::FunctionRef<void()> as_one_begins);
   // The next step of the one under way, or its end: whether more is left.
-  bool StepSyncPoint(absl::Time now);
+  bool StepSyncPoint(Request &request, absl::Time now);
   // Counts and logs what `point`, which ended with `synced` or awaits its
   // proof, has done.
   void EndSyncPoint(absl::Time now, const SyncPoint &point,

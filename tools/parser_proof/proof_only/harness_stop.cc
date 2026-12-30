@@ -255,7 +255,7 @@ void Prove() {
   AnyStop(world);
 
   g_log = {.named = kLines};
-  fs.Destroy();
+  fs.Destroy(fs.context().request);
 
   SharedFd now = SharedFdOf(fs, kId);
   Check(g_stop.steps == kStepsAfter, "steps");

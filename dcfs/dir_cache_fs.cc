@@ -424,7 +424,7 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
   return choice;
 }
 
-void DirCacheFS::Destroy() {
+void DirCacheFS::Destroy(Request &request) {
   // Files still open (SIGTERM, a lazy unmount). The kernel sends no more
   // requests, and passthrough reads and writes go on without the daemon, so
   // each file a program has open keeps its attributes unknown and its
@@ -456,10 +456,10 @@ void DirCacheFS::Destroy() {
   // (StartRun; formal/dcfs_steps.tla, StopEndsHold, StopKeepsF; design.md,
   // "mmap after close").
   EndPassthrough();
-  EndOpensNoProgramHas(ctx_.request);
-  EndHoldsNothingCanStoreTo(ctx_.request);
-  RetryRefusedDeletes(ctx_.request);
-  ForgetEveryRecord(ctx_.request);
+  EndOpensNoProgramHas(request);
+  EndHoldsNothingCanStoreTo(request);
+  RetryRefusedDeletes(request);
+  ForgetEveryRecord(request);
   KeepHolds();
   // holds_ stays as it is: an unmarked hold (KeepHolds tried its row again)
   // keeps FinishRun from recording the stop clean. The kernel holds no nodeid
@@ -469,7 +469,7 @@ void DirCacheFS::Destroy() {
   ctx_.held_generations.clear();
   EraseInOrder(pins_);
   written_.Clear();
-  LeaveHiddenNames(ctx_.request);
+  LeaveHiddenNames(request);
   // The lifetime model's Destroy (formal/lifetime.tla).
   // The sets this object keeps for the running mount (holds_,
   // placeholders_, bad_time_warned_) go with it: DESTROY is the last request
@@ -691,8 +691,9 @@ void DirCacheFS::CheckDeadConnections(Request &request) {
         << synced;
     return;
   }
-  dead_connections_.LetGo(
-      [this](InodeId id) { return holds_.Holds(id) || written_.Contains(id); });
+  dead_connections_.LetGo(request, [this](InodeId id) {
+    return holds_.Holds(id) || written_.Contains(id);
+  });
 }
 
 absl::StatusOr<CachedAttr> DirCacheFS::RequireAttr(InodeId id) {
@@ -1364,7 +1365,7 @@ void DirCacheFS::SettleRemoval(Request &request, Removal &removal,
 
 void DirCacheFS::RetryRefusedDeletes(Request &request) {
   deletes_.Retry(
-      [this](InodeId id) { return HasOpenFiles(id); },
+      request, [this](InodeId id) { return HasOpenFiles(id); },
       [this, &request](InodeId id, std::optional<FileDescriptor> &held) {
         return RetireRemoved(request, id, held);
       });
@@ -1600,12 +1601,14 @@ bool DirCacheFS::RunDueSyncPoint(Request &request) {
   // The pins are swept at each sync point, which comes with a request
   // (formal/subvol_pins.tla, Sweep).
   bool more = periodic_sync_.RunDueSyncPoint(
-      now, [this, &request] { SweepPins(request); });
+      request, now, [this, &request] { SweepPins(request); });
   if (now.ok()) spinups_.Worked(ctx_.backing_calls, now);
   return more;
 }
 
-absl::Status DirCacheFS::SyncNow() { return periodic_sync_.SyncNow(); }
+absl::Status DirCacheFS::SyncNow(Request &request) {
+  return periodic_sync_.SyncNow(request);
+}
 
 void DirCacheFS::SettlePlaceholder(InodeId id) {
   if (lookups_.Counted(id).has_value()) return;

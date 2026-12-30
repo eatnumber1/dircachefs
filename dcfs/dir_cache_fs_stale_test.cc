@@ -588,7 +588,7 @@ TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheStop) {
         << capture.Dump();
   }
   ASSERT_TRUE(HasRow(one));
-  fs_->Destroy();
+  fs_->Destroy(fs_->context().request);
   EXPECT_FALSE(HasRow(one));
 }
 
