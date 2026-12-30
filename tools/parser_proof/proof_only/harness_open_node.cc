@@ -38,6 +38,12 @@
 // which is told as it is, a descriptor that dcfs holds, and that the attributes
 // are told as SettleStat leaves them where dcfs has hidden files (NFS).
 //
+// ASK is for IsGoneOnServer, of a directory that answered ESTALE before: it is
+// said to be gone only if it is, or its row is; the names on the way up are
+// looked at only after the client was made to ask the server for them; and no
+// row changes. That it says so of one that is gone is shown by the vacuity's
+// run alone, as each call may fail.
+//
 // Not covered: an object in one directory of the root, and one further down
 // (each directory is a turn of the same loop); a way up that comes back to
 // where it was; that the opens have the caller's flags; the reads of a
@@ -159,7 +165,7 @@ Row OpenedRow() {
   return g_names.db.rows[kWayUp[kLevel]];
 }
 
-void CheckOpened(int number) {
+[[maybe_unused]] void CheckOpened(int number) {
   constexpr size_t kLevel = LOWEST;
   Check(number == DescriptorOf(kLevel, Reaches::kByHandle),
         "descriptor-of-something-else");
@@ -171,7 +177,7 @@ void CheckOpened(int number) {
 }
 
 // `named`: whether the cache had a name of it.
-void CheckRefused(const absl::Status &refused, bool named) {
+[[maybe_unused]] void CheckRefused(const absl::Status &refused, bool named) {
   Row row = OpenedRow();
   absl::StatusOr<int> error = GetErrnoFromStatus(refused);
   bool stale = error.ok() && *error == ESTALE;
@@ -209,37 +215,48 @@ void CheckRefused(const absl::Status &refused, bool named) {
   return EndReadSymlink(ctx, std::move(question), std::move(answer));
 }
 
-void Prove() {
-  AnyWayUp();
+#ifdef ASK
+// Any InvalidateInode or MarkAttrsUnknown would change these.
+void ProveAsked(Context &ctx) {
+  constexpr size_t kLevel = LOWEST;
+  g_identities.asks_again = true;
+  Row before = OpenedRow();
+
+  bool gone = IsGoneOnServer(ctx, kIds[kWayUp[kLevel]]);
+
+  Check(!gone || !IsThere(kLevel) || !before.present, "gone-though-there");
+  Check(!g_identities.a_row_changed, "row-changed");
+#ifdef VACUITY_ACCEPT
+  // (None is known to be gone where the root says ESTALE too.)
+  Check(gone == (g_identities.stale > kRoot), "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  Check(gone, "vacuity-refuse");
+#endif
+}
+#endif
+
+#ifndef ASK
+void ProveOpened(Context &ctx) {
   // The root needs no name.
   constexpr size_t kLevel = LOWEST;
   constexpr InodeId kId = kLevel == kRoot ? kRootInode : kIds[kWayUp[kLevel]];
   bool named = kLevel == kRoot || g_identities.levels[kLevel].named;
 
-  Storage<sqlite3::Connection> db;
-  Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
-  Storage<absl::BitGen> numbers;
-  Storage<Context> ctx;
-  Events events;
-  new (&ctx.value)
-      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
-  ctx.value.events = &events;
-  ctx.value.request.first_backing_call = "first";
 #ifdef BY_NAME
   g_identities.by_name = true;
-  ctx.value.filesystem.removal_renames_held_files = true;
-  absl::StatusOr<FileDescriptor> opened = OpenNodeToServe(ctx.value, kId, 0);
+  ctx.filesystem.removal_renames_held_files = true;
+  absl::StatusOr<FileDescriptor> opened = OpenNodeToServe(ctx, kId, 0);
 #elif defined(SYMLINK)
-  absl::StatusOr<std::string> opened = ReadSymlink(ctx.value, kId);
+  absl::StatusOr<std::string> opened = ReadSymlink(ctx, kId);
 #elif defined(ATTRIBUTES)
-  absl::StatusOr<struct statx> opened = StatNode(ctx.value, kId);
+  absl::StatusOr<struct statx> opened = StatNode(ctx, kId);
 #elif defined(WAITING)
   InlineIo io;
-  co::Request<absl::StatusOr<FileDescriptor>> request(
-      io, CoOpenNode(ctx.value, kId));
+  co::Request<absl::StatusOr<FileDescriptor>> request(io, CoOpenNode(ctx, kId));
   absl::StatusOr<FileDescriptor> opened = AnswerAtOnce(io, request);
 #else
-  absl::StatusOr<FileDescriptor> opened = OpenNode(ctx.value, kId, 0);
+  absl::StatusOr<FileDescriptor> opened = OpenNode(ctx, kId, 0);
 #endif
 
   if (opened.ok()) {
@@ -266,6 +283,26 @@ void Prove() {
       !g_identities.caller_killed) {
     Check(false, "vacuity-refuse");
   }
+#endif
+}
+#endif
+
+void Prove() {
+  AnyWayUp();
+
+  Storage<sqlite3::Connection> db;
+  Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
+  Storage<absl::BitGen> numbers;
+  Storage<Context> ctx;
+  Events events;
+  new (&ctx.value)
+      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
+  ctx.value.events = &events;
+  ctx.value.request.first_backing_call = "first";
+#ifdef ASK
+  ProveAsked(ctx.value);
+#else
+  ProveOpened(ctx.value);
 #endif
 }
 

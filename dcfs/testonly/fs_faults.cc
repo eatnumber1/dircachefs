@@ -2,6 +2,7 @@
 #include "dcfs/testonly/fs_faults.h"
 
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <asm-generic/errno.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
@@ -275,6 +276,7 @@ Result Answer(std::string_view name, absl::FunctionRef<Result()> call) {
   NameChange change = changes.front();
   changes.pop_front();
   if (change == NameChange::kExists && FailWith(EEXIST)) return -1;
+  if (change == NameChange::kStale && FailWith(ESTALE)) return -1;
   Result result = change == NameChange::kRefused ? -1 : call();
   if (change != NameChange::kDone && FailWith(EIO)) return -1;
   return result;

@@ -137,6 +137,7 @@ enum class NameChange : uint8_t {
   kRefused,        // EIO, and not done
   kDoneButFailed,  // EIO, though it is done
   kExists,         // EEXIST, and not done
+  kStale,          // ESTALE, and not done
 };
 
 std::deque<NameChange> &NameChanges();

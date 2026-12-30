@@ -304,7 +304,9 @@ absl::StatusOr<std::optional<NamedIn>> PresentName(Context &, InodeId id) {
   // find no end.
   bool row_gone_unknown =
       g_identities.failed && level != kRoot && !RowOf(level).present;
+  // (Of one that IsGoneOnServer is asked about, dcfs heard ESTALE before.)
   bool needed = IsStale(level) || row_gone_unknown ||
+                (g_identities.asks_again && level == g_identities.lowest) ||
                 (g_identities.by_name && level == g_identities.lowest);
   Check(!g_identities.by_name || g_identities.asked_for_lost_names,
         "lost-names-not-asked-for");
@@ -329,6 +331,7 @@ absl::Status AskForLostNames(Context &, Request &, InodeId id) {
 // The row goes, and what the database knows by it.
 absl::Status InvalidateInode(Context &, InodeId id) {
   size_t level = LevelOf(id);
+  g_identities.a_row_changed = true;
   if (Either("invalidate")) return ReadFailed();
   if (!RowOf(level).present) return RowIsMissing();
   Check(!IsThere(level), "row-of-an-object-that-is-there");
@@ -339,6 +342,7 @@ absl::Status InvalidateInode(Context &, InodeId id) {
 }
 
 absl::Status MarkAttrsUnknown(Context &, InodeId id) {
+  g_identities.a_row_changed = true;
   if (Either("mark")) return ReadFailed();
   if (g_identities.lowest == kRoot) {
     Check(id == kRootInode, "other-inode");
@@ -454,6 +458,8 @@ absl::StatusOr<FileHandle> FileHandle::FromDirEntry(const FileDescriptor &dir,
                                                     std::string_view name) {
   size_t level = LevelNamed(name);
   bool there = IsInItsDirectory(level, dir);
+  Check(!g_identities.asks_again || g_identities.asked_again[level + 1],
+        "believed-the-client");
   if (Either("handle-of-entry")) {
     absl::Status error = AnyErrno();
     Assume(!there || CarriedErrno(error) != ENOENT);
@@ -472,15 +478,18 @@ RawStatx AnyStatx(DirFd, std::string_view, int, unsigned int) __asm__(
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11ch"
     "ar_traitsIcEEEEij");
 RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
-  Check(path.empty() && flags == AT_EMPTY_PATH, "statx-of-a-path");
+  int asks = g_identities.asks_again ? AT_STATX_FORCE_SYNC : 0;
+  Check(path.empty() && flags == (AT_EMPTY_PATH | asks), "statx-of-a-path");
   int through = NumberOf(*fd.descriptor());
   if (through == DescriptorOf(kRoot, Reaches::kByHandle)) {
     RawStatx root = {.status = Inlined(0), .value = {}};
     root.value.stx_uid = static_cast<uint32_t>(through);
+    g_identities.asked_again[kRoot] = true;
     if (Either("statx-root")) root.status = Inlined(ErrorOf(kRoot));
     return root;
   }
   size_t level = LevelReached(*fd.descriptor());
+  g_identities.asked_again[level] = true;
   const Level &of = g_identities.levels[level];
   bool another = ReachesAnother(level);
   Identity is = another ? of.another : of.row;
@@ -500,7 +509,9 @@ RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   raw.value.stx_btime.tv_nsec =
       any_time ? Any32("nanoseconds") : is.btime_nanoseconds;
   raw.value.stx_mask = reported ? STATX_BTIME : 0;
-  if (Fails(level, "statx")) raw.status = Inlined(ErrorOf(level));
+  // (Else IdentityResolved sees that a stale one is not reached.)
+  bool is_stale = g_identities.asks_again && IsStale(level);
+  if (is_stale || Fails(level, "statx")) raw.status = Inlined(ErrorOf(level));
   return raw;
 }
 

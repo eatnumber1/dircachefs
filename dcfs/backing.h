@@ -241,6 +241,12 @@ absl::Status AskForLostNames(Context &ctx, Request &request, InodeId id);
 // holds it, or could not be read: that is there, or the backing filesystem has
 // failed.)
 bool MayBeGone(const absl::Status &status);
+// Whether the directory `dir`, a call on which answered ESTALE, is gone: its
+// row is, or the directory above has its name no more, or is gone too. False
+// also where that cannot be told: ESTALE alone does not say it. The client asks
+// the server for each name anew, and no row changes, so this may run inside an
+// open of another object.
+bool IsGoneOnServer(Context &ctx, InodeId dir);
 // Whether OpenNode's error `status` comes of a stale handle whose row it kept.
 bool OfAStaleHandle(const absl::Status &status);
 

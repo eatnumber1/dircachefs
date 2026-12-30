@@ -51,6 +51,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
+#include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
@@ -1216,6 +1217,176 @@ TEST_F(DirCacheFSTest, AHiddenNameThatWentUnseenIsNotTakenFromTheLinks) {
   observers_->Remove(&renames);
   EXPECT_THAT(HiddenIn(Path(".")), IsOkAndHolds(IsEmpty()));
   EXPECT_EQ(Getattr(old).second.nlink, 1u);
+}
+
+// A hidden name in doubt whose directory the server has no more is gone, and
+// the file's attributes can be read. That a call answers ESTALE does not say so
+// yet: a server does that too before it has loaded the export.
+// No proof: tried in hidden_step_stat_file, with IsGoneOnServer as it is, where
+// crux finds no end. So that and is_gone_on_server_* (tools/parser_proof) are
+// two proofs, each with a stand-in for the other, and this is a run of both.
+TEST_F(DirCacheFSTest, AHiddenNameInDoubtGoesWithItsDirectoryAlone) {
+  for (std::string_view name : {"kept", "d", "above", "above/d"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  WriteFile(Path("d/a"));
+  WriteFile(Path("above/d/a"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("d/a"), DirFd::Cwd(), Path("kept/1"), 0),
+      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("above/d/a"), DirFd::Cwd(),
+                            Path("kept/2"), 0),
+              IsOk());
+  Start();
+  HideRemovedFiles();
+  InodeId above =
+      static_cast<InodeId>(Lookup(kRootInode, "above").second.nodeid);
+  struct Case {
+    InodeId parent;
+    std::string_view path;
+    // How many directories answer ESTALE, from this one up.
+    int stale = 0;
+  };
+  for (auto [parent, path, stale] :
+       {Case{.parent = kRootInode, .path = "d", .stale = 1},
+        Case{.parent = above, .path = "above/d", .stale = 2}}) {
+    SCOPED_TRACE(path);
+    InodeId dir = static_cast<InodeId>(Lookup(parent, "d").second.nodeid);
+    InodeId file = static_cast<InodeId>(Lookup(dir, "a").second.nodeid);
+    ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
+    ASSERT_EQ(Unlink(dir, "a").error, 0);
+    std::vector<HiddenFiles::HiddenName> names = hidden_->Names();
+    ASSERT_THAT(names, SizeIs(1));
+    const HiddenFiles::HiddenName &hidden = names.front();
+
+    hidden_->Doubt(hidden.ino, hidden.name);
+    // The first is of the file.
+    auto answer_estale = [stale](int count) {
+      if (count > 1 && count <= 1 + stale) StatxFailure() = ESTALE;
+    };
+    AtBackingCall restart("statx", answer_estale);
+    observers_->Add(&restart);
+    EXPECT_EQ(Getattr(file).first.error, -ESTALE);
+    observers_->Remove(&restart);
+    EXPECT_THAT(hidden_->Names(), SizeIs(1));
+    EXPECT_EQ(Getattr(file).second.nlink, 1u);
+    EXPECT_THAT(hidden_->Names(), SizeIs(1));
+
+    hidden_->Doubt(hidden.ino, hidden.name);
+    ASSERT_THAT(
+        BackingUnlinkat(DirFd::Cwd(),
+                        Path(absl::StrCat(path, "/", hidden.name.name)), 0),
+        IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(path), AT_REMOVEDIR),
+                IsOk());
+    if (parent == above) {
+      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("above"), AT_REMOVEDIR),
+                  IsOk());
+    }
+    AtBackingCall gone("statx", answer_estale);
+    observers_->Add(&gone);
+    EXPECT_EQ(Getattr(file).second.nlink, 1u);
+    observers_->Remove(&gone);
+    EXPECT_THAT(hidden_->Names(), IsEmpty());
+  }
+}
+
+// The removal of a hidden name whose directory the server has no more is done.
+// Where nothing shows that the directory is gone, the name is kept.
+// No proof: tried hidden_step_remove (tools/parser_proof), which has a stand-in
+// for OpenNode and the calls. This runs the real ones.
+TEST_F(DirCacheFSTest, ARemovalOfAHiddenNameIsDoneIfItsDirectoryIsGone) {
+  enum class Gone : uint8_t { kNo, kBeforeTheOpen, kAfterTheOpen };
+  struct Case {
+    std::string dir;
+    Gone gone;
+    bool has_known_name = true;
+    int error = 0;
+  };
+  std::vector<Case> cases = {
+      {.dir = "before", .gone = Gone::kBeforeTheOpen},
+      {.dir = "after", .gone = Gone::kAfterTheOpen},
+      {.dir = "unnamed",
+       .gone = Gone::kBeforeTheOpen,
+       .has_known_name = false,
+       .error = ESTALE},
+      {.dir = "there", .gone = Gone::kNo, .error = ESTALE},
+  };
+  for (const Case &c : cases) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(c.dir), 0755), IsOk());
+    WriteFile(Path(absl::StrCat(c.dir, "/a")));
+  }
+  Start();
+  HideRemovedFiles();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.dir);
+    InodeId dir = static_cast<InodeId>(Lookup(kRootInode, c.dir).second.nodeid);
+    InodeId file = static_cast<InodeId>(Lookup(dir, "a").second.nodeid);
+    ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
+    ASSERT_EQ(Unlink(dir, "a").error, 0);
+    std::vector<HiddenFiles::HiddenName> names = hidden_->Names();
+    ASSERT_THAT(names, SizeIs(1));
+    const HiddenFiles::HiddenName &hidden = names.front();
+    auto remove_directory = [&] {
+      EXPECT_THAT(
+          BackingUnlinkat(DirFd::Cwd(),
+                          Path(absl::StrCat(c.dir, "/", hidden.name.name)), 0),
+          IsOk());
+      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(c.dir), AT_REMOVEDIR),
+                  IsOk());
+    };
+    if (c.gone == Gone::kBeforeTheOpen) {
+      remove_directory();
+      // The kernel may still have it in memory.
+      OpenByHandleFailures() = {ESTALE};
+    }
+    if (!c.has_known_name) {
+      ASSERT_THAT(
+          db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL "
+                   "WHERE name = CAST('unnamed' AS BLOB)"),
+          IsOk());
+    }
+    AtBackingCall unlink("unlinkat", [&](int /*count*/) {
+      if (c.gone == Gone::kAfterTheOpen) remove_directory();
+      OtherChanges() = {NameChange::kStale};
+    });
+    observers_->Add(&unlink);
+    absl::Status removed =
+        RemoveHiddenAt(ctx_, *hidden_, hidden.ino, hidden.name);
+    observers_->Remove(&unlink);
+    EXPECT_EQ(removed.ok() ? 0 : StatusToErrno(removed), c.error) << removed;
+    EXPECT_EQ(unlink.count(), c.gone == Gone::kBeforeTheOpen ? 0 : 1);
+    EXPECT_THAT(hidden_->Names(), SizeIs(c.error == 0 ? 0 : 1));
+    hidden_->Remove(hidden.ino, hidden.name);
+  }
+}
+
+// A directory without a row is gone. One whose row has no handle cannot be
+// asked about, so a name in it stays, in doubt.
+// No proof: tried is_gone_on_server_* (tools/parser_proof), which has a
+// stand-in for the rows. This reads real ones.
+TEST_F(DirCacheFSTest, ADirectoryWithoutAHandleIsNotTakenForGone) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  Start();
+  HideRemovedFiles();
+  InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  InodeId file = static_cast<InodeId>(Lookup(dir, "a").second.nodeid);
+  ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Unlink(dir, "a").error, 0);
+  std::vector<HiddenFiles::HiddenName> names = hidden_->Names();
+  ASSERT_THAT(names, SizeIs(1));
+  hidden_->Doubt(names.front().ino, names.front().name);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET handle_type = NULL, "
+                                    "handle = NULL WHERE id = ",
+                                    dir)),
+              IsOk());
+  EXPECT_FALSE(IsGoneOnServer(ctx_, dir));
+  EXPECT_NE(Getattr(file).first.error, 0);
+  EXPECT_THAT(hidden_->Names(), SizeIs(1));
+  // Chosen: an id that no row here has.
+  constexpr InodeId kNoRow{1 << 20};
+  EXPECT_TRUE(IsGoneOnServer(ctx_, kNoRow));
 }
 
 // An rmdir takes a directory whose names are all hidden, as natively: a file

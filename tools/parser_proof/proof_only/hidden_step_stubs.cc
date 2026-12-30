@@ -7,6 +7,7 @@
 // The server may do a call and the client be told that it failed: a reply was
 // lost, and the client sent the call again. Until the client has asked for the
 // directory's attributes, it may answer with what the names held before.
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/types.h>
@@ -14,11 +15,13 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
@@ -39,6 +42,7 @@
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/mount_fds.h"
 #include "tools/parser_proof/hidden_step_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 
@@ -73,10 +77,17 @@ bool IsOn(DirFd dir, InodeId id) {
 
 // Whether a step that changes nothing fails, and with what.
 absl::Status MayFail(const void *absl_nonnull step) {
+  g_hidden.asked = true;
   if (!Either(step)) return absl::OkStatus();
   if (g_hidden.calls > 0) g_hidden.could_not_ask = true;
+  g_hidden.asking_failed = true;
+  // ESTALE too: a server says so of a directory that is there, before it has
+  // loaded the export.
   return AnyErrno();
 }
+
+// Whether the server has the directory `id` no more.
+bool IsGone(InodeId id) { return id == kDirectory && g_hidden.directory_gone; }
 
 // What `name` in the directory `dir` holds on the server.
 Holds *absl_nullable At(DirFd dir, std::string_view name) {
@@ -166,9 +177,45 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int flags) {
   Check(!g_hidden.as_caller, "opened-as-the-caller");
   Check(flags == (O_RDONLY | O_DIRECTORY), "directory-flags");
   Check(id == kDirectory || id == g_hidden.source_directory, "directory");
+  // (backing.h: a bare ESTALE of it is of an object that is gone.)
+  g_hidden.may_be_gone = false;
   absl::Status may = MayFail("open");
-  if (!may.ok()) return may;
+  if (!may.ok()) {
+    g_hidden.may_be_gone = CarriedErrno(may) == ESTALE;
+    return may;
+  }
+  if (IsGone(id) && Either("open-asks")) {
+    g_hidden.told_gone = true;
+    return ErrnoToStatus(ESTALE, "");
+  }
+  // The client has it in memory yet.
+  if (IsGone(id)) g_hidden.asking_failed = true;
   return Numbered(static_cast<int>(id));
+}
+
+bool MayBeGone(const absl::Status &) { return g_hidden.may_be_gone; }
+
+// (is_gone_on_server_* prove that it says so of none that is there.)
+bool IsGoneOnServer(Context &, InodeId dir) {
+  Check(dir == kDirectory, "directory");
+  if (IsGone(dir) && Either("gone-is-told")) {
+    g_hidden.told_gone = true;
+    return true;
+  }
+  g_hidden.asking_failed = true;
+  return false;
+}
+
+absl::StatusOr<FileDescriptor> FileHandle::OpenQuietly(const MountFds &,
+                                                       int flags) const {
+  Check(*this == HandleOf(kDirectory), "directory");
+  Check(flags == (O_RDONLY | O_DIRECTORY), "directory-flags");
+  absl::Status may = MayFail("open-quietly");
+  if (!may.ok()) return may;
+  if (IsGone(kDirectory) && Either("open-asks")) {
+    return ErrnoToStatus(ESTALE, "");
+  }
+  return Numbered(static_cast<int>(kDirectory));
 }
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
@@ -193,10 +240,20 @@ absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
 }
 
 absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &, InodeId id) {
-  Check(id == kFile, "row-of-another");
+  Check(id == kFile || id == kDirectory, "row-of-another");
+  g_hidden.asked = true;
+  // A row goes once dcfs hears that its object is gone. The answer is the same
+  // for the row of one that is there, if it has no handle.
+  if (id == kDirectory && Either("no-row-or-handle")) {
+    return NotFoundErrorBuilder();
+  }
   if (Either("row")) {
     if (g_hidden.calls > 0) g_hidden.could_not_ask = true;
+    g_hidden.asking_failed = true;
     return AnyDatabaseError();
+  }
+  if (id == kDirectory) {
+    return AttrAndHandle{.attr = {}, .handle = HandleOf(kDirectory)};
   }
   AttrAndHandle row = {.attr = {}, .handle = HandleOf(kFilesNumber)};
   row.attr.backing_ino = kFileIno;
@@ -214,6 +271,28 @@ absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
 }
 
 void NoteMutationRow(Context &) { g_hidden.change_noted = true; }
+
+absl::Status MarkDirty(Context &, std::span<const InodeId> ids,
+                       DirtyNeeds needs) {
+  Check(ids.size() == 1 && ids.front() == kDirectory, "mark-of-another");
+  Check(needs == DirtyNeeds::kChanged, "mark-of-another-kind");
+  if (Either("mark")) {
+    g_hidden.asking_failed = true;
+    return AnyDatabaseError();
+  }
+  g_hidden.directory_marked = true;
+  return absl::OkStatus();
+}
+
+absl::Status MarkAttrsUnknown(Context &, InodeId id) {
+  Check(id == kDirectory, "mark-of-another");
+  if (Either("unknown")) {
+    g_hidden.asking_failed = true;
+    return AnyDatabaseError();
+  }
+  g_hidden.directory_unknown = true;
+  return absl::OkStatus();
+}
 
 absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd) {
   absl::Status may = MayFail("handle");
@@ -313,8 +392,21 @@ absl::Status HiddenFiles::GiveBack() {
   unreturned_.reset();
   return absl::OkStatus();
 }
+std::vector<NameInDirectory> HiddenFiles::DoubtedOf(uint64_t ino) const {
+  std::vector<NameInDirectory> names;
+  if (ino == kFileIno && g_hidden.doubted) {
+    names.push_back(
+        {.directory = kDirectory, .name = std::string(kHiddenName)});
+  }
+  return names;
+}
+uint64_t HiddenFiles::LinksOf(uint64_t ino) const {
+  return ino == kFileIno && g_hidden.known ? 1 : 0;
+}
 std::optional<absl::Time> HiddenFiles::KeptTime(uint64_t ino) const {
+  if (ino == kFileIno) return std::nullopt;
   Check(ino == kDirectoryIno, "time-of-another");
+  if (g_hidden.time_is_given_back) g_hidden.time_kept = !times_.empty();
   if (!g_hidden.time_kept) return std::nullopt;
   return absl::FromUnixSeconds(kTimeOfPrograms);
 }
@@ -323,6 +415,9 @@ void HiddenFiles::KeepTime(uint64_t ino, int64_t directory,
   Check(ino == kDirectoryIno && directory == kDirectory, "time-of-another");
   Check(modified == absl::FromUnixSeconds(kTimeOfPrograms), "another-time");
   g_hidden.time_kept = true;
+  if (g_hidden.time_is_given_back) {
+    times_[ino] = {.directory = directory, .modified = modified};
+  }
 }
 void HiddenFiles::DropTime(int64_t directory) {
   Check(directory == kDirectory, "time-of-another");
@@ -421,6 +516,9 @@ absl::Status BackingUnlinkat(DirFd dirfd, std::string_view path, int flags) {
   bool done = dcfs::IsDone() && there;
   if (done) g_hidden.at_hidden = Holds::kNothing;
   absl::Status told = dcfs::Told(done);
+  if (g_hidden.directory_gone && dcfs::Either("unlink-asks")) {
+    told = ErrnoToStatus(ESTALE, "");
+  }
   // The server says so only of a name that is not there.
   g_hidden.said_gone = !told.ok() && dcfs::CarriedErrno(told) == ENOENT;
   dcfs::Assume(!g_hidden.said_gone || g_hidden.at_hidden == Holds::kNothing);
@@ -440,6 +538,7 @@ absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dirfd,
   if (dcfs::Either("openat")) {
     absl::Status failed = dcfs::AnyErrno();
     dcfs::Assume(dcfs::CarriedErrno(failed) != ENOENT);
+    g_hidden.asking_failed = true;
     if (g_hidden.calls > 0) g_hidden.could_not_ask = true;
     return failed;
   }
@@ -457,15 +556,36 @@ absl::StatusOr<struct statx> BackingStatx(DirFd dirfd, std::string_view path,
   absl::Status may = dcfs::MayFail("statx");
   if (!may.ok()) return may;
   if ((flags & AT_STATX_FORCE_SYNC) != 0) {
+    if (dcfs::IsOn(dirfd, dcfs::kDirectory) && dcfs::IsGone(dcfs::kDirectory)) {
+      return ErrnoToStatus(ESTALE, "");
+    }
     if (dcfs::IsOn(dirfd, dcfs::kDirectory)) g_hidden.may_be_old = false;
     if (dcfs::IsOn(dirfd, g_hidden.source_directory)) {
       g_hidden.source_may_be_old = false;
     }
   }
   struct statx stx = {};
-  stx.stx_mtime.tv_sec = dcfs::kTimeOfPrograms;
+  stx.stx_ino = dcfs::kDirectoryIno;
+  stx.stx_mtime.tv_sec = g_hidden.directory_time;
   stx.stx_nlink = g_hidden.links;
   return stx;
+}
+
+absl::Status BackingUtimensat(DirFd fd, std::string_view path,
+                              const struct timespec times[2], int flags) {
+  Check(path.empty() && flags == AT_EMPTY_PATH, "times-of-a-path");
+  Check(dcfs::IsOn(fd, dcfs::kDirectory), "times-of-another");
+  Check(!g_hidden.as_caller, "as-whom");
+  std::span<const struct timespec> given = SpanOf(times, 2);
+  Check(given[0].tv_nsec == UTIME_OMIT, "access-time-changed");
+  Check(given[1].tv_sec == dcfs::kTimeOfPrograms && given[1].tv_nsec == 0,
+        "another-time");
+  Check(g_hidden.directory_marked, "changed-though-unmarked");
+  Check(g_hidden.directory_unknown, "changed-though-known");
+  if (dcfs::Either("put-time-back")) return dcfs::AnyErrno();
+  g_hidden.directory_time = dcfs::kTimeOfPrograms;
+  g_hidden.time_was_put = true;
+  return absl::OkStatus();
 }
 
 }  // namespace bedrock
