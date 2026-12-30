@@ -57,7 +57,7 @@ class DeadConnections {
   // guard advanced, and closes it late (LateClose), unless this run `holds` it
   // now: its own last release or FORGET records it. One whose late close
   // failed stays, and TheLastHasGone says so again.
-  void LetGo(absl::FunctionRef<bool(InodeId)> holds);
+  void LetGo(Request &request, absl::FunctionRef<bool(InodeId)> holds);
 
  private:
   bool LookAgain();

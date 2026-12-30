@@ -271,7 +271,7 @@ absl::Status DirCacheFS::Tmpfile(Request &, FuseRequest &req, InodeId parent,
       req, {.op = Op::kTmpfile, .node = parent, .request = &request});
 }
 
-absl::Status DirCacheFS::SyncNow() {
+absl::Status DirCacheFS::SyncNow(Request &) {
   ++g_dispatch.syncs;
   if (Either("synced")) return absl::OkStatus();
   absl::Status failed = AnyErrno();
@@ -310,7 +310,7 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &) {
   Check(false, "init");
   return AnyErrno();
 }
-void DirCacheFS::Destroy() { Check(false, "destroy"); }
+void DirCacheFS::Destroy(Request &) { Check(false, "destroy"); }
 bool DirCacheFS::RunDueSyncPoint(Request &) {
   Check(false, "after-a-request");
   return false;

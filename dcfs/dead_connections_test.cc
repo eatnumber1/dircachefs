@@ -88,7 +88,7 @@ TEST_F(DeadConnectionsTest, AFileThisRunHoldsIsLetGoOnceTheLastHasGone) {
   InSequence sorted;
   EXPECT_CALL(holds, Call(kFile)).WillOnce(Return(true));
   EXPECT_CALL(holds, Call(kOther)).WillOnce(Return(true));
-  connections_.LetGo(holds.AsStdFunction());
+  connections_.LetGo(ctx_.request, holds.AsStdFunction());
   EXPECT_TRUE(ctx_.dead_held.empty());
   EXPECT_FALSE(connections_.Events().valid());
   EXPECT_FALSE(connections_.TheLastHasGone());

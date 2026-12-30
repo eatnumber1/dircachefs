@@ -46,7 +46,7 @@ class PendingDeletes {
   // release sees to the row. `retire` deletes the row and, once that worked,
   // calls Drop; it takes the descriptor only then.
   void Retry(
-      absl::FunctionRef<bool(InodeId)> is_open,
+      Request &request, absl::FunctionRef<bool(InodeId)> is_open,
       absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
           retire);
 
@@ -64,7 +64,7 @@ class PendingDeletes {
   // Tries one again, unless the descriptor held on the object says that it has
   // a name again (a link behind dcfs), or cannot say: then it waits.
   void RetryRefused(
-      InodeId id,
+      Request &request, InodeId id,
       absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
           retire);
 

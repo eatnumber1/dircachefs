@@ -136,7 +136,7 @@ class DirCacheFS : private Bookkeeping {
   // mount dcfs refuses: options without default_permissions, an offer
   // without a flag dcfs requires.
   absl::StatusOr<InitChoice> Init(const InitOffer &offer);
-  void Destroy();
+  void Destroy(Request &request);
   // The failure of the cache's storage its connection holds
   // (sqlite3::Connection::StorageFailure): OK while there is none.
   absl::Status CacheFailure() const;
@@ -330,7 +330,7 @@ class DirCacheFS : private Bookkeeping {
   // What `dcfs stats` reports (dcfs/spinup_monitor.h): fuse_dispatch.cc tells
   // it of each request, RunDueSyncPoint of the work after one.
   SpinupMonitor &spinups() { return spinups_; }
-  absl::Status SyncNow();
+  absl::Status SyncNow(Request &request);
   // At the end of every request (see fuse_dispatch.cc), and before an entry
   // reply hands a nodeid out: lets go the removed record of each nodeid
   // UpsertInode gave its row back to in this request (row F1632;

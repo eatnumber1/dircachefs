@@ -463,7 +463,7 @@ Call RunOnce(Context &ctx, PeriodicSync &sync) {
   Call call = {.no_time = Either("no-time")};
   ClockReading now = ClockReading(At(g_before.now));
   if (call.no_time) now = ClockReading::Failed(EPERM);
-  call.more = sync.RunDueSyncPoint(now, [&ctx] {
+  call.more = sync.RunDueSyncPoint(ctx.request, now, [&ctx] {
     ++g_periodic.begins;
     g_periodic.begun_at = ++g_periodic.events;
     // (It may write the access times of listings, in rows younger than any.)
@@ -596,10 +596,10 @@ void CheckLeftAlone(const DirtyState &dirty, const PeriodicSync &sync) {
   CheckTimer(sync, /*more=*/true, /*drives=*/false);
 }
 
-void ProveAsked(const DirtyState &dirty, PeriodicSync &sync) {
+void ProveAsked(Request &request, const DirtyState &dirty, PeriodicSync &sync) {
   const Before &before = g_before;
   g_no_clock = Either("no-clock");
-  absl::Status answer = sync.SyncNow();
+  absl::Status answer = sync.SyncNow(request);
   uintptr_t failed = g_periodic.step_failed;
   bool ran = !g_no_clock;
   Check(g_periodic.syncs == (ran ? 1 : 0), "synced");
@@ -677,7 +677,7 @@ void Prove() {
   CheckStart(sync.value);
   AnyState(ctx.value, sync.value);
   if (kIsAsked) {
-    ProveAsked(ctx.value.dirty, sync.value);
+    ProveAsked(ctx.value.request, ctx.value.dirty, sync.value);
   } else {
     ProvePoint(ctx.value, sync.value);
   }

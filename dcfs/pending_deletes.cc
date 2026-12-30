@@ -66,7 +66,7 @@ bool PendingDeletes::IsRowOf(InodeId id, const Refused &refused) {
 }
 
 void PendingDeletes::Retry(
-    absl::FunctionRef<bool(InodeId)> is_open,
+    Request &request, absl::FunctionRef<bool(InodeId)> is_open,
     absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
         retire) {
   for (InodeId id : SortedKeys(unread_)) {
@@ -74,7 +74,7 @@ void PendingDeletes::Retry(
     // (Of an open one the last release sees to the row.)
     if (!is_open(id)) {
       absl::StatusOr<struct statx> stx =
-          StatHeld(ctx_, ctx_.request, unread->second);
+          StatHeld(ctx_, request, unread->second);
       if (!stx.ok()) {
         LogPhase3Failure("the retry of a removal", stx.status());
         continue;
@@ -83,11 +83,11 @@ void PendingDeletes::Retry(
     }
     unread_.erase(unread);
   }
-  for (InodeId id : SortedKeys(refused_)) RetryRefused(id, retire);
+  for (InodeId id : SortedKeys(refused_)) RetryRefused(request, id, retire);
 }
 
 void PendingDeletes::RetryRefused(
-    InodeId id,
+    Request &request, InodeId id,
     absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
         retire) {
   Refused &refused = refused_.at(id);
@@ -96,8 +96,7 @@ void PendingDeletes::RetryRefused(
     return;
   }
   if (refused.held.has_value()) {
-    absl::StatusOr<struct statx> stx =
-        StatHeld(ctx_, ctx_.request, *refused.held);
+    absl::StatusOr<struct statx> stx = StatHeld(ctx_, request, *refused.held);
     if (!stx.ok()) {
       LogPhase3Failure("the retry of a refused delete", stx.status());
       return;

@@ -18521,13 +18521,13 @@ call_proof(
         (
             "kept_ones_row_not_written",
             "kept-without-a-row",
-            "  EndHoldsNothingCanStoreTo(ctx_.request);\n" +
-            "  RetryRefusedDeletes(ctx_.request);\n" +
-            "  ForgetEveryRecord(ctx_.request);\n" +
+            "  EndHoldsNothingCanStoreTo(request);\n" +
+            "  RetryRefusedDeletes(request);\n" +
+            "  ForgetEveryRecord(request);\n" +
             "  KeepHolds();\n",
-            "  EndHoldsNothingCanStoreTo(ctx_.request);\n" +
-            "  RetryRefusedDeletes(ctx_.request);\n" +
-            "  ForgetEveryRecord(ctx_.request);\n",
+            "  EndHoldsNothingCanStoreTo(request);\n" +
+            "  RetryRefusedDeletes(request);\n" +
+            "  ForgetEveryRecord(request);\n",
         ),
         (
             "writers_failed_mark_unsaid",
@@ -18657,10 +18657,10 @@ call_proof(
         (
             "holds_kept_too_early",
             "writers-hold-not-an-opens",
-            "  ForgetEveryRecord(ctx_.request);\n" +
+            "  ForgetEveryRecord(request);\n" +
             "  KeepHolds();\n",
             "  KeepHolds();\n" +
-            "  ForgetEveryRecord(ctx_.request);\n",
+            "  ForgetEveryRecord(request);\n",
         ),
         (
             "failed_mark_keeps_the_opens",
@@ -18691,9 +18691,9 @@ call_proof(
         (
             "a_step_before_the_writes_end",
             "writes-end-late",
-            "void DirCacheFS::Destroy() {\n",
-            "void DirCacheFS::Destroy() {\n" +
-            "  EndHoldsNothingCanStoreTo(ctx_.request);\n",
+            "void DirCacheFS::Destroy(Request &request) {\n",
+            "void DirCacheFS::Destroy(Request &request) {\n" +
+            "  EndHoldsNothingCanStoreTo(request);\n",
         ),
         (
             "ended_though_the_record_failed",
@@ -18766,15 +18766,15 @@ call_proof(
         (
             "hidden_names_left",
             "hidden-names-left",
-            "  LeaveHiddenNames(ctx_.request);\n",
+            "  LeaveHiddenNames(request);\n",
             "",
         ),
         (
             "a_written_files_descriptor_kept",
             "removed-while-open",
             "  written_.Clear();\n" +
-            "  LeaveHiddenNames(ctx_.request);\n",
-            "  LeaveHiddenNames(ctx_.request);\n" +
+            "  LeaveHiddenNames(request);\n",
+            "  LeaveHiddenNames(request);\n" +
             "  written_.Clear();\n",
         ),
     ],
@@ -23994,7 +23994,7 @@ call_proof(
             "!BeginDueSyncPoint(now, as_one_begins)) return false;\n" +
             "  }\n",
             "!BeginDueSyncPoint(now, [] {})) return false;\n" +
-            "    bool more = StepSyncPoint(now);\n" +
+            "    bool more = StepSyncPoint(request, now);\n" +
             "    as_one_begins();\n" +
             "    return more;\n" +
             "  }\n",
@@ -24107,10 +24107,10 @@ call_proof(
         (
             "a_timer_set_before_the_end",
             "timer",
-            "  bool more = GoOnWithSyncPoint(*now, as_one_begins);\n" +
+            "  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);\n" +
             "  if (!more) SetSyncTimer(*now);\n",
             "  SetSyncTimer(*now);\n" +
-            "  bool more = GoOnWithSyncPoint(*now, as_one_begins);\n",
+            "  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);\n",
         ),
         (
             "a_gone_object_not_noted",
@@ -24162,10 +24162,10 @@ call_proof(
         (
             "a_step_left_out",
             "steps",
-            "    absl::StatusOr<bool> stepped = point.Step(ctx_, ctx_.request);\n",
+            "    absl::StatusOr<bool> stepped = point.Step(ctx_, request);\n",
             "    absl::StatusOr<bool> stepped =\n" +
             "        point_was_proved_ ? absl::StatusOr<bool>(false) : " +
-            "point.Step(ctx_, ctx_.request);\n",
+            "point.Step(ctx_, request);\n",
         ),
         (
             "told_of_a_point_that_goes_on",
@@ -24366,21 +24366,21 @@ call_proof(
             "synced",
             "  uint64_t seq_before = ctx_.dirty.seq;\n",
             "  uint64_t seq_before = ctx_.dirty.seq;\n" +
-            "  SyncBacking(ctx_, ctx_.request, " +
+            "  SyncBacking(ctx_, request, " +
             "SyncPointLog::kVerbose).IgnoreError();\n",
         ),
         (
             "a_line_for_each_success",
             "a-line-for-each-success",
-            "SyncBacking(ctx_, ctx_.request, SyncPointLog::kVerbose);\n",
-            "SyncBacking(ctx_, ctx_.request, SyncPointLog::kInfo);\n",
+            "SyncBacking(ctx_, request, SyncPointLog::kVerbose);\n",
+            "SyncBacking(ctx_, request, SyncPointLog::kInfo);\n",
         ),
         (
             "a_point_run_beside_it",
             "a-point-begins",
             "  uint64_t seq_before = ctx_.dirty.seq;\n",
             "  uint64_t seq_before = ctx_.dirty.seq;\n" +
-            "  static_cast<void>(RunDueSyncPoint(now, [] {}));\n",
+            "  static_cast<void>(RunDueSyncPoint(request, now, [] {}));\n",
         ),
         (
             "another_errno_answered",
@@ -33783,7 +33783,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS6StatfsERNS_7RequestERNS_11FuseRequestEl",
     "_ZN4dcfs10DirCacheFS6UnlinkERNS_7RequestERNS_11FuseRequestElNSt3__117ba" +
     "sic_string_viewIcNS5_11char_traitsIcEEEE",
-    "_ZN4dcfs10DirCacheFS7DestroyEv",
+    "_ZN4dcfs10DirCacheFS7DestroyERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS7GetattrERNS_7RequestERNS_11FuseRequestEl",
     "_ZN4dcfs10DirCacheFS7OpendirERNS_7RequestERNS_11FuseRequestElRKNS_14Ope" +
     "ndirRequestE",
@@ -33794,7 +33794,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "attrRequestE",
     "_ZN4dcfs10DirCacheFS7SymlinkERNS_7RequestERNS_11FuseRequestENSt3__117ba" +
     "sic_string_viewIcNS5_11char_traitsIcEEEElS9_",
-    "_ZN4dcfs10DirCacheFS7SyncNowEv",
+    "_ZN4dcfs10DirCacheFS7SyncNowERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS7TmpfileERNS_7RequestERNS_11FuseRequestElRKNS_14Tmp" +
     "fileRequestE",
     "_ZN4dcfs10DirCacheFS8FsyncdirERNS_7RequestERNS_11FuseRequestElRKNS_15Fs" +
@@ -34021,9 +34021,9 @@ DISPATCH_PLANTS = {
         (
             "two_syncs",
             "not-one-sync",
-            "  absl::Status synced = fs.SyncNow();",
-            "  fs.SyncNow().IgnoreError();\n" +
-            "  absl::Status synced = fs.SyncNow();",
+            "  absl::Status synced = fs.SyncNow(fs.context().request);",
+            "  fs.SyncNow(fs.context().request).IgnoreError();\n" +
+            "  absl::Status synced = fs.SyncNow(fs.context().request);",
         ),
     ],
     1: [
