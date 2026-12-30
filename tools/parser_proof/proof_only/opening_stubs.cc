@@ -73,10 +73,11 @@ struct RawCounted {
   std::optional<int32_t> backing_id;
   bool held_here = true;
 };
-RawCounted CountOpen(
-    const void *absl_nonnull, InodeId id, int flags,
-    bool joins) __asm__("_ZN4dcfs10DirCacheFS16CountCreatedOpenElib");
-RawCounted CountOpen(const void *absl_nonnull, InodeId id, int flags,
+RawCounted
+CountOpen(const void *absl_nonnull, Request &, InodeId id, int flags, bool joins) __asm__(
+    "_ZN4dcfs10DirCacheFS16CountCreatedOpenERNS_7Request"
+    "Elib");
+RawCounted CountOpen(const void *absl_nonnull, Request &, InodeId id, int flags,
                      bool joins) {
   Check(id == kIds[kDestination] && !joins, "open-inode");
   Check(std::cmp_equal(flags, g_names.flags), "open-flags");

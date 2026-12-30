@@ -189,7 +189,7 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
   }
   if (kIsOpened) {
     return fs.Create(
-        request, parent,
+        fs.context().request, request, parent,
         {.name = "a", .flags = g_names.flags, .mode = S_IFREG | g_names.mode});
   }
   if (kIsDirectory) {

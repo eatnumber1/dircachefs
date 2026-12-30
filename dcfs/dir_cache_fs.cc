@@ -136,10 +136,10 @@ absl::StatusOr<bool> ChangesCasefold(const FileDescriptor &fd,
 
 // After an ioctl set the flags of `fd`, `id`'s, or failed to; `ioctl_flags` are
 // the request's.
-void LearnFlagsSet(Context &ctx, InodeId id, const FileDescriptor &fd,
-                   unsigned int ioctl_flags) {
+void LearnFlagsSet(Context &ctx, Request &request, InodeId id,
+                   const FileDescriptor &fd, unsigned int ioctl_flags) {
   if ((ioctl_flags & FUSE_IOCTL_DIR) != 0) {
-    LearnAtimeFlag(ctx, ctx.request, id, fd);
+    LearnAtimeFlag(ctx, request, id, fd);
   }
 }
 
@@ -3323,7 +3323,7 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(Request &request,
   AnswerUnrecorded(ctx_, id, "symlink target",
                    FillSymlink(ctx_, snapshot, id, target).status());
   // That read of the source moved no access time (AskSymlink).
-  StampAtime(id);
+  StampAtime(request, id);
   co_return target;
 }
 
@@ -3336,7 +3336,7 @@ absl::Status DirCacheFS::Readlink(Request &request, FuseRequest &req,
     absl::StatusOr<std::string> cached = CachedReadlink(ctx_, id);
     if (cached.ok()) {
       // Served from the cache: the access time is stamped there.
-      StampAtime(id);
+      StampAtime(request, id);
       return req.ReplyReadlink(*cached);
     }
     if (!absl::IsNotFound(cached.status())) return cached.status();
@@ -3504,7 +3504,7 @@ absl::Status DirCacheFS::RemoveChild(Request &request, FuseRequest &req,
   LogPhase3Failure(kOp, recorded);
   mutation.End();
   SettleRemoval(request, removal, recorded.ok());
-  NoteRemoved(child.id, was_held);
+  NoteRemoved(request, child.id, was_held);
   // The kernel marks the parent's modify fields stale without moving its
   // attr_version (fs/fuse/dir.c: fuse_unlink, fuse_dir_changed, Linux
   // v7.3-rc7): both dropped, after phase 3 (formal/kcache.tla's
@@ -3668,7 +3668,7 @@ void DirCacheFS::RecordRename(Request &request, const RenameCall &rename,
   mutation.End();
   SettleRemoval(request, removal, recorded.ok());
   if (plan.replaced) {
-    NoteRemoved(rename.dst, dst_was_held);
+    NoteRemoved(request, rename.dst, dst_was_held);
   }
 }
 
@@ -3727,7 +3727,7 @@ void DirCacheFS::RecordReplaced(Request &request, InodeId id, InodeId parent,
       ctx_.db.Transaction([&] { return RecordRemoval(ended, removal, op); });
   LogPhase3Failure(op, recorded);
   SettleRemoval(request, removal, recorded.ok());
-  NoteRemoved(id, was_held);
+  NoteRemoved(request, id, was_held);
   // One that has other links, or is open: `ended` records nothing more.
   if (removal.fate == Removal::Fate::kAttrs) {
     NoteBestEffort("refresh after a rename", RefreshAttrsOf(request, id));
@@ -4247,7 +4247,8 @@ absl::Status DirCacheFS::Link(Request &request, FuseRequest &req, InodeId src,
   return ReplyEntry(request, req, *entry);
 }
 
-absl::StatusOr<BackingFile> DirCacheFS::MakeBackingFile(InodeId id) {
+absl::StatusOr<BackingFile> DirCacheFS::MakeBackingFile(Request &request,
+                                                        InodeId id) {
   RETURN_IF_ERROR(registrar_.CheckDevice());
   // A removed object (step 23.2) is reopened through the descriptor its
   // record holds (an open of /proc/<pid>/fd/<n> of an O_PATH descriptor on
@@ -4255,10 +4256,10 @@ absl::StatusOr<BackingFile> DirCacheFS::MakeBackingFile(InodeId id) {
   auto removed = removed_.Find(id);
   auto open_node = [&](int flags) -> absl::StatusOr<FileDescriptor> {
     if (removed != removed_.end()) {
-      BackingCall(ctx_.request, "ReopenFd");
+      BackingCall(request, "ReopenFd");
       return ReopenFd(removed->second.fd, flags);
     }
-    return OpenNodeToServe(ctx_, ctx_.request, id, flags);
+    return OpenNodeToServe(ctx_, request, id, flags);
   };
   ASSIGN_OR_RETURN(FileDescriptor fd, open_node(O_RDONLY | O_CLOEXEC));
 
@@ -4282,16 +4283,17 @@ std::optional<int32_t> DirCacheFS::IdOf(const BackingFile &file) {
 }
 
 absl::StatusOr<DirCacheFS::CountedOpen> DirCacheFS::CountCreatedOpen(
-    InodeId id, int flags, bool joins) {
+    Request &request, InodeId id, int flags, bool joins) {
   bool writable = (flags & O_ACCMODE) != O_RDONLY;
   bool held_here = false;
   // The create's own open of the file asked the backing whether it may write.
   auto keep_write_fd = [&](BackingFile &file) {
-    return writable && KeepsWriteFd(file) ? ReopenToWrite(id, file, flags)
-                                          : absl::OkStatus();
+    return writable && KeepsWriteFd(file)
+               ? ReopenToWrite(request, id, file, flags)
+               : absl::OkStatus();
   };
   if (!joins) {
-    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(id));
+    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(request, id));
     RETURN_IF_ERROR(keep_write_fd(made));
     open_files_.Add(id, std::move(made));
     // As OpenInode's: a hold a failed record kept goes on whatever becomes
@@ -4357,18 +4359,19 @@ OpenReply DirCacheFS::OpenReplyOf(absl::optional_ref<const int32_t> backing_id,
 }
 
 absl::StatusOr<FileDescriptor> DirCacheFS::OpenToWrite(
-    const BackingFile &shared, int flags) {
-  BackingCall(ctx_.request, "ReopenFd");
+    Request &request, const BackingFile &shared, int flags) {
+  BackingCall(request, "ReopenFd");
   absl::StatusOr<FileDescriptor> opened = ReopenFd(
       shared.fd, (flags & (O_ACCMODE | O_APPEND | O_NONBLOCK)) | O_CLOEXEC);
   NoteIfRootIsRefused(ctx_, opened.status());
   return opened;
 }
 
-absl::Status DirCacheFS::NameRefusingFlag(const FileDescriptor &fd,
+absl::Status DirCacheFS::NameRefusingFlag(Request &request,
+                                          const FileDescriptor &fd,
                                           const absl::Status &refused) {
   if (StatusToErrno(refused) != EPERM) return refused;
-  BackingCall(ctx_.request, "IoctlFd");
+  BackingCall(request, "IoctlFd");
   absl::StatusOr<std::string> got =
       IoctlFd(fd, FS_IOC_GETFLAGS, "", sizeof(int));
   int flags = got.ok() ? InodeFlagsIn(*got) : 0;
@@ -4379,8 +4382,8 @@ absl::Status DirCacheFS::NameRefusingFlag(const FileDescriptor &fd,
                  (flags & FS_IMMUTABLE_FL) != 0 ? "immutable" : "append-only"));
 }
 
-absl::Status DirCacheFS::ReopenToWrite(InodeId id, BackingFile &shared,
-                                       int flags) {
+absl::Status DirCacheFS::ReopenToWrite(Request &request, InodeId id,
+                                       BackingFile &shared, int flags) {
   if (!ctx_.filesystem.has_inode_flags) {
     // Nothing set since can refuse this open beside the descriptor there is,
     // and its close would wait until the server has the writers' data
@@ -4390,8 +4393,10 @@ absl::Status DirCacheFS::ReopenToWrite(InodeId id, BackingFile &shared,
     if (shared.write_fd.has_value()) return absl::OkStatus();
     flags &= ~O_APPEND;
   }
-  absl::StatusOr<FileDescriptor> opened = OpenToWrite(shared, flags);
-  if (!opened.ok()) return NameRefusingFlag(shared.fd, opened.status());
+  absl::StatusOr<FileDescriptor> opened = OpenToWrite(request, shared, flags);
+  if (!opened.ok()) {
+    return NameRefusingFlag(request, shared.fd, opened.status());
+  }
   FileDescriptor allowed = *std::move(opened);
   if (!KeepsWriteFd(shared)) return absl::OkStatus();
   // The first writer's descriptor stays, unless it was opened O_APPEND and
@@ -4412,7 +4417,7 @@ absl::Status DirCacheFS::ReopenToWrite(InodeId id, BackingFile &shared,
   }
   if (goes.has_value() && ctx_.filesystem.flushes_at_close) {
     // What this close is told is the writers', at theirs (Flush).
-    BackingCall(ctx_.request, "Close");
+    BackingCall(request, "Close");
     RecordWriteError(id, goes->Close(), /*last=*/false);
   }
   return absl::OkStatus();
@@ -4440,11 +4445,11 @@ int AccessModeOf(int flags) {
 
 }  // namespace
 
-absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Open(Request &state, FuseRequest &req, InodeId id,
                               const OpenRequest &request) {
   if (IsStub(id)) return RefuseStub(req, id, "open");
   int open_flags = static_cast<int>(request.flags);
-  RETURN_IF_ERROR(AskAsCaller(ctx_.request, req, id, AccessModeOf(open_flags)));
+  RETURN_IF_ERROR(AskAsCaller(state, req, id, AccessModeOf(open_flags)));
   if (constexpr int kDirectAppend = O_DIRECT | O_APPEND;
       ctx_.filesystem.refuses_direct_append &&
       (open_flags & kDirectAppend) == kDirectAppend) {
@@ -4453,7 +4458,7 @@ absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
   // The revalidation model's OpenF (formal/reval.tla): how the open ended,
   // and the shared backing fd it left.
   const bool shared = HasOpenFiles(id);
-  absl::Status status = OpenInode(req, id, request);
+  absl::Status status = OpenInode(state, req, id, request);
   ctx_.events->FileOpened(ctx_, id, open_flags, shared, status, SharedFdOf(id));
   if (status.ok()) {
     NoteLifetime(id, LifetimeStep::kOpened,
@@ -4462,17 +4467,17 @@ absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
   return status;
 }
 
-void DirCacheFS::CountWriter(InodeId id, BackingFile &file) {
+void DirCacheFS::CountWriter(Request &request, InodeId id, BackingFile &file) {
   if (file.writable_refs++ > 0) return;
-  BackingCall(ctx_.request, "StatFd");
-  absl::StatusOr<struct statx> now = StatFd(ctx_, ctx_.request, file.fd);
+  BackingCall(request, "StatFd");
+  absl::StatusOr<struct statx> now = StatFd(ctx_, request, file.fd);
   WarnUncached(ctx_, id, now.status(),
                "could not read the attributes before the first open for "
                "writing, which counts as one that stored");
   file.before_writes = now.ok() ? std::optional(*now) : std::nullopt;
 }
 
-absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::OpenInode(Request &state, FuseRequest &req, InodeId id,
                                    const OpenRequest &request) {
   int open_flags = static_cast<int>(request.flags);
   // RequireAttr(), not GetAttr(): the kernel's generic open path
@@ -4482,8 +4487,8 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // back ESTALE again, not ENOENT. A removed object (step 23.2) is
   // answered by its record (reopened through its descriptor below).
   // Pinned: FuseRequestFactsTest.AnOpenAnsweredEstaleRetriesOnceWithReval
-  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(ctx_.request, id));
-  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));
+  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(state, id));
+  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));
   // The kernel calls opendir(), not open(), on a directory, so this would
   // only trip on a row that changed type out from under a stale nodeid.
   RET_CHECK(!S_ISDIR(reply.attr.st.st_mode))
@@ -4514,7 +4519,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     // object whose row came back before its settle has one. After the
     // reopen, whose identity check may record what changed behind dcfs's
     // back (ReconcileAttrs: a fill, then the open, as the model allows).
-    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(id));
+    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(state, id));
     if (!writable) {
       // If it fails, there is no open: the passthrough registration goes with
       // the descriptor.
@@ -4539,7 +4544,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // its back (review L-b). (Found by copy_test: after a chattr +i, a writable
   // open succeeded and wrote.)
   if (writable) {
-    if (absl::Status allowed = ReopenToWrite(id, *file, open_flags);
+    if (absl::Status allowed = ReopenToWrite(state, id, *file, open_flags);
         !allowed.ok()) {
       if (!shared) {
         open_files_.Erase(id);
@@ -4551,7 +4556,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   file->refs++;
   std::optional<int32_t> backing_id = IdOf(*file);
   if (writable) {
-    CountWriter(id, *file);
+    CountWriter(state, id, *file);
     // The source let the file be opened for writing (as MutationReturned).
     ctx_.source_read_only_at_start = false;
     // Phase 1 for every write the kernel will make through the passthrough
@@ -4613,7 +4618,8 @@ constexpr int kOwnFdFlags = O_DIRECT | O_NOATIME;
 }  // namespace
 
 absl::StatusOr<std::reference_wrapper<const FileDescriptor>> DirCacheFS::IoFd(
-    OpenFile &open, const BackingFile &backing, int request_flags, bool write) {
+    Request &request, OpenFile &open, const BackingFile &backing,
+    int request_flags, bool write) {
   if ((request_flags & kOwnFdFlags) == 0) {
     return std::cref(write ? backing.WriteFd() : backing.fd);
   }
@@ -4621,7 +4627,7 @@ absl::StatusOr<std::reference_wrapper<const FileDescriptor>> DirCacheFS::IoFd(
   // a descriptor kept with it would append a write the kernel placed.
   int own = request_flags & (O_ACCMODE | O_APPEND | kOwnFdFlags);
   if (!open.own_fd.has_value() || open.own_fd_flags != own) {
-    BackingCall(ctx_.request, "ReopenFd");
+    BackingCall(request, "ReopenFd");
     ASSIGN_OR_RETURN(
         open.own_fd,
         ReopenFd(backing.fd, own | O_CLOEXEC | O_NOCTTY | O_NONBLOCK));
@@ -4630,7 +4636,7 @@ absl::StatusOr<std::reference_wrapper<const FileDescriptor>> DirCacheFS::IoFd(
   return std::cref(*open.own_fd);
 }
 
-absl::Status DirCacheFS::Read(FuseRequest &req, InodeId /*ino*/,
+absl::Status DirCacheFS::Read(Request &state, FuseRequest &req, InodeId /*ino*/,
                               const ReadRequest &request) {
   ASSIGN_OR_RETURN(OpenFiles::Found found, open_files_.Find(request.fh));
   if (found.file.backing_id.has_value()) {
@@ -4644,24 +4650,25 @@ absl::Status DirCacheFS::Read(FuseRequest &req, InodeId /*ino*/,
     // told (fuse_readpages_end); a short one would tell the kernel that the
     // file ends there (fuse_short_read).
     // Pinned: PassthroughRightsFactsTest.OnlyAHintReadsAPassthroughFile
-    BackingCall(ctx_.request, "ReadAhead");
+    BackingCall(state, "ReadAhead");
     RETURN_IF_ERROR(ReadAhead(found.file.fd, request.size,
                               static_cast<off_t>(request.offset)));
     return req.ReplyErrno(EIO);
   }
   // The declined path: Open() did not get passthrough for this inode.
   int open_flags = static_cast<int>(request.flags);
-  ASSIGN_OR_RETURN(std::reference_wrapper<const FileDescriptor> fd,
-                   IoFd(found.open, found.file, open_flags, /*write=*/false));
-  BackingCall(ctx_.request, "ReadFile");
+  ASSIGN_OR_RETURN(
+      std::reference_wrapper<const FileDescriptor> fd,
+      IoFd(state, found.open, found.file, open_flags, /*write=*/false));
+  BackingCall(state, "ReadFile");
   ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), request.size,
                                              static_cast<off_t>(request.offset),
                                              FileIoOf(open_flags)));
   return req.ReplyBuf(buf);
 }
 
-absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
-                               const WriteRequest &request) {
+absl::Status DirCacheFS::Write(Request &state, FuseRequest &req,
+                               InodeId /*ino*/, const WriteRequest &request) {
   // The declined path: with passthrough granted, the kernel writes through
   // its own backing file and WRITE is never sent for this inode; only
   // reached when Open() did not get passthrough for it.
@@ -4687,9 +4694,10 @@ absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
   // Phase 2: through the write descriptor, which is there while a file without
   // passthrough is open for writing (KeepsWriteFd), or the open's own (IoFd).
   int open_flags = static_cast<int>(request.flags);
-  ASSIGN_OR_RETURN(std::reference_wrapper<const FileDescriptor> fd,
-                   IoFd(found.open, found.file, open_flags, /*write=*/true));
-  BackingCall(ctx_.request, "WriteFile");
+  ASSIGN_OR_RETURN(
+      std::reference_wrapper<const FileDescriptor> fd,
+      IoFd(state, found.open, found.file, open_flags, /*write=*/true));
+  BackingCall(state, "WriteFile");
   ASSIGN_OR_RETURN(size_t n, WriteFile(caller, fd.get(), request.data,
                                        static_cast<off_t>(request.offset),
                                        request.cache ? FileIo::kWriteback
@@ -4700,7 +4708,7 @@ absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
   return req.ReplyWrite(n);
 }
 
-bool DirCacheFS::StampAtime(InodeId id, SourceReads reads) {
+bool DirCacheFS::StampAtime(Request &request, InodeId id, SourceReads reads) {
   ClockReading now = ctx_.now();
   // Without a time none is recorded; RunDueSyncPoint, which reads the clock
   // after each request, logs why.
@@ -4708,18 +4716,18 @@ bool DirCacheFS::StampAtime(InodeId id, SourceReads reads) {
   auto touch_atime = [&] {
     return TouchAtime(
         ctx_, id, absl::ToTimespec(*now),
-        std::bind_front(SourceStamps, std::ref(ctx_), std::ref(ctx_.request),
+        std::bind_front(SourceStamps, std::ref(ctx_), std::ref(request),
                         std::cref(opts_.proc_dir), id, *now));
   };
   auto read_attrs = [&]() -> absl::StatusOr<struct stat> {
     ASSIGN_OR_RETURN(CachedAttr row, GetAttr(ctx_, id));
     ASSIGN_OR_RETURN(ReplyAttr fresh,
-                     FreshAttr(ctx_.request, id, ReplyAttr{.attr = row}));
+                     FreshAttr(request, id, ReplyAttr{.attr = row}));
     return StatOf(fresh);
   };
   auto stamp_on_source = [&] {
-    BackingCall(ctx_.request, "StampOnSource");
-    LogIfFailed(StampOnSource(ctx_, ctx_.request, id),
+    BackingCall(request, "StampOnSource");
+    LogIfFailed(StampOnSource(ctx_, request, id),
                 "the source could not take the access time either");
   };
   bool answered = true;
@@ -4766,18 +4774,18 @@ bool DirCacheFS::StampAtime(InodeId id, SourceReads reads) {
 void DirCacheFS::StampListing(InodeId dir, uint64_t fh) {
   OpenDirectory *open = open_files_.DirectoryOf(fh);
   if (open == nullptr) {
-    StampAtime(dir);
+    StampAtime(ctx_.request, dir);
     return;
   }
   bool failed = open->read_failed || open->stamp_failed;
-  if (!StampAtime(dir,
+  if (!StampAtime(ctx_.request, dir,
                   failed ? SourceReads::kNone : SourceReads::kUntilOneFails)) {
     open->stamp_failed = true;
   }
 }
 
-absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
-                               const FlushRequest &request) {
+absl::Status DirCacheFS::Flush(Request &state, FuseRequest &req,
+                               InodeId /*ino*/, const FlushRequest &request) {
   ASSIGN_OR_RETURN(OpenFiles::Found found, open_files_.Find(request.fh));
   // Nothing is recorded here: the file is held until its last RELEASE, so
   // its attributes stay unknown (unknown on read; and while the kernel may
@@ -4792,7 +4800,7 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
     // fuse_flush, `force`), and dcfs serves nobody else until the server
     // answers.
     // Pinned: PassthroughRightsFactsTest.NoSignalEndsAFlushWait
-    BackingCall(ctx_.request, "FlushFd");
+    BackingCall(state, "FlushFd");
     RETURN_IF_ERROR(FlushFd(found.file.WriteFd()));
     // What a sync point was told first, the server's close no longer tells.
     // Natively every close is told until an fsync has been, and marks nobody as
@@ -4912,18 +4920,18 @@ bool SameContent(absl::optional_ref<const struct statx> was,
 
 }  // namespace
 
-struct statx DirCacheFS::AttrsAtLastWriterEnd(InodeId id,
+struct statx DirCacheFS::AttrsAtLastWriterEnd(Request &request, InodeId id,
                                               const FileDescriptor &fd) {
   if (removed_.Contains(id)) return {};
-  absl::StatusOr<struct statx> read =
-      ReadAttrsFromFd(ctx_, ctx_.request, id, fd);
+  absl::StatusOr<struct statx> read = ReadAttrsFromFd(ctx_, request, id, fd);
   if (read.ok()) return *read;
   LOG(WARNING) << "Release: could not read the attributes of inode " << id
                << " from its open fd: " << read.status();
   return {};
 }
 
-absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
+absl::Status DirCacheFS::Release(Request &state, FuseRequest &req,
+                                 InodeId /*ino*/,
                                  const ReleaseRequest &request) {
   // The kernel ignores RELEASE errors, so nothing below may skip any of
   // this open's bookkeeping: the open-file entry is always dropped, the
@@ -4951,15 +4959,15 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     // For the row lifetime below, at the last release: a read of the
     // still-open shared fd (the last writer's release records no attributes:
     // its written hold keeps them unknown until the kernel's last FORGET).
-    if (last) released = AttrsAtLastWriterEnd(id, backing_file.fd);
+    if (last) released = AttrsAtLastWriterEnd(state, id, backing_file.fd);
     // After that: over NFS a stat sends the data that is left.
-    HearWriteError(ctx_.request, id, backing_file.fd, last);
+    HearWriteError(state, id, backing_file.fd, last);
     // Its xattrs, while the file still counts as open for writing: only then
     // may a capability it has not got be recorded (MayRecordCapability). Not
     // of a file whose row is gone, or goes with this release (no link left).
     attr = GetAttr(ctx_, id);
     if (attr->ok() && (released.stx_mask == 0 || released.stx_nlink > 0)) {
-      RecordReleasedXattrs(ctx_.request, id, backing_file.fd);
+      RecordReleasedXattrs(state, id, backing_file.fd);
     }
     // The end of the passthrough writes (see BeginWriting), first, for the
     // fill guards (EndWriting): a fill that read the attributes before the
@@ -4999,8 +5007,8 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   // of the NFS client's, which the read here counts and the row does not
   // (MostLinksAfterRemoval).
   bool has_no_name = HasNoName(id);
-  EndLastOpen(ctx_.request, id, backing_file.fd, writes_end,
-              ReleasedXattrsWanted(id), released);
+  EndLastOpen(state, id, backing_file.fd, writes_end, ReleasedXattrsWanted(id),
+              released);
 
   // Row lifetime (see ReadRemoval): the last dcfs open of a file
   // whose last link is gone takes the row with it. A row whose attributes
@@ -5030,13 +5038,12 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   if (delete_row) {
     held = std::move(backing_file.fd);
   } else {
-    HoldUntilForget(ctx_.request, id, backing_file.fd);
+    HoldUntilForget(state, id, backing_file.fd);
   }
   open_files_.Erase(id);
   ctx_.events->FileReleased(ctx_, id, writable, SharedFdOf(id));
   if (delete_row) {
-    if (absl::Status retired = RetireRemoved(ctx_.request, id, held);
-        !retired.ok()) {
+    if (absl::Status retired = RetireRemoved(state, id, held); !retired.ok()) {
       LOG(WARNING) << "Release: could not delete the row of unlinked inode "
                    << id << ": " << retired;
       deletes_.NoteRefused(id, std::move(held));
@@ -5048,10 +5055,11 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::SyncOpenFile(const OpenFiles::Found &found,
+absl::Status DirCacheFS::SyncOpenFile(Request &request,
+                                      const OpenFiles::Found &found,
                                       bool datasync) {
   InodeId id = found.open.ino;
-  BackingCall(ctx_.request, "FsyncFd");
+  BackingCall(request, "FsyncFd");
   absl::Status synced = FsyncFd(found.file.fd, datasync);
   if (!synced.ok() && removed_.Contains(id)) {
     // (No row to mark, nor to make: nothing would clear it.)
@@ -5074,20 +5082,21 @@ absl::Status DirCacheFS::SyncOpenFile(const OpenFiles::Found &found,
   return absl::OkStatus();
 }
 
-absl::Status DirCacheFS::SyncIfAsked(const OpenFiles::Found &found,
+absl::Status DirCacheFS::SyncIfAsked(Request &request,
+                                     const OpenFiles::Found &found,
                                      int sync_flags) {
   // (O_SYNC has the bit of O_DSYNC, which alone asks for the data.)
   if (sync_flags == 0) return absl::OkStatus();
-  return SyncOpenFile(found, /*datasync=*/sync_flags == O_DSYNC);
+  return SyncOpenFile(request, found, /*datasync=*/sync_flags == O_DSYNC);
 }
 
-absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
-                               const FsyncRequest &request) {
+absl::Status DirCacheFS::Fsync(Request &state, FuseRequest &req,
+                               InodeId /*ino*/, const FsyncRequest &request) {
   ASSIGN_OR_RETURN(OpenFiles::Found found, open_files_.Find(request.fh));
   // A writable open's attributes are not recorded, as in Flush().
   // Backing durability is the backing filesystem's own job; passing the
   // sync through is still correct (and cheap) regardless of `writable`.
-  RETURN_IF_ERROR(SyncOpenFile(found, request.datasync));
+  RETURN_IF_ERROR(SyncOpenFile(state, found, request.datasync));
   // The fsync makes durable what the backing filesystem's fsync does, no
   // more (a sync point that runs no syncfs, so the dirty set stays; step
   // 25.28b).
@@ -5097,7 +5106,7 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::Opendir(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Opendir(Request &state, FuseRequest &req, InodeId id,
                                  const OpendirRequest &request) {
   // A mountpoint opens with nothing behind it (Readdir lists it empty), but for
   // the kernel's walk to what is below it. (Below a stub dcfs serves nothing.)
@@ -5114,10 +5123,10 @@ absl::Status DirCacheFS::Opendir(FuseRequest &req, InodeId id,
   // A removed directory can still be opened (by a process whose working
   // directory it was); the kernel itself then answers its reads with
   // ENOENT, as for any removed directory.
-  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(ctx_.request, id));
-  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));
+  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(state, id));
+  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));
   if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);
-  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, reply.attr));
+  RETURN_IF_ERROR(AskToRead(state, req, id, reply.attr));
   uint64_t handle = open_files_.Open(OpenDirectory{
       .ino = id, .write_errors_seen = SampleWriteError(ctx_, id)});
   return req.ReplyOpen(OpenReply{.fh = handle, .backing_id = std::nullopt});
@@ -6519,8 +6528,8 @@ absl::Status DirCacheFS::Access(FuseRequest &req, InodeId ino, int mask) {
   return req.ReplyErrno(EACCES);
 }
 
-absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
-                                const CreateRequest &request) {
+absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
+                                InodeId parent, const CreateRequest &request) {
   if (IsStub(parent)) return RefuseStub(req, parent, "create");
   std::string_view name = request.name;
   int open_flags = static_cast<int>(request.flags);
@@ -6549,18 +6558,17 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   absl::StatusOr<NewChild> made = CreateChild(
-      ctx_.request, parent, name,
+      state, parent, name,
       [&](const FileDescriptor &parent_fd) -> absl::Status {
-        absl::Status status = CreateAt(ctx_, ctx_.request, caller, parent_fd,
-                                       name, open_flags, request.mode)
+        absl::Status status = CreateAt(ctx_, state, caller, parent_fd, name,
+                                       open_flags, request.mode)
                                   .status();
         bool may_be_there = (open_flags & O_EXCL) == 0;
         if (!may_be_there || StatusToErrno(status) != EEXIST) return status;
         if (req.CallerIsShownAProgram(opts_.proc_dir)) {
           return ErrnoToStatus(ELOOP, "The name to create is there");
         }
-        return OpenFileAt(ctx_, ctx_.request, caller, parent_fd, name,
-                          open_flags)
+        return OpenFileAt(ctx_, state, caller, parent_fd, name, open_flags)
             .status();
       },
       &req, writable);
@@ -6596,7 +6604,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
                     "joining its opens";
   }
   absl::StatusOr<CountedOpen> counted =
-      CountCreatedOpen(child.id, open_flags, joins);
+      CountCreatedOpen(state, child.id, open_flags, joins);
   if (!counted.ok()) {
     return CreatedButNotCompleted(parent, name, counted.status());
   }
@@ -6610,7 +6618,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   // attributes are served from its fd (RefreshAttrsOf), not a reopen; a
   // refresh that fails falls back to the probe's attributes.
   absl::StatusOr<EntryReply> entry =
-      EntryAfterPhase2(ctx_.request, child.id, /*fetched=*/{}, child.stx);
+      EntryAfterPhase2(state, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     GiveBackFailedOpen(child.id, writable, counted->held_here,
                        HoldRow::kMaybeWritten);
@@ -6625,7 +6633,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
                .sync_flags = open_flags & O_SYNC,
                .write_errors_seen = SampleWriteError(ctx_, child.id)});
 
-  entry->entry_timeout = NameTimeoutIn(ctx_.request, req.nodeid(), *entry);
+  entry->entry_timeout = NameTimeoutIn(state, req.nodeid(), *entry);
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
   CountLookup(child.id);
   // The revalidation model's OpenF (formal/reval.tla), of a new file or of
@@ -6639,7 +6647,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   return absl::OkStatus();
 }
 
-absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Fallocate(Request &state, FuseRequest &req, InodeId id,
                                    const FallocateRequest &request) {
   ASSIGN_OR_RETURN(OpenFiles::Found found, open_files_.Find(request.fh));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
@@ -6650,7 +6658,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
   std::optional<FileDescriptor> for_this_call;
   if (!KeepsWriteFd(found.file)) {
     ASSIGN_OR_RETURN(for_this_call,
-                     OpenToWrite(found.file, O_WRONLY | O_APPEND));
+                     OpenToWrite(state, found.file, O_WRONLY | O_APPEND));
   }
   const FileDescriptor &fd =
       for_this_call.has_value() ? *for_this_call : found.file.WriteFd();
@@ -6671,7 +6679,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
   }
 
   // Phase 2.
-  BackingCall(ctx_.request, "FallocateFd");
+  BackingCall(state, "FallocateFd");
   absl::Status status = FallocateFd(caller, fd, static_cast<int>(request.mode),
                                     static_cast<off_t>(request.offset),
                                     static_cast<off_t>(request.length));
@@ -6682,7 +6690,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
     if (mutation.has_value()) {
       mutation->End();
       NoteBestEffort("refresh after a failed fallocate",
-                     RefreshAttrsFromFd(ctx_, ctx_.request, id, fd));
+                     RefreshAttrsFromFd(ctx_, state, id, fd));
     }
     return absl::StatusBuilder(std::move(status));
   }
@@ -6692,16 +6700,16 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
   // the file is open for writing and phase 1 forgot none. Failures are
   // logged, never replied (audit-races F7).
   if (mutation.has_value()) {
-    AttrChangePhase3(ctx_.request, *mutation, id, fd, read_back, "Fallocate");
+    AttrChangePhase3(state, *mutation, id, fd, read_back, "Fallocate");
   }
   // Before the reply: from then on only the program's own open may keep a
   // program from starting (KeepsWriteFd).
   for_this_call.reset();
-  RETURN_IF_ERROR(SyncIfAsked(found, found.open.sync_flags));
+  RETURN_IF_ERROR(SyncIfAsked(state, found, found.open.sync_flags));
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Lseek(Request &state, FuseRequest &req, InodeId ino,
                                const LseekRequest &request) {
   off_t offset = request.offset;
   int whence = static_cast<int>(request.whence);
@@ -6728,23 +6736,23 @@ absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
       // whatever the program asks for: a filesystem that takes it as 0 may
       // still find no data there.
       // Pinned: LseekFactsTest.ANegativeOffsetIsRefusedOrIsTheStart
-      BackingCall(ctx_.request, "LseekFd");
+      BackingCall(state, "LseekFd");
       RETURN_IF_ERROR(LseekFd(backing_file.fd, offset, SEEK_HOLE).status());
       offset = 0;
     }
-    BackingCall(ctx_.request, "StatFd");
-    ASSIGN_OR_RETURN(struct statx stx,
-                     StatFd(ctx_, ctx_.request, backing_file.fd));
+    BackingCall(state, "StatFd");
+    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, state, backing_file.fd));
     off_t size = static_cast<off_t>(stx.stx_size);
     if (offset >= size) return ErrnoToStatus(ENXIO, "lseek");
     return req.ReplyLseek(whence == SEEK_DATA ? offset : size);
   }
-  BackingCall(ctx_.request, "LseekFd");
+  BackingCall(state, "LseekFd");
   ASSIGN_OR_RETURN(off_t result, LseekFd(backing_file.fd, offset, whence));
   return req.ReplyLseek(result);
 }
 
-absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
+absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
+                                       InodeId /*ino_in*/,
                                        const CopyFileRangeRequest &request) {
   ASSIGN_OR_RETURN(OpenFiles::Found from, open_files_.Find(request.fh_in));
   ASSIGN_OR_RETURN(OpenFiles::Found to, open_files_.Find(request.fh_out));
@@ -6757,7 +6765,8 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   // with it, and fcntl(2) cleared it since, of which no request tells.
   // Pinned: WritableOpenFactsTest.ACopyIsRefusedOnlyWhileTheDestinationAppends
   if (!KeepsWriteFd(to.file) || to.file.write_fd_appends) {
-    absl::StatusOr<FileDescriptor> opened = OpenToWrite(to.file, O_WRONLY);
+    absl::StatusOr<FileDescriptor> opened =
+        OpenToWrite(state, to.file, O_WRONLY);
     // A file made append-only since the program opened it takes no such open,
     // but a copy through the program's own: the kernel makes that one itself,
     // through its own open file (fs/fuse/file.c:fuse_copy_file_range, Linux
@@ -6765,7 +6774,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
     // Pinned: WritableOpenFactsTest.AnOpenKeepsItsRightsWhenTheFlagsChange
     // Pinned: KernelFactsFuseRequestsTest.ADeclinedCopyIsTheKernels
     if (StatusToErrno(opened.status()) == EPERM &&
-        OpenToWrite(to.file, O_WRONLY | O_APPEND).ok()) {
+        OpenToWrite(state, to.file, O_WRONLY | O_APPEND).ok()) {
       return ErrnoToStatus(EOPNOTSUPP,
                            "a copy to a file made append-only since its open");
     }
@@ -6794,7 +6803,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   // Phase 2. Whatever the backing filesystem says is replied (EINVAL for
   // overlapping ranges of one file, ...); the kernel falls back to copying the
   // data itself for EOPNOTSUPP and EXDEV.
-  BackingCall(ctx_.request, "CopyFileRangeFd");
+  BackingCall(state, "CopyFileRangeFd");
   absl::StatusOr<size_t> copied = CopyFileRangeFd(
       caller, from.file.fd, request.off_in, out_fd, request.off_out,
       request.length, static_cast<unsigned int>(request.flags));
@@ -6802,7 +6811,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
     if (mutation.has_value()) {
       mutation->End();
       NoteBestEffort("refresh after a failed copy_file_range",
-                     RefreshAttrsFromFd(ctx_, ctx_.request, out, out_fd));
+                     RefreshAttrsFromFd(ctx_, state, out, out_fd));
     }
     return copied.status();
   }
@@ -6812,8 +6821,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   // open for writing and phase 1 forgot none. Failures are logged, never
   // replied.
   if (mutation.has_value()) {
-    AttrChangePhase3(ctx_.request, *mutation, out, out_fd, read_back,
-                     "CopyFileRange");
+    AttrChangePhase3(state, *mutation, out, out_fd, read_back, "CopyFileRange");
   }
   for_this_call.reset();  // before the reply, as Fallocate's
   // At the source's end there was nothing to copy, and nothing is synced
@@ -6824,7 +6832,8 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   // (For the source's flags too, as xfs and btrfs sync a clone:
   // fs/xfs/xfs_file.c:xfs_file_remap_range.) Read, not pinned: a kernel
   // whose clones were not synced would only cost a sync that is not needed.
-  RETURN_IF_ERROR(SyncIfAsked(to, from.open.sync_flags | to.open.sync_flags));
+  RETURN_IF_ERROR(
+      SyncIfAsked(state, to, from.open.sync_flags | to.open.sync_flags));
   return req.ReplyWrite(*copied);
 }
 
@@ -6900,9 +6909,10 @@ constexpr ForwardedIoctl kForwardedIoctls[] = {
 
 }  // namespace
 
-absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
-                               uint64_t arg, unsigned int flags,
-                               std::string_view in, size_t out_size) {
+absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
+                               unsigned int cmd, uint64_t arg,
+                               unsigned int flags, std::string_view in,
+                               size_t out_size) {
   if (IsStub(id)) return RefuseStub(req, id, "ioctl", ENOTTY);
   const ForwardedIoctl *forwarded = nullptr;
   for (const ForwardedIoctl &f : kForwardedIoctls) {
@@ -6928,24 +6938,24 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   absl::optional_ref<const FileDescriptor> shared = OpenFdOf(id);
   if (!shared.has_value()) {
     if (auto it = removed_.Find(id); it != removed_.end()) {
-      BackingCall(ctx_.request, "ReopenFd");
+      BackingCall(request, "ReopenFd");
       ASSIGN_OR_RETURN(
           opened, ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK | O_NOCTTY));
     } else {
       RETURN_IF_ERROR(RequireAttr(id).status());
-      ASSIGN_OR_RETURN(opened, OpenNode(ctx_, ctx_.request, id,
+      ASSIGN_OR_RETURN(opened, OpenNode(ctx_, request, id,
                                         O_RDONLY | O_NONBLOCK | O_NOCTTY));
     }
   }
   const FileDescriptor &fd = shared.has_value() ? *shared : *opened;
 
   if (forwarded->effect == IoctlEffect::kReadsObject) {
-    BackingCall(ctx_.request, "IoctlFd");
+    BackingCall(request, "IoctlFd");
     ASSIGN_OR_RETURN(std::string out, IoctlFd(fd, cmd, in, out_size));
     return req.ReplyIoctl(0, out);
   }
   if (forwarded->effect == IoctlEffect::kStopsFilesystem) {
-    return StopBacking(req, fd, arg);
+    return StopBacking(request, req, fd, arg);
   }
   if (forwarded->effect == IoctlEffect::kAddressesFilesystem) {
     // As the caller, with the capabilities /proc shows for it, root's
@@ -6954,7 +6964,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
     // a label set, its limits on the range and the label's length.
     ASSIGN_OR_RETURN(Credentials caller,
                      req.CallerWithItsCapabilities(opts_.proc_dir));
-    BackingCall(ctx_.request, "IoctlFd");
+    BackingCall(request, "IoctlFd");
     ASSIGN_OR_RETURN(IoctlAnswer answer,
                      FilesystemIoctlFd(caller, fd, cmd, in, out_size));
     // A failure's errno with the buffer as the filesystem left it, where it
@@ -6983,7 +6993,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   // flags come from the backing file. FSSETXATTR cannot change it: its
   // xflags have no casefold bit, and the VFS keeps the other flags.
   if (cmd == FS_IOC_SETFLAGS) {
-    BackingCall(ctx_.request, "IoctlFd");
+    BackingCall(request, "IoctlFd");
     ASSIGN_OR_RETURN(bool casefold, ChangesCasefold(fd, in));
     if (casefold) return req.ReplyErrno(EOPNOTSUPP);
   }
@@ -7011,7 +7021,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
     ASSIGN_OR_RETURN(Mutation begun, BeginAttrChange(ctx_, id, xattrs));
     mutation.emplace(std::move(begun));
   }
-  BackingCall(ctx_.request, "IoctlFd");
+  BackingCall(request, "IoctlFd");
   if (mutation.has_value()) ctx_.events->MutationSyscallStarting(ctx_);
   absl::StatusOr<std::string> out =
       sets_flags ? FlagsSetFd(caller, fd, in, out_size)
@@ -7020,14 +7030,14 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   if (mutation.has_value()) {
     MutationReturned(*mutation, out.status(), /*journaled=*/false);
   }
-  LearnFlagsSet(ctx_, id, fd, flags);
+  LearnFlagsSet(ctx_, request, id, fd, flags);
   if (!out.ok()) {
-    return AfterFailedIoctl(ctx_.request, id, fd, mutation, out.status());
+    return AfterFailedIoctl(request, id, fd, mutation, out.status());
   }
   if (mutation.has_value()) {
     // Phase 3, one transaction (row F1513; AttrChangePhase3): the
     // attributes, read through `fd`. Failures are logged, never replied.
-    AttrChangePhase3(ctx_.request, *mutation, id, fd, side_effects, "Ioctl",
+    AttrChangePhase3(request, *mutation, id, fd, side_effects, "Ioctl",
                      [] { return absl::OkStatus(); });
   }
   // The kernel keeps the attributes it cached of `id` after a fileattr set
@@ -7041,8 +7051,8 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   return req.ReplyIoctl(0, *out);
 }
 
-absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
-                                     uint64_t arg) {
+absl::Status DirCacheFS::StopBacking(Request &request, FuseRequest &req,
+                                     const FileDescriptor &fd, uint64_t arg) {
   ASSIGN_OR_RETURN(Credentials caller,
                    req.CallerWithItsCapabilities(opts_.proc_dir));
   // The flag, read where the caller's pointer points (FUSE sends no input:
@@ -7081,7 +7091,7 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
       sent = std::bit_cast<uint32_t>(flag);
     }
   }
-  BackingCall(ctx_.request, "StopFilesystemFd");
+  BackingCall(request, "StopFilesystemFd");
   ASSIGN_OR_RETURN(int result, StopFilesystemFd(caller, fd, sent));
   // No bytes: natively nothing is written to the caller's u32
   // (fs/fuse/ioctl.c:fuse_do_ioctl copies only what the reply carries).
@@ -7101,7 +7111,8 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
   return absl::OkStatus();
 }
 
-absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Tmpfile(Request &state, FuseRequest &req,
+                                 InodeId parent,
                                  const TmpfileRequest &request) {
   if (IsStub(parent)) return RefuseStub(req, parent, "tmpfile");
   RETURN_IF_ERROR(registrar_.CheckDevice());
@@ -7109,17 +7120,15 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  ASSIGN_OR_RETURN(
-      FileDescriptor parent_fd,
-      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | O_DIRECTORY));
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   TmpfileAt(ctx_, ctx_.request, caller, parent_fd, open_flags,
-                             request.mode));
+  ASSIGN_OR_RETURN(FileDescriptor parent_fd,
+                   OpenNode(ctx_, state, parent, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(ctx_, state, caller, parent_fd,
+                                                open_flags, request.mode));
   // The file's shared descriptor (a brand new inode cannot have another), as
   // MakeBackingFile's.
-  BackingCall(ctx_.request, "ReopenFd");
+  BackingCall(state, "ReopenFd");
   ASSIGN_OR_RETURN(FileDescriptor shared, ReopenFd(fd, O_RDONLY | O_CLOEXEC));
-  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, ctx_.request, fd));
+  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, state, fd));
   std::optional<BackingId> registered = registrar_.Register(shared);
   BackingFile made{.fd = std::move(shared),
                    .backing_id = std::move(registered),
@@ -7152,7 +7161,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
     undo();
     return status;
   }
-  absl::StatusOr<EntryReply> entry = EntryFor(ctx_.request, child.id);
+  absl::StatusOr<EntryReply> entry = EntryFor(state, child.id);
   if (!entry.ok()) {
     undo();
     return entry.status();
@@ -7162,7 +7171,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
                .writable = true,
                .sync_flags = open_flags & O_SYNC,
                .write_errors_seen = SampleWriteError(ctx_, child.id)});
-  entry->entry_timeout = NameTimeoutIn(ctx_.request, req.nodeid(), *entry);
+  entry->entry_timeout = NameTimeoutIn(state, req.nodeid(), *entry);
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
   CountLookup(child.id);
   ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,
@@ -7218,8 +7227,8 @@ void DirCacheFS::NoteLifetime(InodeId id, LifetimeStep step, uint64_t arg) {
                                [&] { return LifetimeOf(id); });
 }
 
-void DirCacheFS::NoteRemoved(InodeId id, bool was_held) {
-  SettleReinstated(ctx_.request);
+void DirCacheFS::NoteRemoved(Request &request, InodeId id, bool was_held) {
+  SettleReinstated(request);
   NoteLifetime(id, LifetimeStep::kRemoved, was_held ? 1 : 0);
 }
 

@@ -78,8 +78,8 @@ void Prove() {
   DirCacheFS &fs = world.fs();
 
   NamedRequest request;
-  absl::Status answer =
-      fs.Tmpfile(request.value(), kParent, {.flags = Any32("open-flags")});
+  absl::Status answer = fs.Tmpfile(fs.context().request, request.value(),
+                                   kParent, {.flags = Any32("open-flags")});
 
   SharedFd now = SharedFdOf(fs, kId);
   bool replied = g_open.replies > 0;

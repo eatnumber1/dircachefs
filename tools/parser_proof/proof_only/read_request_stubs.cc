@@ -110,9 +110,9 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &request,
 }
 
 // (That no time could be stamped is told nobody.)
-bool Stamps(void *absl_nonnull, InodeId id, int reads) __asm__(
-    "_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE");
-bool Stamps(void *absl_nonnull, InodeId id, int) {
+bool Stamps(void *absl_nonnull, Request &, InodeId id, int reads) __asm__(
+    "_ZN4dcfs10DirCacheFS10StampAtimeERNS_7RequestElNS0_11SourceReadsE");
+bool Stamps(void *absl_nonnull, Request &, InodeId id, int) {
   CheckHasARow(id);
   ++g_own.stamps;
   return Either("the-source-answers");

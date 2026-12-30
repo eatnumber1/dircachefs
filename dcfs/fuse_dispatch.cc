@@ -294,49 +294,49 @@ void Link(const Incoming &in, const LinkRequest &r) {
 void Open(const Incoming &in, const OpenRequest &r) {
   Serve(in, {.op = Op::kOpen, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Open(fr, in.node(), r);
+          return fs.Open(fs.context().request, fr, in.node(), r);
         });
 }
 
 void Read(const Incoming &in, const ReadRequest &r) {
   Serve(in, {.op = Op::kRead, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Read(fr, in.node(), r);
+          return fs.Read(fs.context().request, fr, in.node(), r);
         });
 }
 
 void Write(const Incoming &in, const WriteRequest &r) {
   Serve(in, {.op = Op::kWrite, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Write(fr, in.node(), r);
+          return fs.Write(fs.context().request, fr, in.node(), r);
         });
 }
 
 void Flush(const Incoming &in, const FlushRequest &r) {
   Serve(in, {.op = Op::kFlush, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Flush(fr, in.node(), r);
+          return fs.Flush(fs.context().request, fr, in.node(), r);
         });
 }
 
 void Release(const Incoming &in, const ReleaseRequest &r) {
   Serve(in, {.op = Op::kRelease, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Release(fr, in.node(), r);
+          return fs.Release(fs.context().request, fr, in.node(), r);
         });
 }
 
 void Fsync(const Incoming &in, const FsyncRequest &r) {
   Serve(in, {.op = Op::kFsync, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fsync(fr, in.node(), r);
+          return fs.Fsync(fs.context().request, fr, in.node(), r);
         });
 }
 
 void Opendir(const Incoming &in, const OpendirRequest &r) {
   Serve(in, {.op = Op::kOpendir, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Opendir(fr, in.node(), r);
+          return fs.Opendir(fs.context().request, fr, in.node(), r);
         });
 }
 
@@ -417,28 +417,28 @@ void Access(const Incoming &in, const AccessRequest &r) {
 void Create(const Incoming &in, const CreateRequest &r) {
   Serve(in, {.op = Op::kCreate, .ino = in.ino(), .name = r.name},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Create(fr, in.node(), r);
+          return fs.Create(fs.context().request, fr, in.node(), r);
         });
 }
 
 void Fallocate(const Incoming &in, const FallocateRequest &r) {
   Serve(in, {.op = Op::kFallocate, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fallocate(fr, in.node(), r);
+          return fs.Fallocate(fs.context().request, fr, in.node(), r);
         });
 }
 
 void CopyFileRange(const Incoming &in, const CopyFileRangeRequest &r) {
   Serve(in, {.op = Op::kCopyFileRange, .ino = static_cast<Ino>(r.nodeid_out)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.CopyFileRange(fr, in.node(), r);
+          return fs.CopyFileRange(fs.context().request, fr, in.node(), r);
         });
 }
 
 void Lseek(const Incoming &in, const LseekRequest &r) {
   Serve(in, {.op = Op::kLseek, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Lseek(fr, in.node(), r);
+          return fs.Lseek(fs.context().request, fr, in.node(), r);
         });
 }
 
@@ -501,8 +501,8 @@ void Ioctl(const Incoming &in, const FuseIoctlRequest &r) {
          .flags = r.cmd,
          .ioctl_arg = ioctl_arg},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Ioctl(fr, in.node(), r.cmd, r.arg, r.flags,
-                          std::string_view(r.in.data(), r.in.size()),
+          return fs.Ioctl(fs.context().request, fr, in.node(), r.cmd, r.arg,
+                          r.flags, std::string_view(r.in.data(), r.in.size()),
                           r.out_size);
         });
 }
@@ -510,7 +510,7 @@ void Ioctl(const Incoming &in, const FuseIoctlRequest &r) {
 void Tmpfile(const Incoming &in, const TmpfileRequest &r) {
   Serve(in, {.op = Op::kTmpfile, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Tmpfile(fr, in.node(), r);
+          return fs.Tmpfile(fs.context().request, fr, in.node(), r);
         });
 }
 

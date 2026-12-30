@@ -167,9 +167,10 @@ absl::StatusOr<bool> FillSymlink(Context &, FillSnapshot snapshot, InodeId id,
 }
 void AnswerUnrecorded(Context &, InodeId, std::string_view,
                       const absl::Status &) {}
-bool Stamp(void *absl_nonnull, InodeId,
-           int) __asm__("_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE");
-bool Stamp(void *absl_nonnull, InodeId id, int) {
+bool Stamp(void *absl_nonnull, Request &, InodeId, int) __asm__(
+    "_ZN4dcfs10DirCacheFS10StampAtimeERNS_7RequestElNS0_"
+    "11SourceReadsE");
+bool Stamp(void *absl_nonnull, Request &, InodeId id, int) {
   Check(id == kLink, "other-inode");
   ++g_link.stamps;
   return true;

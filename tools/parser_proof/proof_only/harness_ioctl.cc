@@ -204,10 +204,10 @@ void Prove() {
   uint32_t flags = Any32("flags");
   Storage<FuseRequest> request;
 
-  absl::Status answer =
-      fs.Ioctl(request.value, kDataFile, g_ioctl.cmd, g_ioctl.arg, flags,
-               std::string_view(g_ioctl.input.data(), g_ioctl.in_size),
-               g_ioctl.out_size);
+  absl::Status answer = fs.Ioctl(
+      fs.context().request, request.value, kDataFile, g_ioctl.cmd, g_ioctl.arg,
+      flags, std::string_view(g_ioctl.input.data(), g_ioctl.in_size),
+      g_ioctl.out_size);
 
   Check(g_data.replies == 1 || !answer.ok(), "no-reply");
   Check(!g_data.replied_in_flight, "reply-with-the-mutation-in-flight");

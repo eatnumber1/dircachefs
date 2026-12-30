@@ -66,17 +66,17 @@ absl::Status Ask(DirCacheFS &fs, FuseRequest &request, bool datasync) {
     case Asked::kRead:
       Assume((g_data.flags & O_ACCMODE) != O_WRONLY);
       g_data.size = Any32("size");
-      return fs.Read(request, kDataFile,
+      return fs.Read(fs.context().request, request, kDataFile,
                      {.fh = kDataHandle,
                       .offset = static_cast<uint64_t>(g_data.offset),
                       .size = static_cast<uint32_t>(g_data.size),
                       .flags = g_data.flags});
     case Asked::kLseek:
       return fs.Lseek(
-          request, kDataFile,
+          fs.context().request, request, kDataFile,
           {.fh = kDataHandle, .offset = g_data.offset, .whence = g_data.flags});
     case Asked::kFsync:
-      return fs.Fsync(request, kDataFile,
+      return fs.Fsync(fs.context().request, request, kDataFile,
                       {.fh = kDataHandle, .datasync = datasync});
   }
 }

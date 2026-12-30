@@ -123,8 +123,8 @@ void Prove() {
   g_make.only_reads = !writes;
   g_make.needs_no_row =
       before.reads_move_nothing || (before.refs > 0 && g_open.mutation_row);
-  absl::Status answer =
-      fs.Create(request.value(), kParent, {.name = "f", .flags = flags});
+  absl::Status answer = fs.Create(fs.context().request, request.value(),
+                                  kParent, {.name = "f", .flags = flags});
 
   SharedFd now = SharedFdOf(fs, kId);
   bool replied = g_open.replies > 0;
