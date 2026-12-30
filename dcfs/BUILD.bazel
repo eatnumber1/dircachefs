@@ -788,6 +788,8 @@ BACKING_FAULT_LINKOPTS = [
 ]
 
 BACKING_FAULT_DEPS = [
+    ":inline_io",
+    "@ringwork//ringwork:co",
     "@absl//absl/status:status_macros",
     "@googletest//:gtest",
     ":as_caller",
@@ -1347,6 +1349,9 @@ cc_library(
     hdrs = ["inline_io.h"],
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:ret_check",
+        "@ringwork//ringwork:co",
         "@ringwork//ringwork:inbox",
         "@ringwork//ringwork:io",
     ],
@@ -2142,6 +2147,9 @@ cc_library(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:syscalls",
+        "@ringwork//ringwork:co",
+        "@ringwork//ringwork:status_macros",
+        "@ringwork//ringwork:syscalls",
     ],
 )
 
@@ -4441,6 +4449,7 @@ cc_library(
         ":hidden_files",
         ":hidden_name_notes",
         ":hidden_names",
+        ":inline_io",
         ":interrupted_readings",
         ":interruption_point",
         ":listing_part",
@@ -4642,6 +4651,7 @@ wrapped_qemu_cc_test(
         ":clone_source",
         ":context",
         ":device_id",
+        ":inline_io",
         ":metadata_cache",
         ":migrate",
         ":mount_fds",
@@ -4681,6 +4691,7 @@ wrapped_qemu_cc_test(
         "@fusewire//fusewire:proc_dir",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@ringwork//ringwork:co",
     ],
 )
 

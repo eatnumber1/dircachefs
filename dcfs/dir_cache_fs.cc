@@ -2159,40 +2159,6 @@ absl::StatusOr<EntryReply> DirCacheFS::LastKnownEntry(InodeId id,
   return EntryForThisReply(id, ReplyAttr{.attr = row});
 }
 
-namespace {
-
-// `call`, which is system calls alone, where it may block. Others may be served
-// meanwhile, and `ctx` has this request's state again after it. An error is
-// that the request was cancelled before the call was made.
-template <typename Call, typename Answer = std::invoke_result_t<Call &>>
-co::Co<absl::StatusOr<Answer>> OffThread(Context &ctx, Call call) {
-  RequestState state = ctx.request;
-  std::optional<Answer> answer;
-  absl::Status made = (co_await co::Blocking([&] {
-                        answer.emplace(call());
-                        return 0;
-                      })).status();
-  ctx.request = state;
-  CO_RETURN_IF_ERROR(made);
-  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the call has been made
-  co_return *std::move(answer);
-}
-
-// What `request` answers, whose Io is an InlineIo, so that nothing makes it
-// wait. One that waits needs more first: the descriptor of a removed or held
-// object has to stay open and in its place meanwhile, and nothing may set or
-// close one of Context::mounts, which is not thread-safe and which the calls
-// read.
-template <typename T>
-absl::StatusOr<T> AnswerAtOnce(co::Request<absl::StatusOr<T>> &request) {
-  request.Start();
-  RET_CHECK(request.result().has_value());
-  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
-  return *std::move(request.result());
-}
-
-}  // namespace
-
 co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
                                                        ReplyAttr current) {
   // Model: a getattr's first step (GAFrom), refreshed.
@@ -2217,10 +2183,7 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
       !held.has_value() && !MayStoreUnseen(ctx_, id, current.attr.st.st_mode);
   CO_ASSIGN_OR_RETURN(AttrsQuestion question, BeginReadAttrs(ctx_, id, held));
   FillSnapshot snapshot = question.snapshot;
-  CO_ASSIGN_OR_RETURN(absl::StatusOr<ReachedObject> answer,
-                      co_await OffThread(ctx_, [&] {
-                        return AskAttrs(ctx_.mounts, question);
-                      }));
+  absl::StatusOr<ReachedObject> answer = co_await AskAttrs(ctx_, question);
   absl::StatusOr<struct statx> read =
       EndReadAttrs(ctx_, std::move(question), std::move(answer));
   CO_ASSIGN_OR_RETURN(struct statx stx, std::move(read));
@@ -3266,12 +3229,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
 
 co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
-    BackingCall("ReadSymlinkFd");
-    CO_ASSIGN_OR_RETURN(absl::StatusOr<std::string> target,
-                        co_await OffThread(ctx_, [&fd = it->second.fd] {
-                          return ReadSymlinkFd(fd);
-                        }));
-    co_return target;
+    co_return co_await ReadSymlinkFd(ctx_, it->second.fd);
   }
   // Confirm this really is a symlink (rather than, say, a caller racing a
   // stale nodeid) before reading the backing filesystem.
@@ -3287,9 +3245,7 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
 
   FillSnapshot snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
-  CO_ASSIGN_OR_RETURN(SymlinkAnswer answer, co_await OffThread(ctx_, [&] {
-                        return AskSymlink(ctx_.mounts, question);
-                      }));
+  SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
   absl::StatusOr<std::string> read =
       EndReadSymlink(ctx_, std::move(question), std::move(answer));
   CO_ASSIGN_OR_RETURN(std::string target, std::move(read));

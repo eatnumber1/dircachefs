@@ -78,6 +78,7 @@
 #include "dcfs/context.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/handle_identity.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -90,6 +91,7 @@
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "ringwork/co.h"
 #include "sqlite3.h"
 
 namespace dcfs {
@@ -538,6 +540,18 @@ class BackingFaultTest : public ::testing::Test {
     return BackingFsetxattr(file_fd_, name, BlobOf(value), 0);
   }
 
+  // ReadSymlinkFd, for a caller that is no coroutine.
+  static absl::StatusOr<std::string> TargetOf(const FileDescriptor &link) {
+    sqlite3::Connection db;
+    MountFds mounts;
+    absl::BitGen rng{std::seed_seq{1}};
+    Context ctx{.db = db, .mounts = mounts, .rng = rng};
+    InlineIo io;
+    co::Request<absl::StatusOr<std::string>> request(io,
+                                                     ReadSymlinkFd(ctx, link));
+    return AnswerAtOnce(request);
+  }
+
   FileDescriptor tmpdir_fd_;
   FileDescriptor file_fd_;
 };
@@ -573,7 +587,7 @@ TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
   st.fake_target = target;
   st.fake_statx_size = target.size();
 
-  EXPECT_THAT(ReadSymlinkFd(link), IsOkAndHolds(target));
+  EXPECT_THAT(TargetOf(link), IsOkAndHolds(target));
 }
 
 // readlinkat(2) filling the buffer sized from the symlink's size plus one
@@ -588,7 +602,7 @@ TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
   st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = "abcdefgh";
 
-  absl::StatusOr<std::string> target = ReadSymlinkFd(link);
+  absl::StatusOr<std::string> target = TargetOf(link);
   EXPECT_EQ(StatusToErrno(target.status()), ERANGE) << target.status();
 }
 
@@ -604,7 +618,7 @@ TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
   st.fake_target = std::string(PATH_MAX, 'a');
   st.fake_statx_size = 0;
 
-  absl::StatusOr<std::string> target = ReadSymlinkFd(link);
+  absl::StatusOr<std::string> target = TargetOf(link);
   EXPECT_EQ(StatusToErrno(target.status()), ERANGE) << target.status();
   EXPECT_THAT(target.status(),
               StatusIs(::testing::_,

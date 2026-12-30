@@ -1669,10 +1669,11 @@ call_proof(
         (
             "the_bytes_lost",
             "other-bytes",
-            "  absl::c_copy(bytes, " +
-            "static_cast<uint8_t *>(handle->f_handle));\n",
-            "  absl::c_fill(SpanOf<uint8_t>(handle->f_handle, bytes.size()),\n" +
-            "               uint8_t{0});\n",
+            "    absl::c_copy(handle.bytes, " +
+            "static_cast<uint8_t *>(kernels->f_handle));\n",
+            """    absl::c_fill(
+        SpanOf<uint8_t>(kernels->f_handle, handle.bytes.size()), uint8_t{0});
+""",
         ),
     ],
     replaced = [
@@ -9593,7 +9594,7 @@ READ_ATTRS_STUBS = [
     "_ZN4dcfs14BeginReadAttrsERNS_7ContextElN4absl12lts_2026081712optional_" +
     "refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs17NoteHeldAttrsReadERNS_7ContextElRK5statx",
-    "_ZN4dcfs8AskAttrsERNS_8MountFdsERKNS_13AttrsQuestionE",
+    "_ZN4dcfs8AskAttrsERNS_7ContextERKNS_13AttrsQuestionE",
 ]
 
 FILL_ATTRS_FROM_STATX = (
@@ -11341,7 +11342,6 @@ cc_library(
         "//dcfs:dir_cache_fs",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
-        "//dcfs:mount_fds",
         "//dcfs:periodic_sync",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -11372,11 +11372,11 @@ READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[len(XATTR
     ("_ZN4dcfs11FuseRequest13ReplyReadlinkENSt3__117basic_string_viewIcNS1_1" +
      "1char_traitsIcEEEE"),
     "_ZN4dcfs11FuseRequest9ReplyOpenERKNS_9OpenReplyE",
-    "_ZN4dcfs10AskSymlinkERNS_8MountFdsERKNS_15SymlinkQuestionE",
+    "_ZN4dcfs10AskSymlinkERNS_7ContextERKNS_15SymlinkQuestionE",
     "_ZN4dcfs14EndReadSymlinkERNS_7ContextENS_15SymlinkQuestionENS_13" +
     "SymlinkAnswerE",
     "_ZN4dcfs16BeginReadSymlinkERNS_7ContextEl",
-    "_ZN4dcfs13ReadSymlinkFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs13ReadSymlinkFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs14CachedReadlinkERNS_7ContextEl",
     "_ZN4dcfs14FsyncTellsOnceERKNS_7ContextEj",
     "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
@@ -11452,10 +11452,10 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:mount_fds",
         "@absl//absl/status:statusor",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:syscalls",
+        "@ringwork//ringwork:co",
     ],
     alwayslink = True,
 )
@@ -13642,10 +13642,9 @@ call_proof(
             """      StampAtime(id);
       return req.ReplyReadlink(*cached);
 """,
-            """      ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
-      SymlinkAnswer answer = AskSymlink(ctx_.mounts, question);
-      ASSIGN_OR_RETURN(cached, EndReadSymlink(ctx_, std::move(question),
-                                              std::move(answer)));
+            """      InlineIo io;
+      co::Request<absl::StatusOr<std::string>> again(io, ReadTarget(id));
+      ASSIGN_OR_RETURN(cached, AnswerAtOnce(again));
       StampAtime(id);
       return req.ReplyReadlink(*cached);
 """,
@@ -13704,14 +13703,10 @@ call_proof(
             "snapshot-after-the-read",
             """  FillSnapshot snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
-  CO_ASSIGN_OR_RETURN(SymlinkAnswer answer, co_await OffThread(ctx_, [&] {
-                        return AskSymlink(ctx_.mounts, question);
-                      }));
+  SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
 """,
             """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
-  CO_ASSIGN_OR_RETURN(SymlinkAnswer answer, co_await OffThread(ctx_, [&] {
-                        return AskSymlink(ctx_.mounts, question);
-                      }));
+  SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
   FillSnapshot snapshot = BeginFill(ctx_);
 """,
         ),
@@ -13732,12 +13727,7 @@ call_proof(
         (
             "a_removed_one_in_the_cache",
             "asked-of-another",
-            """    CO_ASSIGN_OR_RETURN(absl::StatusOr<std::string> target,
-                        co_await OffThread(ctx_, [&fd = it->second.fd] {
-                          return ReadSymlinkFd(fd);
-                        }));
-    co_return target;
-""",
+            "    co_return co_await ReadSymlinkFd(ctx_, it->second.fd);\n",
             """    static_cast<void>(it);
     co_return CachedReadlink(ctx_, id);
 """,
@@ -14044,11 +14034,22 @@ call_proof(
 )
 
 # The functions below a READLINK, STATFS and FSYNCDIR.
+# ringwork's system calls that read an object for a coroutine.
+CO_READS = [
+    "_ZN2co8syscalls10readlinkatEN7bedrock5DirFdENSt3__117basic_string_view" +
+    "IcNS3_11char_traitsIcEEEEPvm",
+    "_ZN2co8syscalls5statxEN7bedrock5DirFdENSt3__117basic_string_viewIcNS3_" +
+    "11char_traitsIcEEEEij",
+    "_ZN2co8syscalls6openatEN7bedrock5DirFdENSt3__117basic_string_viewIcNS3_" +
+    "11char_traitsIcEEEEi",
+]
+
 cc_library(
     name = "read_calls_ghost",
     hdrs = ["read_calls_ghost.h"],
     deps = [
         ":xattr_ghost",
+        "//dcfs:context",
         "//dcfs:metadata_cache",
     ],
 )
@@ -14063,7 +14064,6 @@ cc_library(
         ":xattr_ghost",
         "//dcfs:backing",
         "//dcfs:context",
-        "//dcfs:file_handle",
         "//dcfs:metadata_cache",
         "//dcfs:mount_fds",
         "@absl//absl/base:nullability",
@@ -14073,6 +14073,7 @@ cc_library(
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@ringwork//ringwork:co",
     ],
     alwayslink = True,
 )
@@ -14080,24 +14081,21 @@ cc_library(
 READ_CALLS_NOT_INLINED = [
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
-    "_ZNK4dcfs10FileHandle6OpenOnERKN7bedrock14FileDescriptorEi",
 ]
 
-READ_CALLS_REPLACED = XATTR_STUBS + READ_CALLS_NOT_INLINED + [
+READ_CALLS_REPLACED = XATTR_STUBS + READ_CALLS_NOT_INLINED + CO_READS + [
+    "_ZN2co8syscalls17open_by_handle_atERKN7bedrock14FileDescriptorERK11file" +
+    "_handlei",
     "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
-    ("_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
-     "char_traitsIcEEEEij"),
-    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
-     "1char_traitsIcEEEEij"),
     "_ZN7bedrock16BackingFdatasyncERKNS_14FileDescriptorE",
-    ("_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcN" +
-     "S1_11char_traitsIcEEEEPcm"),
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZNK4dcfs8MountFds10GetNoAtimeEv",
     "_ZNK4dcfs8MountFds3GetEv",
 ]
 
 READ_CALLS_DEPS = [
+    "//dcfs:inline_io",
+    "@ringwork//ringwork:co",
     ":read_calls_ghost",
     ":xattr_context",
     ":xattr_ghost",
@@ -14189,39 +14187,46 @@ call_proof(
     not_inlined = READ_CALLS_NOT_INLINED,
     plants = [
         (
-            "moves_the_access_time",
-            "moves-the-access-time",
-            "O_PATH | O_NOFOLLOW, OpenBy::kHandleQuietly);",
-            "O_PATH | O_NOFOLLOW, OpenBy::kHandle);",
-        ),
-        (
             # What is read is then compared with nothing.
             "read_through_a_second_open",
             "not-each-call",
-            "reached.ok() ? ReadLinkAt(reached->fd, reached->stx.stx_size)",
-            """reached.ok() ? [&]() -> absl::StatusOr<std::string> {
-        ASSIGN_OR_RETURN(FileDescriptor again,
-                         question.row.handle.OpenQuietly(
-                             mounts, O_PATH | O_NOFOLLOW));
-        return ReadLinkAt(again, reached->stx.stx_size);
-      }()""",
+            """  answer.target =
+      co_await ReadLinkAt(answer.reached->fd, answer.reached->stx.stx_size);
+""",
+            """  absl::StatusOr<FileDescriptor> again =
+      co_await question.row.handle.CoOpenQuietly(ctx.mounts, kQuietFlags);
+  if (!again.ok()) co_return SymlinkAnswer{again.status(), again.status()};
+  answer.target = co_await ReadLinkAt(*again, answer.reached->stx.stx_size);
+""",
         ),
         (
             "any_mount_where_there_is_no_quiet_one",
             "moves-the-access-time",
-            "const FileDescriptor *mount_fd, mounts.GetNoAtime());",
-            "const FileDescriptor *mount_fd, mounts.Get());",
+            "CO_ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, " +
+            "mounts.GetNoAtime());",
+            "CO_ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.Get());",
             "file_handle.cc",
         ),
         (
             "another_errno",
             "another-errno",
-            "                   : absl::StatusOr<std::string>(reached.status());\n",
-            "                   : ErrnoToStatus(ENXIO, \"\");\n",
+            "  if (!answer.reached.ok()) co_return answer;\n",
+            "  if (!answer.reached.ok()) {\n" +
+            "    answer.reached = ErrnoToStatus(ENXIO, \"\");\n" +
+            "    co_return answer;\n" +
+            "  }\n",
+        ),
+        (
+            "the_state_of_another",
+            "state-of-another",
+            "  auto keeps = KeepsRequestState(ctx);\n  // Quietly, as ReadTarget",
+            "  // Quietly, as ReadTarget",
         ),
     ],
     replaced = READ_CALLS_REPLACED,
     source = "proof_only/harness_read_calls.cc",
+    # What a coroutine answers is merged, and with it the target's length.
+    strategy = "split-dfs",
     stubs = [
         ":read_calls_stubs",
         ":xattr_stubs",
@@ -14240,34 +14245,37 @@ call_proof(
             "the_root_on_the_other_mount",
             "moves-the-access-time",
             """  if (question.held == nullptr) {
-    ASSIGN_OR_RETURN(const FileDescriptor *mount, mounts.GetNoAtime());
+    CO_ASSIGN_OR_RETURN(const FileDescriptor *mount, ctx.mounts.GetNoAtime());
 """,
             """  if (question.held == nullptr) {
-    ASSIGN_OR_RETURN(const FileDescriptor *mount, mounts.Get());
+    CO_ASSIGN_OR_RETURN(const FileDescriptor *mount, ctx.mounts.Get());
 """,
         ),
         (
             "any_open_by_handle",
             "moves-the-access-time",
-            "kFlags, OpenBy::kHandleQuietly);",
-            "kFlags, OpenBy::kHandle);",
+            "CO_ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, " +
+            "mounts.GetNoAtime());",
+            "CO_ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.Get());",
+            "file_handle.cc",
         ),
         (
             "a_held_one_opened",
             "another-descriptor",
-            "BackingStatx(question.held == nullptr ? reached.fd : " +
-            "*question.held, \"\",\n",
-            "BackingStatx(reached.fd, \"\",\n",
+            "question.held == nullptr ? reached.fd : *question.held,\n",
+            "reached.fd,\n",
         ),
         (
             "not_every_attribute",
             "attributes-not-asked-for",
-            """                   AT_EMPTY_PATH, kAttrMask));
-  return reached;
-""",
-            """                   AT_EMPTY_PATH, STATX_SIZE));
-  return reached;
-""",
+            "                       \"\", AT_EMPTY_PATH, kAttrMask));\n",
+            "                       \"\", AT_EMPTY_PATH, STATX_SIZE));\n",
+        ),
+        (
+            "the_state_of_another",
+            "state-of-another",
+            "  auto keeps = KeepsRequestState(ctx);\n  if (question.held == nullptr &&",
+            "  if (question.held == nullptr &&",
         ),
     ],
     replaced = READ_CALLS_REPLACED,
@@ -14292,11 +14300,11 @@ call_proof(
             "  return std::string(buf.data(), length);\n" +
             "}\n" +
             "\n" +
-            "// ReadLinkAt of",
+            "co::Co<absl::StatusOr<std::string>> ReadLinkAt(",
             "  return std::string(buf.data(), length - 1);\n" +
             "}\n" +
             "\n" +
-            "// ReadLinkAt of",
+            "co::Co<absl::StatusOr<std::string>> ReadLinkAt(",
         ),
         (
             "cut_short",
@@ -14311,12 +14319,20 @@ call_proof(
         (
             "no_room_to_see_that_it_grew",
             "another-errno",
-            "buf(size == 0 ? PATH_MAX : size + 1);",
-            "buf(size == 0 ? PATH_MAX : size);",
+            "return size == 0 ? PATH_MAX : size + 1;",
+            "return size == 0 ? PATH_MAX : size;",
+        ),
+        (
+            "the_state_of_another",
+            "state-of-another",
+            "  auto keeps = KeepsRequestState(ctx);\n  CO_ASSIGN_OR_RETURN(struct statx stx",
+            "  CO_ASSIGN_OR_RETURN(struct statx stx",
         ),
     ],
     replaced = READ_CALLS_REPLACED,
     source = "proof_only/harness_read_calls.cc",
+    # What a coroutine answers is merged, and with it the target's length.
+    strategy = "split-dfs",
     stubs = [
         ":read_calls_stubs",
         ":xattr_stubs",
@@ -31351,6 +31367,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -31408,13 +31425,17 @@ OPEN_NODE_STUBS = [
     "_ZNK4absl12lts_2026081718container_internal12raw_hash_setINS1_17Fl" +
     "atHashSetPolicyIlEEJEE19EmplaceDecomposableclIlJRKlEEENSt3__14pair" +
     "INS5_8iteratorEbEERKT_DpOT0_",
+    "_ZN4dcfs16CoReadGenerationERKN7bedrock14FileDescriptorEj",
     "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
+    "_ZNK4dcfs10FileHandle13CoOpenQuietlyERKNS_8MountFdsEi",
     "_ZNK4dcfs10FileHandle4OpenERKNS_8MountFdsEji",
     "_ZNK4dcfs8MountFds10GetNoAtimeEv",
     "_ZNK4dcfs8MountFds3GetEv",
-]
+] + CO_READS
 
 OPEN_NODE_DEPS = [
+    "//dcfs:inline_io",
+    "@ringwork//ringwork:co",
     ":identity_ghost",
     ":names_ghost",
     "@bedrock//bedrock:status",
@@ -31630,6 +31651,7 @@ OPEN_NODE_PLANTS = {
             "LOWEST=%d" % lowest,
             "STALE_LEVELS=%d" % stale,
         ] + defines,
+        not_inlined = ["_ZN4dcfs16CoReadGenerationERKN7bedrock14FileDescriptorEj"],
         plants = OPEN_NODE_PLANTS.get(name, []),
         replaced = OPEN_NODE_STUBS,
         source = "proof_only/harness_open_node.cc",
@@ -32555,11 +32577,11 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:mount_fds",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:syscalls",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -32587,13 +32609,13 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:mount_fds",
         "//dcfs:written_files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:syscalls",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -32638,11 +32660,11 @@ READLINK_NOT_INLINED = [
 READLINK_REPLACED = LOG_STUBS + SMALL_TABLE_STUB + READLINK_NOT_INLINED + [
     "_ZN4dcfs11FillSymlinkERNS_7ContextENS_12FillSnapshotElNSt3__117basic_" +
     "string_viewIcNS3_11char_traitsIcEEEE",
-    "_ZN4dcfs10AskSymlinkERNS_8MountFdsERKNS_15SymlinkQuestionE",
+    "_ZN4dcfs10AskSymlinkERNS_7ContextERKNS_15SymlinkQuestionE",
     "_ZN4dcfs14EndReadSymlinkERNS_7ContextENS_15SymlinkQuestionENS_13" +
     "SymlinkAnswerE",
     "_ZN4dcfs16BeginReadSymlinkERNS_7ContextEl",
-    "_ZN4dcfs13ReadSymlinkFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs13ReadSymlinkFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcNS2_" +
     "11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
@@ -32669,14 +32691,10 @@ call_proof(
             "row-of-another",
             """  FillSnapshot snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
-  CO_ASSIGN_OR_RETURN(SymlinkAnswer answer, co_await OffThread(ctx_, [&] {
-                        return AskSymlink(ctx_.mounts, question);
-                      }));
+  SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
 """,
             """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
-  CO_ASSIGN_OR_RETURN(SymlinkAnswer answer, co_await OffThread(ctx_, [&] {
-                        return AskSymlink(ctx_.mounts, question);
-                      }));
+  SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
   FillSnapshot snapshot = BeginFill(ctx_);
 """,
         ),
@@ -32707,28 +32725,13 @@ call_proof(
         (
             "a_removed_one_stamped",
             "stamps",
-            """                          return ReadSymlinkFd(fd);
-                        }));
-    co_return target;
-""",
-            """                          return ReadSymlinkFd(fd);
-                        }));
+            "    co_return co_await ReadSymlinkFd(ctx_, it->second.fd);\n",
+            """    absl::StatusOr<std::string> target =
+        co_await ReadSymlinkFd(ctx_, it->second.fd);
     CO_RETURN_IF_ERROR(target.status());
     StampAtime(id);
     co_return target;
 """,
-        ),
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  ctx.request = state;\n",
-            "  static_cast<void>(state);\n",
-        ),
-        (
-            "no_answer_in_the_frame",
-            "refused",
-            "answer.emplace(call());",
-            "static_cast<void>(call()), answer.emplace(absl::UnknownError(\"\"));",
         ),
         (
             "a_failed_read_not_ended",
@@ -32786,12 +32789,6 @@ call_proof(
             "answer",
             "  co_return WithStatxLogged(id, row, stx);\n",
             "  co_return ReplyAttr{.attr = row};\n",
-        ),
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  ctx.request = state;\n",
-            "  static_cast<void>(state);\n",
         ),
         (
             "a_failed_read_not_ended",

@@ -17,8 +17,8 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/mount_fds.h"
 #include "dcfs/written_files.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/readlink_ghost.h"
 
@@ -45,21 +45,22 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
                        .row = {}};
 }
 
-absl::StatusOr<ReachedObject> AskAttrs(MountFds &,
-                                       const AttrsQuestion &question) {
+co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
+                                               const AttrsQuestion &question) {
   Check(question.id == kLink, "other-inode");
   Check(!g_link.held || IsHeld(question.held), "other-descriptor");
   g_link.half_read = true;
-  if (LinkFails("ask-attrs")) return AnyErrno();
-  ++g_link.reads;
-  g_link.told = true;
-  g_link.answer = g_link.target;
+  RequestState state = ctx.request;
+  absl::StatusOr<int> read =
+      co_await co::Blocking([] { return LinkIsRead("ask-attrs"); });
+  ctx.request = state;
+  if (!read.ok()) co_return read.status();
   ReachedObject reached;
   reached.stx.stx_mask = STATX_BASIC_STATS;
   reached.stx.stx_mode = S_IFREG;
   reached.stx.stx_nlink = 1;
-  reached.stx.stx_size = static_cast<uint64_t>(g_link.target);
-  return reached;
+  reached.stx.stx_size = static_cast<uint64_t>(g_link.answer);
+  co_return reached;
 }
 
 // NOLINTBEGIN(performance-unnecessary-value-param): the product's signature

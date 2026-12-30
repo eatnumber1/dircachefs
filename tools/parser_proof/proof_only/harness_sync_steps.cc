@@ -28,7 +28,9 @@
 // that dcfs's wrappers make the right syscalls (bedrock/backing_syscalls.cc),
 // of which this has the arguments by hand.
 
-#include <fcntl.h>
+// SYNC_FILE_RANGE_*: include-cleaner attributes them to the last of these two.
+#include <fcntl.h>  // IWYU pragma: keep
+#include <linux/fs.h>
 
 #include <cstddef>
 #include <cstdint>

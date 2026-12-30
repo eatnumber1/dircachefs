@@ -2,9 +2,11 @@
 // The edge of dcfs for the proof of a READLINK (harness_readlink.cc): the
 // statements about the link's row, the reads of the backing filesystem, and the
 // guard of the fills. Each stub is the contract of the function it is linked
-// over.
+// over. A read that is waited for is one wait here, and leaves Context::request
+// the request's own, as harness_read_calls.cc proves of dcfs's.
 #include <sys/stat.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -17,7 +19,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/mount_fds.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/readlink_ghost.h"
 
@@ -38,6 +40,14 @@ bool LinkFails(const void *absl_nonnull name) {
   if (!Either(name)) return false;
   g_link.failed = true;
   return true;
+}
+
+int LinkIsRead(const void *absl_nonnull name) {
+  if (LinkFails(name)) return -EIO;
+  ++g_link.reads;
+  g_link.told = true;
+  g_link.answer = g_link.target;
+  return 0;
 }
 
 namespace {
@@ -93,18 +103,19 @@ absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id) {
   if (LinkFails("begin-read-symlink")) return AnyDatabaseError();
   return SymlinkQuestion{.id = id, .snapshot = {}, .row = {}};
 }
-SymlinkAnswer AskSymlink(MountFds &, const SymlinkQuestion &question) {
+co::Co<SymlinkAnswer> AskSymlink(Context &ctx,
+                                 const SymlinkQuestion &question) {
   Check(question.id == kLink, "other-inode");
   g_link.half_read = true;
-  if (LinkFails("read-symlink")) {
-    return {.reached = absl::Status(absl::StatusCode::kUnknown, ""),
-            .target = AnyErrno()};
-  }
-  ++g_link.reads;
-  g_link.told = true;
-  g_link.answer = g_link.target;
-  return {.reached = absl::Status(absl::StatusCode::kUnknown, ""),
-          .target = Text(g_link.target)};
+  SymlinkAnswer answer = {
+      .reached = absl::Status(absl::StatusCode::kUnknown, ""),
+      .target = AnyErrno()};
+  RequestState state = ctx.request;
+  absl::StatusOr<int> read =
+      co_await co::Blocking([] { return LinkIsRead("read-symlink"); });
+  ctx.request = state;
+  if (read.ok()) answer.target = Text(g_link.answer);
+  co_return answer;
 }
 // NOLINTBEGIN(performance-unnecessary-value-param): the product's signature
 absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
@@ -117,13 +128,16 @@ absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
   return std::move(answer.target);
 }
 // NOLINTEND(performance-unnecessary-value-param)
-absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {
+co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
+                                                  const FileDescriptor &fd) {
   Check(*reinterpret_cast<const int *>(&fd) == kLinkFd, "other-descriptor");
-  if (LinkFails("read-symlink-fd")) return AnyErrno();
-  ++g_link.reads;
-  g_link.told = true;
-  g_link.answer = g_link.target;
-  return Text(g_link.target);
+  ++ctx.request.backing_calls;
+  RequestState state = ctx.request;
+  absl::StatusOr<int> read =
+      co_await co::Blocking([] { return LinkIsRead("read-symlink-fd"); });
+  ctx.request = state;
+  if (!read.ok()) co_return read.status();
+  co_return Text(g_link.answer);
 }
 
 absl::StatusOr<bool> FillLink(FillSnapshot snapshot, char read) {
