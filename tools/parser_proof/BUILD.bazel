@@ -2630,6 +2630,56 @@ cc_library(
     ],
 )
 
+# Whether an object is suspect, for a proof that has the hidden files of NFS for
+# that alone.
+cc_library(
+    name = "suspect_ghost",
+    hdrs = ["suspect_ghost.h"],
+    deps = [
+        ":cleared",
+        ":xattr_context",
+        "//dcfs:context",
+        "//dcfs:hidden_name_notes",
+        "//dcfs:silly_renames",
+    ],
+)
+
+cc_library(
+    name = "suspect_stubs",
+    srcs = ["proof_only/suspect_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":suspect_ghost",
+        "//dcfs:hidden_files",
+    ],
+)
+
+# The symbol that suspect_stubs.cc defines.
+IS_SUSPECT = "_ZNK4dcfs11HiddenFiles9IsSuspectEl"
+
+cc_library(
+    name = "settle_stat_stub",
+    srcs = ["proof_only/settle_stat_stub.cc"],
+    deps = [
+        ":cache_ghost",
+        ":io_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+# The symbol that settle_stat_stub.cc defines.
+SETTLE_STAT = (
+    "_ZN4dcfs10SettleStatERNS_7ContextERKN7bedrock14FileDescriptorE5statx"
+)
+
+# How MayStoreUnseen asks whether an object is suspect, and a mistake there.
+SUSPICION = "|| ctx.dead_held.contains(id) ||\n         IsSuspect(ctx, id);\n"
+
+NO_SUSPICION = "|| ctx.dead_held.contains(id);\n"
+
 # SQLite where a proof never reaches it: a call of it fails the proof.
 cc_library(
     name = "no_sqlite_stubs",
@@ -2735,15 +2785,67 @@ call_proof(
             "    return absl::OkStatus();",
         ),
     ],
-    replaced = CACHE_STUBS + NO_SQLITE_STUBS,
+    replaced = CACHE_STUBS + NO_SQLITE_STUBS + [IS_SUSPECT],
     source = "proof_only/harness_refresh_attrs.cc",
     stubs = [
         ":cache_stubs",
         ":no_sqlite_stubs",
+        ":suspect_stubs",
     ],
     deps = [
         ":cache_ghost",
         ":cleared",
+        ":suspect_ghost",
+        ":xattr_context",
+        "//dcfs:context",
+        "//dcfs:lifetime",
+        "//dcfs:metadata_cache",
+        "//dcfs:protocol_events",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/random",
+        "@bedrock//bedrock:sqlite",
+    ],
+)
+
+# The same on NFS.
+call_proof(
+    name = "refresh_attrs_on_nfs",
+    src = "backing.cc",
+    defines = ["ON_NFS"],
+    not_inlined = [SETTLE_STAT],
+    plants = [
+        (
+            "a_suspect_file",
+            "known-though-stored-to-unseen",
+            SUSPICION,
+            NO_SUSPICION,
+        ),
+        (
+            "hidden_names_told",
+            "hidden-names-told",
+            FILL_BEGINS + STATX_BY_FD,
+            FILL_BEGINS + STATX_BY_FD.replace(
+                "StatFd(ctx, fd)",
+                "BackingStatx(fd, \"\", AT_EMPTY_PATH, kAttrMask)",
+            ),
+        ),
+    ],
+    replaced = CACHE_STUBS + NO_SQLITE_STUBS + [
+        IS_SUSPECT,
+        SETTLE_STAT,
+    ],
+    source = "proof_only/harness_refresh_attrs.cc",
+    stubs = [
+        ":cache_stubs",
+        ":no_sqlite_stubs",
+        ":settle_stat_stub",
+        ":suspect_stubs",
+    ],
+    deps = [
+        ":cache_ghost",
+        ":cleared",
+        ":suspect_ghost",
+        ":xattr_context",
         "//dcfs:context",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
@@ -9700,6 +9802,17 @@ cc_library(
 )
 
 cc_library(
+    name = "setattr_nfs_stubs",
+    srcs = ["proof_only/setattr_nfs_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":setattr_ghost",
+        ":xattr_request_ghost",
+        "//dcfs:hidden_files",
+    ],
+)
+
+cc_library(
     name = "setattr_stubs",
     srcs = ["proof_only/setattr_stubs.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -10463,6 +10576,88 @@ SETATTR_DEPS = [
     ]
 ]
 
+# The same on NFS.
+[
+    call_proof(
+        name = "setattr_%s_on_nfs" % name,
+        src = "dir_cache_fs.cc",
+        defines = [
+            "ON_NFS",
+            "WHAT=" + what,
+        ] + defines,
+        last = [
+            ":exact_memory_stubs",
+            ":log_ghost_stubs",
+            ":read_attrs_stubs",
+            ":setattr_stubs",
+        ],
+        not_inlined = SETATTR_NOT_INLINED,
+        plant_defines = ["PLANTED"],
+        plants = plants,
+        replaced = SETATTR_REPLACED + [
+            IS_SUSPECT,
+            "_ZN4dcfs11HiddenFiles8DropTimeEl",
+        ],
+        source = "proof_only/harness_setattr.cc",
+        stubs = SETATTR_STUBS + [
+            ":setattr_nfs_stubs",
+            ":suspect_stubs",
+        ],
+        deps = SETATTR_DEPS + [":suspect_ghost"],
+    )
+    for name, what, defines, plants in [
+        (
+            "mode",
+            "kMode",
+            [],
+            [
+                (
+                    "the_kept_time_lost",
+                    "kept-time",
+                    "  if (SetsMtime(update)) NamesChanged({id});\n",
+                    "  if (SetsMtime(update) || id != 0) NamesChanged({id});\n",
+                ),
+                (
+                    "a_suspect_file",
+                    "attributes-not-recorded",
+                    SUSPICION,
+                    NO_SUSPICION,
+                    "backing.cc",
+                ),
+            ],
+        ),
+        (
+            "mode_reply",
+            "kMode",
+            ["THE_REPLY"],
+            [],
+        ),
+        ("owner", "kOwner", [], []),
+        ("nothing", "kNothing", [], []),
+        ("size", "kSize", [], []),
+        ("atime", "kAtime", [], []),
+        (
+            "atime_reply",
+            "kAtime",
+            ["THE_REPLY"],
+            [],
+        ),
+        (
+            "mtime",
+            "kMtime",
+            [],
+            [
+                (
+                    "the_kept_time_left",
+                    "kept-time",
+                    "  if (SetsMtime(update)) NamesChanged({id});\n",
+                    "  if (SetsMtime(update) && id == 0) NamesChanged({id});\n",
+                ),
+            ],
+        ),
+    ]
+]
+
 call_run(
     name = "setattr_size_ways",
     defines = [
@@ -10743,6 +10938,85 @@ call_proof(
     stubs = XATTR_REQUEST_STUBS,
     deps = XATTR_REQUEST_DEPS,
 )
+
+# The same on NFS. (No NFS mount shows the access ACL under two names.)
+[
+    call_proof(
+        name = "xattr_%s_on_nfs" % name,
+        src = "dir_cache_fs.cc",
+        defines = ["ON_NFS"] + defines,
+        last = [":exact_memory_stubs"],
+        not_inlined = XATTR_REQUEST_NOT_INLINED,
+        plant_defines = ["PLANTED"],
+        plants = plants,
+        replaced = XATTR_REQUEST_REPLACED + [IS_SUSPECT],
+        source = "proof_only/harness_xattr_request.cc",
+        stubs = XATTR_REQUEST_STUBS + [":suspect_stubs"],
+        deps = XATTR_REQUEST_DEPS + [":suspect_ghost"],
+    )
+    for name, defines, plants in [
+        (
+            "set_acl",
+            ["NAME=Name::kAcl"],
+            [],
+        ),
+        (
+            "set_derived",
+            ["NAME=Name::kDerived"],
+            [],
+        ),
+        (
+            "set_capability",
+            ["NAME=Name::kCapability"],
+            [],
+        ),
+        (
+            "set_other",
+            ["NAME=Name::kOther"],
+            [
+                (
+                    "a_suspect_file",
+                    "attributes-not-recorded",
+                    SUSPICION,
+                    NO_SUSPICION,
+                    "backing.cc",
+                ),
+            ],
+        ),
+        (
+            "remove_acl",
+            [
+                "REMOVE",
+                "NAME=Name::kAcl",
+            ],
+            [],
+        ),
+        (
+            "remove_derived",
+            [
+                "REMOVE",
+                "NAME=Name::kDerived",
+            ],
+            [],
+        ),
+        (
+            "remove_capability",
+            [
+                "REMOVE",
+                "NAME=Name::kCapability",
+            ],
+            [],
+        ),
+        (
+            "remove_other",
+            [
+                "REMOVE",
+                "NAME=Name::kOther",
+            ],
+            [],
+        ),
+    ]
+]
 
 cc_library(
     name = "xattr_read_ghost",
@@ -24636,14 +24910,46 @@ call_proof(
             "\n  }\n  // On the same boot",
         ),
     ],
-    replaced = START_STUBS + NO_SQLITE_STUBS,
+    replaced = START_STUBS + NO_SQLITE_STUBS + [IS_SUSPECT],
     source = "proof_only/harness_late_close.cc",
     stubs = [
         ":no_sqlite_stubs",
         "@bedrock//bedrock/proof:log_stubs",
         ":start_stubs",
+        ":suspect_stubs",
     ],
-    deps = START_DEPS,
+    deps = START_DEPS + [
+        ":suspect_ghost",
+        ":xattr_context",
+    ],
+)
+
+# The same on NFS.
+call_proof(
+    name = "late_close_on_nfs",
+    src = "backing.cc",
+    defines = ["ON_NFS"],
+    lines = True,
+    plants = [
+        (
+            "a_suspect_file",
+            "known-though-suspect",
+            SUSPICION,
+            NO_SUSPICION,
+        ),
+    ],
+    replaced = START_STUBS + NO_SQLITE_STUBS + [IS_SUSPECT],
+    source = "proof_only/harness_late_close.cc",
+    stubs = [
+        ":no_sqlite_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
+        ":start_stubs",
+        ":suspect_stubs",
+    ],
+    deps = START_DEPS + [
+        ":suspect_ghost",
+        ":xattr_context",
+    ],
 )
 
 # How a last run ended, and the rows it left of two objects: their dirty rows,

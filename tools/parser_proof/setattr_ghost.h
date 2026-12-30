@@ -77,6 +77,9 @@ struct SetattrGhost {
   bool stat_then_fails = false;
 
   // What happened.
+  // On NFS: the directory has the time that a program gave it, and is not to
+  // get back the one from before a change of dcfs's own.
+  bool kept_time_dropped = false;
   bool stamp_dropped = false;
   bool read_after = false;
   // The failure of a read for the reply as it lies in memory (raw_answer.h,

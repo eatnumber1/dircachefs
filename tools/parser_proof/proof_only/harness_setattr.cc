@@ -42,6 +42,10 @@
 //   of it, when the syscall returns, and at each commit; and what is noted of a
 //   written file for its last FORGET has no store before it that its row does
 //   not owe;
+// - on NFS (ON_NFS), all this of an object whose attributes the server may
+//   still change (HiddenFiles::IsSuspect) too: the attributes are not recorded,
+//   and the xattrs are. And the time that dcfs keeps for a directory, to give
+//   it back, goes exactly if the request set another, before that is read;
 // - where nothing fails and no other change overlaps, all that may be recorded
 //   is; where another overlaps, nothing.
 //
@@ -61,8 +65,8 @@
 // reply; a step that fails for a server, or where a dead mount may write; an
 // object with an ACL of two names, or a row with no times; that the
 // record of the capability may be one that a store unseen took away; a
-// subvolume; a filesystem that
-// keeps names of its client's (hidden_files); a read of the owner before the
+// subvolume; on NFS, a cache that missed removals (HiddenNameNotes::Before); a
+// read of the owner before the
 // change that succeeds but is not recorded (AnswerUnrecorded), or after which
 // the row is gone (ESTALE); a directory that dcfs is mounted
 // over; how a stub is refused; what the database does with a phase 1
@@ -103,6 +107,10 @@
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
 
+#ifdef ON_NFS
+#include "tools/parser_proof/suspect_ghost.h"
+#endif
+
 namespace dcfs {
 namespace {
 
@@ -137,6 +145,9 @@ enum class Object {
   kWriter,
   kWritten,
   kDeadHeld,
+  // The server may still change its attributes (HiddenFiles::IsSuspect), which
+  // is on NFS alone. A change of its xattrs is seen.
+  kSuspect,
   // Its last name went behind dcfs, which has not seen that.
   kUnlinked,
   kRemoved,
@@ -151,6 +162,13 @@ enum class Object {
 constexpr bool kTellsOfRows = false;
 #else
 constexpr bool kTellsOfRows = true;
+#endif
+
+// The object that something else than this mount may change.
+#ifdef ON_NFS
+constexpr Object kOfAnother = Object::kSuspect;
+#else
+constexpr Object kOfAnother = Object::kDeadHeld;
 #endif
 
 struct Case {
@@ -322,8 +340,7 @@ void AnObject(const Case &c) {
   g_request.mode = static_cast<uint16_t>(g_setattr.before.mode);
   // Of a removed object the database has nothing, nor of the attributes of one
   // that may change unseen.
-  g_setattr.unseen =
-      IsWriter(c) || IsWritten(c) || c.object == Object::kDeadHeld;
+  g_setattr.unseen = IsWriter(c) || IsWritten(c) || c.object == kOfAnother;
   if (c.object == Object::kUnlinked) {
     g_setattr.before.links = g_setattr.after.links = 0;
   }
@@ -487,8 +504,8 @@ void CheckAnswer(const Case &c, const absl::Status &answer) {
 void CheckAllIsRecorded(const Case &c) {
   const KnownOf &db = g_request.db;
   bool unseen = c.object == Object::kDeadHeld;
-  bool attributes = !IsOpen(c) && !IsWritten(c) && !unseen && !c.no_times &&
-                    c.object != Object::kUnlinked;
+  bool attributes = !IsOpen(c) && !IsWritten(c) && c.object != kOfAnother &&
+                    !c.no_times && c.object != Object::kUnlinked;
   Check((db.attributes == Known::kAfter) == attributes,
         "attributes-not-recorded");
   Check(g_request.other_stays || (db.other == Known::kAfter) == !unseen,
@@ -525,6 +542,11 @@ void ProveRequest(const Case &c) {
   ctx.get().filesystem.checks_the_requester = c.server;
   ctx.get().filesystem.nfs4_acls = c.server;
   if (c.object == Object::kDeadHeld) ctx.get().dead_held.insert(kRequestInode);
+#ifdef ON_NFS
+  g_suspect = {.id = kRequestInode, .is = c.object == Object::kSuspect};
+  HiddenFilesOfNothing hidden_files;
+  hidden_files.GiveTo(ctx.get());
+#endif
   Storage<DirCacheFS::Options> options;
   new (&options.value) DirCacheFS::Options();
   options.value.max_held_fds = 1;
@@ -551,15 +573,21 @@ void ProveRequest(const Case &c) {
         "capability-removed-kept");
   bool cached = c.object != Object::kStub && !IsRemoved(c);
   if (cached && c.owns && c.failing == Step::kNone) CheckAllIsRecorded(c);
+#ifdef ON_NFS
+  Check(g_setattr.kept_time_dropped ==
+            (kWhat == What::kMtime && cached && g_request.succeeded),
+        "kept-time");
+#endif
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && cached) Check(false, "vacuity-accept");
 #endif
 }
 
-constexpr Object kObjects[] = {
-    Object::kClosed,  Object::kOpen,          Object::kWriter,
-    Object::kWritten, Object::kDeadHeld,      Object::kUnlinked,
-    Object::kRemoved, Object::kRemovedWriter, Object::kStub};
+constexpr Object kObjects[] = {Object::kClosed,  Object::kOpen,
+                               Object::kWriter,  Object::kWritten,
+                               kOfAnother,       Object::kUnlinked,
+                               Object::kRemoved, Object::kRemovedWriter,
+                               Object::kStub};
 
 // Who asks, and for what.
 void ProveTheCallers(Object object) {
@@ -660,8 +688,8 @@ void ProveUnknownAttributes() {
 
 void Prove() {
   if (kTheReply) {
-    for (Object object : {Object::kClosed, Object::kOpen, Object::kDeadHeld,
-                          Object::kRemoved}) {
+    for (Object object :
+         {Object::kClosed, Object::kOpen, kOfAnother, Object::kRemoved}) {
       ProveTheReply(object);
     }
     return;
