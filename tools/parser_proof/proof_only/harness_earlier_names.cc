@@ -135,8 +135,8 @@ void Prove() {
                                      std::move(*Cleared(silly_renames.value)));
   Assume(hidden_files.BeginRun().ok());
 
-  absl::Status found =
-      FindNamesOfEarlierRuns(ctx.get(), hidden_files, kThisBoot);
+  absl::Status found = FindNamesOfEarlierRuns(ctx.get(), ctx.get().request,
+                                              hidden_files, kThisBoot);
 
   Check(found.ok() == !g_earlier.failed, "answer");
   if (found.ok()) {

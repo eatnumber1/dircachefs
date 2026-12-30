@@ -79,10 +79,10 @@ RawBool Failed(const absl::Status &failed) { return {Inlined(failed), false}; }
 // are given by `__asm__`.
 
 // Whether the server has the name. An error, if it cannot be asked.
-RawBool HasName(Context &, InodeId dir, std::string_view) __asm__(
-    "_ZN4dcfs13ServerHasNameERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEE");
-RawBool HasName(Context &, InodeId dir, std::string_view) {
+RawBool HasName(Context &, Request &, InodeId dir, std::string_view) __asm__(
+    "_ZN4dcfs13ServerHasNameERNS_7ContextERNS_7RequestElNSt3__117basic_st"
+    "ring_viewIcNS4_11char_traitsIcEEEE");
+RawBool HasName(Context &, Request &, InodeId dir, std::string_view) {
   Check(dir == g_removal.parent && g_removal.backing.asked, "asked-early");
   if (Fails("ask-of-the-name")) {
     MayForget(dir);
@@ -95,10 +95,10 @@ RawBool HasName(Context &, InodeId dir, std::string_view) {
   return Answer(false);
 }
 RawBool
-HasAsBefore(Context &, InodeId dir, std::string_view, const LookupResult &before) __asm__(
-    "_ZN4dcfs17ServerHasAsBeforeERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEERKNS_12LookupResultE");
-RawBool HasAsBefore(Context &, InodeId dir, std::string_view,
+HasAsBefore(Context &, Request &, InodeId dir, std::string_view, const LookupResult &before) __asm__(
+    "_ZN4dcfs17ServerHasAsBeforeERNS_7ContextERNS_7RequestElNSt3__117basi"
+    "c_string_viewIcNS4_11char_traitsIcEEEERKNS_12LookupResultE");
+RawBool HasAsBefore(Context &, Request &, InodeId dir, std::string_view,
                     const LookupResult &before) {
   Check(dir == g_removal.parent && before.id == g_removal.child,
         "asked-of-another");
@@ -112,7 +112,7 @@ RawBool HasAsBefore(Context &, InodeId dir, std::string_view,
   return Answer(g_removal.backing.name);
 }
 
-absl::Status SettleNamesIn(Context &, InodeId dir) {
+absl::Status SettleNamesIn(Context &, Request &, InodeId dir) {
   Check(dir == g_removal.parent, "settled-another");
   if (Fails("settle")) {
     MayForget(dir);
@@ -124,12 +124,13 @@ absl::Status SettleNamesIn(Context &, InodeId dir) {
 // The name goes and the file keeps a hidden one; or neither, and that is known;
 // or an error, after which either may be so.
 RawBool
-Hide(Context &, HiddenFiles &hidden_files, const Credentials &caller, InodeId parent, std::string_view, const FileLosingName &file) __asm__(
-    "_ZN4dcfs6HideAtERNS_7ContextERNS_11HiddenFilesERKN7bedrock11CredentialsEl"
-    "NSt3__117basic_string_viewIcNS8_11char_traitsIcEEEERKNS_"
-    "14FileLosingNameE");
-RawBool Hide(Context &, HiddenFiles &hidden_files, const Credentials &caller,
-             InodeId parent, std::string_view, const FileLosingName &file) {
+Hide(Context &, Request &, HiddenFiles &hidden_files, const Credentials &caller, InodeId parent, std::string_view, const FileLosingName &file) __asm__(
+    "_ZN4dcfs6HideAtERNS_7ContextERNS_7RequestERNS_11HiddenFilesERKN7bedr"
+    "ock11CredentialsElNSt3__117basic_string_viewIcNSA_11char_traitsIcEEE"
+    "ERKNS_14FileLosingNameE");
+RawBool Hide(Context &, Request &, HiddenFiles &hidden_files,
+             const Credentials &caller, InodeId parent, std::string_view,
+             const FileLosingName &file) {
   CheckMayRemove(caller.uid, parent);
   Check(hidden_files.Changing(), "hidden-unannounced");
   Check(!g_removal.is_dir && file.id == g_removal.child, "hides-another");

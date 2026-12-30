@@ -1173,8 +1173,8 @@ absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx, Request &request,
 // quota. An error of linkat(2) is returned unchanged.
 // Pinned: RelinkFactsTest.AUserLinksWhatRootOpenedByItsProcLinkAlone
 // Pinned: PassthroughRightsFactsTest.ALinkMadePastTheChecksKeepsToTheQuota
-absl::Status LinkAt(Context &ctx, const Credentials &caller, InodeId src,
-                    InodeId newparent, std::string_view newname);
+absl::Status LinkAt(Context &ctx, Request &request, const Credentials &caller,
+                    InodeId src, InodeId newparent, std::string_view newname);
 
 // Step 23.9: as LinkAt, for an object that has no row (a removed object:
 // DirCacheFS::removed_), through the descriptor `fd` its record holds. The
@@ -1220,7 +1220,7 @@ absl::Status RecordNamedRemoved(Context &ctx, Request &request, InodeId id,
 // of both (RecordPhase3Attrs), each a Phase3Step, so the new dentry and the
 // bumped nlink land together -- each only if `mutation` (the link's, from
 // BeginLink) Owns the inode it writes. Returns src's statx.
-absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
+absl::StatusOr<struct statx> RecordNewLink(Context &ctx, Request &request,
                                            const Mutation &mutation,
                                            InodeId src, InodeId newparent,
                                            std::string_view newname);
@@ -1240,19 +1240,19 @@ absl::Status UnlinkAt(Context &ctx, Request &request, const Credentials &caller,
                       InodeId parent, std::string_view name, int flags);
 
 // Whether the server has `name` in `dir` now, whatever its client remembers.
-absl::StatusOr<bool> ServerHasName(Context &ctx, InodeId dir,
+absl::StatusOr<bool> ServerHasName(Context &ctx, Request &request, InodeId dir,
                                    std::string_view name);
 // Whether that name holds what the lookup `before` found, or nothing as then.
-absl::StatusOr<bool> ServerHasAsBefore(Context &ctx, InodeId dir,
-                                       std::string_view name,
+absl::StatusOr<bool> ServerHasAsBefore(Context &ctx, Request &request,
+                                       InodeId dir, std::string_view name,
                                        const LookupResult &before);
 
 // `answered`, which a call that takes `name` out of `parent` returned; or
 // success where a server does such calls (Context::hidden_files) and `name` is
 // gone: the server did it, and the answer was lost or is of the client's second
 // try, as only dcfs changes SOURCE (rule 6).
-absl::Status UnlessDone(Context &ctx, InodeId parent, std::string_view name,
-                        absl::Status answered);
+absl::Status UnlessDone(Context &ctx, Request &request, InodeId parent,
+                        std::string_view name, absl::Status answered);
 
 // Whether `name` in `parent` can go by an unlinkat where the server forgets a
 // file with its last name (Context::hidden_files): its file, `id` with the row
@@ -1272,7 +1272,8 @@ struct FileLosingName {
 // Else it is renamed to a hidden name, as `caller`. False if that cannot be
 // done and `name` is there still: the unlinkat then does what it may. An error
 // if it is not known what has become of the name.
-absl::StatusOr<bool> HideAt(Context &ctx, HiddenFiles &hidden_files,
+absl::StatusOr<bool> HideAt(Context &ctx, Request &request,
+                            HiddenFiles &hidden_files,
                             const Credentials &caller, InodeId parent,
                             std::string_view name, const FileLosingName &file);
 // The file of the hidden name `hidden` on the dentry of that name (rule 1),
@@ -1283,8 +1284,9 @@ absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx, Request &request,
 // (rule 4), whichever directory it is in, or the one in `dir`. An error if the
 // server does not answer: what needs the directory fails too, and is told of no
 // name that it is not there.
-absl::Status SettleTakenName(Context &ctx, HiddenFiles &hidden_files);
-absl::Status SettleNamesIn(Context &ctx, InodeId dir);
+absl::Status SettleTakenName(Context &ctx, Request &request,
+                             HiddenFiles &hidden_files);
+absl::Status SettleNamesIn(Context &ctx, Request &request, InodeId dir);
 // Removes the hidden name `name` of the file `ino`, as dcfs itself. After an
 // error the name is still known.
 absl::Status RemoveHiddenAt(Context &ctx, Request &request,
@@ -1293,7 +1295,7 @@ absl::Status RemoveHiddenAt(Context &ctx, Request &request,
 // The hidden names in directory `dir`, or nullopt if the server has another
 // name there.
 absl::StatusOr<std::optional<std::vector<HiddenFiles::HiddenName>>>
-OnlyHiddenNamesIn(Context &ctx, InodeId dir);
+OnlyHiddenNamesIn(Context &ctx, Request &request, InodeId dir);
 // Renames the hidden name `hidden` to one in directory `to`, as dcfs itself
 // (rule 14). After an error it is where it was, or that is not known.
 absl::Status MoveHiddenTo(Context &ctx, Request &request,
@@ -1302,7 +1304,8 @@ absl::Status MoveHiddenTo(Context &ctx, Request &request,
 // Before that, or another change of dcfs's own: keeps the directory's
 // modification time, which StatFd gives back before it tells of it (rule 7).
 // `before` is its row from before phase 1.
-absl::Status KeepTimeOf(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
+absl::Status KeepTimeOf(Context &ctx, Request &request,
+                        HiddenFiles &hidden_files, InodeId dir,
                         const CachedAttr &before);
 
 // Startup's: gives back the name that a run before this one took from its file
@@ -1312,7 +1315,8 @@ absl::Status KeepTimeOf(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
 // boot, lists the directories that may have names of the NFS client's (rules 8
 // and 10): the dirty ones. After an error a program could be told a wrong link
 // count, so the start fails.
-absl::Status FindNamesOfEarlierRuns(Context &ctx, HiddenFiles &hidden_files,
+absl::Status FindNamesOfEarlierRuns(Context &ctx, Request &request,
+                                    HiddenFiles &hidden_files,
                                     std::string_view boot_id);
 // Whether the file of `hidden` has a name that programs are told of.
 absl::StatusOr<bool> HasShownName(Context &ctx, Request &request,
@@ -1329,9 +1333,9 @@ struct RenamedNames {
 // file with its last name (rule 4): it has a hidden name after, unless it has
 // another, or the server refuses that. If a program may have it open by the
 // name, it loses that first, for a moment.
-absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
-                       const Credentials &caller, const RenamedNames &names,
-                       const FileLosingName &file);
+absl::Status ReplaceAt(Context &ctx, Request &request,
+                       HiddenFiles &hidden_files, const Credentials &caller,
+                       const RenamedNames &names, const FileLosingName &file);
 
 // renameat2(2) of `parent`/`name` to `newparent`/`newname`, with both
 // parents opened O_RDONLY|O_DIRECTORY via OpenNode, as `caller` (as

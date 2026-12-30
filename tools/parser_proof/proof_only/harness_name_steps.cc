@@ -217,7 +217,8 @@ absl::Status OfTheStub() {
       return RenameAt(ctx.value, ctx.value.request, caller, first, "a",
                       kIds[g_names.directory[1]], "b", g_names.flags);
     case Call::kLink:
-      return LinkAt(ctx.value, caller, kIds[kDestination], first, "a");
+      return LinkAt(ctx.value, ctx.value.request, caller, kIds[kDestination],
+                    first, "a");
     case Call::kMake:
       return MakeObject(caller, "a");
     case Call::kCreate:

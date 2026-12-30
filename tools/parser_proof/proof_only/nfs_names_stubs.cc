@@ -126,7 +126,7 @@ bool IsNeverRecorded(const Context &, InodeId id) {
   return g_nfs_names.late[PlaceOf(id)];
 }
 
-absl::Status SettleNamesIn(Context &, InodeId dir) {
+absl::Status SettleNamesIn(Context &, Request &, InodeId dir) {
   CheckIsBefore();
   NfsDirectory &directory = DirectoryOf(dir);
   if (directory.taken) {
@@ -217,10 +217,10 @@ void HiddenFiles::DropTime(int64_t directory) {
 // are given by `__asm__`.
 
 // What the server has, whatever the client remembers.
-Raw<bool> HasName(Context &, InodeId dir, std::string_view) __asm__(
-    "_ZN4dcfs13ServerHasNameERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEE");
-Raw<bool> HasName(Context &, InodeId dir, std::string_view) {
+Raw<bool> HasName(Context &, Request &, InodeId dir, std::string_view) __asm__(
+    "_ZN4dcfs13ServerHasNameERNS_7ContextERNS_7RequestElNSt3__117basic_st"
+    "ring_viewIcNS4_11char_traitsIcEEEE");
+Raw<bool> HasName(Context &, Request &, InodeId dir, std::string_view) {
   // (Of a rename it is asked at once.)
   Check(g_names.asked && g_names.in_flight != g_names.gives_a_name,
         "asked-early");

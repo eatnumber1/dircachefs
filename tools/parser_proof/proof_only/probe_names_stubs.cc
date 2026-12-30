@@ -23,7 +23,7 @@ absl::Status HiddenFiles::BeginRun() {
   return Either("begin-run") ? AnyDatabaseError() : absl::OkStatus();
 }
 
-absl::Status FindNamesOfEarlierRuns(Context &, HiddenFiles &,
+absl::Status FindNamesOfEarlierRuns(Context &, Request &, HiddenFiles &,
                                     std::string_view boot_id) {
   Check(g_probe.has_root, "names-before-the-root");
   Check(boot_id == "b", "another-boot");
