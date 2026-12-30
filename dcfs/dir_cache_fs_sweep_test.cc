@@ -950,7 +950,7 @@ class FaultIteration : public DirCacheFSTest {
     }
     Start(/*after_startup=*/true);
     FileDescriptor fusectl;
-    fs_->KeepForDeadConnections(fs_->context().request, {}, fusectl);
+    fs_->KeepForDeadConnections(request_, {}, fusectl);
     Mkdir(kRootInode, "made");
     if (d = L(kRootInode, "d"); d != 0) L(d, "f2");
   }
@@ -990,6 +990,7 @@ class FaultIteration : public DirCacheFSTest {
     if (!db.ok()) return {db.status().ToString()};
     sqlite3::Connection &recovered = recovered_.emplace(*std::move(db));
     Context ctx{.db = recovered, .mounts = mounts, .rng = bitgen_};
+    Request request;
     ctx.events = observers_.get();
     if (ctx_.hidden_files.has_value()) HideRemovedFilesIn(ctx, "boot");
     if (absl::Status set = SetNoAtime(mounts); !set.ok()) {
@@ -999,7 +1000,7 @@ class FaultIteration : public DirCacheFSTest {
     absl::Status started = source.status();
     if (started.ok()) started = SetCleanShutdown(recovered, false);
     if (started.ok()) {
-      started = Startup(ctx, ctx.request, *std::move(source), "boot", kMountId);
+      started = Startup(ctx, request, *std::move(source), "boot", kMountId);
     }
     if (!started.ok()) {
       found.push_back(absl::StrCat("recovery failed: ", started.ToString()));
@@ -1483,15 +1484,16 @@ class CrashIteration : public FaultIteration {
     std::vector<std::string> found;
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    Request request;
     ctx.events = observers_.get();
     if (absl::Status set = SetNoAtime(mounts); !set.ok()) {
       return {set.ToString()};
     }
     absl::StatusOr<FileDescriptor> source = OpenSource();
-    absl::Status started = source.ok()
-                               ? Startup(ctx, ctx.request, *std::move(source),
-                                         kCrashBoot, kMountId)
-                               : source.status();
+    absl::Status started =
+        source.ok()
+            ? Startup(ctx, request, *std::move(source), kCrashBoot, kMountId)
+            : source.status();
     if (!started.ok()) {
       found.push_back(absl::StrCat("recovery failed: ", started.ToString()));
     } else {
@@ -1512,7 +1514,7 @@ class CrashIteration : public FaultIteration {
     if (workload == kCrashedStart) return StartAfterACrashWatched();
     Start();
     if (HasFatalFailure() ||
-        !StartRun(ctx_, ctx_.request, kCrashBoot, kMountId).ok()) {
+        !StartRun(ctx_, request_, kCrashBoot, kMountId).ok()) {
       return false;
     }
     if (traced && !Trace(/*begin=*/true)) return false;
@@ -1883,7 +1885,7 @@ class CrashIteration : public FaultIteration {
     if (*crashed == 0) {
       Start();
       if (HasFatalFailure() ||
-          !StartRun(ctx_, ctx_.request, kCrashBoot, kMountId).ok()) {
+          !StartRun(ctx_, request_, kCrashBoot, kMountId).ok()) {
         syscalls::_exit(kChildSetupFailed);
       }
       // "unlink" last: it takes the files that the others change.
@@ -1914,12 +1916,12 @@ class CrashIteration : public FaultIteration {
     observers_->Add(&points_);
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    Request request;
     ctx.events = observers_.get();
     if (!SetNoAtime(mounts).ok()) return false;
     absl::StatusOr<FileDescriptor> source = OpenSource();
     return source.ok() &&
-           Startup(ctx, ctx.request, *std::move(source), kCrashBoot, kMountId)
-               .ok();
+           Startup(ctx, request, *std::move(source), kCrashBoot, kMountId).ok();
   }
 
   // A block of a file, the bytes a copy moves, a time to set.

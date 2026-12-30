@@ -102,9 +102,10 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
+  Request request;
   ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
   ASSIGN_OR_RETURN(ctx.overflow_ids, proc.ReadOverflowIds());
-  ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, ctx.request, root));
+  ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, request, root));
   // As main.cc has it: without it the next start would believe no file's row.
   std::string_view name = cache_db;
   name.remove_prefix(name.rfind('/') + 1);
@@ -133,7 +134,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
                    LiveDeadConnections(db, fusectl));
-  RETURN_IF_ERROR(Startup(ctx, ctx.request, std::move(root), kBootId,
+  RETURN_IF_ERROR(Startup(ctx, request, std::move(root), kBootId,
                           /*mount_id=*/1,
                           /*dead_connection_lives=*/!dead_connections.empty()));
   std::vector<std::string> options = {std::string(kDefaultPermissions),

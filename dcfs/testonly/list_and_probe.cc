@@ -15,15 +15,15 @@
 namespace dcfs {
 
 absl::Status ListAndProbe(Context &ctx, InodeId dir) {
+  Request request;
   Populated populated = {.waits = true};
   while (populated.waits) {
-    ASSIGN_OR_RETURN(populated, PopulateDirectory(ctx, ctx.request, dir));
+    ASSIGN_OR_RETURN(populated, PopulateDirectory(ctx, request, dir));
     ASSIGN_OR_RETURN(
         std::vector<UnknownRow> unknown,
         ListUnknownRows(ctx, dir, 0, std::numeric_limits<int64_t>::max()));
     for (const UnknownRow &row : unknown) {
-      RETURN_IF_ERROR(
-          LookupOrPopulate(ctx, ctx.request, dir, row.name).status());
+      RETURN_IF_ERROR(LookupOrPopulate(ctx, request, dir, row.name).status());
     }
   }
   return absl::OkStatus();

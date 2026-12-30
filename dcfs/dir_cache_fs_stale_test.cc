@@ -168,7 +168,7 @@ TEST_F(EstaleParentTest, ADirectoryAndAGoneFileWithNoNameAreStale) {
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Getattr(e_).first.error, -ESTALE);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-  EXPECT_THAT(OpenNode(ctx_, ctx_.request, e_, O_RDONLY | O_DIRECTORY), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, request_, e_, O_RDONLY | O_DIRECTORY), IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
   for (int i = 0; i < 2; ++i) {
     EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
@@ -255,7 +255,7 @@ TEST_F(EstaleParentTest, ARecoveredRowWithAnotherLinkStays) {
   OpenByHandleFailures() = {ESTALE};
   auto then = [&](Context &ctx) {
     ASSERT_OK_AND_ASSIGN(LookupResult m,
-                         LookupOrPopulate(ctx, ctx.request, kRootInode, "m"));
+                         LookupOrPopulate(ctx, request_, kRootInode, "m"));
     EXPECT_EQ(m.kind, LookupResult::Kind::kFound);
     EXPECT_EQ(m.id, l);
   };
@@ -383,6 +383,19 @@ TEST_F(DirCacheFSTest, AnErrorOfTheBackingIsTheRequests) {
   EXPECT_EQ(Lseek(f, fh, 0, SEEK_HOLE), -EIO);
   EXPECT_EQ(StatxFailure(), 0) << "no statx";
   EXPECT_EQ(Release(f, fh).error, 0);
+
+  // Removed objects that the kernel still holds are asked through dcfs's
+  // descriptors.
+  ASSERT_EQ(Lookup(kRootInode, "d").first.error, 0);
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  ASSERT_EQ(Rmdir(kRootInode, "d").error, 0);
+  StatxFailure() = EIO;
+  EXPECT_EQ(Opendir(d).error, -EIO);
+  EXPECT_EQ(StatxFailure(), 0) << "no statx";
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  StatxFailure() = EIO;
+  EXPECT_EQ(Setxattr(f, "system.posix_acl_access", "").error, -EIO);
+  EXPECT_EQ(StatxFailure(), 0) << "no statx";
 }
 
 // Row F3078: the rows of objects that are gone go. One of a live object that
@@ -588,7 +601,7 @@ TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheStop) {
         << capture.Dump();
   }
   ASSERT_TRUE(HasRow(one));
-  fs_->Destroy(fs_->context().request);
+  fs_->Destroy(request_);
   EXPECT_FALSE(HasRow(one));
 }
 
@@ -656,9 +669,9 @@ TEST_F(GoneRowsTest, AForgetLetsGoOfAFileWhoseDeleteWasRefused) {
   {
     RefusedDeletes refused(db_);
     EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
-    EXPECT_THAT(OpenNode(ctx_, ctx_.request, one, O_PATH | O_NOFOLLOW), IsOk());
+    EXPECT_THAT(OpenNode(ctx_, request_, one, O_PATH | O_NOFOLLOW), IsOk());
     Forget(one, 1);
-    EXPECT_THAT(OpenNode(ctx_, ctx_.request, one, O_PATH | O_NOFOLLOW).status(),
+    EXPECT_THAT(OpenNode(ctx_, request_, one, O_PATH | O_NOFOLLOW).status(),
                 Not(IsOk()));
     ASSERT_TRUE(HasRow(one));
   }
@@ -736,9 +749,9 @@ TEST_F(GoneRowsTest, ACutRemovalLeavesARowThatServesNothing) {
     auto then = [&](Context &ctx) {
       EXPECT_TRUE(SyncfsHook()) << "the start synced";
       SyncfsHook() = {};
-      EXPECT_THAT(LookupOrPopulate(ctx, ctx.request, d_, "f"),
+      EXPECT_THAT(LookupOrPopulate(ctx, request_, d_, "f"),
                   IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-      EXPECT_EQ(StatusToErrno(StatNode(ctx, ctx.request, f_).status()), ESTALE);
+      EXPECT_EQ(StatusToErrno(StatNode(ctx, request_, f_).status()), ESTALE);
     };
     ASSERT_THAT(Restart(boot, then), IsOk());
     ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f_));
@@ -758,10 +771,10 @@ TEST_F(GoneRowsTest, ALiveFileNotReadAtTheStartKeepsItsHandle) {
     OpenByHandleFailures() = {ESTALE};
     auto then = [&](Context &ctx) {
       EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-      ASSERT_THAT(RefreshAttrs(ctx, ctx.request, f_), IsOk());
+      ASSERT_THAT(RefreshAttrs(ctx, request_, f_), IsOk());
       ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx, f_));
       EXPECT_EQ(attr.st.st_mode & ALLPERMS, kChangedMode);
-      EXPECT_THAT(LookupOrPopulate(ctx, ctx.request, d_, "f"),
+      EXPECT_THAT(LookupOrPopulate(ctx, request_, d_, "f"),
                   IsOkAndHolds(Field(&LookupResult::id, f_)));
     };
     ASSERT_THAT(Restart(boot, then), IsOk());
@@ -885,12 +898,11 @@ TEST_F(GoneRowsTest, ARemovalThatAPowerLossUndidKeepsTheRow) {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     ASSERT_THAT(Restart(next,
                         [&](Context &ctx) {
-                          EXPECT_THAT(RefreshAttrs(ctx, ctx.request, f_),
-                                      IsOk());
+                          EXPECT_THAT(RefreshAttrs(ctx, request_, f_), IsOk());
                         }),
                 IsOk());
     EXPECT_THAT(LinksRecorded(f_), IsOkAndHolds(1));
-    EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, d_, "f"),
+    EXPECT_THAT(LookupOrPopulate(ctx_, request_, d_, "f"),
                 IsOkAndHolds(Field(&LookupResult::id, f_)));
   }
 }
@@ -920,9 +932,9 @@ TEST_F(GoneRowsTest, ADirectoryNotReadKeepsItsRowAndWhatItHolds) {
   OpenByHandleFailures() = {ESTALE, ESTALE};  // e's probe, then g's.
   auto then = [&](Context &ctx) {
     EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-    EXPECT_THAT(LookupOrPopulate(ctx, ctx.request, d_, "e"),
+    EXPECT_THAT(LookupOrPopulate(ctx, request_, d_, "e"),
                 IsOkAndHolds(Field(&LookupResult::id, e_)));
-    EXPECT_THAT(LookupOrPopulate(ctx, ctx.request, e_, "g"),
+    EXPECT_THAT(LookupOrPopulate(ctx, request_, e_, "g"),
                 IsOkAndHolds(Field(&LookupResult::id, g_)));
   };
   ASSERT_THAT(Restart("another boot", then), IsOk());
@@ -960,7 +972,7 @@ TEST_F(GoneRowsTest, ACutLinkOfAnUnnamedFileLeavesNoRowOfAGoneOne) {
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
-  ASSERT_THAT(LinkAt(ctx_, ctx_.request, root, linked.id, kRootInode,
+  ASSERT_THAT(LinkAt(ctx_, request_, root, linked.id, kRootInode,
                      absl::StrCat("n", linked.id)),
               IsOk());
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
@@ -979,9 +991,8 @@ TEST_F(GoneRowsTest, ALinkEndsTheRetryOfARefusedDelete) {
   Start();
   Created unnamed = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(unnamed.reply.error, 0);
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor kept,
-      OpenNode(ctx_, ctx_.request, unnamed.id, O_RDONLY | O_CLOEXEC));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor kept, OpenNode(ctx_, request_, unnamed.id,
+                                                     O_RDONLY | O_CLOEXEC));
   {
     RefusedDeletes refused(db_);
     EXPECT_EQ(Release(unnamed.id, unnamed.fh).error, 0);
@@ -1067,15 +1078,14 @@ TEST_F(GoneRowsTest, ARefusedDeleteOfAFileLinkedOutsideIsNotTriedAgain) {
   ASSERT_EQ(unnamed.reply.error, 0);
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor outside,
-      OpenNode(ctx_, ctx_.request, unnamed.id, O_PATH | O_NOFOLLOW));
+      OpenNode(ctx_, request_, unnamed.id, O_PATH | O_NOFOLLOW));
   {
     RefusedDeletes refused(db_);
     ASSERT_EQ(Release(unnamed.id, unnamed.fh).error, 0);
   }
   ASSERT_TRUE(HasRow(unnamed.id));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
-      OpenNode(ctx_, ctx_.request, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenNode(ctx_, request_, kRootInode,
+                                                     O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
   auto [lookup, entry] = Lookup(kRootInode, "named");
   ASSERT_EQ(lookup.error, 0);
@@ -1150,7 +1160,7 @@ TEST_F(HandleOfNoRowTest, TheNextStartKeepsAFileWithNoNameUnknown) {
   Forget(f, 1);
   auto still_unknown = [&](Context &ctx) {
     EXPECT_TRUE(ctx.unnamed_rows);
-    ASSERT_THAT(RefreshAttrs(ctx, ctx.request, f), IsOk());
+    ASSERT_THAT(RefreshAttrs(ctx, request_, f), IsOk());
     EXPECT_THAT(KnownOutside(ctx, f), IsOkAndHolds(false));
   };
   ASSERT_THAT(Restart("boot", still_unknown), IsOk());

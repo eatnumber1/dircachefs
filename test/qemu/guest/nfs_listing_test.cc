@@ -72,17 +72,16 @@ TEST_F(NfsListingTest, AColdListingAsksForNothingInVain) {
   mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
-  ASSERT_OK_AND_ASSIGN(RootIdentity identity,
-                       ProbeRoot(ctx, ctx.request, root));
+  Request request;
+  ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, request, root));
   ASSERT_THAT(Migrate(db, identity), IsOk());
-  ASSERT_THAT(
-      Startup(ctx, ctx.request, std::move(root), "boot", /*mount_id=*/1),
-      IsOk());
+  ASSERT_THAT(Startup(ctx, request, std::move(root), "boot", /*mount_id=*/1),
+              IsOk());
   // The server moves the access times, by its own mount's flags.
   EXPECT_EQ(ctx.atime, AtimePolicy::kNever);
   EXPECT_THAT(ctx.derived_xattr_names, Contains("system.nfs4_acl"));
   ASSERT_OK_AND_ASSIGN(LookupResult dir,
-                       LookupOrPopulate(ctx, ctx.request, kRootInode, "many"));
+                       LookupOrPopulate(ctx, request, kRootInode, "many"));
 
   ASSERT_OK_AND_ASSIGN(int64_t lookups, NfsClientCalls("LOOKUP"));
   ASSERT_OK_AND_ASSIGN(int64_t opens, NfsClientCalls("OPEN"));
@@ -107,7 +106,7 @@ TEST_F(NfsListingTest, AColdListingAsksForNothingInVain) {
   // The names are all known, with no ACL among them, which a chmod
   // would make another one.
   ASSERT_OK_AND_ASSIGN(LookupResult file,
-                       LookupOrPopulate(ctx, ctx.request, dir.id, "file0000"));
+                       LookupOrPopulate(ctx, request, dir.id, "file0000"));
   EXPECT_THAT(ListXattrs(ctx, file.id), IsOkAndHolds(Optional(IsEmpty())));
 }
 

@@ -403,7 +403,7 @@ TEST_F(DirCacheFSTest, ReleaseDuringASyncPointKeepsTheDirtyRow) {
   ASSERT_EQ(Chmod(f, 0640).error, 0);
   observers_->Add(&hook);
   SyncPoint point({.mutation = ctx_.dirty.seq});
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
   observers_->Remove(&hook);
   ASSERT_TRUE(release.has_value()) << "the hook did not run";
   EXPECT_EQ(release->error, 0);
@@ -490,11 +490,11 @@ TEST_F(DirCacheFSTest, MkdirDuringASyncPointKeepsItsDirtyRows) {
   DuringSyncOf hook(kRootInode, [&] { mkdir = Mkdir(kRootInode, "new"); });
   observers_->Add(&hook);
   SyncPoint point({.mutation = ctx_.dirty.seq});
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
   observers_->Remove(&hook);
   ASSERT_TRUE(mkdir.has_value()) << "the hook did not run";
   ASSERT_EQ(mkdir->first.error, 0);
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(false));
   EXPECT_EQ(point.cleared(), 0);
   EXPECT_THAT(Dirty(),
               UnorderedElementsAre(kRootInode, first_id, mkdir->second));
@@ -624,7 +624,7 @@ TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
   StartTrace();
   EXPECT_EQ(Rename(d, "missing", d, "b").error, -ENOENT);
   counter_.Reset();
-  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, d, "missing"), IsOk());
+  EXPECT_THAT(LookupOrPopulate(ctx_, request_, d, "missing"), IsOk());
   EXPECT_THAT(Id("b", d), IsOk());
   EXPECT_EQ(Cached(d, "missing").first, LookupResult::Kind::kNegative);
   EXPECT_EQ(Cached(d, "b"),
@@ -648,7 +648,7 @@ TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
   EXPECT_EQ(Rename2(d, "a", d, "missing", RENAME_EXCHANGE).error, -ENOENT);
   counter_.Reset();
   EXPECT_THAT(Id("a", d), IsOk());
-  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, d, "missing"), IsOk());
+  EXPECT_THAT(LookupOrPopulate(ctx_, request_, d, "missing"), IsOk());
   EXPECT_EQ(Cached(d, "a"),
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
   EXPECT_EQ(Cached(d, "missing").first, LookupResult::Kind::kNegative);
@@ -1414,43 +1414,42 @@ TEST_F(DirCacheFSTest, AnObjectIsUnchangedByItsNumberAndChangeTime) {
                            .ino = row.attr.backing_ino,
                            .ctime = row.attr.times->ctime};
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, request_, source, as_it_is),
               IsOkAndHolds(ObjectNow::kUnchanged));
   CachedObject object = as_it_is;
   object.ino += 1;
-  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, object),
+  EXPECT_THAT(LookAtObject(ctx_, request_, source, object),
               IsOkAndHolds(ObjectNow::kChanged));
   object = as_it_is;
   object.ctime += absl::Nanoseconds(1);
-  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, object),
+  EXPECT_THAT(LookAtObject(ctx_, request_, source, object),
               IsOkAndHolds(ObjectNow::kChanged));
   // No change time, or one that the filesystem made up.
   NotATime().ctime = true;
-  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, request_, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
   NotATime() = {.ctime_in_second_0 = true};
-  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, request_, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
-  ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                       ProbeRoot(ctx_, ctx_.request, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, source));
   EXPECT_EQ(root.ctime, std::nullopt);
   NotATime() = {};
   // The client's inode opens, and the server does not know it.
   StatxFailure() = ESTALE;
-  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, request_, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
   StatxFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(
-                LookAtObject(ctx_, ctx_.request, source, as_it_is).status()),
-            EIO);
   EXPECT_EQ(
-      StatusToErrno(LookAtObject(ctx_, ctx_.request, FileDescriptor(), as_it_is)
-                        .status()),
+      StatusToErrno(LookAtObject(ctx_, request_, source, as_it_is).status()),
+      EIO);
+  EXPECT_EQ(
+      StatusToErrno(
+          LookAtObject(ctx_, request_, FileDescriptor(), as_it_is).status()),
       EBADF);
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   // The kernel's last inode of it goes with the lookup.
   Forget(static_cast<InodeId>(entry.nodeid), 1);
-  EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
+  EXPECT_THAT(LookAtObject(ctx_, request_, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
 }
 
@@ -3063,17 +3062,16 @@ TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   ReadReopenFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, ctx_.request, source).status()), EIO);
+  EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, request_, source).status()), EIO);
   std::string name = "e";
   ASSERT_THAT(MarkUnknown(ctx_, d, {&name, 1}), IsOk());
   AtBackingCall fail("FileHandle::FromFd, ReadGeneration",
                      [](int /*n*/) { ReadReopenFailure() = EIO; });
   observers_->Add(&fail);
-  EXPECT_EQ(
-      StatusToErrno(ParentOf(ctx_, ctx_.request, e, std::nullopt).status()),
-      EIO);
+  EXPECT_EQ(StatusToErrno(ParentOf(ctx_, request_, e, std::nullopt).status()),
+            EIO);
   observers_->Remove(&fail);
-  EXPECT_THAT(ParentOf(ctx_, ctx_.request, e, std::nullopt), IsOkAndHolds(d));
+  EXPECT_THAT(ParentOf(ctx_, request_, e, std::nullopt), IsOkAndHolds(d));
   name = "d";
   ReadReopenFailure() = EIO;
   EXPECT_EQ(StatusToErrno(
@@ -3509,7 +3507,7 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
 }
 
@@ -4007,13 +4005,11 @@ TEST_F(DirCacheFSTest, AnEstaleOfTheStatxIsAStaleHandle) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   StatxFailure() = ESTALE;
-  ASSERT_OK_AND_ASSIGN(RemovedRead read,
-                       ReadRemovedAttrs(ctx_, ctx_.request, f));
+  ASSERT_OK_AND_ASSIGN(RemovedRead read, ReadRemovedAttrs(ctx_, request_, f));
   EXPECT_TRUE(read.stale);
   EXPECT_FALSE(read.stx.has_value());
   StatxFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(ReadRemovedAttrs(ctx_, ctx_.request, f).status()),
-            EIO);
+  EXPECT_EQ(StatusToErrno(ReadRemovedAttrs(ctx_, request_, f).status()), EIO);
 }
 
 // A stale handle whose row is kept (another link known) says nothing to the
@@ -4112,8 +4108,7 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingWentReadOnly) {
   ASSERT_THAT(Dirty(), Contains(kRootInode));
   StatvfsReadOnly() = true;
   for (bool asked : {false, true}) {
-    absl::Status synced =
-        asked ? SyncBacking(ctx_, ctx_.request) : SyncDirty(ctx_);
+    absl::Status synced = asked ? SyncBacking(ctx_, request_) : SyncDirty(ctx_);
     EXPECT_THAT(GetErrnoFromStatus(synced), IsOkAndHolds(EROFS));
     EXPECT_THAT(synced, StatusIs(absl::StatusCode::kPermissionDenied,
                                  HasSubstr("read-only")));
@@ -4156,7 +4151,7 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
                        BackingFstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
   for (bool asked : {false, true}) {
-    EXPECT_THAT(GetErrnoFromStatus(asked ? SyncBacking(ctx_, ctx_.request)
+    EXPECT_THAT(GetErrnoFromStatus(asked ? SyncBacking(ctx_, request_)
                                          : SyncDirty(ctx_)),
                 IsOkAndHolds(EIO));
     EXPECT_THAT(Dirty(), Contains(kRootInode));
@@ -4180,7 +4175,7 @@ TEST_F(DirCacheFSTest, ASyncOfASourceReadOnlyFromTheStartIsOkWithNoFsync) {
                        BackingFstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
   ASSERT_THAT(Dirty(), IsEmpty());
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, request_), IsOk());
   EXPECT_THAT(SyncDirty(ctx_), IsOk());
 }
 
@@ -4208,7 +4203,7 @@ TEST_F(DirCacheFSTest, ASyncOfASourceThatTookAChangeSinceTheStartFails) {
     StatvfsReadOnly() = false;
     EXPECT_EQ(change(), 0);
     StatvfsReadOnly() = true;
-    EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_, ctx_.request)),
+    EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_, request_)),
                 IsOkAndHolds(EROFS));
   }
   StatvfsReadOnly() = false;
@@ -4610,6 +4605,7 @@ class LiveHandler final : public RequestHandler {
  public:
   void Serve(const DecodedRequest &request, ReplySink &sink) override {
     FuseRequest fr(sink, request);
+    Request state;
     auto node = static_cast<InodeId>(request.header.nodeid);
     if (std::holds_alternative<GetattrRequest>(request.body)) {
       Live().first = fr.ReplyErrno(ENOENT);
@@ -4619,12 +4615,11 @@ class LiveHandler final : public RequestHandler {
       Live().second = fr.ReplyErrno(EPERM);
     } else if (const auto *forget = std::get_if<ForgetRequest>(&request.body)) {
       fr.ReplyNone();
-      Live().fs->Forget(Live().fs->context().request, fr, node,
-                        forget->nlookup);
+      Live().fs->Forget(state, fr, node, forget->nlookup);
     } else if (const auto *batch =
                    std::get_if<BatchForgetRequest>(&request.body)) {
       fr.ReplyNone();
-      Live().fs->ForgetMulti(Live().fs->context().request, fr, batch->forgets);
+      Live().fs->ForgetMulti(state, fr, batch->forgets);
     } else {
       ADD_FAILURE() << "opcode " << request.header.opcode
                     << " sent to the live session";

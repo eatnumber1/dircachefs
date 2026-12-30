@@ -418,15 +418,15 @@ TEST_F(Nfs4AclsTest, TheAclOfADescriptor) {
       FileDescriptor dir,
       BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(ReadAclFd(fd), IsOkAndHolds(testing::SizeIs(kOneUsersBytes)));
-  EXPECT_THAT(ReadXattrs(ctx_, ctx_.request, fd), IsOkAndHolds(IsEmpty()))
+  EXPECT_THAT(ReadXattrs(ctx_, request_, fd), IsOkAndHolds(IsEmpty()))
       << "of no file";
-  EXPECT_THAT(ReadXattrs(ctx_, ctx_.request, dir),
+  EXPECT_THAT(ReadXattrs(ctx_, request_, dir),
               IsOkAndHolds(testing::SizeIs(1)));
   // The type or the ACL cannot be read.
   StatxFailure() = EIO;
   EXPECT_EQ(StatusToErrno(ReadAclFd(fd).status()), EIO);
   StatxFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(ReadXattrs(ctx_, ctx_.request, fd).status()), EIO);
+  EXPECT_EQ(StatusToErrno(ReadXattrs(ctx_, request_, fd).status()), EIO);
   Nfs4AclFailures() = {EIO};
   EXPECT_EQ(StatusToErrno(ReadAclFd(fd).status()), EIO);
   Nfs4AclFailures() = {ERANGE, EIO};
@@ -772,7 +772,7 @@ TEST_F(DirCacheFSTest, AnUnknownXattrIsReadThoughItChangesMeanwhile) {
   // Its row went with it.
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<std::string>>> request(
-      io, RefreshXattr(ctx_, ctx_.request, f, "user.k"));
+      io, RefreshXattr(ctx_, request_, f, "user.k"));
   EXPECT_THAT(AnswerAtOnce(io, request).status(), Not(IsOk()));
 }
 

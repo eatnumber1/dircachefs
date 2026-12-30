@@ -94,7 +94,7 @@ TEST_F(DirCacheFSTest, StartupAfterACrashForgetsUnnamedRows) {
   // The daemon "crashes": no release; the next start finds an unclean
   // shutdown.
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetAttr(ctx_, named), IsOk());
@@ -112,7 +112,7 @@ TEST_F(DirCacheFSTest, StartupGoesOnIfTheUnnamedRowSweepFails) {
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
                        "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
               IsOk());
-  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id), IsOk());  // Left for next time.
 }
@@ -124,12 +124,12 @@ TEST_F(DirCacheFSTest, ASourceWhoseHandlesAreTooLongIsRefusedSayingSo) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor proc,
       BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
-  EXPECT_THAT(ProbeRoot(ctx_, ctx_.request, proc),
+  EXPECT_THAT(ProbeRoot(ctx_, request_, proc),
               StatusIs(absl::StatusCode::kUnimplemented))
       << "no UUID";
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   NameToHandleFailure() = EOVERFLOW;
-  EXPECT_THAT(ProbeRoot(ctx_, ctx_.request, source),
+  EXPECT_THAT(ProbeRoot(ctx_, request_, source),
               StatusIs(testing::_, HasSubstr("handles are longer than Linux "
                                              "takes (128 bytes")));
 }
@@ -140,12 +140,10 @@ TEST_F(DirCacheFSTest, ASourceThatCannotBeReadIsAnError) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   NameToHandleFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, ctx_.request, std::move(source))),
-            EIO);
+  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, request_, std::move(source))), EIO);
   ASSERT_OK_AND_ASSIGN(source, OpenSource());
   GetxattrFailures() = {{"user.", EIO}};
-  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, ctx_.request, std::move(source))),
-            EIO);
+  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, request_, std::move(source))), EIO);
   ctx_.mounts = MountFds();
   EXPECT_EQ(Send(FUSE_STATFS, kRootInode, "").error, -ENOENT);
 }
@@ -300,8 +298,7 @@ TEST_F(DirCacheFSTest, AFreshStartOverAnOlderCacheSyncsTheSourceOnce) {
   Start();
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                       ProbeRoot(ctx_, ctx_.request, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, source));
   // An older cache whose run did not end cleanly.
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                                     kTooOld, ", clean_shutdown = 0")),
@@ -351,8 +348,7 @@ class StartOrder final : public ProtocolEvents {
 TEST_F(DirCacheFSTest, AFreshDatabaseSyncsTheBackingBeforeItRecordsTheRoot) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                       ProbeRoot(ctx_, ctx_.request, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, source));
   // An older cache, so that Migrate starts a fresh one.
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                                     kTooOld, ", clean_shutdown = 1")),
@@ -373,8 +369,7 @@ TEST_F(DirCacheFSTest, AFreshDatabaseSyncsTheBackingBeforeItRecordsTheRoot) {
 TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                       ProbeRoot(ctx_, ctx_.request, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, source));
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                                     kTooOld, ", clean_shutdown = 0")),
               IsOk());
@@ -466,8 +461,7 @@ TEST_F(DirCacheFSTest, AFailedCheckpointAtStartFailsTheStart) {
   Start();
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0) << "a commit, in the WAL";
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                       ProbeRoot(ctx_, ctx_.request, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, source));
 
   FsyncFailsFor() = DbInode();
   absl::Status started = Migrate(db_, root);
@@ -532,9 +526,9 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
   // is gone, and ctx_'s is the crashed process's.)
   ctx_.dirty.durable.clear();
   ctx_.dirty.any = true;
-  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "f"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, request_, kRootInode, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "g"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, request_, kRootInode, "g"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   EXPECT_THAT(ListDirty(ctx_),
               IsOkAndHolds(::testing::IsSupersetOf({kRootInode, f})));
@@ -567,7 +561,7 @@ TEST_F(DirCacheFSTest, CleanStartSweepsTheRowOfAFileOpenAtDestroy) {
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
@@ -582,7 +576,7 @@ TEST_F(DirCacheFSTest, TmpfileRowGoesAtTheStartAfterACrash) {
   StartTrace();
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }

@@ -106,6 +106,13 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
     EXPECT_THAT(List(dir, plus, 2), IsOkAndHolds(IsEmpty()));
   }
   EXPECT_EQ(Lookup(dir, "..").second.nodeid, uint64_t{kRootInode});
+  // A row that the cache's disk cannot read is an error, and no name missing.
+  for (std::string_view name : {".", ".."}) {
+    SCOPED_TRACE(name);
+    FailsAStatement failure(db_, 1);
+    EXPECT_EQ(Lookup(dir, name).first.error, -ELIBBAD);
+    EXPECT_TRUE(failure.failed());
+  }
   EXPECT_EQ(Unlink(dir, "x").error, -EROFS);
   Created unnamed = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(unnamed.reply.error, 0);

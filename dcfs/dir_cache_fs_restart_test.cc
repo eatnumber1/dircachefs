@@ -293,7 +293,7 @@ TEST_F(DeadConnectionTest, AReleaseOfAKeptFileKeepsItsHeldRow) {
 TEST_F(DeadConnectionTest, NothingIsClosedWhileTheConnectionLives) {
   MakeOldFile();
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
 }
@@ -309,8 +309,8 @@ TEST_F(DeadConnectionTest, TheLateCloseComesWhenTheConnectionGoes) {
   {
     // Once: the check after it tracks nothing.
     AllLogCapture log;
-    fs_->CheckDeadConnections(fs_->context().request);
-    fs_->CheckDeadConnections(fs_->context().request);
+    fs_->CheckDeadConnections(request_);
+    fs_->CheckDeadConnections(request_);
     EXPECT_EQ(log.Count(absl::LogSeverity::kInfo,
                         "every dead connection of this cache is gone"),
               1)
@@ -337,8 +337,8 @@ TEST_F(DeadConnectionTest, AFailedLateCloseAtTheGoingIsMadeAgain) {
               IsOk());
   {
     AllLogCapture log;
-    fs_->CheckDeadConnections(fs_->context().request);
-    fs_->CheckDeadConnections(fs_->context().request);
+    fs_->CheckDeadConnections(request_);
+    fs_->CheckDeadConnections(request_);
     EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
                         absl::StrCat("the late close of inode ", f)),
               1)
@@ -347,7 +347,7 @@ TEST_F(DeadConnectionTest, AFailedLateCloseAtTheGoingIsMadeAgain) {
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
   EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
@@ -364,11 +364,11 @@ TEST_F(DeadConnectionTest, NothingIsClosedUntilTheLastConnectionGoes) {
   ASSERT_OK_AND_ASSIGN(DeadConnection second, MakeConnection(kOtherConnection));
   StopAndStart("boot", {first, second});
   EndConnection(kConnection);
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EndConnection(kOtherConnection);
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
@@ -381,7 +381,7 @@ TEST_F(DeadConnectionTest, ThisRunsOwnNumberEndsTheDeadConnection) {
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
   ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
   fs_->NoteOwnConnection(kConnection);
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(ElementsAre(kConnection)));
@@ -399,7 +399,7 @@ TEST_F(DeadConnectionTest, AGoneConnectionWhoseRowStaysStillCloses) {
                        "held_mounts BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
   AllLogCapture log;
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_forget"), IsOk());
   EXPECT_EQ(
       log.Count(absl::LogSeverity::kWarning,
@@ -426,7 +426,7 @@ TEST_F(DeadConnectionTest, AStartThatKeepsNoFileTracksNoConnection) {
   EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
   EndConnection(kConnection);
   AllLogCapture log;
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, "is gone"), 0) << log.Dump();
 }
 
@@ -489,7 +489,7 @@ TEST_F(DeadConnectionTest, AStartThatCannotWatchStillLooks) {
       << log.Dump();
   EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
   EndConnection(kConnection);
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
@@ -504,7 +504,7 @@ TEST_F(DeadConnectionTest, AFileThisRunHoldsAtTheGoingEndsAtItsRelease) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   EndConnection(kConnection);
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
@@ -656,7 +656,7 @@ TEST_F(StopStartTest, TheSameBootAndInstanceCarryTheDirtyRows) {
   BackingCalls start;
   ctx_.events = &start;
   absl::StatusOr<RowsToRecover> recovered =
-      StartRun(ctx_, ctx_.request, "boot", kMountId);
+      StartRun(ctx_, request_, "boot", kMountId);
   ctx_.events = &NoProtocolEvents();
   ASSERT_THAT(recovered, Recovers(IsEmpty()));
   EXPECT_THAT(start.calls, testing::IsEmpty());
@@ -669,7 +669,7 @@ TEST_F(StopStartTest, TheSameBootAndInstanceCarryTheDirtyRows) {
 // stand for (known_bugs/start_trusts_after_reboot).
 TEST_F(StopStartTest, ANewBootRecoversTheCarriedRows) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot2", kMountId),
+  EXPECT_THAT(StartRun(ctx_, request_, "boot2", kMountId),
               Recovers(Contains(kRootInode)));
   EXPECT_FALSE(NewIsKnown());
   EXPECT_THAT(Dirty(), Contains(kRootInode));
@@ -680,7 +680,7 @@ TEST_F(StopStartTest, ANewBootRecoversTheCarriedRows) {
 // rows are recovered too (known_bugs/start_trusts_new_instance).
 TEST_F(StopStartTest, AnotherInstanceRecoversTheCarriedRows) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId + 1),
+  EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1),
               Recovers(Contains(kRootInode)));
   EXPECT_FALSE(NewIsKnown());
 }
@@ -830,7 +830,7 @@ class RereadTest : public DirCacheFSTest {
     BackingCalls start;
     observers_->Add(&start);
     absl::Status started =
-        Startup(ctx_, ctx_.request, std::move(source), "boot", ++mount_id_);
+        Startup(ctx_, request_, std::move(source), "boot", ++mount_id_);
     observers_->Remove(&start);
     ASSERT_THAT(started, IsOk());
     start_calls_ = std::move(start.calls);
@@ -1438,7 +1438,7 @@ TEST_F(RereadTest, AnAccessTimesRowBesideAMutationsIsReadToo) {
 // CarriedAcross).
 TEST_F(StopStartTest, ACrashOfARunThatWroteNothingRecoversNothing) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   std::vector<InodeId> carried = Dirty();
   ASSERT_THAT(carried, Contains(kRootInode));
   // The daemon dies (no FinishRun).
@@ -1458,12 +1458,12 @@ TEST_F(StopStartTest, ACrashRecoversTheCarriedRowsItsRunTouched) {
   InodeId made[] = {new_};
   ASSERT_THAT(MarkDirty(ctx_, made), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   ASSERT_THAT(Dirty(), testing::IsSupersetOf({kRootInode, new_}));
   ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, new_));
   mutation.End();
   // The daemon dies.
-  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
+  EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId),
               Recovers(ElementsAre(new_)));
   EXPECT_THAT(GetAttr(ctx_, new_),
               IsOkAndHolds(Field(&CachedAttr::valid, false)));
@@ -1477,16 +1477,14 @@ TEST_F(StopStartTest, ACrashRecoversTheCarriedRowsItsRunTouched) {
 TEST_F(StopStartTest, ACrashedRunsRowsAreRecoveredByEveryStart) {
   constexpr int kCrashes = 3;
   for (int crash = 0; crash < kCrashes; ++crash) {
-    EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
+    EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId),
                 Recovers(Contains(kRootInode)))
         << "crash " << crash;
   }
   // An orderly stop carries them.
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
-              Recovers(IsEmpty()));
-  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
-              Recovers(IsEmpty()));
+  EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId), Recovers(IsEmpty()));
+  EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId), Recovers(IsEmpty()));
 }
 
 // Where the start may trust no row, it carries none, and neither does a
@@ -1507,12 +1505,12 @@ TEST_F(StopStartTest, ACrashOnAnotherBootOrInstanceCarriesNothing) {
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
     ASSERT_THAT(FinishRun(ctx_), IsOk());
-    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
+    ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId),
                 Recovers(IsEmpty()));
-    EXPECT_THAT(StartRun(ctx_, ctx_.request, other.boot, other.mount,
+    EXPECT_THAT(StartRun(ctx_, request_, other.boot, other.mount,
                          other.dead_connection),
                 Recovers(Contains(kRootInode)));
-    EXPECT_THAT(StartRun(ctx_, ctx_.request, other.boot, other.mount),
+    EXPECT_THAT(StartRun(ctx_, request_, other.boot, other.mount),
                 Recovers(Contains(kRootInode)));
   }
 }
@@ -1521,7 +1519,7 @@ TEST_F(StopStartTest, ACrashOnAnotherBootOrInstanceCarriesNothing) {
 // (what the dead mount may still change is not told row by row).
 TEST_F(StopStartTest, ALiveDeadConnectionRecoversTheCarriedRows) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId,
+  EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId,
                        /*dead_connection_lives=*/true),
               Recovers(Contains(kRootInode)));
   EXPECT_FALSE(NewIsKnown());
@@ -1536,7 +1534,7 @@ TEST_F(StopStartTest, AStartThatCannotCountItsRowsAgainFails) {
     EXPECT_THAT(db.Exec("ALTER TABLE dirty RENAME TO taken"), IsOk());
     return absl::UnixEpoch();
   });
-  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId,
+  EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId,
                        /*dead_connection_lives=*/true),
               StatusIs(::testing::_, HasSubstr("no such table")));
   ctx_.now = std::move(now);
@@ -1551,7 +1549,7 @@ TEST_F(StopStartTest, StopsAndStartsKeepTheDirtySetAsItWas) {
   std::vector<InodeId> dirtied = Dirty();
   for (int i = 0; i < kCycles; ++i) {
     ASSERT_THAT(FinishRun(ctx_), IsOk());
-    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+    ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
     EXPECT_THAT(Dirty(), testing::UnorderedElementsAreArray(dirtied))
         << "cycle " << i;
   }
@@ -1571,7 +1569,7 @@ TEST_F(StopStartTest, AReadOnlySourcesSyncKeepsTheRowsOfTheRunBefore) {
     ASSERT_TRUE(ctx.source_read_only_at_start);
     EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx)), IsOkAndHolds(EROFS));
     EXPECT_THAT(Dirty(), Contains(kRootInode));
-    EXPECT_THAT(SyncBacking(ctx, ctx.request), IsOk());
+    EXPECT_THAT(SyncBacking(ctx, request_), IsOk());
     EXPECT_THAT(Dirty(), Contains(kRootInode));
   };
   EXPECT_THAT(Restart("boot", sync), IsOk());
@@ -2142,7 +2140,7 @@ TEST_F(DeadConnectionTest, AKeptFileThisRunWroteKeepsItsWrittenHoldAtTheGoing) {
   OpenAndRelease(f, O_RDWR);
   ASSERT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
   EndConnection(kConnection);
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_TRUE(ctx_.dead_held.empty());
   EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
   Forget(f, 1);
@@ -2478,7 +2476,7 @@ TEST_F(DeadConnectionTest, AKeptFilesRowDrivesNoSyncPoint) {
   EXPECT_EQ(syncs.count, 1) << "the kept row alone";
 
   EndConnection(kConnection);
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   // From now on: what the dead mount last stored is as young.
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   ASSERT_NO_FATAL_FAILURE(an_expiry_later());

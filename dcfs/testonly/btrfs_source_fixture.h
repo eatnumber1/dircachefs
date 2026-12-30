@@ -89,11 +89,11 @@ class BtrfsSourceTest : public BackingTest {
   }
 
   absl::StatusOr<FoundSubvolume> Find(InodeId id) {
-    return FindSubvolume(ctx_, ctx_.request, id);
+    return FindSubvolume(ctx_, request_, id);
   }
   int FindErrno(InodeId id) { return StatusToErrno(Find(id).status()); }
   absl::StatusOr<InodeId> Parent(InodeId id) {
-    return SubvolumeParent(ctx_, ctx_.request, id);
+    return SubvolumeParent(ctx_, request_, id);
   }
 
   std::string mount_point_;

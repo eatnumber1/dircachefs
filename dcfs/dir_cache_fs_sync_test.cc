@@ -559,8 +559,7 @@ TEST_F(FullCacheTest, ACacheOfVersion23GetsTheMarkAndForgetsNothing) {
                 IsOk());
     ASSERT_NO_FATAL_FAILURE(NewMark());
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-    ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                         ProbeRoot(ctx_, ctx_.request, source));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, source));
     ASSERT_THAT(Migrate(db_, root, StartFacts{.mark = ctx_.mark}), IsOk());
   };
   ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
@@ -643,11 +642,11 @@ TEST_F(FullCacheTest, NoFileIsKnownWhileADeadMountMayRead) {
 
   ASSERT_NO_FATAL_FAILURE(EndConnection(kConnection));
   SyncfsFailure() = EIO;
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_TRUE(ctx_.files_unseen) << "the source is not synced";
   std::vector<bool> known_at_syncs;
   SyncfsHook() = [&] { known_at_syncs.push_back(*RowSaysKnown(f_)); };
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(known_at_syncs, Not(::testing::IsEmpty()));
   EXPECT_FALSE(ctx_.files_unseen);
   EXPECT_EQ(ServedAtime(f_), BackingAtime(Path("f")));
@@ -759,10 +758,11 @@ TEST_F(FullCacheTest, AStartThatCannotLookForTheMarkFails) {
   CacheMark nowhere(std::move(file), "db");
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+  Request request;
   ctx.mark = &nowhere;
   ASSERT_THAT(SetNoAtime(mounts), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  EXPECT_THAT(Startup(ctx, ctx.request, std::move(source), "boot", kMountId),
+  EXPECT_THAT(Startup(ctx, request, std::move(source), "boot", kMountId),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("looking for db-recorded")));
 }
@@ -1001,9 +1001,9 @@ TEST_F(DirtyNeedsTest, ARecoveredNewObjectNeedsItsDirectoryAlone) {
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   InodeId d = MadeDir("d");
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kCreated));
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "another boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "another boot", kMountId), IsOk());
   EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kCreated));
 }
 
@@ -1130,13 +1130,13 @@ TEST_F(SyncPointTest, AnObjectGoneBetweenTwoStepsEndsNothing) {
   ASSERT_EQ(Chmod(kRootInode, 0755).error, 0);
   Watch();
   SyncPoint point = PointOfAll();
-  ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  ASSERT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
   ASSERT_THAT(TakeSynced(), ElementsAre(kRootInode));
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   Forget(f, 1);
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false))
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(false))
       << "it has ended";
   EXPECT_THAT(TakeSynced(), IsEmpty());
   // The unlink's row is newer than the point.
@@ -1172,14 +1172,14 @@ TEST_F(SyncPointTest, AFileWaitsForTheDirectoryThatHoldsIt) {
   SyncPoint again = point;
   MadeDir("younger");
   Watch();
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(false));
   EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(Dirty(), ::testing::IsSupersetOf({kRootInode, f}));
 
   // One that dcfs knows no name of waits for every directory.
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL"),
               IsOk());
-  EXPECT_THAT(again.Step(ctx_, ctx_.request), IsOkAndHolds(false));
+  EXPECT_THAT(again.Step(ctx_, request_), IsOkAndHolds(false));
   EXPECT_THAT(TakeSynced(), IsEmpty());
   SyncAll();
   EXPECT_THAT(TakeSynced(), ::testing::Contains(f));
@@ -1208,7 +1208,7 @@ TEST_F(SyncPointTest, AFileWithNoKnownNameWaitsForADirectoryThatFailed) {
   ASSERT_NO_FATAL_FAILURE(change());
   Watch();
   SyncPoint point = PointOfAll();
-  ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  ASSERT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
   ASSERT_THAT(TakeSynced(), ElementsAre(kRootInode));
   ASSERT_THAT(MarkSyncFailed(ctx_, second, EIO), IsOk());
   ASSERT_THAT(EndPoint(ctx_, point), IsOk());
@@ -1315,7 +1315,7 @@ TEST_F(SyncPointTest, AChangedSymlinkWaitsForAProgramsSync) {
   SyncAll();
   EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode));
   EXPECT_THAT(Dirty(), ElementsAre(link));
-  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, request_), IsOk());
   EXPECT_THAT(Dirty(), IsEmpty());
 }
 
@@ -1345,9 +1345,9 @@ TEST_F(SyncPointTest, AStepLooksAtABoundedNumberOfRows) {
   }
   Watch();
   SyncPoint point = PointOfAll();
-  ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  ASSERT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
   ASSERT_THAT(TakeSynced(), ElementsAre(kRootInode));
-  ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  ASSERT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
   EXPECT_THAT(Dirty(), Not(IsEmpty()));
   ASSERT_THAT(EndPoint(ctx_, point), IsOk());
   EXPECT_THAT(TakeSynced(), IsEmpty());
@@ -1366,7 +1366,7 @@ TEST_F(SyncPointTest, AStepPassesManyRowsThatWait) {
   SyncPoint point = PointOfAll();
   MadeDir("younger");
   Watch();
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(false));
   EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(Dirty(), SizeIs(kMany + 2));
 }
@@ -1386,9 +1386,9 @@ TEST_F(SyncPointTest, AFileWhoseDataFailedKeepsItsRow) {
   ASSERT_EQ(Chmod(g, 0600).error, 0);
   Watch();
   SyncPoint point = PointOfAll();
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
-  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, request_), IsOkAndHolds(false));
   EXPECT_THAT(point.object_failure(), StatusIs(absl::StatusCode::kUnknown));
   EXPECT_THAT(TakeSynced(), UnorderedElementsAre(f, g));
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
@@ -1399,20 +1399,20 @@ TEST_F(SyncPointTest, AFileWhoseDataFailedKeepsItsRow) {
   SyncAll();
   EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_FALSE(ctx_.dirty.any);
-  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, request_), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
 
   Forget(f, 1);
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId + 1), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "another boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "another boot", kMountId), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
 }
 
@@ -1479,11 +1479,12 @@ TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
   EXPECT_EQ(Fsync(f, after).error, 0);
   EXPECT_EQ(Release(f, after).error, 0);
 
-  auto told_after_a_start =
-      [&ctx = ctx_, f](std::string_view boot,
-                       uint64_t mount_id = kMountId) -> absl::StatusOr<int> {
+  auto told_after_a_start = [this, &ctx = ctx_, f](
+                                std::string_view boot,
+                                uint64_t mount_id =
+                                    kMountId) -> absl::StatusOr<int> {
     RETURN_IF_ERROR(FinishRun(ctx));
-    RETURN_IF_ERROR(StartRun(ctx, ctx.request, boot, mount_id).status());
+    RETURN_IF_ERROR(StartRun(ctx, request_, boot, mount_id).status());
     uint64_t seen = SampleWriteError(ctx, f);
     return TellWriteError(ctx, f, seen);
   };
@@ -1583,17 +1584,17 @@ TEST_F(SyncPointTest, AStartAfterADeathDoubtsEveryWrittenFile) {
   ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId + 1), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId + 1), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
 
   ASSERT_THAT(db_.Exec(absl::StrCat("INSERT INTO held_inodes (inode, copied, "
                                     "written) VALUES (",
                                     g, ", 0, 1)")),
               IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId + 1), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
   EXPECT_THAT(NeedsOf(g), Needs(DirtyNeeds::kFailed));
 }
@@ -1621,7 +1622,7 @@ TEST_F(SyncPointTest, AFailureTheCacheCannotRecordIsNotForgotten) {
   InodeId g = Look("g");
   OpenAndRelease(g, O_WRONLY);
   StatvfsReadOnly() = true;
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), Not(IsOk()));
+  EXPECT_THAT(SyncBacking(ctx_, request_), Not(IsOk()));
   StatvfsReadOnly() = false;
   TakeSynced();
 
@@ -1661,11 +1662,11 @@ TEST_F(SyncPointTest, AProgramsSyncLeavesAWrittenFilesRow) {
   InodeId f = Look("f");
   OpenAndRelease(f, O_WRONLY);
   MadeDir("d");
-  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, request_), IsOk());
   EXPECT_THAT(Dirty(), ElementsAre(f));
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
   StatvfsReadOnly() = true;
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), Not(IsOk()));
+  EXPECT_THAT(SyncBacking(ctx_, request_), Not(IsOk()));
   StatvfsReadOnly() = false;
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
 }
@@ -1680,7 +1681,7 @@ TEST_F(SyncPointTest, AFailedSyncMarksAFileAMappingMayStoreToAsWell) {
   SyncAll();
   ASSERT_THAT(Dirty(), IsEmpty());
   StatvfsReadOnly() = true;
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), Not(IsOk()));
+  EXPECT_THAT(SyncBacking(ctx_, request_), Not(IsOk()));
   StatvfsReadOnly() = false;
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
 }
@@ -1705,7 +1706,7 @@ TEST_F(SyncPointTest, AStopBetweenTwoFsyncsLeavesTheOtherRows) {
   EndSession(se_);
   EXPECT_THAT(TakeSynced(), IsEmpty()) << "a stop syncs nothing";
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(Dirty(), UnorderedElementsAre(d, f));
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
 }
@@ -1714,11 +1715,11 @@ TEST_F(SyncPointTest, AStopBetweenTwoFsyncsLeavesTheOtherRows) {
 TEST_F(SyncPointTest, NothingIsSyncedWithNoSource) {
   Start();
   MountFds source = std::exchange(ctx_.mounts, MountFds());
-  EXPECT_THAT(CheckStillRunning(ctx_, ctx_.request), Not(IsOk()));
-  EXPECT_THAT(CommitAll(ctx_, ctx_.request), Not(IsOk()));
-  EXPECT_THAT(FilesystemHasNotFailed(ctx_, ctx_.request), Not(IsOk()));
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), Not(IsOk()));
-  EXPECT_THAT(SyncfsAfterFsyncs(ctx_, ctx_.request), Not(IsOk()));
+  EXPECT_THAT(CheckStillRunning(ctx_, request_), Not(IsOk()));
+  EXPECT_THAT(CommitAll(ctx_, request_), Not(IsOk()));
+  EXPECT_THAT(FilesystemHasNotFailed(ctx_, request_), Not(IsOk()));
+  EXPECT_THAT(SyncBacking(ctx_, request_), Not(IsOk()));
+  EXPECT_THAT(SyncfsAfterFsyncs(ctx_, request_), Not(IsOk()));
   ctx_.mounts = std::move(source);
 }
 
@@ -1847,7 +1848,7 @@ TEST_F(SyncPointTest, ADirectoryWhoseWriteFailedKeepsItsRow) {
   ASSERT_EQ(made.error, 0);
   InodeId moved = MadeDir("moved");
   ASSERT_EQ(Rename(kRootInode, "moved", d, "moved").error, 0);
-  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, request_), IsOk());
   SyncAll();
   EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kFailed));
   EXPECT_THAT(Dirty(), UnorderedElementsAre(d, inner, moved));
@@ -1926,7 +1927,7 @@ class SyncTimerTest : public SyncPointTest {
       clock_.SetTime(*timer_.due);
       timer_.due.reset();
       fs_->OnSyncTimer();
-      if (!fs_->RunDueSyncPoint(fs_->context().request)) continue;
+      if (!fs_->RunDueSyncPoint(request_)) continue;
       between_steps();
       EndSyncPoint();
     }
@@ -2007,7 +2008,7 @@ TEST_F(SyncTimerTest, ItWakesNoSleepingDisk) {
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   ASSERT_EQ(Chmod(kRootInode, 0700).error, 0);
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   ASSERT_THAT(Dirty(), ElementsAre(kRootInode));
   Idle(kAfterAChange);  // (The timer of the run before.)
   TakeSet();
@@ -2257,7 +2258,7 @@ class BtrfsSyncPointTest : public SyncPointTest {
   // The point up to its commit, the commit included.
   void StepToTheCommit(SyncPoint &point) {
     while (!absl::c_linear_search(calls_.names, "BTRFS_IOC_WAIT_SYNC")) {
-      ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+      ASSERT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
     }
   }
   // A file written since the last point, by the name `name`.
@@ -2361,7 +2362,7 @@ TEST_F(BtrfsSyncPointTest, AFilePassedAtItsTurnKeepsItsRow) {
   absl::flat_hash_set<int64_t> holds = {f};
   ctx_.unmarked_holds = &holds;
   while (TakeCalls().empty()) {
-    ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+    ASSERT_THAT(point.Step(ctx_, request_), IsOkAndHolds(true));
   }
   ctx_.unmarked_holds = was;
   ASSERT_THAT(EndPoint(ctx_, point), IsOk());

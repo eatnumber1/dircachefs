@@ -66,6 +66,8 @@ class DeadConnectionsTest : public ::testing::Test {
   MountFds mounts_;
   absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
+  // What a test passes to the functions that it calls itself.
+  Request request_;
   DeadConnections connections_{ctx_};
 };
 
@@ -88,7 +90,7 @@ TEST_F(DeadConnectionsTest, AFileThisRunHoldsIsLetGoOnceTheLastHasGone) {
   InSequence sorted;
   EXPECT_CALL(holds, Call(kFile)).WillOnce(Return(true));
   EXPECT_CALL(holds, Call(kOther)).WillOnce(Return(true));
-  connections_.LetGo(ctx_.request, holds.AsStdFunction());
+  connections_.LetGo(request_, holds.AsStdFunction());
   EXPECT_TRUE(ctx_.dead_held.empty());
   EXPECT_FALSE(connections_.Events().valid());
   EXPECT_FALSE(connections_.TheLastHasGone());

@@ -48,11 +48,11 @@ TEST_F(BackingTest, ASyncPointFsyncsTheRootOnlyIfSyncfsMissesAStoppedExt4) {
   // A journal proves itself; this is for an ext4 without one.
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
   ctx_.syncfs_fails_if_stopped = true;
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, request_), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs"));
   calls.names.clear();
   ctx_.syncfs_fails_if_stopped = false;
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, request_), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs", "fsync"));
   ctx_.events = &NoProtocolEvents();
 }
@@ -67,7 +67,7 @@ TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
           .syncfs_fails_when_stopped;
   ctx_.syncfs_fails_if_stopped = !reports;
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
-  ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(again)), IsOk());
+  ASSERT_THAT(InitRoot(ctx_, request_, std::move(again)), IsOk());
   EXPECT_EQ(ctx_.syncfs_fails_if_stopped, reports) << uts.release;
   // This disk's ext4 has a journal, which the source itself says.
   EXPECT_EQ(ctx_.filesystem.sync_scheme, SyncScheme::kOneCommitProvedLater);
@@ -97,7 +97,7 @@ TEST_F(F2fsSourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
   EXPECT_FALSE(ctx_.syncfs_fails_if_stopped);
   BackingCallNames calls;
   ctx_.events = &calls;
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, request_), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs", "fsync"));
   ctx_.events = &NoProtocolEvents();
 }
@@ -124,7 +124,7 @@ TEST_F(XfsSourceTest, InitRootSkipsTheFsync) {
   EXPECT_TRUE(ctx_.syncfs_fails_if_stopped);
   BackingCallNames calls;
   ctx_.events = &calls;
-  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
+  EXPECT_THAT(SyncBacking(ctx_, request_), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs"));
   ctx_.events = &NoProtocolEvents();
 }
@@ -134,7 +134,7 @@ TEST_F(XfsSourceTest, InitRootSkipsTheFsync) {
 TEST_F(BackingTest, InitRootFailsWhenTheKernelReleaseIsUnknown) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
   g_uname_fails = true;
-  absl::Status status = InitRoot(ctx_, ctx_.request, std::move(again));
+  absl::Status status = InitRoot(ctx_, request_, std::move(again));
   g_uname_fails = false;
   EXPECT_FALSE(status.ok());
 }

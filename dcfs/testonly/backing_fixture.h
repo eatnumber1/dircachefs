@@ -117,13 +117,12 @@ class BackingTest : public ::testing::Test {
     // CLASS(fd) is fdget, which refuses FMODE_PATH files: fs/file.c:1208;
     // Linux v7.3-rc7).
     ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
-    ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                         ProbeRoot(ctx_, ctx_.request, owned));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, owned));
     ASSERT_THAT(Migrate(db_, root), ::absl_testing::IsOk());
     // (Which moves the access times: no test here looks at them.)
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenSource());
     mounts_.SetNoAtime(std::move(no_atime), /*id_map=*/"");
-    ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(owned)),
+    ASSERT_THAT(InitRoot(ctx_, request_, std::move(owned)),
                 ::absl_testing::IsOk());
   }
 
@@ -181,7 +180,7 @@ class BackingTest : public ::testing::Test {
 
   absl::StatusOr<InodeId> Id(std::string_view name, InodeId dir = kRootInode) {
     absl::StatusOr<LookupResult> result =
-        LookupOrPopulate(ctx_, ctx_.request, dir, name);
+        LookupOrPopulate(ctx_, request_, dir, name);
     if (!result.ok()) return result.status();
     if (result->kind != LookupResult::Kind::kFound) {
       return absl::NotFoundError(absl::StrCat(name, " not found"));
@@ -211,6 +210,8 @@ class BackingTest : public ::testing::Test {
   // Fixed seed: generations are random, but tests should be reproducible.
   absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
+  // What a test passes to the functions that it calls itself.
+  Request request_;
 
  private:
   // The permission, setuid, setgid and sticky bits of st_mode.

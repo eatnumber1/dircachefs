@@ -121,9 +121,10 @@ uint64_t InoOf(const std::string &path) {
 }
 
 absl::Status EndPoint(Context &ctx, SyncPoint &point) {
+  Request request;
   constexpr int kMostSteps = 1000;  // Chosen: more than any test has objects.
   for (int steps = 0; steps < kMostSteps; ++steps) {
-    ASSIGN_OR_RETURN(bool more, point.Step(ctx, ctx.request));
+    ASSIGN_OR_RETURN(bool more, point.Step(ctx, request));
     if (!more) return RecountDirty(ctx);
   }
   return InternalErrorBuilder() << "a sync point that does not end";
@@ -142,7 +143,8 @@ absl::Status SyncDirty(Context &ctx) {
 }
 
 absl::Status SyncWhole(Context &ctx) {
-  RETURN_IF_ERROR(SyncBacking(ctx, ctx.request));
+  Request request;
+  RETURN_IF_ERROR(SyncBacking(ctx, request));
   return SyncDirty(ctx);
 }
 

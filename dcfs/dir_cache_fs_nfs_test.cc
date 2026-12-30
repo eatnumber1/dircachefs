@@ -169,7 +169,7 @@ class LeftHiddenNamesTest : public DirCacheFSTest {
     RETURN_IF_ERROR(last->ExecuteOnce());
     HideRemovedFiles(boot_id);
     RETURN_IF_ERROR(hidden_->BeginRun());
-    return FindNamesOfEarlierRuns(ctx_, ctx_.request, *hidden_, boot_id);
+    return FindNamesOfEarlierRuns(ctx_, request_, *hidden_, boot_id);
   }
 
   // Removes the directory `dir`, at `path`, and `name`, its one name, if the
@@ -208,7 +208,7 @@ TEST_F(LeftHiddenNamesTest, AfterACrashTheyGoOnceNoProgramHasTheFiles) {
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
   EXPECT_EQ(LinksOfOther(), 1u);
   FileDescriptor fusectl;
-  fs_->KeepForDeadConnections(fs_->context().request, {}, fusectl);
+  fs_->KeepForDeadConnections(request_, {}, fusectl);
   // The one of a file with another name waits for a change.
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(1)));
   EXPECT_EQ(LinksOfOther(), 1u);
@@ -259,14 +259,13 @@ class HiddenNamesOfALiveMountTest : public LeftHiddenNamesTest {
     std::vector<DeadConnection> live;
     if (seen.has_value()) live.push_back(*seen);
     ASSERT_THAT(live, SizeIs(1));
-    fs_->KeepForDeadConnections(fs_->context().request, std::move(live),
-                                connections_);
+    fs_->KeepForDeadConnections(request_, std::move(live), connections_);
 
     InodeId e = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
     InodeId other = static_cast<InodeId>(Lookup(e, "other").second.nodeid);
     ASSERT_EQ(Unlink(e, "other").error, 0);
     Forget(other, LookupsHeld(fs_->bookkeeping(), other));
-    fs_->CheckDeadConnections(fs_->context().request);
+    fs_->CheckDeadConnections(request_);
     EXPECT_THAT(HiddenIn(Path("e")), IsOkAndHolds(IsEmpty()));
     EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
   }
@@ -280,7 +279,7 @@ TEST_F(HiddenNamesOfALiveMountTest, TheyGoWithTheConnection) {
   ASSERT_THAT(
       BackingUnlinkat(connections_, absl::StrCat(kConnection), AT_REMOVEDIR),
       IsOk());
-  fs_->CheckDeadConnections(fs_->context().request);
+  fs_->CheckDeadConnections(request_);
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
 }
 
@@ -300,8 +299,7 @@ TEST_F(HiddenNamesOfALiveMountTest, WithoutHiddenNamesNothingWaitsForIt) {
   std::vector<DeadConnection> live;
   if (seen.has_value()) live.push_back(*seen);
   ASSERT_THAT(live, SizeIs(1));
-  fs_->KeepForDeadConnections(fs_->context().request, std::move(live),
-                              connections_);
+  fs_->KeepForDeadConnections(request_, std::move(live), connections_);
   EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
 }
 
@@ -1072,7 +1070,7 @@ class NamesBelowTest : public DirCacheFSTest {
                      CheckMountpointsOnBacking(ctx_.filesystem, source, list));
     FailsAStatement failure(db_, start_fails_at_, start_fails_in_);
     absl::Status started =
-        Startup(ctx_, ctx_.request, std::move(source), boot_id, mount_id_,
+        Startup(ctx_, request_, std::move(source), boot_id, mount_id_,
                 /*dead_connection_lives=*/false, found);
     start_failed_ = failure.failed();
     return started;
@@ -1208,7 +1206,7 @@ TEST_F(NamesBelowTest, AnUpdateWithTheNameStillSetForgetsWhatWasRecorded) {
     SCOPED_TRACE(record);
     ASSERT_NO_FATAL_FAILURE(StartAgain({}));
     ASSERT_OK_AND_ASSIGN(x_, Id("x", mp_));
-    ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, x_), IsOk());
+    ASSERT_THAT(RefreshAttrs(ctx_, request_, x_), IsOk());
     ASSERT_THAT(SetClosedMountpoints(db_, record), IsOk());
     ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
     EXPECT_FALSE(Known(x_));
@@ -1989,7 +1987,7 @@ TEST_F(NamesBelowTest, AWayThatLeadsBackIsAnError) {
   ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {&name, 1}), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, d_, "e", e_), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, e_, "d", d_), IsOk());
-  absl::Status looked = LookAtSide(ctx_, ctx_.request, e_);
+  absl::Status looked = LookAtSide(ctx_, request_, e_);
   EXPECT_EQ(StatusToErrno(looked), EIO);
   EXPECT_THAT(looked, StatusIs(testing::_, HasSubstr("below itself")));
 }
@@ -2342,7 +2340,7 @@ TEST_F(NamesBelowTest, ADirectoryThatIsBeingChangedHasNoSideYet) {
     ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginMutation(ctx_, changed, [] {
                            return absl::OkStatus();
                          }));
-    EXPECT_THAT(LookAtSide(ctx_, ctx_.request, e_),
+    EXPECT_THAT(LookAtSide(ctx_, request_, e_),
                 StatusIs(absl::StatusCode::kFailedPrecondition));
     mutation.End();
   }
