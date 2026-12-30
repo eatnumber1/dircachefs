@@ -12,16 +12,18 @@
 // - AskSymlink and ReadSymlinkFd: the target, whole, or ERANGE where it became
 //   longer since its size was read; and where the object was asked for by its
 //   nodeid, it is read on the mount that moves no access time, or not at all;
-// - these three make each call as a coroutine waits, though others are served
-//   meanwhile: Context::request is this request's own at the end;
 // - AskAttrs: every attribute that the cache stores, of the descriptor that
-// dcfs
-//   holds, or of what the handle reaches or of the root, on that mount too.
+//   dcfs holds, or of what the handle reaches or of the root, on that mount
+//   too;
+// - CoStatFd: every such attribute, of the descriptor that is given;
+// - these four make each call as a coroutine waits, though others are served
+//   meanwhile: Context::request is this request's own at the end.
 //
 // Not covered: how a nodeid is opened, and that a symlink's target or
 // attributes are told only if they are those of the row's object
 // (harness_open_node.cc); the read of a generation (CoReadGeneration), as the
-// row here has none; a symlink that reports no size, as procfs's do; targets of
+// row here has none; what CoStatFd takes out of the answer over NFS
+// (SettleStat); a symlink that reports no size, as procfs's do; targets of
 // other lengths than these.
 
 #include <cerrno>
@@ -53,7 +55,8 @@ enum class Call : uint8_t {
   kSyncFd,
   kAskSymlink,
   kReadSymlinkFd,
-  kAskAttrs
+  kAskAttrs,
+  kStatFd
 };
 constexpr Call kCall = Call::CALL;
 
@@ -88,8 +91,9 @@ Answer AnswerOf(Context &ctx, co::Request<Answer> &request) {
   state.unique = kReadUnique;
   request.Start();
   Check(state.unique == kReadUnique, "state-of-another");
-  // Whoever begins the read has noted it, but for that of a removed symlink.
-  Check(state.backing_calls == (kCall == Call::kReadSymlinkFd ? 1 : 0),
+  // Whoever begins the read has noted it, but for those of a removed object.
+  Check(state.backing_calls ==
+            (kCall == Call::kReadSymlinkFd || kCall == Call::kStatFd ? 1 : 0),
         "state-of-another");
   Check(request.result().has_value(), "no-end");
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
@@ -176,6 +180,16 @@ void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
   if (answer.ok()) Check(answer->stx.stx_size == g_calls.size, "another-size");
 }
 
+void ProveStatFd(Context &ctx, const FileDescriptor &fd) {
+  g_calls.every_attribute = true;
+  g_calls.size = Any64("size");
+  InlineIo io;
+  co::Request<absl::StatusOr<struct statx>> request(io, CoStatFd(ctx, fd));
+  absl::StatusOr<struct statx> answer = AnswerOf(ctx, request);
+  CheckTold(answer.status(), /*calls=*/1);
+  if (answer.ok()) Check(answer->stx_size == g_calls.size, "another-size");
+}
+
 void Prove() {
   XattrContext context;
   Given fd;
@@ -191,6 +205,9 @@ void Prove() {
       break;
     case Call::kAskAttrs:
       ProveAskAttrs(context.get(), fd.value);
+      break;
+    case Call::kStatFd:
+      ProveStatFd(context.get(), fd.value);
       break;
   }
 }

@@ -40,6 +40,7 @@
 #include "fusewire/caller.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/proc_dir.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
@@ -561,6 +562,10 @@ absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
   stx.stx_uid = g_request.owner;
   stx.stx_gid = g_request.group;
   return stx;
+}
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+                                              const FileDescriptor &fd) {
+  co_return StatFd(ctx, fd);
 }
 
 absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, InodeId id, FdRef fd) {

@@ -5408,6 +5408,17 @@ absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd) {
   return SettleStat(ctx, fd, stx);
 }
 
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+                                              const FileDescriptor &fd) {
+  BackingCall(ctx, "StatFd");
+  auto keeps = KeepsRequestState(ctx);
+  absl::StatusOr<struct statx> stx =
+      co_await co::syscalls::statx(fd, "", AT_EMPTY_PATH, kAttrMask);
+  std::move(keeps).Invoke();
+  if (!stx.ok()) co_return stx.status();
+  co_return SettleStat(ctx, fd, *stx);
+}
+
 absl::StatusOr<struct statx> SettleStat(Context &ctx, const FileDescriptor &fd,
                                         struct statx stx) {
   if (!ctx.hidden_files.has_value()) return stx;

@@ -1381,6 +1381,9 @@ absl::StatusOr<bool> PinGone(Context &ctx, const FileHandle &handle);
 // statx of `fd` (the attributes RefreshAttrs would record), its hidden links
 // not counted.
 absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd);
+// The same, for a coroutine, and the backing call is noted.
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+                                              const FileDescriptor &fd);
 // The rest of StatFd, once its statx(2) of `fd` has answered `stx`: what dcfs
 // itself did to the object is taken out of that.
 absl::StatusOr<struct statx> SettleStat(Context &ctx, const FileDescriptor &fd,

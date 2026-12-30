@@ -482,6 +482,10 @@ class DirCacheFS : private Bookkeeping {
   // 23.2); Lookup and Link keep using RequireAttr (ESTALE). A removed
   // object's statx time that is no time is in the result's raw_times.
   absl::StatusOr<ReplyAttr> RequireAttrOrRemoved(InodeId id);
+  // The same of `removed`, the record of `id` in removed_, which stays there
+  // meanwhile.
+  co::Co<absl::StatusOr<ReplyAttr>> ReadRemovedAttr(InodeId id,
+                                                    const RemovedFile &removed);
 
   // Boundary stubs (step 23.5; docs/design.md, "Boundaries"). A refused
   // dentry is served as a stub directory (SubvolumeRow) with its
