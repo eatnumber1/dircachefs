@@ -16,7 +16,8 @@
 
 namespace dcfs {
 
-absl::StatusOr<struct statx> SettleStat(Context &, const FileDescriptor &,
+absl::StatusOr<struct statx> SettleStat(Context &, Request &,
+                                        const FileDescriptor &,
                                         struct statx stx) {
   Check(IsTheStatx(stx), "settled-another");
   Check(g_cache.has_snapshot, "settled-before-the-snapshot");

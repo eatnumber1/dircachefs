@@ -606,8 +606,8 @@ TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
 // ReadSymlinkFd, for a caller that is no coroutine.
 absl::StatusOr<std::string> TargetOf(Context &ctx, const FileDescriptor &link) {
   InlineIo io;
-  co::Request<absl::StatusOr<std::string>> request(io,
-                                                   ReadSymlinkFd(ctx, link));
+  co::Request<absl::StatusOr<std::string>> request(
+      io, ReadSymlinkFd(ctx, ctx.request, link));
   return AnswerAtOnce(io, request);
 }
 

@@ -209,7 +209,7 @@ absl::Status DeleteInode(Context &, InodeId id,
   return absl::OkStatus();
 }
 
-absl::Status UnheardWriteError(Context &, const FileDescriptor &) {
+absl::Status UnheardWriteError(Context &, Request &, const FileDescriptor &) {
   if (Either("unheard")) return AnyErrno();
   return absl::OkStatus();
 }

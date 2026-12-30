@@ -71,9 +71,10 @@ absl::StatusOr<bool> NoOther(const int &reader) {
   return g_stop.none_left;
 }
 
-absl::Status Unheard(Context &, const int &fd) __asm__(
-    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKN7bedrock14FileDescriptorE");
-absl::Status Unheard(Context &, const int &fd) {
+absl::Status Unheard(Context &, Request &, const int &fd) __asm__(
+    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERNS_7RequestERKN7bedrock14"
+    "FileDescriptorE");
+absl::Status Unheard(Context &, Request &, const int &fd) {
   CheckIsOpen(fd);
   // An O_PATH descriptor is told of nothing.
   Check(!IsPathOnly(fd), "heard-of-a-path");

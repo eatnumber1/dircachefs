@@ -482,7 +482,7 @@ void DirCacheFS::EndPassthrough() { open_files_.EndPassthrough(); }
 
 void DirCacheFS::HearWriteError(InodeId id, const FileDescriptor &fd,
                                 bool last) {
-  RecordWriteError(id, UnheardWriteError(ctx_, fd), last);
+  RecordWriteError(id, UnheardWriteError(ctx_, ctx_.request, fd), last);
 }
 
 void DirCacheFS::RecordWriteError(InodeId id, const absl::Status &unheard,
@@ -683,7 +683,7 @@ void DirCacheFS::NoteOwnConnection(uint32_t number) {
 void DirCacheFS::CheckDeadConnections() {
   if (!dead_connections_.TheLastHasGone()) return;
   EndPriorHiddenNames();
-  if (absl::Status synced = EndUnseenReads(ctx_); !synced.ok()) {
+  if (absl::Status synced = EndUnseenReads(ctx_, ctx_.request); !synced.ok()) {
     LOG_EVERY_N_SEC(WARNING, 60)
         << "every file stays unknown to the cache (each request tries again): "
         << synced;
@@ -770,7 +770,8 @@ absl::StatusOr<ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
 
 co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadRemovedAttr(
     InodeId id, const RemovedFile &removed) {
-  CO_ASSIGN_OR_RETURN(struct statx stx, co_await CoStatFd(ctx_, removed.fd));
+  CO_ASSIGN_OR_RETURN(struct statx stx,
+                      co_await CoStatFd(ctx_, ctx_.request, removed.fd));
   ReplyAttr reply = WithStatxLogged(id, removed.row, stx);
   reply.attr.valid = true;
   co_return reply;
@@ -3250,7 +3251,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
 
 co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
-    co_return co_await ReadSymlinkFd(ctx_, it->second.fd);
+    co_return co_await ReadSymlinkFd(ctx_, ctx_.request, it->second.fd);
   }
   // Confirm this really is a symlink (rather than, say, a caller racing a
   // stale nodeid) before reading the backing filesystem.
@@ -4648,7 +4649,7 @@ bool DirCacheFS::StampAtime(InodeId id, SourceReads reads) {
   };
   auto stamp_on_source = [&] {
     BackingCall("StampOnSource");
-    LogIfFailed(StampOnSource(ctx_, id),
+    LogIfFailed(StampOnSource(ctx_, ctx_.request, id),
                 "the source could not take the access time either");
   };
   bool answered = true;
@@ -6135,7 +6136,8 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> DirCacheFS::ReadSourceXattr(
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // Read through the held descriptor (the kernel asks for the ACLs of a
     // removed directory, say, when checking an open of it).
-    co_return co_await ReadXattrFdSized(ctx_, it->second.fd, name, size);
+    co_return co_await ReadXattrFdSized(ctx_, ctx_.request, it->second.fd, name,
+                                        size);
   }
   // Unknown: resolve just this name (a sizing and a read), record it and
   // answer from what was read; a refresh that raced is the backing's own
@@ -6287,7 +6289,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     InlineIo io;
     co::Request<absl::StatusOr<XattrBytes>> request(
-        io, ListXattrsFdSized(ctx_, caller, it->second.fd, size));
+        io, ListXattrsFdSized(ctx_, ctx_.request, caller, it->second.fd, size));
     ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, request));
     return ReplyXattr(req, size, read.length, read.bytes);
   }

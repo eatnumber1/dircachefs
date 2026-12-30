@@ -89,7 +89,7 @@ bool FsyncTellsOnce(const Context &, mode_t mode) {
   return g_object.tells_once;
 }
 
-absl::Status CheckStillRunning(Context &) {
+absl::Status CheckStillRunning(Context &, Request &) {
   TimePasses();
   g_object.stopped = Either("stopped");
   g_object.runs = !g_object.stopped;

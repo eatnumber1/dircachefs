@@ -140,7 +140,8 @@ class ObjectByNumberOnXfsTest : public UnmappedMountTest {
     ASSERT_THAT(Migrate(db_, root), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, Root());
     ctx_.mounts.SetNoAtime(std::move(no_atime), /*id_map=*/"");
-    ASSERT_THAT(Startup(ctx_, std::move(source), "boot", 7), IsOk());
+    ASSERT_THAT(Startup(ctx_, ctx_.request, std::move(source), "boot", 7),
+                IsOk());
     ASSERT_THAT(
         BackingMkdirat(DirFd::kCwd, absl::StrCat(mount_point_, "/d"), kDirMode),
         IsOk());

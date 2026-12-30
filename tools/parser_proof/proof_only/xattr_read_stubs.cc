@@ -163,7 +163,8 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ResolveXattrForClient(
 }
 
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
-    Context &, const FileDescriptor &fd, std::string_view name, size_t size) {
+    Context &, Request &, const FileDescriptor &fd, std::string_view name,
+    size_t size) {
   CheckRemoved(fd);
   Check(name == g_request.name && size == g_read.size, "read-of-another");
   co_return ReadOnce(g_read.xattr, g_read.room);
@@ -311,7 +312,7 @@ co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &,
   Check(id == kRequestInode && !g_request.removed, "read-of-another");
   co_return ListOnce(caller, size);
 }
-co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &,
+co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &, Request &,
                                                      const Credentials &caller,
                                                      const FileDescriptor &fd,
                                                      size_t size) {

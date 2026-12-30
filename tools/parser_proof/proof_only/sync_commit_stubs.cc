@@ -142,7 +142,7 @@ namespace dcfs {
 
 // Its 0 may hide that it failed. What a change proves that began before it
 // returned is of an earlier one.
-absl::Status CommitAll(Context &ctx) {
+absl::Status CommitAll(Context &ctx, Request &) {
   ++g_commit.commits;
   Check(g_commit.commits == 1, "a-second-commit");
   g_commit.verdict = false;
@@ -156,7 +156,7 @@ absl::Status CommitAll(Context &ctx) {
   g_commit.failed_untold = Either("failed-untold");
   return absl::OkStatus();
 }
-absl::Status FilesystemHasNotFailed(Context &) {
+absl::Status FilesystemHasNotFailed(Context &, Request &) {
   Check(g_commit.committed, "asked-before-the-commit");
   if (g_commit.failed_untold || Either("ask")) {
     g_commit.verdict = false;

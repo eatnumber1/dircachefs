@@ -761,7 +761,7 @@ TEST_F(FullCacheTest, AStartThatCannotLookForTheMarkFails) {
   ctx.mark = &nowhere;
   ASSERT_THAT(SetNoAtime(mounts), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  EXPECT_THAT(Startup(ctx, std::move(source), "boot", kMountId),
+  EXPECT_THAT(Startup(ctx, ctx.request, std::move(source), "boot", kMountId),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("looking for db-recorded")));
 }
@@ -1712,11 +1712,11 @@ TEST_F(SyncPointTest, AStopBetweenTwoFsyncsLeavesTheOtherRows) {
 TEST_F(SyncPointTest, NothingIsSyncedWithNoSource) {
   Start();
   MountFds source = std::exchange(ctx_.mounts, MountFds());
-  EXPECT_THAT(CheckStillRunning(ctx_), Not(IsOk()));
-  EXPECT_THAT(CommitAll(ctx_), Not(IsOk()));
-  EXPECT_THAT(FilesystemHasNotFailed(ctx_), Not(IsOk()));
+  EXPECT_THAT(CheckStillRunning(ctx_, ctx_.request), Not(IsOk()));
+  EXPECT_THAT(CommitAll(ctx_, ctx_.request), Not(IsOk()));
+  EXPECT_THAT(FilesystemHasNotFailed(ctx_, ctx_.request), Not(IsOk()));
   EXPECT_THAT(SyncBacking(ctx_), Not(IsOk()));
-  EXPECT_THAT(SyncfsAfterFsyncs(ctx_), Not(IsOk()));
+  EXPECT_THAT(SyncfsAfterFsyncs(ctx_, ctx_.request), Not(IsOk()));
   ctx_.mounts = std::move(source);
 }
 

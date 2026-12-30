@@ -435,8 +435,8 @@ class DirCacheFSTest : public ::testing::Test {
     ctx.overflow_ids = ctx_.overflow_ids;
     RETURN_IF_ERROR(SetNoAtime(mounts));
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    absl::Status started = Startup(ctx, std::move(source), boot_id, mount_id_,
-                                   dead_connection_lives);
+    absl::Status started = Startup(ctx, ctx.request, std::move(source), boot_id,
+                                   mount_id_, dead_connection_lives);
     if (started.ok()) then(ctx);
     // From here on ctx_ is the dead process's memory, which no longer
     // describes the database the new process recovered (its durable set,
@@ -1421,7 +1421,8 @@ class DirCacheFSTest : public ::testing::Test {
     HideRemovedFiles(boot_id);
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
     Sweep().at = "Startup";
-    absl::Status started = Startup(ctx_, std::move(source), boot_id, kMountId);
+    absl::Status started =
+        Startup(ctx_, ctx_.request, std::move(source), boot_id, kMountId);
     Sweep().at.clear();
     return started;
   }

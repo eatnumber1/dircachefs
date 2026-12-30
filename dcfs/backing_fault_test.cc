@@ -547,8 +547,8 @@ class BackingFaultTest : public ::testing::Test {
     absl::BitGen rng{std::seed_seq{1}};
     Context ctx{.db = db, .mounts = mounts, .rng = rng};
     InlineIo io;
-    co::Request<absl::StatusOr<std::string>> request(io,
-                                                     ReadSymlinkFd(ctx, link));
+    co::Request<absl::StatusOr<std::string>> request(
+        io, ReadSymlinkFd(ctx, ctx.request, link));
     return AnswerAtOnce(io, request);
   }
 
@@ -1486,7 +1486,8 @@ class StartFaultTest : public BackingFaultTest {
     ASSERT_THAT(Migrate(db, root), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenSource());
     ctx.mounts.SetNoAtime(std::move(no_atime), /*id_map=*/"");
-    ASSERT_THAT(Startup(ctx, std::move(source), kBoot, kMount), IsOk());
+    ASSERT_THAT(Startup(ctx, ctx.request, std::move(source), kBoot, kMount),
+                IsOk());
     ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dir"), kAfter, 0), IsOk());
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("lost"), kBefore), IsOk());
     ASSERT_OK_AND_ASSIGN(LookupResult dir,
@@ -1608,7 +1609,7 @@ class StartFaultTest : public BackingFaultTest {
     ASSIGN_OR_RETURN(FileDescriptor no_atime, OpenSource());
     ctx.mounts.SetNoAtime(std::move(no_atime), /*id_map=*/"");
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    return Startup(ctx, std::move(source), boot, kMount);
+    return Startup(ctx, ctx.request, std::move(source), boot, kMount);
   }
 
   // What the cache in `db` says and the backing contradicts, read by a run

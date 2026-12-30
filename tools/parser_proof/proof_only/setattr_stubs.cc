@@ -366,7 +366,7 @@ absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
   if (g_request.succeeded) return ReadsAfter();
   return StatxNow();
 }
-co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &,
                                               const FileDescriptor &fd) {
   co_return StatFd(ctx, fd);
 }

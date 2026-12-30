@@ -74,7 +74,9 @@ TEST_F(NfsListingTest, AColdListingAsksForNothingInVain) {
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, root));
   ASSERT_THAT(Migrate(db, identity), IsOk());
-  ASSERT_THAT(Startup(ctx, std::move(root), "boot", /*mount_id=*/1), IsOk());
+  ASSERT_THAT(
+      Startup(ctx, ctx.request, std::move(root), "boot", /*mount_id=*/1),
+      IsOk());
   // The server moves the access times, by its own mount's flags.
   EXPECT_EQ(ctx.atime, AtimePolicy::kNever);
   EXPECT_THAT(ctx.derived_xattr_names, Contains("system.nfs4_acl"));

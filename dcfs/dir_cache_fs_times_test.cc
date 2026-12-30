@@ -3368,7 +3368,7 @@ TEST_F(UnrecordableStampTest, AReadWithoutTheFineClockIsStampedOnTheSource) {
 TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
   constexpr InodeId kNoRow = 12345;  // chosen
   StartOverOldBoth();
-  EXPECT_THAT(StampOnSource(ctx_, kNoRow),
+  EXPECT_THAT(StampOnSource(ctx_, ctx_.request, kNoRow),
               StatusIs(absl::StatusCode::kNotFound));
   ASSERT_THAT(MarkAttrsUnknown(ctx_, s_), IsOk());
   WarningCapture capture;
@@ -3382,7 +3382,7 @@ TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
   observers_->Remove(&refused);
   AtBackingCall unread("statx, readlinkat", [](int) { StatxFailure() = EIO; });
   observers_->Add(&unread);
-  EXPECT_THAT(StampOnSource(ctx_, s_), Not(IsOk()));
+  EXPECT_THAT(StampOnSource(ctx_, ctx_.request, s_), Not(IsOk()));
   observers_->Remove(&unread);
   EXPECT_EQ(BackingAtime(Path("s")), old_link_);
 }

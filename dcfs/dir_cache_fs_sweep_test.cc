@@ -999,7 +999,7 @@ class FaultIteration : public DirCacheFSTest {
     absl::Status started = source.status();
     if (started.ok()) started = SetCleanShutdown(recovered, false);
     if (started.ok()) {
-      started = Startup(ctx, *std::move(source), "boot", kMountId);
+      started = Startup(ctx, ctx.request, *std::move(source), "boot", kMountId);
     }
     if (!started.ok()) {
       found.push_back(absl::StrCat("recovery failed: ", started.ToString()));
@@ -1488,9 +1488,10 @@ class CrashIteration : public FaultIteration {
       return {set.ToString()};
     }
     absl::StatusOr<FileDescriptor> source = OpenSource();
-    absl::Status started =
-        source.ok() ? Startup(ctx, *std::move(source), kCrashBoot, kMountId)
-                    : source.status();
+    absl::Status started = source.ok()
+                               ? Startup(ctx, ctx.request, *std::move(source),
+                                         kCrashBoot, kMountId)
+                               : source.status();
     if (!started.ok()) {
       found.push_back(absl::StrCat("recovery failed: ", started.ToString()));
     } else {
@@ -1915,7 +1916,8 @@ class CrashIteration : public FaultIteration {
     if (!SetNoAtime(mounts).ok()) return false;
     absl::StatusOr<FileDescriptor> source = OpenSource();
     return source.ok() &&
-           Startup(ctx, *std::move(source), kCrashBoot, kMountId).ok();
+           Startup(ctx, ctx.request, *std::move(source), kCrashBoot, kMountId)
+               .ok();
   }
 
   // A block of a file, the bytes a copy moves, a time to set.

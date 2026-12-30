@@ -230,7 +230,8 @@ class NfsSourceTest : public DcfsCthon04Test {
                             {.boot_id = std::string(kBootId),
                              .mount_id = mount_id_,
                              .look_at = look_at}));
-    RETURN_IF_ERROR(Startup(ctx, std::move(root), kBootId, mount_id_));
+    RETURN_IF_ERROR(
+        Startup(ctx, ctx.request, std::move(root), kBootId, mount_id_));
     if (!fill) return absl::OkStatus();
     RETURN_IF_ERROR(RefreshAttrs(ctx, kRootInode));
     ASSIGN_OR_RETURN(ClientObject child,

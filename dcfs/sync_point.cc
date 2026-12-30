@@ -92,7 +92,7 @@ SyncPoint::Part SyncPoint::Begin(Context &ctx) {
 absl::StatusOr<SyncPoint::Looked> SyncPoint::Commit(Context &ctx) {
   // Everything there is now is in this commit, or an earlier one.
   began_ = BeginObjectSync(ctx);
-  RETURN_IF_ERROR(CommitAll(ctx));
+  RETURN_IF_ERROR(CommitAll(ctx, ctx.request));
   committed_at_ = BeginFill(ctx);
   // Whatever it waited for, this commit covers too.
   unproved_ = nullptr;
@@ -127,7 +127,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
       if (!fsynced_.empty()) next = Part::kSyncfs;
       break;
     case Part::kSyncfs:
-      RETURN_IF_ERROR(SyncfsAfterFsyncs(ctx));
+      RETURN_IF_ERROR(SyncfsAfterFsyncs(ctx, ctx.request));
       GoTo(Part::kFsyncedFiles);
       return Looked::kSynced;
     case Part::kFsyncedFiles:
@@ -153,7 +153,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
       next = Part::kVerdict;
       break;
     case Part::kVerdict:
-      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx));
+      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx, ctx.request));
       GoTo(Part::kCommitted);
       return Looked::kSynced;
     case Part::kProof:
@@ -468,7 +468,7 @@ absl::StatusOr<bool> SyncPoint::Try(
       return false;
     }
     NoteFailure(object.id, fd.status());
-    RETURN_IF_ERROR(CheckStillRunning(ctx));
+    RETURN_IF_ERROR(CheckStillRunning(ctx, ctx.request));
     return false;
   }
   absl::Status synced = sync(*fd);
@@ -481,7 +481,7 @@ absl::StatusOr<bool> SyncPoint::Try(
     RETURN_IF_ERROR(MarkSyncFailed(ctx, object.id, StatusToErrno(synced)));
   }
   // After the call, not before: the filesystem may stop between the two.
-  RETURN_IF_ERROR(CheckStillRunning(ctx));
+  RETURN_IF_ERROR(CheckStillRunning(ctx, ctx.request));
   if (synced.ok()) return true;
   NoteFailure(object.id, std::move(synced));
   return false;

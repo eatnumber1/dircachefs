@@ -62,7 +62,7 @@ absl::Status Ask(Context &ctx) {
   DurableGhost &g = g_durable;
 #ifdef ASK
   if (!FsyncOfAnObject().ok()) Assume(false);
-  absl::Status answer = CheckStillRunning(ctx);
+  absl::Status answer = CheckStillRunning(ctx, ctx.request);
   bool object_by_object = g.scheme == SyncScheme::kEachObject ||
                           g.scheme == SyncScheme::kEachObjectAndAsk;
   if (answer.ok()) {
@@ -78,9 +78,9 @@ absl::Status Ask(Context &ctx) {
 #ifdef COMMIT
   Assume(g.scheme == SyncScheme::kOneCommit ||
          g.scheme == SyncScheme::kOneCommitProvedLater);
-  absl::Status answer = CommitAll(ctx);
+  absl::Status answer = CommitAll(ctx, ctx.request);
   if (answer.ok() && g.scheme == SyncScheme::kOneCommit) {
-    answer = FilesystemHasNotFailed(ctx);
+    answer = FilesystemHasNotFailed(ctx, ctx.request);
   }
   if (answer.ok()) Check(g.durable || g.silent, "commit-not-durable");
   return answer;
@@ -88,7 +88,7 @@ absl::Status Ask(Context &ctx) {
 #ifdef UNHEARD
   g.unheard = Either("unheard");
   bool unheard = g.unheard;
-  absl::Status answer = UnheardWriteError(ctx, *g.root);
+  absl::Status answer = UnheardWriteError(ctx, ctx.request, *g.root);
   Check(answer.ok() || g.refused, "unheard-made-up");
   if (answer.ok()) Check(!unheard, "unheard-kept-quiet");
   return answer;

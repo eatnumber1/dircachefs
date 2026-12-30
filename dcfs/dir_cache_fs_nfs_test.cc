@@ -1069,8 +1069,9 @@ class NamesBelowTest : public DirCacheFSTest {
     ASSIGN_OR_RETURN(MountpointsOnBacking found,
                      CheckMountpointsOnBacking(ctx_.filesystem, source, list));
     FailsAStatement failure(db_, start_fails_at_, start_fails_in_);
-    absl::Status started = Startup(ctx_, std::move(source), boot_id, mount_id_,
-                                   /*dead_connection_lives=*/false, found);
+    absl::Status started =
+        Startup(ctx_, ctx_.request, std::move(source), boot_id, mount_id_,
+                /*dead_connection_lives=*/false, found);
     start_failed_ = failure.failed();
     return started;
   }
