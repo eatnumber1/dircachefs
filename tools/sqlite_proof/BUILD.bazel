@@ -3210,6 +3210,225 @@ test_suite(
     visibility = ["//tools:__pkg__"],
 )
 
+_THIS_BOOT = '\\"0123abcd-4567-89ab-cdef-0123456789ab\\"'
+
+_ANOTHER_BOOT = '\\"fedcba98-7654-3210-fedc-ba9876543210\\"'
+
+# What a run on NFS leaves for later ones.
+[
+    snapshot_proof(
+        name = "hidden_notes_" + name,
+        defines = defines or [name.upper()],
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:hidden_name_notes.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_hidden_notes.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+        deps = [
+            "//dcfs:file_handle",
+            "//dcfs:hidden_name_notes",
+            "//dcfs:hidden_names",
+            "@bedrock//bedrock:sqlite",
+            "@bedrock//bedrock:status",
+        ],
+    )
+    for name, defines, plants in [
+        (
+            "note",
+            [],
+            [(
+                "the_connection_of_the_first",
+                "the-notes",
+                "int64_t{noted.connection}",
+                "int64_t{noted.connection == 8 && noted.boot_id[0] == '0'" +
+                " ? 7 : noted.connection}",
+            )],
+        ),
+        ("note_synced", [], []),
+        (
+            "note_again",
+            [],
+            [(
+                "no_sync_of_one_that_is_there",
+                "ok-before-the-sync",
+                "? db_->MakeDurable()",
+                "? absl::OkStatus()",
+            )],
+        ),
+        (
+            "forget",
+            [],
+            [(
+                "one_run_alone",
+                "the-notes",
+                "db_->Prepared(kSqlForgetNotedDirectory)",
+                "db_->Prepared(\"DELETE FROM noted_directories WHERE\"" +
+                " \" handle_type = ? AND handle = ? AND connection = 7\")",
+            )],
+        ),
+        (
+            "take",
+            [],
+            [(
+                "the_names_exchanged",
+                "the-notes",
+                "stmt->Bind(3, BlobOf(taken.name))",
+                "stmt->Bind(3, BlobOf(taken.hidden_name))",
+            )],
+        ),
+        (
+            "take_a_second",
+            [
+                "TAKE_A_SECOND",
+                "HAS_TAKEN",
+            ],
+            [(
+                "the_first_not_asked_for",
+                "an-error-with-no-failure",
+                "if (before.has_value()) {\n          return Failed",
+                "if (before.has_value() && before->name.empty()) {\n" +
+                "          return Failed",
+            )],
+        ),
+        (
+            "give_back",
+            [
+                "GIVE_BACK",
+                "HAS_TAKEN",
+            ],
+            [],
+        ),
+        (
+            "note_late",
+            [],
+            [(
+                "a_new_one_is_changed",
+                "the-notes",
+                "stmt->Bind(4, late.changed)",
+                "stmt->Bind(4, late.changed || late.ino == 13)",
+            )],
+        ),
+        (
+            "begin_run",
+            [
+                "BEGIN_RUN",
+                "BOOT=" + _THIS_BOOT,
+                "ON_THIS_BOOT=true",
+                "CACHE_MISSED=false",
+            ],
+            [(
+                "not_synced",
+                "ok-before-the-sync",
+                "RETURN_IF_ERROR(db_->MakeDurable());\n  return *before;",
+                "return *before;",
+            )],
+        ),
+        (
+            "begin_run_after_a_boot",
+            [
+                "BEGIN_RUN",
+                "BOOT=" + _ANOTHER_BOOT,
+                "ON_THIS_BOOT=false",
+                "CACHE_MISSED=false",
+                "MISSED_ON=" + _THIS_BOOT,
+            ],
+            [(
+                "late_for_ever",
+                "the-notes",
+                "return ForgetSettledObjects(*db_, boot_id);",
+                "return absl::OkStatus();",
+            )],
+        ),
+        (
+            "begin_run_of_a_new_cache",
+            [
+                "BEGIN_RUN",
+                "BOOT=" + _THIS_BOOT,
+                "ON_THIS_BOOT=true",
+                "CACHE_MISSED=true",
+                "NO_LAST_BOOT",
+            ],
+            [(
+                "a_new_cache_missed_none",
+                "the-answer",
+                ".cache_missed_removals = !last.has_value() || missed == boot_id",
+                ".cache_missed_removals = missed == boot_id",
+            )],
+        ),
+        (
+            "begin_run_missed",
+            [
+                "BEGIN_RUN",
+                "BOOT=" + _THIS_BOOT,
+                "ON_THIS_BOOT=true",
+                "CACHE_MISSED=true",
+                "MISSED_ON=" + _THIS_BOOT,
+            ],
+            [(
+                "missed_by_the_first_alone",
+                "the-answer",
+                ".cache_missed_removals = !last.has_value() || missed == boot_id",
+                ".cache_missed_removals = !last.has_value()",
+            )],
+        ),
+        (
+            "first_key",
+            [],
+            [(
+                "a_key_that_may_go",
+                "ok-before-the-sync",
+                "return WriteKey(db, *key); },\n" +
+                "                                   sqlite3::Durability::kSync",
+                "return WriteKey(db, *key); },\n" +
+                "                                   sqlite3::Durability::kNormal",
+            )],
+        ),
+    ]
+]
+
+snapshot_proof(
+    name = "find_late_rows",
+    # A B-tree's asserts ask how addresses are aligned.
+    asserts = False,
+    memory_mb = 7500,
+    plants = [
+        (
+            "by_the_number_alone",
+            "another-row",
+            "//dcfs:metadata_cache.cc",
+            "row.Column<std::vector<uint8_t>>(kBytesColumn) == handle.bytes",
+            "row.Column<std::vector<uint8_t>>(kBytesColumn).size() ==" +
+            " handle.bytes.size()",
+        ),
+        (
+            "of_another_type",
+            "another-row",
+            "//dcfs:metadata_cache.cc",
+            "row.Column<int64_t>(kTypeColumn) == handle.handle_type",
+            "row.Column<int64_t>(kTypeColumn) >= handle.handle_type",
+        ),
+    ],
+    source = "proof_only/harness_find_late_rows.cc",
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
+    deps = [
+        "//dcfs:hidden_files",
+        "//dcfs:hidden_name_notes",
+        "//dcfs:hidden_names",
+        "//dcfs:silly_renames",
+        "//dcfs:sql_statements",
+        "//tools/parser_proof:cleared",
+        "//tools/parser_proof:xattr_context",
+    ],
+)
+
 # The manual guest tests, for //tools:test_graph. Last: it reads only the
 # targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(

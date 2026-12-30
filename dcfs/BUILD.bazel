@@ -328,6 +328,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
         ":file_handle",
@@ -359,6 +360,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
         ":file_handle",
@@ -414,6 +416,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
         ":file_handle",
@@ -936,6 +939,7 @@ exports_files(
 exports_files(
     [
         "metadata_cache.cc",
+        "hidden_name_notes.cc",
         "migrate.cc",
     ],
     visibility = [
@@ -3888,6 +3892,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
         ":nfs_mount_stats",
