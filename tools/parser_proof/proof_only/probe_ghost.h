@@ -107,6 +107,10 @@ struct ProbeGhost {
   // was asked for anything.
   bool names_unread = false;
   bool backing_asked = false;
+  // On NFS (probe_names_stubs.cc): whether the run was noted, and the names
+  // that earlier ones left were found.
+  bool run_noted = false;
+  bool names_found = false;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern ProbeGhost g_probe __asm__("proof_probe_ghost");

@@ -20,26 +20,29 @@
 // - the errors that the directories may have had are recorded, if the last run
 //   died on this boot, or the start fails;
 // - StartRun knows whether the source is read-only;
-// - a start that is owed nothing asks the backing filesystem for nothing here.
+// - a start that is owed nothing asks the backing filesystem for nothing here;
+// - on NFS the run is noted before StartRun has the cache name this boot, and
+//   the names that earlier runs left are found once the root is there and
+//   before anything is read again; a start that fails at either does not go on.
 
 // FIRST and SECOND say why each row is asked about and what its handle answers
 // (the shape of the lists has to be fixed for crux). BUILD.bazel has the
 // combinations that are proved: chosen ones, not all.
 
 // Not covered: that a read records only what is current (RefreshAttrs and the
-// others); more than two rows, or one name; the root's, which is not probed;
-// a lost name in a directory that is listed again, that is below a name of
+// others); more than two rows, or one name; the root's, which is not probed; a
+// lost name in a directory that is listed again, that is below a name of
 // dcfs.mountpoints or that is gone (RereadNames passes over those); what a
 // lookup of a known name records of other rows; that no name is tried after one
-// in a directory that cannot be opened;
-// one that went before its probe; rows that a listing fills besides its own;
-// the rows of dcfs.mountpoints' own names (NoteMountpoints); more than one
-// order of the rows; a directory that changes while a lost name in it is
-// resolved (ResolveNames' `changed`), whose answer is not recorded though
-// RereadNamesOf counts the name as done: no request that changes one runs
-// during a start; what each statement does, and each request to the backing
-// filesystem; an NFS source (Context::hidden_files), and so what is noted for a
-// killed run; and Abseil's own asserts, which these runs are built without.
+// in a directory that cannot be opened; one that went before its probe; rows
+// that a listing fills besides its own; the rows of dcfs.mountpoints' own names
+// (NoteMountpoints); more than one order of the rows; a directory that changes
+// while a lost name in it is resolved (ResolveNames' `changed`), whose answer
+// is not recorded though RereadNamesOf counts the name as done: no request that
+// changes one runs during a start; what each statement does, and each request
+// to the backing filesystem; on NFS, more than one shape of the rows, and what
+// a read makes of a link count there; and Abseil's own asserts, which these
+// runs are built without.
 
 #include <algorithm>
 #include <array>
@@ -56,6 +59,14 @@
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/probe_ghost.h"
+
+#if ON_NFS
+#include <utility>
+
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/silly_renames.h"
+#endif
 
 namespace dcfs {
 namespace {
@@ -156,11 +167,23 @@ void Prove() {
   new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
 
+#if ON_NFS
+  Storage<HiddenNameNotes> notes;
+  Storage<SillyRenames> silly_renames;
+  ctx.value.hidden_files.emplace(*Cleared(notes.value),
+                                 "the-boot-that-the-notes-are-told-of",
+                                 std::move(*Cleared(silly_renames.value)));
+#endif
+
   constexpr uint64_t kMount = 5;
   absl::Status started =
       Startup(ctx.value, FileDescriptor(), "b", kMount, HasADeadConnection());
 
   if (started.ok()) CheckStarted(ctx.value);
+  if (started.ok()) {
+    Check(g_probe.run_noted == ON_NFS, "run-not-noted");
+    Check(g_probe.names_found == ON_NFS, "names-not-found");
+  }
 #ifdef VACUITY_ACCEPT
   if (started.ok()) Check(false, "vacuity-accept");
 #endif
