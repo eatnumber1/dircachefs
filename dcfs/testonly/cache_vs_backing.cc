@@ -329,7 +329,7 @@ absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadXattrFdSized(fd, name, size));
-  return AnswerAtOnce(request);
+  return AnswerAtOnce(io, request);
 }
 
 // The value of `name` on `fd`'s object, or nullopt if it has none: read as

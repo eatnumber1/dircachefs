@@ -18,7 +18,9 @@
 // - the read at a last release is not made while a dead mount may write the
 //   file, once the set is recorded whole, or where the cache cannot say; else
 //   it is a set that the object had meanwhile, or nothing if it failed;
-// - a client's own list is read once, as the caller, with the caller's room.
+// - a client's own list is read once, as the caller, with the caller's room;
+// - but for the read at a last release, the calls of the daemon's own are
+//   waited for, and the request has its own state after each.
 //
 // Not covered: what a fill's guard is (metadata_cache.cc; the stub refuses one
 // that another request changed since its snapshot); a change between the
@@ -31,6 +33,7 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -39,9 +42,13 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/inline_io.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
@@ -54,6 +61,8 @@ namespace {
 // The run takes one of these (READ).
 enum class Read { kRefresh, kReleased, kList };
 constexpr Read kRead = READ;
+
+constexpr uint64_t kUnique = 7;  // chosen: any
 
 // No length, where there is no xattr.
 constexpr size_t kNone = ~size_t{0};
@@ -123,11 +132,27 @@ void CheckAsked(const AskedSizes &asked) {
         "read-with-another-size");
 }
 
+// From here another request may have the state of `ctx` during each call that
+// is waited for.
+void ServeAnother(Context &ctx) {
+  ctx.request.unique = kUnique;
+  g_xattr.request = &ctx.request;
+}
+
+// The end of that, where the request has its own state.
+void CheckOwnState(const Context &ctx) {
+  g_xattr.request = nullptr;
+  Check(ctx.request.unique == kUnique && ctx.request.backing_calls <= 2,
+        "state-of-another");
+}
+
 void ProveRefresh(const Case &c) {
   AnObject(c);
   XattrContext ctx;
 
+  ServeAnother(ctx.get());
   absl::Status status = RefreshXattrs(ctx.get(), kXattrInode);
+  CheckOwnState(ctx.get());
 
   CheckAsked(g_xattr.lists);
   CheckAsked(g_xattr.values);
@@ -205,8 +230,13 @@ void ProveList(const Case &c) {
   AnObject(c);
   XattrContext ctx;
 
-  absl::StatusOr<XattrBytes> list =
-      ListXattrsSized(ctx.get(), XattrCaller(), kXattrInode, c.size);
+  Credentials caller = XattrCaller();
+  InlineIo io;
+  co::Request<absl::StatusOr<XattrBytes>> request(
+      io, ListXattrsSized(ctx.get(), caller, kXattrInode, c.size));
+  ServeAnother(ctx.get());
+  absl::StatusOr<XattrBytes> list = AnswerAtOnce(io, request);
+  CheckOwnState(ctx.get());
 
   CheckClosed();
   Check(g_xattr_record.asked == 0, "recorded");

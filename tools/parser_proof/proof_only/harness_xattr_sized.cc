@@ -28,6 +28,7 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
@@ -35,6 +36,7 @@
 #include "dcfs/inline_io.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
 namespace dcfs {
@@ -63,7 +65,7 @@ void ProveValue(size_t length, size_t size, bool fails) {
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadXattrFdSized(fd, xattr.name.view(), size));
-  absl::StatusOr<std::optional<XattrBytes>> read = AnswerAtOnce(request);
+  absl::StatusOr<std::optional<XattrBytes>> read = AnswerAtOnce(io, request);
 
   Check(g_xattr.calls == 1, "one-call");
   if (fails) {
@@ -131,7 +133,12 @@ void ProveList(size_t first, size_t second, size_t size, int failing) {
 
   FileDescriptor fd;
   g_xattr.fd = -1;
-  absl::StatusOr<XattrBytes> read = ListXattrsFdSized(XattrCaller(), fd, size);
+  XattrContext ctx;
+  Credentials caller = XattrCaller();
+  InlineIo io;
+  co::Request<absl::StatusOr<XattrBytes>> request(
+      io, ListXattrsFdSized(ctx.get(), caller, fd, size));
+  absl::StatusOr<XattrBytes> read = AnswerAtOnce(io, request);
 
   Check(g_xattr.bodies == (failing == 0 ? 0 : 1), "not-as-the-caller");
   Check(g_xattr.calls == (failing == 0 ? 1 : 2), "one-call");

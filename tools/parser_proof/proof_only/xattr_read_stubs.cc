@@ -270,18 +270,18 @@ FillSnapshot BeginFill(const Context &) {
   Check(!g_read.read, "snapshot-after-the-read");
   return {.seq = kReadSnapshot};
 }
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
-    Context &, InodeId id) {
+co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
+ReadXattrs(Context &, InodeId id) {
   Check(id == kRequestInode && !g_request.removed, "read-of-another");
   Check(!g_read.known, "read-though-known");
   g_read.read = true;
-  if (g_read.unread) return TheError();
+  if (g_read.unread) co_return TheError();
   std::vector<std::pair<std::string, std::string>> xattrs;
   for (size_t i = 0; i < g_read.listed_count; ++i) {
     std::string_view name = ListedAt(i);
     xattrs.emplace_back(name, name);
   }
-  return xattrs;
+  co_return xattrs;
 }
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name.
 RawBoolOr
@@ -305,16 +305,18 @@ RawBoolOr Record(Context &, FillSnapshot snapshot, InodeId id,
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::StatusOr<XattrBytes> ListXattrsSized(Context &, const Credentials &caller,
-                                           InodeId id, size_t size) {
+co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &,
+                                                   const Credentials &caller,
+                                                   InodeId id, size_t size) {
   Check(id == kRequestInode && !g_request.removed, "read-of-another");
-  return ListOnce(caller, size);
+  co_return ListOnce(caller, size);
 }
-absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
-                                             const FileDescriptor &fd,
-                                             size_t size) {
+co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &,
+                                                     const Credentials &caller,
+                                                     const FileDescriptor &fd,
+                                                     size_t size) {
   CheckRemoved(fd);
-  return ListOnce(caller, size);
+  co_return ListOnce(caller, size);
 }
 
 namespace {

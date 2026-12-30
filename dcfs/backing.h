@@ -732,9 +732,10 @@ std::string XattrListBytes(std::vector<std::string> names);
 // filesystem; empty if the filesystem does not support xattrs. The list and
 // each value are sized once and read once: ERANGE if one grew in between
 // (getxattr(2), listxattr(2)), which the callers answer for.
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
-    Context &ctx, InodeId id);
-// The same through `fd`, any descriptor on the object (O_PATH included):
+co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
+ReadXattrs(Context &ctx, InodeId id);
+// The same with blocking calls through `fd`, any descriptor on the object
+// (O_PATH included):
 // DirCacheFS::Release's read of a written file's xattrs through the shared
 // descriptor, which reopens nothing.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
@@ -768,9 +769,9 @@ absl::Status RefreshXattrs(Context &ctx, InodeId id);
 // root (trusted.*). A list longer than `size` is ERANGE, as it is natively
 // (listxattr(2): the program asks again, with a bigger buffer); no retry
 // here. Empty on a filesystem without xattrs. Records nothing.
-absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx,
-                                           const Credentials &caller,
-                                           InodeId id, size_t size);
+co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &ctx,
+                                                   const Credentials &caller,
+                                                   InodeId id, size_t size);
 
 // Reads xattr `name` of `id` from the backing filesystem and records it in
 // the cache as present or absent (CachedSetXattr/RemoveXattr), resolving
@@ -1408,10 +1409,12 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
 absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd);
 absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
                                              size_t size);
-// ListXattrsFdSized as `caller` (AsCaller), for a client's listxattr(2).
-absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
-                                             const FileDescriptor &fd,
-                                             size_t size);
+// The same as `caller` (AsCaller), for a client's listxattr(2), whose backing
+// call is noted.
+co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &ctx,
+                                                     const Credentials &caller,
+                                                     const FileDescriptor &fd,
+                                                     size_t size);
 // The target of the symlink `fd` refers to.
 co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
                                                   const FileDescriptor &fd);
