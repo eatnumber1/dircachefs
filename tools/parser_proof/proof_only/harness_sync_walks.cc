@@ -153,7 +153,7 @@ void Prove(const std::array<size_t, kTableRows> &cases) {
   SyncPoint point(DirtyBounds{.mutation = 1, .atime = 1});
   bool more = true;
   for (int i = 0; more && i < kMostSteps; ++i) {
-    absl::StatusOr<bool> step = point.Step(ctx.value);
+    absl::StatusOr<bool> step = point.Step(ctx.value, ctx.value.request);
     Check(step.ok(), "a-step-failed");
     more = step.ok() && *step;
     for (const GhostRow &one : g_table.rows) {

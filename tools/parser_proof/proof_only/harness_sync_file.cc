@@ -207,7 +207,8 @@ void Prove() {
       .wanted = due && !g_sync.kept,
       .names_durable = AreNamesDurable(began.seq, directory_left)};
 
-  auto looked = (point.*Of(LookAtOtherTag()))(ctx.value, row);
+  auto looked =
+      (point.*Of(LookAtOtherTag()))(ctx.value, ctx.value.request, row);
 
   bool covered = !(point.*Of(CoveredTag())).empty();
   CheckRow(row, expected, covered);

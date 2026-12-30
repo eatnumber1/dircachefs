@@ -163,7 +163,8 @@ void Prove(InodeId looked_at) {
   uint64_t bound = row.reason == DirtyReason::kAtime ? old.atime : old.mutation;
   bool due = row.needs != DirtyNeeds::kFailed && row.seq <= bound;
 
-  auto looked = (point.*Of(LookAtDirectoryTag()))(ctx.value, row);
+  auto looked =
+      (point.*Of(LookAtDirectoryTag()))(ctx.value, ctx.value.request, row);
 
   Check(g_turn.asked == due, "turn-of-what-is-not-due");
   Check(g_object.opens == (g_turn.given ? 1 : 0), "opens");

@@ -40,7 +40,7 @@ class SyncPoint {
   // (object_failure); a written file's is marked (MarkSyncFailed). Fails if the
   // backing filesystem has stopped (CheckStillRunning) or the cache's database
   // does; the caller then ends the point.
-  absl::StatusOr<bool> Step(Context &ctx);
+  absl::StatusOr<bool> Step(Context &ctx, Request &request);
 
   // Whether it has done all it can until a change of dcfs's own proves that
   // its commit succeeded (SyncScheme::kOneCommitProvedLater); whether one has.
@@ -98,33 +98,40 @@ class SyncPoint {
   enum class Looked { kNothingLeft, kPassedOne, kSynced };
 
   // Whether there is more after this step's share.
-  absl::StatusOr<bool> LookOn(Context &ctx);
+  absl::StatusOr<bool> LookOn(Context &ctx, Request &request);
   // Does the next piece of the part it is in, a walk's next `most` rows, or
   // goes on to the next part.
-  absl::StatusOr<Looked> Look(Context &ctx, int most);
+  absl::StatusOr<Looked> Look(Context &ctx, Request &request, int most);
   // What a part's walk does with a row: kPassedOne or kSynced.
   using LookAtRow = absl::FunctionRef<absl::StatusOr<Looked>(const DirtyRow &)>;
   // Looks at the rows of `kind` in the next stretch, of `most` rows, up to one
   // it syncs; kNothingLeft at the table's end.
   absl::StatusOr<Looked> Walk(Context &ctx, int most, DirtyKind kind,
                               LookAtRow look);
-  absl::StatusOr<Looked> LookAtDirectory(Context &ctx, const DirtyRow &row);
-  absl::StatusOr<Looked> LookAtOther(Context &ctx, const DirtyRow &row);
-  absl::StatusOr<Looked> LookAtFsynced(Context &ctx, const DirtyRow &row);
+  absl::StatusOr<Looked> LookAtDirectory(Context &ctx, Request &request,
+                                         const DirtyRow &row);
+  absl::StatusOr<Looked> LookAtOther(Context &ctx, Request &request,
+                                     const DirtyRow &row);
+  absl::StatusOr<Looked> LookAtFsynced(Context &ctx, Request &request,
+                                       const DirtyRow &row);
   // One commit's.
-  absl::StatusOr<Looked> LookAtCommitted(Context &ctx, const DirtyRow &row);
+  absl::StatusOr<Looked> LookAtCommitted(Context &ctx, Request &request,
+                                         const DirtyRow &row);
   // Whether a regular file of `row` needs its own fsync, and the commit does
   // not do.
   bool NeedsOwnFsync(const DirtyRow &row) const;
   void NoteLeft(const DirtyRow &row);
-  absl::StatusOr<Looked> WriteOut(Context &ctx, const DirtyRow &row);
-  absl::StatusOr<bool> WriteData(Context &ctx, const DirtyRow &row);
-  absl::StatusOr<Looked> SyncWritten(Context &ctx, const DirtyRow &row);
+  absl::StatusOr<Looked> WriteOut(Context &ctx, Request &request,
+                                  const DirtyRow &row);
+  absl::StatusOr<bool> WriteData(Context &ctx, Request &request,
+                                 const DirtyRow &row);
+  absl::StatusOr<Looked> SyncWritten(Context &ctx, Request &request,
+                                     const DirtyRow &row);
   // Begins the part `next`: kNothingLeft if it is the end.
   Looked GoTo(Part next);
   // kStart: the scheme's first walk. kCommit.
   Part Begin(Context &ctx);
-  absl::StatusOr<Looked> Commit(Context &ctx);
+  absl::StatusOr<Looked> Commit(Context &ctx, Request &request);
   // `row` is done with, and the walk goes past it.
   Looked Pass(const DirtyRow &row);
 
@@ -137,8 +144,10 @@ class SyncPoint {
   // Which directory to sync next for the sake of `directory`: itself, or one
   // above it whose turn comes first; nullopt if it has to wait.
   absl::StatusOr<std::optional<DirtyRow>> TopDirty(Context &ctx,
+                                                   Request &request,
                                                    const DirtyRow &directory);
-  absl::StatusOr<InodeId> Above(Context &ctx, InodeId directory);
+  absl::StatusOr<InodeId> Above(Context &ctx, Request &request,
+                                InodeId directory);
   // Whether the commit covered `row`, nothing having changed it since, nor
   // since a file's own call that came before the commit.
   bool Committed(const Context &ctx, const DirtyRow &row) const;
@@ -151,11 +160,13 @@ class SyncPoint {
   // written, on it: whether it succeeded. An error keeps the row, a written
   // file's marked.
   absl::StatusOr<bool> Try(
-      Context &ctx, const DirtyRow &object,
+      Context &ctx, Request &request, const DirtyRow &object,
       absl::FunctionRef<absl::Status(const FileDescriptor &)> sync);
   // One object's part: whether its row went. A file's on NFS does not yet.
-  absl::StatusOr<bool> Sync(Context &ctx, const DirtyRow &object);
-  absl::StatusOr<bool> FsyncAndClear(Context &ctx, const DirtyRow &object);
+  absl::StatusOr<bool> Sync(Context &ctx, Request &request,
+                            const DirtyRow &object);
+  absl::StatusOr<bool> FsyncAndClear(Context &ctx, Request &request,
+                                     const DirtyRow &object);
   // The point goes on past what failed for one object.
   void NoteFailure(InodeId id, absl::Status failed);
   // Clears the rows of the new objects of a stretch that their directories'
