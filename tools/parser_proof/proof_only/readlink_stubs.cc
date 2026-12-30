@@ -110,7 +110,7 @@ co::Co<SymlinkAnswer> AskSymlink(Context &ctx,
   SymlinkAnswer answer = {
       .reached = absl::Status(absl::StatusCode::kUnknown, ""),
       .target = AnyErrno()};
-  RequestState state = ctx.request;
+  Request state = ctx.request;
   absl::StatusOr<int> read =
       co_await co::Blocking([] { return LinkIsRead("read-symlink"); });
   ctx.request = state;
@@ -132,7 +132,7 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
                                                   const FileDescriptor &fd) {
   Check(*reinterpret_cast<const int *>(&fd) == kLinkFd, "other-descriptor");
   ++ctx.request.backing_calls;
-  RequestState state = ctx.request;
+  Request state = ctx.request;
   absl::StatusOr<int> read =
       co_await co::Blocking([] { return LinkIsRead("read-symlink-fd"); });
   ctx.request = state;

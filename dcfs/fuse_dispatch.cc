@@ -51,7 +51,7 @@ struct Incoming {
 // The idle line needs the clock, so it is read only for one that reached the
 // backing filesystem.
 void LogRequest(DirCacheFS &fs, const ProtocolRequest &request,
-                const absl::Status &status, const RequestState &state) {
+                const absl::Status &status, const Request &state) {
   if (state.backing_calls > 0) {
     // Without a time no idle one is told, of this access or the next, and
     // RunDueSyncPoint, which reads the clock after it, logs why.

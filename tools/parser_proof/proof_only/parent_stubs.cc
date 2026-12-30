@@ -227,7 +227,7 @@ absl::Status AnyTransaction(sqlite3::Connection &,
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::Status CheckInterrupted(Context &, InterruptionPoint) {
+absl::Status CheckInterrupted(Context &, const Request &, InterruptionPoint) {
   Check(g_parent.snapshots == 0 && !g_parent.asked, "interrupted-late");
   if (!Either("interrupted")) return absl::OkStatus();
   g_parent.interrupted = true;

@@ -2221,7 +2221,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
   }
   // The caller's interruption point, if it has one, before a backing read.
   if (interruption_point.has_value()) {
-    RETURN_IF_ERROR(CheckInterrupted(ctx_, *interruption_point));
+    RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, *interruption_point));
   }
   InlineIo io;
   co::Request<absl::StatusOr<ReplyAttr>> request(io, ReadAttr(id, current));
@@ -5672,7 +5672,10 @@ absl::Status DirCacheFS::ReaddirplusBelow(FuseRequest &req, InodeId dir,
   for (const BackingDirent &dirent : listed) {
     used += DirEntryPlusSize(dirent.name);
     if (used > size) break;
-    if (!entries.empty() && !CheckInterrupted(ctx_, kListingBelow).ok()) break;
+    if (!entries.empty() &&
+        !CheckInterrupted(ctx_, ctx_.request, kListingBelow).ok()) {
+      break;
+    }
     entries.push_back({.name = dirent.name,
                        .entry = ListedBelow(dir, dirent),
                        .off = dirent.next});

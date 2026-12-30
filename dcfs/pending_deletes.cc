@@ -28,7 +28,7 @@ namespace {
 absl::StatusOr<struct statx> StatHeld(
     Context &ctx, const FileDescriptor &held,
     absl::SourceLocation site = absl::SourceLocation::current()) {
-  ctx.NoteBackingCall("StatFd");
+  ctx.NoteBackingCall(ctx.request, "StatFd");
   ctx.events->BackingCall(ctx, "StatFd", site);
   return StatFd(ctx, held);
 }

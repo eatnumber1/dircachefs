@@ -119,7 +119,7 @@ template <typename T>
 absl::StatusOr<T> AnswerOf(Context &ctx, InlineIo &io,
                            co::Request<absl::StatusOr<T>> &request) {
   constexpr uint64_t kUnique = 7;  // chosen: any
-  RequestState &state = ctx.request;
+  Request &state = ctx.request;
   state.unique = kUnique;
   g_xattr.request = &state;
   absl::StatusOr<T> answer = AnswerAtOnce(io, request);
