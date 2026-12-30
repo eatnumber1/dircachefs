@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Who gets into the files of an NFS server that have ACLs, through dcfs
 // and natively, on the client's own mount beside it. The server is the guest's
-// knfsd over ext4. dcfs is served by a thread of the test, as the daemon
-// refuses NFS as a source for now.
+// knfsd over ext4. dcfs is served by a process that the test forks, as the
+// daemon refuses NFS as a source for now.
 #include <endian.h>
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
 #include <linux/stat.h>
-#include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 
 #include <array>
@@ -37,15 +38,18 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/testonly/in_process_mount.h"
@@ -60,6 +64,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
 using ::testing::StartsWith;
 
@@ -236,6 +241,115 @@ class LinesWith : public absl::LogSink {
   std::atomic<int> count_ = 0;
 };
 
+// A dcfs that a process of its own serves (InProcessMount, there). The test
+// forks children that run its code (InChild), so it has one thread: such a
+// child waits for ever for a lock that another thread held at the fork.
+class ServedApart {
+ public:
+  static absl::StatusOr<std::unique_ptr<ServedApart>> Start(
+      const std::string &source, const std::string &mountpoint,
+      const std::string &cache_db) {
+    ASSIGN_OR_RETURN(auto ends,
+                     syscalls::socketpair(AF_UNIX, SOCK_SEQPACKET, 0));
+    auto &[test, server] = ends;
+    ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+    if (pid == 0) {
+      // So that the read of a question ends with the test's process.
+      if (test.Close().ok()) Serve(server, source, mountpoint, cache_db);
+      syscalls::_exit(0);
+    }
+    // So that the read of an answer ends with the server's.
+    RETURN_IF_ERROR(server.Close());
+    std::unique_ptr<ServedApart> served(new ServedApart(std::move(test), pid));
+    RETURN_IF_ERROR(served->AnsweredStatus());
+    return served;
+  }
+
+  // The server unmounts and ends once nobody can ask it any more.
+  ~ServedApart() {
+    LogIfFailed(test_.Close(), "the end of the questions");
+    LogIfFailed(syscalls::waitpid(pid_, nullptr, 0), "the server's end");
+  }
+  ServedApart(const ServedApart &) = delete;
+  ServedApart &operator=(const ServedApart &) = delete;
+  ServedApart(ServedApart &&) = delete;
+  ServedApart &operator=(ServedApart &&) = delete;
+
+  // How many lines dcfs logged since its start that name no_root_squash.
+  absl::StatusOr<int> LinesAboutSquashing() {
+    RETURN_IF_ERROR(Send(test_, kLines));
+    ASSIGN_OR_RETURN(std::string answer, Receive(test_));
+    int lines = 0;
+    RET_CHECK(absl::SimpleAtoi(answer, &lines)) << answer;
+    return lines;
+  }
+
+  // InProcessMount::Stop. The server ends then, so nothing can be asked after.
+  absl::Status Stop() {
+    RETURN_IF_ERROR(Send(test_, kStop));
+    return AnsweredStatus();
+  }
+
+ private:
+  static constexpr std::string_view kLines = "lines";
+  static constexpr std::string_view kStop = "stop";
+  static constexpr std::string_view kOk = "ok";
+
+  ServedApart(FileDescriptor test, pid_t pid)
+      : test_(std::move(test)), pid_(pid) {}
+
+  static absl::Status Send(const FileDescriptor &to, std::string_view message) {
+    // A process that has ended is an error, not a SIGPIPE.
+    return syscalls::send(to, message.data(), message.size(), MSG_NOSIGNAL)
+        .status();
+  }
+
+  // The next message, or an empty one if the other process has ended.
+  static absl::StatusOr<std::string> Receive(const FileDescriptor &from) {
+    // Chosen: more than any status here has.
+    constexpr size_t kRoom = 65536;
+    std::string message(kRoom, '\0');
+    ASSIGN_OR_RETURN(size_t size,
+                     BackingRead(from, message.data(), message.size()));
+    message.resize(size);
+    return message;
+  }
+
+  // kOk, or what the error says.
+  static std::string AnswerOf(const absl::Status &status) {
+    return status.ok() ? std::string(kOk) : status.ToString();
+  }
+
+  absl::Status AnsweredStatus() {
+    ASSIGN_OR_RETURN(std::string answer, Receive(test_));
+    RET_CHECK(!answer.empty()) << "the process that serves dcfs has ended";
+    if (answer == kOk) return absl::OkStatus();
+    return InternalErrorBuilder() << "the process that serves dcfs: " << answer;
+  }
+
+  // In the server's process. A lost answer is one that the test misses.
+  static void Serve(const FileDescriptor &server, const std::string &source,
+                    const std::string &mountpoint,
+                    const std::string &cache_db) {
+    absl::StatusOr<std::unique_ptr<InProcessMount>> mount =
+        InProcessMount::Start(source, mountpoint, cache_db);
+    LinesWith named("no_root_squash");
+    absl::Status sent = Send(server, AnswerOf(mount.status()));
+    while (sent.ok() && mount.ok()) {
+      absl::StatusOr<std::string> question = Receive(server);
+      if (!question.ok() || question->empty()) return;
+      if (*question == kStop) {
+        LogIfFailed(Send(server, AnswerOf((*mount)->Stop())), "the answer");
+        return;
+      }
+      sent = Send(server, absl::StrCat(named.count()));
+    }
+  }
+
+  FileDescriptor test_;
+  const pid_t pid_;
+};
+
 class NfsAclTest : public DcfsCthon04Test {
  protected:
   void SetUp() override {
@@ -276,10 +390,17 @@ class NfsAclTest : public DcfsCthon04Test {
   // by then is what it finds.
   void MountDcfs() {
     if (mount_ != nullptr) ASSERT_THAT(mount_->Stop(), IsOk());
+    // Before the next server is forked, which would hold this one's socket
+    // open.
+    mount_ = nullptr;
     ++mounts_;
     ASSERT_OK_AND_ASSIGN(
-        mount_, InProcessMount::Start(Outside(kNfs), Outside(kMnt),
-                                      absl::StrCat("/cache/", mounts_, ".db")));
+        mount_, ServedApart::Start(Outside(kNfs), Outside(kMnt),
+                                   absl::StrCat("/cache/", mounts_, ".db")));
+    // InChild's child has for ever each lock that another thread held at its
+    // fork.
+    ASSERT_THAT(ReadFileToString("/proc/self/status"),
+                IsOkAndHolds(HasSubstr("\nThreads:\t1\n")));
   }
   void TearDown() override {
     if (mount_ != nullptr) EXPECT_THAT(mount_->Stop(), IsOk());
@@ -346,7 +467,7 @@ class NfsAclTest : public DcfsCthon04Test {
   void AFullServerIsToldAtTheClose();
 
   std::string server_;
-  absl_nullable std::unique_ptr<InProcessMount> mount_;
+  absl_nullable std::unique_ptr<ServedApart> mount_;
   int mounts_ = 0;
 };
 
@@ -800,10 +921,10 @@ void NfsAclTest::AServerThatRefusesRootIsNamed() {
               IsOk());
   MountDcfs();
   Identity owner = {.uid = kOwner, .gid = kNoGroup, .groups = {}};
-  LinesWith named("no_root_squash");
+  ASSERT_OK_AND_ASSIGN(int before, mount_->LinesAboutSquashing());
   EXPECT_THAT(Fares(owner, Natively("squashed")), StartsWith("read=ok"));
   EXPECT_EQ(ModeOf(Through("squashed")), "EACCES");
-  EXPECT_EQ(named.count(), 1);
+  EXPECT_THAT(mount_->LinesAboutSquashing(), IsOkAndHolds(before + 1));
   ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
                         "rw,fsid=0,no_subtree_check,no_root_squash",
                         absl::StrCat("127.0.0.1:", kSrc)}),
