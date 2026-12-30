@@ -129,11 +129,11 @@ void *absl_nonnull LogsAnInt(void *absl_nonnull message, const int &) {
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::StatusOr<struct statvfs> StatFilesystem(Context &) {
-  if (Fails(OwnStep::kStatFilesystem)) return TheError();
+co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &) {
+  if (Fails(OwnStep::kStatFilesystem)) co_return TheError();
   struct statvfs size = {};
   size.f_blocks = g_own.blocks;
-  return size;
+  co_return size;
 }
 
 absl::StatusOr<std::string> CachedReadlink(Context &, InodeId id) {

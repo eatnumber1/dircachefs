@@ -5993,7 +5993,9 @@ absl::Status DirCacheFS::Statfs(FuseRequest &req, InodeId id) {
   // A stale nodeid is ESTALE; every other, a removed object's and a stub's
   // too, is on the source filesystem.
   RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
-  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));
+  InlineIo io;
+  co::Request<absl::StatusOr<struct statvfs>> request(io, StatFilesystem(ctx_));
+  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(request));
   return req.ReplyStatfs(st);
 }
 

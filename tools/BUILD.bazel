@@ -511,7 +511,8 @@ cc_test(
 # ---- Who may depend on some targets of //dcfs ----------------------------
 
 # //dcfs:backing_syscalls_users (the direct dependents of
-# @bedrock//bedrock:backing_syscalls) against dcfs/backing_syscalls_users.txt: the
+# @bedrock//bedrock:backing_syscalls and @ringwork//ringwork:syscalls) against
+# dcfs/backing_syscalls_users.txt: the
 # layering rule of docs/style.md 1.8 as a golden of the build graph. The request
 # layer never names a backing syscall.
 cc_test(
@@ -526,8 +527,8 @@ cc_test(
     env = {
         "GOLDEN": "$(rootpath //dcfs:backing_syscalls_users.txt)",
         "GRAPH": "$(rootpath //dcfs:backing_syscalls_users)",
-        "MESSAGE": "a target that depends on @bedrock//bedrock:backing_syscalls is " +
-                   "a deliberate edit of dcfs/backing_syscalls_users.txt " +
+        "MESSAGE": "a target that depends on @bedrock//bedrock:backing_syscalls or " +
+                   "@ringwork//ringwork:syscalls is a deliberate edit of dcfs/backing_syscalls_users.txt " +
                    "(docs/style.md 1.8: only backing, its lower layers, " +
                    "startup and tests may reach the backing filesystem " +
                    "through syscalls)",
