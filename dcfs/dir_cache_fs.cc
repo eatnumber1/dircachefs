@@ -6086,14 +6086,15 @@ absl::Status DirCacheFS::Fsyncdir(Request &state, FuseRequest &req, InodeId id,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::Statfs(FuseRequest &req, InodeId id) {
+absl::Status DirCacheFS::Statfs(Request &request, FuseRequest &req,
+                                InodeId id) {
   // A stale nodeid is ESTALE; every other, a removed object's and a stub's
   // too, is on the source filesystem.
-  RETURN_IF_ERROR(RequireAttrOrRemoved(ctx_.request, id).status());
+  RETURN_IF_ERROR(RequireAttrOrRemoved(request, id).status());
   InlineIo io;
-  co::Request<absl::StatusOr<struct statvfs>> request(
-      io, StatFilesystem(ctx_, ctx_.request));
-  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request));
+  co::Request<absl::StatusOr<struct statvfs>> run(
+      io, StatFilesystem(ctx_, request));
+  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, run));
   return req.ReplyStatfs(st);
 }
 
@@ -6113,22 +6114,21 @@ absl::StatusOr<Mutation> DirCacheFS::BeginChangeOfXattr(
   return BeginXattrChange(ctx_, id, name);
 }
 
-absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
-                                  std::string_view name, std::string_view value,
-                                  int flags) {
+absl::Status DirCacheFS::Setxattr(Request &request, FuseRequest &req,
+                                  InodeId id, std::string_view name,
+                                  std::string_view value, int flags) {
   if (IsStub(id)) return RefuseStub(req, id, "setxattr");
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     // Only the access ACL's set needs the object's ids (its CAP_FSETID).
     if (name == kAclAccessXattr) {
-      ASSIGN_OR_RETURN(ReplyAttr before,
-                       RequireAttrOrRemoved(ctx_.request, id));
+      ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(request, id));
       absl::Status fsetid =
-          SetCapFsetidForAcl(ctx_.request, req, id, before.attr, caller);
+          SetCapFsetidForAcl(request, req, id, before.attr, caller);
       RETURN_IF_ERROR(fsetid);
     }
-    BackingCall(ctx_.request, "SetXattrFd");
+    BackingCall(request, "SetXattrFd");
     absl::Status set = SetXattrFd(caller, it->second.fd, name, value, flags);
     if (!set.ok()) return DropAfterChange(id, "Setxattr", std::move(set));
     // As below.
@@ -6140,7 +6140,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   absl::Status asked =
       name == kAclAccessXattr
-          ? SetCapFsetidForAcl(ctx_.request, req, id, current, caller)
+          ? SetCapFsetidForAcl(request, req, id, current, caller)
           : absl::OkStatus();
   RETURN_IF_ERROR(asked);
 
@@ -6154,8 +6154,8 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   // XATTR_REPLACE in `flags`, and EPERM for "user." on a symlink or
   // special file, pass straight through from the real syscall.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::StatusOr<XattrReadBack> stored = SetXattr(
-      ctx_, ctx_.request, caller, id, name, value, flags, OpenFdOf(id));
+  absl::StatusOr<XattrReadBack> stored =
+      SetXattr(ctx_, request, caller, id, name, value, flags, OpenFdOf(id));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, stored.status(), /*journaled=*/true);
   if (!stored.ok()) {
@@ -6164,7 +6164,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
     // for the next reader to resolve; the attributes are refreshed as a
     // best effort, as Setattr does on its own phase-2 failure.
     NoteBestEffort("refresh after a failed setxattr",
-                   RefreshAttrsOf(ctx_.request, id));
+                   RefreshAttrsOf(request, id));
     return stored.status();
   }
 
@@ -6177,7 +6177,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   // unknown if another mutation of `id` overlapped this one.
   NoteXattrReadFailure("Setxattr", id, name, stored->status());
   AttrChangePhase3(
-      ctx_.request, mutation, id, std::nullopt, read_back, "Setxattr", [&] {
+      request, mutation, id, std::nullopt, read_back, "Setxattr", [&] {
         if (!stored->ok()) return absl::OkStatus();
         return RecordPhase3Xattr(ctx_, mutation, id, name, **stored);
       });
@@ -6223,46 +6223,47 @@ bool IsUserXattr(std::string_view name) { return name.starts_with("user."); }
 
 }  // namespace
 
-absl::Status DirCacheFS::ReplyAcl(FuseRequest &req, InodeId id, size_t size,
-                                  mode_t mode) {
-  ASSIGN_OR_RETURN(std::string acl, AclOf(ctx_.request, id));
+absl::Status DirCacheFS::ReplyAcl(Request &request, FuseRequest &req,
+                                  InodeId id, size_t size, mode_t mode) {
+  ASSIGN_OR_RETURN(std::string acl, AclOf(request, id));
   if (ModeSaysAll(acl, mode)) return req.ReplyErrno(ENODATA);
   return ReplyXattr(req, size, acl.size(), acl);
 }
 
-absl::Status DirCacheFS::ReplyDerivedXattr(FuseRequest &req, InodeId id,
-                                           std::string_view name, size_t size) {
+absl::Status DirCacheFS::ReplyDerivedXattr(Request &request, FuseRequest &req,
+                                           InodeId id, std::string_view name,
+                                           size_t size) {
   // The cache says nothing of these (XattrsOf in backing.cc).
   auto it = removed_.Find(id);
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   InlineIo io;
-  co::Request<absl::StatusOr<XattrBytes>> request(
+  co::Request<absl::StatusOr<XattrBytes>> run(
       io, ReadDerivedXattr(
-              ctx_, ctx_.request, caller, id, name, size,
+              ctx_, request, caller, id, name, size,
               it != removed_.end()
                   ? absl::optional_ref<const FileDescriptor>(it->second.fd)
                   : OpenFdOf(id)));
-  ASSIGN_OR_RETURN(XattrBytes made, AnswerAtOnce(io, request));
+  ASSIGN_OR_RETURN(XattrBytes made, AnswerAtOnce(io, run));
   return ReplyXattr(req, size, made.length, made.bytes);
 }
 
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> DirCacheFS::ReadSourceXattr(
-    InodeId id, std::string_view name, size_t size) {
+    Request &request, InodeId id, std::string_view name, size_t size) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // Read through the held descriptor (the kernel asks for the ACLs of a
     // removed directory, say, when checking an open of it).
-    co_return co_await ReadXattrFdSized(ctx_, ctx_.request, it->second.fd, name,
+    co_return co_await ReadXattrFdSized(ctx_, request, it->second.fd, name,
                                         size);
   }
   // Unknown: resolve just this name (a sizing and a read), record it and
   // answer from what was read; a refresh that raced is the backing's own
   // answer to the client's request.
-  co_return co_await ResolveXattrForClient(ctx_, ctx_.request, id, name, size,
+  co_return co_await ResolveXattrForClient(ctx_, request, id, name, size,
                                            OpenFdOf(id));
 }
 
 absl::StatusOr<std::optional<XattrBytes>> DirCacheFS::ReadKnownXattr(
-    InodeId id, std::string_view name, size_t size) {
+    Request &request, InodeId id, std::string_view name, size_t size) {
   // What the cache has is answered without a coroutine (Readlink).
   if (!removed_.Contains(id)) {
     absl::StatusOr<std::optional<std::string>> value = GetXattr(ctx_, id, name);
@@ -6274,18 +6275,19 @@ absl::StatusOr<std::optional<XattrBytes>> DirCacheFS::ReadKnownXattr(
     }
   }
   InlineIo io;
-  co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
-      io, ReadSourceXattr(id, name, size));
-  return AnswerAtOnce(io, request);
+  co::Request<absl::StatusOr<std::optional<XattrBytes>>> run(
+      io, ReadSourceXattr(request, id, name, size));
+  return AnswerAtOnce(io, run);
 }
 
-absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
-                                  std::string_view name, size_t size) {
+absl::Status DirCacheFS::Getxattr(Request &request, FuseRequest &req,
+                                  InodeId id, std::string_view name,
+                                  size_t size) {
   // Establishes the row exists (ESTALE via RequireAttr() if not) before
   // treating a NotFound from GetXattr() below as "no such xattr"
   // (ENODATA): that call's own NotFound doesn't distinguish a missing row
   // from a present row with no such xattr.
-  ASSIGN_OR_RETURN(ReplyAttr row, RequireAttrOrRemoved(ctx_.request, id));
+  ASSIGN_OR_RETURN(ReplyAttr row, RequireAttrOrRemoved(request, id));
   // A stub has no xattrs (the kernel asks for its ACLs when checking
   // permissions on it: none, so its mode decides).
   if (IsStub(id)) return req.ReplyErrno(ENODATA);
@@ -6295,9 +6297,9 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
     std::optional<int> error = KnownErrnoWithoutXattrHandler(ctx_, name);
     if (!error.has_value()) {
       InlineIo io;
-      co::Request<absl::StatusOr<int>> request(
+      co::Request<absl::StatusOr<int>> run(
           io, ErrnoWithoutXattrHandler(ctx_, name));
-      ASSIGN_OR_RETURN(error, AnswerAtOnce(io, request));
+      ASSIGN_OR_RETURN(error, AnswerAtOnce(io, run));
     }
     if (*error != 0) return req.ReplyErrno(*error);
   }
@@ -6308,14 +6310,14 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
     DropKernelAttrs(std::to_array({id}), "Getxattr");
   }
   if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {
-    return ReplyAcl(req, id, size, row.attr.st.st_mode);
+    return ReplyAcl(request, req, id, size, row.attr.st.st_mode);
   }
   if (IsUserXattr(name)) {
-    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));
+    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));
   }
-  if (derived) return ReplyDerivedXattr(req, id, name, size);
+  if (derived) return ReplyDerivedXattr(request, req, id, name, size);
   ASSIGN_OR_RETURN(std::optional<XattrBytes> read,
-                   ReadKnownXattr(id, name, size));
+                   ReadKnownXattr(request, id, name, size));
   if (!read.has_value()) return req.ReplyErrno(ENODATA);
   return ReplyXattr(req, size, read->length, read->bytes);
 }
@@ -6350,13 +6352,13 @@ bool ListsTrustedXattrs(const Credentials &caller) {
 // a value could not be read, as when a writer raced it, and nothing is
 // recorded.
 absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
-    Context &ctx, InodeId id) {
+    Context &ctx, Request &request, InodeId id) {
   FillSnapshot snapshot = BeginFill(ctx);
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-      request(io, ReadXattrs(ctx, ctx.request, id));
+      run(io, ReadXattrs(ctx, request, id));
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
-      AnswerAtOnce(io, request);
+      AnswerAtOnce(io, run);
   if (!xattrs.ok()) {
     if (!IsXattrRace(xattrs.status())) {
       LOG(WARNING) << "listxattr: could not read the xattrs of inode " << id
@@ -6392,12 +6394,13 @@ TrustedNamesListedTo TrustedNamesListedToCaller(const Context &ctx,
 // (BackingFilesystem::trusted_names), and, for a type dcfs does not know, by
 // the backing, as the caller. A removed object's names are listed as the
 // caller, through its descriptor.
-absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
+absl::Status DirCacheFS::Listxattr(Request &request, FuseRequest &req,
+                                   InodeId id, size_t size) {
   // See Getxattr(): establishes the row exists (ESTALE via RequireAttr()
   // if not) before relying on ListXattrs()'s own NotFound, which
   // only ever means a missing row here (unlike GetXattr(), it has no
   // "not found" outcome of its own to conflate it with).
-  ASSIGN_OR_RETURN(ReplyAttr row, RequireAttrOrRemoved(ctx_.request, id));
+  ASSIGN_OR_RETURN(ReplyAttr row, RequireAttrOrRemoved(request, id));
   // None (see Getxattr).
   if (IsStub(id)) {
     return ReplyXattr(req, size, 0, "");
@@ -6406,23 +6409,23 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     InlineIo io;
-    co::Request<absl::StatusOr<XattrBytes>> request(
-        io, ListXattrsFdSized(ctx_, ctx_.request, caller, it->second.fd, size));
-    ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, request));
+    co::Request<absl::StatusOr<XattrBytes>> run(
+        io, ListXattrsFdSized(ctx_, request, caller, it->second.fd, size));
+    ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, run));
     return ReplyXattr(req, size, read.length, read.bytes);
   }
   ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));
   // The backing's answer to the client's request, as `caller`.
   auto list_as_caller = [&](const Credentials &caller) -> absl::Status {
     InlineIo io;
-    co::Request<absl::StatusOr<XattrBytes>> request(
-        io, ListXattrsSized(ctx_, ctx_.request, caller, id, size));
-    ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, request));
+    co::Request<absl::StatusOr<XattrBytes>> run(
+        io, ListXattrsSized(ctx_, request, caller, id, size));
+    ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, run));
     return ReplyXattr(req, size, read.length, read.bytes);
   };
   if (!names.has_value()) {
     // Unknown: refreshed as root, the whole set, which the cache records.
-    ASSIGN_OR_RETURN(names, RefreshedXattrNames(ctx_, id));
+    ASSIGN_OR_RETURN(names, RefreshedXattrNames(ctx_, request, id));
   }
   if (!names.has_value()) {
     // Not all could be read, which a listing of the names need not: the
@@ -6436,7 +6439,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   // names without the user.* ones (fs/nfs/nfs4proc.c:nfs4_listxattr_nfs4_user).
   // Pinned: NfsFactsTest.ListingXattrsNeedsTheRightToReadTheObject
   if (absl::c_any_of(*names, IsUserXattr)) {
-    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));
+    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));
   }
   // The ACL that dcfs makes for the kernel is not the filesystem's to list.
   if (ctx_.filesystem.nfs4_acls) {
@@ -6466,8 +6469,8 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   return ReplyXattr(req, size, buf.size(), buf);
 }
 
-absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
-                                     std::string_view name) {
+absl::Status DirCacheFS::Removexattr(Request &request, FuseRequest &req,
+                                     InodeId id, std::string_view name) {
   if (IsStub(id)) return RefuseStub(req, id, "removexattr");
   // Of a caller without CAP_SETFCAP, or in a chown, this is no removexattr(2)
   // but the kernel's own, before a change that may yet be refused, as a
@@ -6478,14 +6481,14 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   if (name == kCapabilityXattr &&
       (req.CallerIsShownWithoutAnywhere(opts_.proc_dir, CAP_SETFCAP) ||
        req.CallerIsShownInAChownOfNobodyNew(opts_.proc_dir))) {
-    RETURN_IF_ERROR(RequireAttrOrRemoved(ctx_.request, id).status());
+    RETURN_IF_ERROR(RequireAttrOrRemoved(request, id).status());
     NoteXattrRemoved(id, name);
     return req.ReplyErrno(EOPNOTSUPP);
   }
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-    BackingCall(ctx_.request, "RemoveXattrFd");
+    BackingCall(request, "RemoveXattrFd");
     absl::Status gone = RemoveXattrFd(caller, it->second.fd, name);
     if (!gone.ok()) return DropAfterChange(id, "Removexattr", std::move(gone));
     NoteXattrRemoved(id, name);
@@ -6505,14 +6508,14 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   // through from the real syscall.
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status remove_status =
-      RemoveXattr(ctx_, ctx_.request, caller, id, name, OpenFdOf(id));
+      RemoveXattr(ctx_, request, caller, id, name, OpenFdOf(id));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, remove_status, /*journaled=*/true);
   if (!remove_status.ok()) {
     mutation.End();
     // As Setxattr: `name` stays unknown.
     NoteBestEffort("refresh after a failed removexattr",
-                   RefreshAttrsOf(ctx_.request, id));
+                   RefreshAttrsOf(request, id));
     return absl::StatusBuilder(std::move(remove_status));
   }
   NoteXattrRemoved(id, name);
@@ -6522,7 +6525,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   // mutation of `id` overlapped this one: then they stay unknown. Failures
   // are logged, never replied (audit-races F7).
   AttrChangePhase3(
-      ctx_.request, mutation, id, std::nullopt, read_back, "Removexattr", [&] {
+      request, mutation, id, std::nullopt, read_back, "Removexattr", [&] {
         return RecordPhase3Xattr(ctx_, mutation, id, name, std::nullopt);
       });
   // As Setxattr's.

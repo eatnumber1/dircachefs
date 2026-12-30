@@ -204,10 +204,10 @@ absl::Status DirCacheFS::Fsyncdir(Request &, FuseRequest &req, InodeId id,
   return KeepAndAnswer(req,
                        {.op = Op::kFsyncdir, .node = id, .request = &request});
 }
-absl::Status DirCacheFS::Statfs(FuseRequest &req, InodeId id) {
+absl::Status DirCacheFS::Statfs(Request &, FuseRequest &req, InodeId id) {
   return KeepAndAnswer(req, {.op = Op::kStatfs, .node = id});
 }
-absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Setxattr(Request &, FuseRequest &req, InodeId id,
                                   std::string_view name, std::string_view value,
                                   int flags) {
   return KeepAndAnswer(req, {.op = Op::kSetxattr,
@@ -215,17 +215,18 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
                              .numbers = {Number(flags)},
                              .texts = {name, value}});
 }
-absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Getxattr(Request &, FuseRequest &req, InodeId id,
                                   std::string_view name, size_t size) {
   return KeepAndAnswer(
       req,
       {.op = Op::kGetxattr, .node = id, .numbers = {size}, .texts = {name}});
 }
-absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
+absl::Status DirCacheFS::Listxattr(Request &, FuseRequest &req, InodeId id,
+                                   size_t size) {
   return KeepAndAnswer(req,
                        {.op = Op::kListxattr, .node = id, .numbers = {size}});
 }
-absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Removexattr(Request &, FuseRequest &req, InodeId id,
                                      std::string_view name) {
   return KeepAndAnswer(req,
                        {.op = Op::kRemovexattr, .node = id, .texts = {name}});
