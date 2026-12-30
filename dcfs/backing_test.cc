@@ -437,11 +437,20 @@ TEST_F(BackingTest, OpenNodeReportsItsIdentityCheck) {
   ctx_.events = &NoProtocolEvents();
 }
 
+// ReadXattrs, for a caller that is no coroutine.
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>>
+ReadXattrsAtOnce(Context &ctx, InodeId id) {
+  InlineIo io;
+  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
+      request(io, ReadXattrs(ctx, id));
+  return AnswerAtOnce(io, request);
+}
+
 TEST_F(BackingTest, BackingReadsByInode) {
   // The root is reachable without handle decoding.
   ASSERT_OK_AND_ASSIGN(struct statx root_stx, StatNode(ctx_, kRootInode));
   EXPECT_EQ(root_stx.stx_ino, StatPath(source_).stx_ino);
-  EXPECT_THAT(ReadXattrs(ctx_, kRootInode), IsOk());
+  EXPECT_THAT(ReadXattrsAtOnce(ctx_, kRootInode), IsOk());
 
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
@@ -458,10 +467,10 @@ TEST_F(BackingTest, BackingReadsByInode) {
   SymlinkAnswer answer = *std::move(request.result());
   EXPECT_THAT(EndReadSymlink(ctx_, std::move(question), std::move(answer)),
               IsOkAndHolds("file"));
-  EXPECT_THAT(ReadXattrs(ctx_, link), IsOk());
-  EXPECT_THAT(ReadXattrs(ctx_, fifo), IsOk());
+  EXPECT_THAT(ReadXattrsAtOnce(ctx_, link), IsOk());
+  EXPECT_THAT(ReadXattrsAtOnce(ctx_, fifo), IsOk());
   if (xattrs_supported_) {
-    EXPECT_THAT(ReadXattrs(ctx_, file),
+    EXPECT_THAT(ReadXattrsAtOnce(ctx_, file),
                 IsOkAndHolds(Contains(std::make_pair(std::string("user.test"),
                                                      std::string("value")))));
   }

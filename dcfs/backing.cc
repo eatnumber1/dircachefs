@@ -289,12 +289,13 @@ absl::StatusOr<std::vector<std::string>> ListXattrNamesWhole(
   return SplitXattrList(list.bytes);
 }
 
+// chosen: room for some twenty names.
+constexpr size_t kUsualListBytes = 1024;
+
 // The same in one call if the list fits the usual room.
 absl::StatusOr<std::vector<std::string>> ListXattrNamesAtOnce(
     const FileDescriptor &fd) {
-  // chosen: room for some twenty names.
-  constexpr size_t kUsualBytes = 1024;
-  absl::StatusOr<XattrBytes> list = ListXattrOPath(fd, kUsualBytes);
+  absl::StatusOr<XattrBytes> list = ListXattrOPath(fd, kUsualListBytes);
   if (ErrnoOf(list.status()) == ERANGE) return ListXattrNamesWhole(fd);
   RETURN_IF_ERROR(list.status());
   return SplitXattrList(list->bytes);
@@ -332,6 +333,39 @@ co::Co<absl::StatusOr<std::string>> CoGetXattrWhole(const FileDescriptor &fd,
   CO_ASSIGN_OR_RETURN(XattrBytes value,
                       co_await CoGetXattr(fd, name, sized.length));
   co_return std::move(value.bytes);
+}
+
+// ListXattrOPath, ListXattrNamesWhole and ListXattrNamesAtOnce for one.
+co::Co<absl::StatusOr<XattrBytes>> CoListXattr(const FileDescriptor &fd,
+                                               size_t size) {
+  std::string path = ProcFdPath(fd);
+  if (size == 0) {
+    CO_ASSIGN_OR_RETURN(size_t length,
+                        co_await co::syscalls::listxattr(path, nullptr, 0));
+    co_return XattrBytes{.length = length};
+  }
+  absl::FixedArray<char> buf(size);
+  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::listxattr(
+                                         path, buf.data(), buf.size()));
+  if (length == 0) co_return XattrBytes();
+  co_return XattrBytes{.length = length,
+                       .bytes = std::string(buf.data(), length)};
+}
+co::Co<absl::StatusOr<std::vector<std::string>>> CoListXattrNamesWhole(
+    const FileDescriptor &fd) {
+  CO_ASSIGN_OR_RETURN(XattrBytes sized, co_await CoListXattr(fd, 0));
+  if (sized.length == 0) co_return std::vector<std::string>();
+  CO_ASSIGN_OR_RETURN(XattrBytes list, co_await CoListXattr(fd, sized.length));
+  co_return SplitXattrList(list.bytes);
+}
+co::Co<absl::StatusOr<std::vector<std::string>>> CoListXattrNamesAtOnce(
+    const FileDescriptor &fd) {
+  absl::StatusOr<XattrBytes> list = co_await CoListXattr(fd, kUsualListBytes);
+  if (ErrnoOf(list.status()) == ERANGE) {
+    co_return co_await CoListXattrNamesWhole(fd);
+  }
+  CO_RETURN_IF_ERROR(list.status());
+  co_return SplitXattrList(list->bytes);
 }
 
 absl::Status SetXattrOPath(const FileDescriptor &fd, std::string_view name,
@@ -607,6 +641,18 @@ absl::StatusOr<std::string> AclOf(const FileDescriptor &fd, mode_t mode) {
   return PosixAclOf(acl, S_ISDIR(mode));
 }
 
+// Puts what a read of the xattr `name`, whole, answered to `xattrs`.
+absl::Status AddXattr(std::vector<std::pair<std::string, std::string>> &xattrs,
+                      std::string name, absl::StatusOr<std::string> value) {
+  if (!value.ok()) {
+    // Removed between listing and reading it: it no longer exists.
+    if (ErrnoOf(value.status()) == ENODATA) return absl::OkStatus();
+    return value.status();
+  }
+  xattrs.emplace_back(std::move(name), *std::move(value));
+  return absl::OkStatus();
+}
+
 // All xattrs of the object `fd` (any fd, including O_PATH on a symlink or
 // device) refers to. Reads through /proc/self/fd rather than reopening the
 // object, so it works for every file type, never blocks on a FIFO or
@@ -628,23 +674,37 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> OwnXattrsOf(
   for (std::string &name : *names) {
     if (IsDerivedXattr(filesystem, name)) continue;
     absl::StatusOr<std::string> value = GetXattrWhole(fd, name);
-    if (!value.ok()) {
-      // Removed between listing and reading it: it no longer exists.
-      if (ErrnoOf(value.status()) == ENODATA) continue;
-      return value.status();
-    }
-    xattrs.emplace_back(std::move(name), *std::move(value));
+    RETURN_IF_ERROR(AddXattr(xattrs, std::move(name), std::move(value)));
   }
   return xattrs;
 }
 
-// OwnXattrsOf, and the ACL that dcfs makes for the kernel
-// (BackingFilesystem::nfs4_acls) of an object of mode `mode`.
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
-    Context &ctx, const FileDescriptor &fd, mode_t mode) {
+// The same for a coroutine.
+co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
+CoOwnXattrsOf(const BackingFilesystem &filesystem, const FileDescriptor &fd) {
+  std::vector<std::pair<std::string, std::string>> xattrs;
+  absl::StatusOr<std::vector<std::string>> names =
+      filesystem.derived_xattrs.empty() ? co_await CoListXattrNamesWhole(fd)
+                                        : co_await CoListXattrNamesAtOnce(fd);
+  if (!names.ok()) {
+    if (IsXattrUnsupported(names.status())) co_return xattrs;
+    co_return names.status();
+  }
+  for (std::string &name : *names) {
+    if (IsDerivedXattr(filesystem, name)) continue;
+    absl::StatusOr<std::string> value = co_await CoGetXattrWhole(fd, name);
+    CO_RETURN_IF_ERROR(AddXattr(xattrs, std::move(name), std::move(value)));
+  }
+  co_return xattrs;
+}
+
+// `own`, which is OwnXattrsOf's, and the ACL that dcfs makes for the kernel
+// (BackingFilesystem::nfs4_acls) of an object of mode `mode`, which is read
+// with blocking calls (F4157).
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>> WithTheMadeAcl(
+    Context &ctx, const FileDescriptor &fd, mode_t mode,
+    absl::StatusOr<std::vector<std::pair<std::string, std::string>>> own) {
   const BackingFilesystem &filesystem = ctx.filesystem;
-  absl::StatusOr<std::vector<std::pair<std::string, std::string>>> own =
-      OwnXattrsOf(filesystem, fd);
   NoteIfRootIsRefused(ctx, own.status());
   ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
                    std::move(own));
@@ -667,6 +727,12 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
     }
   }
   return xattrs;
+}
+
+// All xattrs that dcfs records of an object of mode `mode`.
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
+    Context &ctx, const FileDescriptor &fd, mode_t mode) {
+  return WithTheMadeAcl(ctx, fd, mode, OwnXattrsOf(ctx.filesystem, fd));
 }
 
 // A name as getdents64 gives it, in the memory of a DirectoryNames.
@@ -2668,10 +2734,22 @@ absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
   return std::move(answer.target);
 }
 
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
-    Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-  return ReadXattrs(ctx, fd);
+co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
+ReadXattrs(Context &ctx, InodeId id) {
+  CO_ASSIGN_OR_RETURN(FileDescriptor fd, co_await CoOpenNode(ctx, id));
+  BackingCall(ctx, "XattrsOf");
+  auto keeps = KeepsRequestState(ctx);
+  mode_t mode = 0;
+  if (ctx.filesystem.nfs4_acls) {
+    CO_ASSIGN_OR_RETURN(
+        struct statx stx,
+        co_await co::syscalls::statx(fd, "", AT_EMPTY_PATH, STATX_MODE));
+    mode = stx.stx_mode;
+  }
+  absl::StatusOr<std::vector<std::pair<std::string, std::string>>> own =
+      co_await CoOwnXattrsOf(ctx.filesystem, fd);
+  std::move(keeps).Invoke();
+  co_return WithTheMadeAcl(ctx, fd, mode, std::move(own));
 }
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
@@ -2710,8 +2788,11 @@ ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd) {
 
 absl::Status RefreshXattrs(Context &ctx, InodeId id) {
   const FillSnapshot snapshot = BeginFill(ctx);
+  InlineIo io;
+  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
+      request(io, ReadXattrs(ctx, id));
   ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
-                   ReadXattrs(ctx, id));
+                   AnswerAtOnce(io, request));
   ASSIGN_OR_RETURN(bool filled, FillXattrs(ctx, snapshot, id, xattrs));
   if (!filled) {
     VLOG(1) << "inode " << id
@@ -3011,12 +3092,11 @@ std::string XattrListBytes(std::vector<std::string> names) {
   return bytes;
 }
 
-absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx,
-                                           const Credentials &caller,
-                                           InodeId id, size_t size) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-  BackingCall(ctx, "ListXattrsFdSized");
-  return ListXattrsFdSized(caller, fd, size);
+co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &ctx,
+                                                   const Credentials &caller,
+                                                   InodeId id, size_t size) {
+  CO_ASSIGN_OR_RETURN(FileDescriptor fd, co_await CoOpenNode(ctx, id));
+  co_return co_await ListXattrsFdSized(ctx, caller, fd, size);
 }
 
 namespace {
@@ -5633,10 +5713,29 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
   return *std::move(read);
 }
 
-absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
-                                             const FileDescriptor &fd,
-                                             size_t size) {
-  return AsCaller(caller, [&] { return ListXattrsFdSized(fd, size); });
+namespace {
+
+// ListXattrsFdSized as `caller`, for co::Blocking: its answer is in `read`.
+int ListXattrsAs(const Credentials &caller, const FileDescriptor &fd,
+                 size_t size, absl::StatusOr<XattrBytes> &read) {
+  read = AsCaller(caller, [&] { return ListXattrsFdSized(fd, size); });
+  return 0;
+}
+
+}  // namespace
+
+co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &ctx,
+                                                     const Credentials &caller,
+                                                     const FileDescriptor &fd,
+                                                     size_t size) {
+  BackingCall(ctx, "ListXattrsFdSized");
+  auto keeps = KeepsRequestState(ctx);
+  absl::StatusOr<XattrBytes> read = XattrBytes();
+  // One step on one thread, as ReadDerivedXattr's.
+  absl::StatusOr<int> made = co_await co::Blocking(
+      [&] { return ListXattrsAs(caller, fd, size, read); });
+  CO_RETURN_IF_ERROR(made.status());
+  co_return read;
 }
 
 co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
