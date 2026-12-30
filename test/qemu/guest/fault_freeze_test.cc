@@ -66,7 +66,9 @@ constexpr mode_t kPrivate = 0600;
 
 class FaultFreezeTest : public FaultyDisksTest {
  protected:
-  FaultFreezeTest() : FaultyDisksTest(DCFS_BACKING_FSTYPE) {}
+  FaultFreezeTest() : FaultyDisksTest(DCFS_BACKING_FSTYPE) {
+    disks_ = Disks::kVirtio;
+  }
 
   // Three directories that dcfs has listed, and the attributes of their files.
   void SetUp() override {

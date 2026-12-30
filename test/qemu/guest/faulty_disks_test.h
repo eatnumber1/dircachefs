@@ -42,8 +42,8 @@ std::string Names(const std::string &path);
 // may fail.
 void CommitAJournal(std::string_view directory);
 
-// The guest's sdc has the backing filesystem and its sdd the cache's, ext4; sdb
-// is TEST_TMPDIR. The disks outlive a test, so each test has a source and a
+// The guest's three disks are TEST_TMPDIR, the backing filesystem and the
+// ext4 cache. The disks outlive a test, so each test has a source and a
 // cache database of its own on them. The kernel's writeback is quiet and no
 // journal commits by the clock, so the disks hold what the test had synced. The
 // target needs `dmsetup = True`, `modules = ["dm_flakey"]` and
@@ -84,6 +84,9 @@ class FaultyDisksTest : public ::testing::Test {
   static std::string Served(std::string_view path);
   std::string Backing(std::string_view path) const;
 
+  // Time-travel guests use virtio-blk in place of QEMU's SCSI controller.
+  enum class Disks { kScsi, kVirtio };
+  Disks disks_ = Disks::kScsi;
   std::string_view fstype_;
   std::string_view ext4_on_error_;
   // The test's, one word.
