@@ -3,7 +3,13 @@
 // ReadTarget), for crux-llvm, over the stubs of the cache and of the backing
 // filesystem (readlink_stubs.cc). harness_read_request.cc has the whole
 // request, as it is served while none waits. With ATTRIBUTES, the same of a
-// read of attributes (the coroutine ReadAttr), over attrs_wait_stubs.cc too.
+// read of attributes (the coroutine ReadAttr), over attrs_wait_stubs.cc too,
+// and with FILESYSTEM of a STATFS (StatFilesystem), over
+// statfs_wait_stubs.cc too.
+
+#ifdef FILESYSTEM
+#include <sys/statvfs.h>
+#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +33,9 @@
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/readlink_ghost.h"
+#ifdef FILESYSTEM
+#include "bedrock/status.h"
+#endif
 
 namespace dcfs {
 
@@ -79,10 +88,12 @@ union Storage {
 // part takes the row of an object that is gone. With ATTRIBUTES, also:
 // what is answered is what was read, by the descriptor that dcfs holds of the
 // object if it does; and nothing is recorded where the kernel may change it
-// unseen. Not covered:
-// - its other members, which OffThread keeps with these, as one value
-// - which errno is told (harness_read_request.cc), and an EndReadSymlink that
-//   fails otherwise than a statement does
+// unseen. With FILESYSTEM: the system call is made in the wait and nowhere
+// else, and what it said is answered, though the size changes meanwhile, or its
+// errno, or that of the look for the mount. Not covered:
+// - its other members, which are kept with these, as one value
+// - without FILESYSTEM: which errno is told (harness_read_request.cc), and an
+//   EndReadSymlink that fails otherwise than a statement does
 // - that others do no more than Others says
 // - a link that is removed during the wait: its row goes, EndReadSymlink fails
 //   though dcfs has a descriptor of it, and StampAtime meets no row
@@ -115,7 +126,9 @@ class OneWaits final : public co::Io {
     waiting_ = nullptr;
     calls_ = ctx.request.backing_calls;
     Others(ctx);
+    g_link.in_wait = true;
     int result = operation->Call();
+    g_link.in_wait = false;
     Others(ctx);
     operation->Finish(result);
   }
@@ -161,6 +174,32 @@ void Serve(Context &ctx, DirCacheFS &fs, bool) {
   Check(!answer.ok() || g_link.held || g_link.unseen || g_link.recorded ||
             g_link.overlapped || g_link.not_recorded,
         "not-recorded");
+#ifdef VACUITY_ACCEPT
+  if (answer.ok() && g_link.overlapped) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (!answer.ok()) Check(false, "vacuity-refuse");
+#endif
+}
+#elif defined(FILESYSTEM)
+void Serve(Context &ctx, DirCacheFS &, bool) {
+  OneWaits io;
+  co::Request<absl::StatusOr<struct statvfs>> request(io, StatFilesystem(ctx));
+  Finish(ctx, io, request);
+  const std::optional<absl::StatusOr<struct statvfs>> &result =
+      request.result();
+  if (!result.has_value()) return;
+  const absl::StatusOr<struct statvfs> &answer = *result;
+
+  if (answer.ok()) {
+    Check(g_link.told &&
+              answer->f_blocks == static_cast<unsigned char>(g_link.answer),
+          "answer");
+  } else {
+    Check(g_link.failed, "refused");
+    Check(StatusToErrno(answer.status()) == g_link.error, "another-errno");
+  }
+  Check(g_link.reads <= 1, "reads");
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && g_link.overlapped) Check(false, "vacuity-accept");
 #endif
@@ -234,6 +273,8 @@ void Prove() {
   constexpr bool removed = false;
   g_link.held = Either("held");
   g_link.unseen = Either("unseen");
+#elif defined(FILESYSTEM)
+  constexpr bool removed = false;
 #else
   bool removed = Either("removed");
 #endif

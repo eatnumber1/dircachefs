@@ -215,6 +215,7 @@ allow dcfs/_objs/umount_helper/* _ZN7bedrock8syscalls8realpath* | startup only: 
 allow bedrock+/bedrock/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
 allow fusewire+/fusewire/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
 allow ringwork+/ringwork/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
+allow ringwork+/ringwork/* __assert_fail via _ZNK4absl* | as in the dcfs/ row below
 allow bedrock+/bedrock/* __assert_fail via _ZNO4absl* | as in the dcfs/ row below
 allow dcfs/* __assert_fail via _ZN4absl* | an assert inside an Abseil header function compiled into the object (the fastbuild does not define NDEBUG)
 allow bedrock+/bedrock/* __assert_fail via _ZNK4absl* | as in the dcfs/ row below

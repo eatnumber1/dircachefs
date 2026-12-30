@@ -1,4 +1,5 @@
-# The direct dependents of @bedrock//bedrock:backing_syscalls (//tools:backing_syscalls_users_test).
+# The direct dependents of @bedrock//bedrock:backing_syscalls and
+# @ringwork//ringwork:syscalls (//tools:backing_syscalls_users_test).
 # A new line is a deliberate, reviewed edit: docs/style.md 1.8.
 # shrink-only: lines
 

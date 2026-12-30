@@ -6,7 +6,6 @@
 // ghost has (read_calls_ghost.h).
 #include <fcntl.h>
 #include <linux/stat.h>
-#include <sys/statvfs.h>
 #include <sys/types.h>
 
 #include <algorithm>
@@ -187,15 +186,6 @@ absl::StatusOr<size_t> ReadTarget(DirFd fd, std::string_view path,
   return length;
 }
 // NOLINTEND(misc-use-internal-linkage)
-
-absl::StatusOr<struct statvfs> BackingFstatvfs(const FileDescriptor &fd) {
-  dcfs::Check(dcfs::Is(fd, dcfs::ReadFd::kMount), "another-descriptor");
-  absl::Status read = dcfs::Calls("statvfs");
-  if (!read.ok()) return read;
-  struct statvfs size = {};
-  size.f_blocks = dcfs::g_calls.blocks;
-  return size;
-}
 
 }  // namespace bedrock
 
