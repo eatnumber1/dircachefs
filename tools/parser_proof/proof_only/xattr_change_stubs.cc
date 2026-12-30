@@ -15,11 +15,14 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
@@ -128,6 +131,15 @@ RawFdOr OpenTheNode(Context &, InodeId id, int flags) {
   g_xattr_change.opened[kPathFd] = true;
   g_xattr_change.closed[kPathFd] = false;
   return {Inlined(0), static_cast<int>(kPathFd)};
+}
+
+// (A FileDescriptor is its number alone.)
+co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(
+    Context &ctx, InodeId id) __asm__("_ZN4dcfs10CoOpenNodeERNS_7ContextEl");
+co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(Context &ctx,
+                                                      InodeId id) {
+  // (Its own part of the state is proved beside: call_ask_attrs.)
+  co_return OpenNode(ctx, id, O_PATH | O_NOFOLLOW);
 }
 
 RawFdOr

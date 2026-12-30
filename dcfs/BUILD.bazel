@@ -1347,7 +1347,10 @@ cc_library(
     name = "inline_io",
     srcs = ["inline_io.cc"],
     hdrs = ["inline_io.h"],
-    visibility = ["//tools/parser_proof:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     deps = [
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:ret_check",
@@ -2747,6 +2750,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":hidden_name_notes",
     ":hidden_names",
     "@fusewire//fusewire:linux_uapi_fuse",
+    ":inline_io",
     ":listing_part",
     ":mounts_below",
     "@fusewire//fusewire:interrupts",
@@ -2813,6 +2817,8 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@googletest//:gtest_main",
     "@sqlite//:sqlite3",
     "@absl//absl/debugging:stacktrace",
+    "@absl//absl/log:globals",
+    "@ringwork//ringwork:co",
 ]
 
 # bedrock::syscalls::setgroups(std::span<const gid_t>), mangled with libc++.

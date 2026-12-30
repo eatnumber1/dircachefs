@@ -22,7 +22,9 @@
 //   for a client whose value grew between the two once more, with the client's
 //   own room (the count leaves out a call that itself fails with ERANGE);
 // - a derived xattr is read as the caller, in one call with the caller's room,
-//   and is recorded nowhere, and neither is phase 3's read.
+//   and is recorded nowhere, and neither is phase 3's read;
+// - of a read by a coroutine, which is each but phase 3's, the calls of the
+//   daemon's own are waited for, and the request has its own state after each.
 //
 // Not covered: what a fill's guard is (metadata_cache.cc; the stub refuses one
 // that another request changed since its snapshot); a change between the
@@ -36,6 +38,7 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -44,10 +47,13 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/inline_io.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
@@ -107,20 +113,47 @@ Answer Whole(absl::StatusOr<std::optional<std::string>> read) {
   return XattrBytes{.length = (*read)->size(), .bytes = **std::move(read)};
 }
 
+// What `request` answers, whose calls each answer at once here, while the
+// request's state is another's.
+template <typename T>
+absl::StatusOr<T> AnswerOf(Context &ctx,
+                           co::Request<absl::StatusOr<T>> &request) {
+  constexpr uint64_t kUnique = 7;  // chosen: any
+  RequestState &state = ctx.request;
+  state.unique = kUnique;
+  g_xattr.request = &state;
+  absl::StatusOr<T> answer = AnswerAtOnce(request);
+  g_xattr.request = nullptr;
+  // The read, and a client's own after it.
+  constexpr uint64_t kMostNoted = 2;
+  Check(state.unique == kUnique && state.backing_calls <= kMostNoted,
+        "state-of-another");
+  return answer;
+}
+
 Answer AskOn(Context &ctx, const Case &c,
              absl::optional_ref<const FileDescriptor> open) {
   // (AnObject's name: one that another request changes keeps it.)
   std::string_view name = g_xattr.xattrs[0].name.view();
+  InlineIo io;
   switch (kRead) {
-    case Read::kRefresh:
-      return Whole(RefreshXattr(ctx, kXattrInode, name, open));
-    case Read::kForClient:
-      return ResolveXattrForClient(ctx, kXattrInode, name, c.size, open);
+    case Read::kRefresh: {
+      co::Request<absl::StatusOr<std::optional<std::string>>> request(
+          io, RefreshXattr(ctx, kXattrInode, name, open));
+      return Whole(AnswerOf(ctx, request));
+    }
+    case Read::kForClient: {
+      co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
+          io, ResolveXattrForClient(ctx, kXattrInode, name, c.size, open));
+      return AnswerOf(ctx, request);
+    }
     case Read::kPhase3:
       return Whole(ReadPhase3Xattr(ctx, kXattrInode, name, open));
     case Read::kDerived: {
-      absl::StatusOr<XattrBytes> read =
-          ReadDerivedXattr(ctx, XattrCaller(), kXattrInode, name, c.size, open);
+      Credentials caller = XattrCaller();
+      co::Request<absl::StatusOr<XattrBytes>> request(
+          io, ReadDerivedXattr(ctx, caller, kXattrInode, name, c.size, open));
+      absl::StatusOr<XattrBytes> read = AnswerOf(ctx, request);
       if (!read.ok()) return read.status();
       return *std::move(read);
     }

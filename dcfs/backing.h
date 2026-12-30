@@ -284,6 +284,9 @@ co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
 absl::StatusOr<struct statx> EndReadAttrs(Context &ctx, AttrsQuestion question,
                                           absl::StatusOr<ReachedObject> answer);
 
+// OpenNode with O_PATH | O_NOFOLLOW, for a coroutine.
+co::Co<absl::StatusOr<FileDescriptor>> CoOpenNode(Context &ctx, InodeId id);
+
 // Whether the kernel may change `id` with no request, the one statement of
 // it: dcfs holds it open (Context::open_files: unknown on read,
 // formal/dcfs.tla's HeldUnknown); a writable open of it was outstanding
@@ -778,7 +781,7 @@ absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx,
 // that change `name` as a side effect (DirCacheFS's side-effect xattrs).
 // The value is read whole, sized once and read once: ERANGE if it grew in
 // between, which the callers log, leaving `name` unknown.
-absl::StatusOr<std::optional<std::string>> RefreshXattr(
+co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
     Context &ctx, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 
@@ -787,7 +790,7 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
 // with that size: what DirCacheFS asks when RefreshXattr got ERANGE. Nullopt
 // if it does not exist, as RefreshXattr. A value longer than `size` is
 // ERANGE, as it is natively; no retry here. Records nothing.
-absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrSized(
     Context &ctx, InodeId id, std::string_view name, size_t size,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 
@@ -812,15 +815,19 @@ bool HasPosixAcls(const Context &ctx);
 // The errno of a getxattr of `name` that no object of the source has, whatever
 // the object: EOPNOTSUPP where the filesystem has no handler for it, EINVAL for
 // a bare prefix that it has one for, and 0 for a name that an object may have.
-// Asks the source's root, but for the names in common use, of which
-// Context::unsupported_xattrs says it.
-absl::StatusOr<int> ErrnoWithoutXattrHandler(const Context &ctx,
-                                             std::string_view name);
+// Asks the source's root: KnownErrnoWithoutXattrHandler says first whether that
+// is needed.
+co::Co<absl::StatusOr<int>> ErrnoWithoutXattrHandler(Context &ctx,
+                                                     std::string_view name);
+// The same of the names in common use, of which Context::unsupported_xattrs
+// says it, and nullopt of any other.
+std::optional<int> KnownErrnoWithoutXattrHandler(const Context &ctx,
+                                                 std::string_view name);
 
 // As ReadXattrSized, of a derived one (BackingFilesystem::derived_xattrs), with
 // the backing's own error where there is none, ENODATA or EOPNOTSUPP, or where
 // it refuses `caller`.
-absl::StatusOr<XattrBytes> ReadDerivedXattr(
+co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(
     Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
     size_t size, absl::optional_ref<const FileDescriptor> open_fd);
 
@@ -830,7 +837,7 @@ absl::StatusOr<XattrBytes> ReadDerivedXattr(
 // between its sizing and its read) nothing is recorded and the client's own
 // request goes to the backing once, as ReadXattrSized. Nullopt if it does not
 // exist. The caller checks the value against `size`.
-absl::StatusOr<std::optional<XattrBytes>> ResolveXattrForClient(
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ResolveXattrForClient(
     Context &ctx, InodeId id, std::string_view name, size_t size,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 
@@ -1391,8 +1398,11 @@ absl::StatusOr<struct statx> SettleStat(Context &ctx, const FileDescriptor &fd,
 // Xattr `name` of `fd`'s object, and the names of its xattrs, for a client's
 // getxattr(2) or listxattr(2) that offers `size` bytes (as ReadXattrSized and
 // ListXattrsSized): nullopt if `name` is absent.
-absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
     const FileDescriptor &fd, std::string_view name, size_t size);
+// The same for a request, whose backing call is noted.
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
+    Context &ctx, const FileDescriptor &fd, std::string_view name, size_t size);
 // The ACL that a server decides by about `fd`'s object, as a POSIX one
 // (PosixAclOf; BackingFilesystem::nfs4_acls): empty where it has none.
 absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd);

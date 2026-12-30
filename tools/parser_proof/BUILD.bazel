@@ -6943,6 +6943,7 @@ cc_library(
     hdrs = ["xattr_ghost.h"],
     deps = [
         "//dcfs:as_caller",
+        "@absl//absl/base:nullability",
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
     ],
@@ -6955,6 +6956,7 @@ cc_library(
         ":io_ghost",
         ":xattr_ghost",
         "//dcfs:as_caller",
+        "//dcfs:context",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -6964,6 +6966,7 @@ cc_library(
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -7118,13 +7121,16 @@ cc_library(
         ":raw_answer",
         ":xattr_change_ghost",
         ":xattr_ghost",
+        "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -7139,6 +7145,8 @@ cc_library(
 
 # The symbols that xattr_stubs.cc and exact_memory_stubs.cc define.
 XATTR_STUBS = [
+    "_ZN2co8syscalls8getxattrENSt3__117basic_string_viewIcNS1_11char_traitsI" +
+    "cEEEES5_Pvm",
     "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
     ("_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySet" +
      "ENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
@@ -7170,23 +7178,29 @@ call_proof(
             "a_byte_too_much_room",
             "too-long-for-the-room",
             "  absl::FixedArray<char> buf(size);\n" +
-            "  ASSIGN_OR_RETURN(size_t length,\n" +
-            "                   BackingGetxattr(",
+            "  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(\n" +
+            "                                         path, name, " +
+            "buf.data(), buf.size()));\n",
             "  absl::FixedArray<char> buf(size + 1);\n" +
-            "  ASSIGN_OR_RETURN(size_t length,\n" +
-            "                   BackingGetxattr(",
+            "  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(\n" +
+            "                                         path, name, " +
+            "buf.data(), buf.size()));\n",
         ),
         (
             "a_byte_short_of_the_value",
             "bytes",
-            "                   BackingGetxattr(path, name, buf.data(), " +
-            "buf.size()));\n" +
-            "  return XattrBytes{.length = length, .bytes = " +
-            "std::string(buf.data(), length)};",
-            "                   BackingGetxattr(path, name, buf.data(), " +
-            "buf.size()));\n" +
-            "  return XattrBytes{.length = length, .bytes = " +
-            "std::string(buf.data(), length == 0 ? 0 : length - 1)};",
+            "  absl::FixedArray<char> buf(size);\n" +
+            "  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(\n" +
+            "                                         path, name, " +
+            "buf.data(), buf.size()));\n" +
+            "  co_return XattrBytes{.length = length,\n" +
+            "                       .bytes = std::string(buf.data(), length)};",
+            "  absl::FixedArray<char> buf(size);\n" +
+            "  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(\n" +
+            "                                         path, name, " +
+            "buf.data(), buf.size()));\n" +
+            "  co_return XattrBytes{.length = length,\n" +
+            "                       .bytes = std::string(buf.data(), length == 0 ? 0 : length - 1)};",
         ),
         (
             "the_room_for_the_length",
@@ -7201,25 +7215,21 @@ call_proof(
         (
             "refused_for_the_length_alone",
             "fits",
-            "    ASSIGN_OR_RETURN(size_t length, BackingGetxattr(path, " +
-            "name, nullptr, 0));\n" +
-            "    return XattrBytes{.length = length};",
-            "    ASSIGN_OR_RETURN(size_t length, BackingGetxattr(path, " +
-            "name, nullptr, 0));\n" +
-            "    if (length > 2) return ErrnoToStatus(ERANGE, \"\");\n" +
-            "    return XattrBytes{.length = length};",
+            "    co_return XattrBytes{.length = length};\n",
+            "    if (length > 2) co_return ErrnoToStatus(ERANGE, \"\");\n" +
+            "    co_return XattrBytes{.length = length};\n",
         ),
         (
             "a_read_past_the_room",
             "memory",
             "  absl::FixedArray<char> buf(size);\n" +
-            "  ASSIGN_OR_RETURN(size_t length,\n" +
-            "                   BackingGetxattr(path, name, buf.data(), " +
-            "buf.size()));\n",
+            "  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(\n" +
+            "                                         path, name, " +
+            "buf.data(), buf.size()));\n",
             "  absl::FixedArray<char, 0> buf(size);\n" +
-            "  ASSIGN_OR_RETURN(size_t length,\n" +
-            "                   BackingGetxattr(path, name, buf.data(), " +
-            "buf.size()));\n" +
+            "  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(\n" +
+            "                                         path, name, " +
+            "buf.data(), buf.size()));\n" +
             "  [[maybe_unused]] volatile char past =\n" +
             "      *std::next(buf.data(), static_cast<ptrdiff_t>(size));\n",
         ),
@@ -7227,13 +7237,13 @@ call_proof(
             "a_write_past_the_room",
             "memory-store",
             "  absl::FixedArray<char> buf(size);\n" +
-            "  ASSIGN_OR_RETURN(size_t length,\n" +
-            "                   BackingGetxattr(path, name, buf.data(), " +
-            "buf.size()));\n",
+            "  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(\n" +
+            "                                         path, name, " +
+            "buf.data(), buf.size()));\n",
             "  absl::FixedArray<char, 0> buf(size - 1);\n" +
-            "  ASSIGN_OR_RETURN(size_t length,\n" +
-            "                   BackingGetxattr(path, name, buf.data(), " +
-            "size));\n",
+            "  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(\n" +
+            "                                         path, name, " +
+            "buf.data(), size));\n",
         ),
         (
             "a_list_after_the_switch",
@@ -7247,62 +7257,62 @@ call_proof(
         (
             "every_error_absent",
             "absent",
-            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
-            "    return read.status();\n" +
-            "  }\n" +
-            "  return *std::move(read);",
-            "    return std::nullopt;\n" +
-            "  }\n" +
-            "  return *std::move(read);",
+            "    if (IsNoSuchXattr(read.status())) co_return std::nullopt;\n" +
+            "    co_return read.status();\n",
+            "    if (IsNoSuchXattr(read.status()) || " +
+            "ErrnoOf(read.status()) == EIO) {\n" +
+            "      co_return std::nullopt;\n" +
+            "    }\n" +
+            "    co_return read.status();\n",
         ),
         (
             "read_twice",
             "one-call",
-            "  absl::StatusOr<XattrBytes> read = GetXattrOPath(fd, name, " +
-            "size);\n",
-            "  (void)GetXattrOPath(fd, name, 0);\n" +
-            "  absl::StatusOr<XattrBytes> read = GetXattrOPath(fd, name, " +
-            "size);\n",
+            "  absl::StatusOr<XattrBytes> read = co_await CoGetXattr(fd, name, size);\n",
+            "  (void)co_await CoGetXattr(fd, name, 0);\n" +
+            "  absl::StatusOr<XattrBytes> read = co_await CoGetXattr(fd, name, size);\n",
         ),
         (
             "another_object",
             "call-object",
-            "  const std::string path = ProcFdPath(fd);\n" +
+            "  std::string path = ProcFdPath(fd);\n" +
             "  if (size == 0) {\n" +
-            "    ASSIGN_OR_RETURN(size_t length, BackingGetxattr(",
-            "  (void)fd;\n" +
-            "  const std::string path = \"/x\";\n" +
+            "    CO_ASSIGN_OR_RETURN(\n" +
+            "        size_t length, co_await co::syscalls::getxattr(path, name, nullptr, 0));\n" +
+            "    co_return XattrBytes{.length = length};\n" +
+            "  }\n",
+            "  static_cast<void>(fd);\n" +
+            "  std::string path = \"/x\";\n" +
             "  if (size == 0) {\n" +
-            "    ASSIGN_OR_RETURN(size_t length, BackingGetxattr(",
+            "    CO_ASSIGN_OR_RETURN(\n" +
+            "        size_t length, co_await co::syscalls::getxattr(path, name, nullptr, 0));\n" +
+            "    co_return XattrBytes{.length = length};\n" +
+            "  }\n",
         ),
         (
             "another_error",
             "errno",
-            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
-            "    return read.status();\n",
-            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
-            "    if (ErrnoOf(read.status()) == ERANGE) return read.status();\n" +
-            "    return ErrnoToStatus(EIO, \"\");\n",
+            "    if (IsNoSuchXattr(read.status())) co_return std::nullopt;\n" +
+            "    co_return read.status();\n",
+            "    if (IsNoSuchXattr(read.status())) co_return std::nullopt;\n" +
+            "    if (ErrnoOf(read.status()) == ERANGE) co_return read.status();\n" +
+            "    co_return ErrnoToStatus(EIO, \"\");\n",
         ),
         (
             "too_little_room_is_no_length",
             "erange",
-            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
-            "    return read.status();\n",
-            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
-            "    if (ErrnoOf(read.status()) != ERANGE) return read.status();\n" +
-            "    return ErrnoToStatus(EIO, \"\");\n",
+            "    if (IsNoSuchXattr(read.status())) co_return std::nullopt;\n" +
+            "    co_return read.status();\n",
+            "    if (IsNoSuchXattr(read.status())) co_return std::nullopt;\n" +
+            "    if (ErrnoOf(read.status()) != ERANGE) co_return read.status();\n" +
+            "    co_return ErrnoToStatus(EIO, \"\");\n",
         ),
         (
             "an_empty_value_is_absent",
             "present",
-            "  return *std::move(read);\n}\n\n" +
-            "absl::StatusOr<XattrBytes> ListXattrsFdSized(const " +
-            "FileDescriptor &fd,",
-            "  if (read->length == 0) return std::nullopt;\n" +
-            "  return *std::move(read);\n}\n\n" +
-            "absl::StatusOr<XattrBytes> ListXattrsFdSized(const " +
-            "FileDescriptor &fd,",
+            "  co_return *std::move(read);\n",
+            "  if (read->length == 0) co_return std::nullopt;\n" +
+            "  co_return *std::move(read);\n",
         ),
         (
             "without_xattrs_a_length",
@@ -7335,7 +7345,9 @@ call_proof(
     stubs = [":xattr_stubs"],
     deps = [
         ":xattr_ghost",
+        "//dcfs:inline_io",
         "@bedrock//bedrock:status",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -7441,9 +7453,9 @@ call_proof(
             "the_value_of_a_sizing",
             "value",
             "  return std::move(value.bytes);\n}\n\n" +
-            "absl::Status SetXattrOPath(",
+            "// GetXattrOPath and GetXattrWhole for a",
             "  return std::string(sized.length, '\\0');\n}\n\n" +
-            "absl::Status SetXattrOPath(",
+            "// GetXattrOPath and GetXattrWhole for a",
         ),
     ],
     replaced = XATTR_STUBS,
@@ -7517,11 +7529,15 @@ XATTR_CHANGE_REPLACED = XATTR_STUBS + [
      "ar_traitsIcEEEES4_"),
     ("_ZN7bedrock19BackingFremovexattrERKNS_14FileDescriptorENSt3__117basi" +
      "c_string_viewIcNS3_11char_traitsIcEEEE"),
+    "_ZN4dcfs10CoOpenNodeERNS_7ContextEl",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
 ]
 
-XATTR_CHANGE_NOT_INLINED = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"]
+XATTR_CHANGE_NOT_INLINED = [
+    "_ZN4dcfs10CoOpenNodeERNS_7ContextEl",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+]
 
 XATTR_CHANGE_STUBS = [
     ":xattr_change_stubs",
@@ -7872,8 +7888,10 @@ XATTR_STEP_PLANTS = {
         ":xattr_stubs",
         "xattr_step_get",
         "answer",
-        "if (length > size) return dcfs::DoesNotFit();",
-        "if (length > size + 1) return dcfs::DoesNotFit();",
+        ("if (length > size) return DoesNotFit();\n    " +
+         "CopyBytes(xattr.value"),
+        ("if (length > size + 1) return DoesNotFit();\n    " +
+         "CopyBytes(xattr.value"),
     ),
     "too_little_room_of_another_errno": (
         ":xattr_stubs",
@@ -7900,9 +7918,9 @@ XATTR_STEP_PLANTS = {
         ":xattr_stubs",
         "xattr_step_get",
         "answer",
-        ("dcfs::g_xattr.failed_xattr = i;\n      return " +
-         "ErrnoToStatus(dcfs::g_xattr.error, \"\");"),
-        ("dcfs::g_xattr.failed_xattr = i;\n      return " +
+        ("g_xattr.failed_xattr = i;\n      return " +
+         "ErrnoToStatus(g_xattr.error, \"\");"),
+        ("g_xattr.failed_xattr = i;\n      return " +
          "ErrnoToStatus(EIO, \"\");"),
     ),
     "a_list_that_fails_and_is_told_as_another": (
@@ -8083,9 +8101,9 @@ XATTR_RECORD_NOT_INLINED = XATTR_CHANGE_NOT_INLINED + [
      "S2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
 ]
 
-# (OpenNode is in both.)
+# (XATTR_CHANGE_NOT_INLINED is in both.)
 XATTR_RECORD_REPLACED = (XATTR_CHANGE_REPLACED +
-                         XATTR_RECORD_NOT_INLINED[1:] + [
+                         XATTR_RECORD_NOT_INLINED[len(XATTR_CHANGE_NOT_INLINED):] + [
     "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
     ("_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBuffe" +
      "rILNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_trai" +
@@ -8132,19 +8150,31 @@ call_proof(
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
         (
+            "not_waited_for",
+            "called-without-a-wait",
+            "CO_ASSIGN_OR_RETURN(XattrBytes sized, co_await CoGetXattr(fd, " +
+            "name, 0));",
+            "CO_ASSIGN_OR_RETURN(XattrBytes sized, GetXattrOPath(fd, name, 0));",
+        ),
+        (
+            "the_state_of_another",
+            "state-of-another",
+            "  auto keeps = KeepsRequestState(ctx);\n" +
+            "  co_return ValueOrNone(co_await CoGetXattrWhole(fd, name));\n",
+            "  co_return ValueOrNone(co_await CoGetXattrWhole(fd, name));\n",
+        ),
+        (
             "sized_twice",
             "asked-twice",
-            "  if (sized.length == 0) return std::string();\n" +
-            "  ASSIGN_OR_RETURN(XattrBytes value",
-            "  ASSIGN_OR_RETURN(sized, GetXattrOPath(fd, name, 0));\n" +
-            "  if (sized.length == 0) return std::string();\n" +
-            "  ASSIGN_OR_RETURN(XattrBytes value",
+            "  if (sized.length == 0) co_return std::string();\n",
+            "  CO_ASSIGN_OR_RETURN(sized, co_await CoGetXattr(fd, name, 0));\n" +
+            "  if (sized.length == 0) co_return std::string();\n",
         ),
         (
             "more_room_than_needed",
             "read-with-another-size",
-            "XattrBytes value, GetXattrOPath(fd, name, sized.length)",
-            "XattrBytes value, GetXattrOPath(fd, name, sized.length + 1)",
+            "co_await CoGetXattr(fd, name, sized.length)",
+            "co_await CoGetXattr(fd, name, sized.length + 1)",
         ),
         (
             "no_snapshot",
@@ -8172,7 +8202,7 @@ call_proof(
             "a_failed_record_is_the_answer",
             "error-of-no-call",
             "  AnswerUnrecorded(ctx, id, \"xattr\", filled.status());",
-            "  RETURN_IF_ERROR(filled.status());",
+            "  CO_RETURN_IF_ERROR(filled.status());",
         ),
         (
             "a_failed_record_untold",
@@ -8183,28 +8213,27 @@ call_proof(
         (
             "the_open_one_unused",
             "call-object",
-            "if (open_fd.has_value()) return &*open_fd;",
-            "if (open_fd.has_value() && id == 0) return &*open_fd;",
+            "if (open_fd.has_value()) co_return &*open_fd;",
+            "if (open_fd.has_value() && id == 0) co_return &*open_fd;",
         ),
         (
             "a_failed_read_recorded_as_none",
             "recorded-an-error",
-            "  ASSIGN_OR_RETURN(std::optional<std::string> value,\n" +
-            "                   XattrOf(ctx.filesystem, *fd, name));\n",
+            "  CO_ASSIGN_OR_RETURN(std::optional<std::string> value,\n" +
+            "                      co_await CoXattrOf(ctx, *fd, name));\n",
             "  absl::StatusOr<std::optional<std::string>> read =\n" +
-            "      XattrOf(ctx.filesystem, *fd, name);\n" +
+            "      co_await CoXattrOf(ctx, *fd, name);\n" +
             "  if (!read.ok()) {\n" +
-            "    FillXattr(ctx, snapshot, id, name, " +
-            "std::nullopt).IgnoreError();\n" +
-            "    return read.status();\n" +
+            "    FillXattr(ctx, snapshot, id, name, std::nullopt).IgnoreError();\n" +
+            "    co_return read.status();\n" +
             "  }\n" +
             "  std::optional<std::string> value = *std::move(read);\n",
         ),
         (
             "the_descriptor_leaked",
             "left-open",
-            "  return &*opened;\n",
-            "  return new FileDescriptor(*std::move(opened));\n",
+            "  co_return &*opened;\n",
+            "  co_return new FileDescriptor(*std::move(opened));\n",
         ),
     ],
     replaced = XATTR_RECORD_REPLACED,
@@ -8212,6 +8241,8 @@ call_proof(
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
         "//dcfs:context",
+        "//dcfs:inline_io",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -8223,25 +8254,35 @@ call_proof(
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
         (
+            "the_state_of_another",
+            "state-of-another",
+            "  auto keeps = KeepsRequestState(ctx);\n" +
+            "  co_return co_await ReadXattrFdSized(fd, name, size);\n",
+            "  co_return co_await ReadXattrFdSized(fd, name, size);\n",
+        ),
+        (
             "the_whole_value_again",
             "not-the-clients-room",
-            "  return ReadXattrSized(ctx, id, name, size, open_fd);\n",
-            "  return ReadXattrSized(ctx, id, name, size * 0, open_fd);\n",
+            "  co_return co_await ReadXattrSized(ctx, id, name, size, " +
+            "open_fd);\n",
+            "  co_return co_await ReadXattrSized(ctx, id, name, size * " +
+            "0, open_fd);\n",
         ),
         (
             "not_asked_again",
             "error-of-no-call",
-            "if (ErrnoOf(value.status()) != ERANGE) return value.status();",
-            "if (!value.ok()) return value.status();",
+            "if (ErrnoOf(value.status()) != ERANGE) co_return value.status();",
+            "if (!value.ok()) co_return value.status();",
         ),
         (
             "a_failed_second_read_is_none",
             "answer",
-            "  return ReadXattrSized(ctx, id, name, size, open_fd);\n",
+            "  co_return co_await ReadXattrSized(ctx, id, name, size, " +
+            "open_fd);\n",
             "  absl::StatusOr<std::optional<XattrBytes>> again =\n" +
-            "      ReadXattrSized(ctx, id, name, size, open_fd);\n" +
-            "  if (!again.ok()) return std::nullopt;\n" +
-            "  return again;\n",
+            "      co_await ReadXattrSized(ctx, id, name, size, open_fd);\n" +
+            "  if (!again.ok()) co_return std::nullopt;\n" +
+            "  co_return again;\n",
         ),
     ],
     replaced = XATTR_RECORD_REPLACED,
@@ -8249,6 +8290,8 @@ call_proof(
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
         "//dcfs:context",
+        "//dcfs:inline_io",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -8264,7 +8307,10 @@ call_proof(
             "recorded",
             "  BackingCall(ctx, \"XattrOf\");\n" +
             "  return XattrOf(ctx.filesystem, *fd, name);",
-            "  return RefreshXattr(ctx, id, name, *fd);",
+            "  InlineIo io;\n" +
+            "  co::Request<absl::StatusOr<std::optional<std::string>>> request(\n" +
+            "      io, RefreshXattr(ctx, id, name, *fd));\n" +
+            "  return AnswerAtOnce(request);",
         ),
     ],
     replaced = XATTR_RECORD_REPLACED,
@@ -8272,6 +8318,8 @@ call_proof(
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
         "//dcfs:context",
+        "//dcfs:inline_io",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -8283,19 +8331,29 @@ call_proof(
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
         (
+            "the_state_of_another",
+            "state-of-another",
+            "  auto keeps = KeepsRequestState(ctx);\n" +
+            "  absl::StatusOr<XattrBytes> read = XattrBytes();\n",
+            "  absl::StatusOr<XattrBytes> read = XattrBytes();\n",
+        ),
+        (
             "as_the_daemon",
             "caller",
-            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
-            "name, size); });",
-            "static_cast<void>(caller);\n" +
-            "  return GetXattrOPath(*fd, name, size);",
+            "  absl::StatusOr<int> made = co_await co::Blocking(\n" +
+            "      [&] { return GetXattrAs(caller, *fd, name, size, " +
+            "read); });\n",
+            "  static_cast<void>(&GetXattrAs);\n" +
+            "  static_cast<void>(caller);\n" +
+            "  read = co_await CoGetXattr(*fd, name, size);\n" +
+            "  absl::StatusOr<int> made = 0;\n",
         ),
         (
             "the_length_alone",
             "answer",
-            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
+            "  read = AsCaller(caller, [&] { return GetXattrOPath(fd, " +
             "name, size); });",
-            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
+            "  read = AsCaller(caller, [&] { return GetXattrOPath(fd, " +
             "name, size * 0); });",
         ),
     ],
@@ -8304,6 +8362,8 @@ call_proof(
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
         "//dcfs:context",
+        "//dcfs:inline_io",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -10575,6 +10635,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
+        "@ringwork//ringwork:co",
     ],
     alwayslink = True,
 )
@@ -10600,8 +10661,8 @@ XATTR_READ_REPLACED = XATTR_REQUEST_REPLACED + [
     ("_ZN4dcfs16ReadDerivedXattrERNS_7ContextERKN7bedrock11CredentialsElNS" +
      "t3__117basic_string_viewIcNS6_11char_traitsIcEEEEmN4absl12lts_202608" +
      "1712optional_refIKNS2_14FileDescriptorEEE"),
-    ("_ZN4dcfs16ReadXattrFdSizedERKN7bedrock14FileDescriptorENSt3__117basi" +
-     "c_string_viewIcNS4_11char_traitsIcEEEEm"),
+    ("_ZN4dcfs16ReadXattrFdSizedERNS_7ContextERKN7bedrock14FileDescriptorE" +
+     "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEm"),
     ("_ZN4dcfs17ListXattrsFdSizedERKN7bedrock11CredentialsERKNS0_14FileDes" +
      "criptorEm"),
     ("_ZN4dcfs20ServerSurelyLetsReadEjjjNSt3__117basic_string_viewIcNS0_11" +
@@ -10844,14 +10905,14 @@ call_proof(
         (
             "the_server_asked",
             "asked-for-nothing",
-            "    if (error != 0) return req.ReplyErrno(error);\n",
-            "    static_cast<void>(error);\n",
+            "    if (*error != 0) return req.ReplyErrno(*error);\n",
+            "",
         ),
         (
             "told_as_none",
             "errno",
-            "    if (error != 0) return req.ReplyErrno(error);\n",
-            "    if (error != 0) return req.ReplyErrno(ENODATA);\n",
+            "    if (*error != 0) return req.ReplyErrno(*error);\n",
+            "    if (*error != 0) return req.ReplyErrno(ENODATA);\n",
         ),
     ],
     replaced = XATTR_READ_REPLACED,
@@ -10883,19 +10944,19 @@ call_proof(
         (
             "as_root",
             "read-as-another",
-            "  ASSIGN_OR_RETURN(\n" +
-            "      XattrBytes made,\n",
+            "  InlineIo io;\n" +
+            "  co::Request<absl::StatusOr<XattrBytes>> request(\n",
             "  caller.uid = 0;\n" +
-            "  ASSIGN_OR_RETURN(\n" +
-            "      XattrBytes made,\n",
+            "  InlineIo io;\n" +
+            "  co::Request<absl::StatusOr<XattrBytes>> request(\n",
         ),
         (
             "the_open_file_unused",
             "descriptor",
-            "              : OpenFdOf(id)));\n" +
-            "  return ReplyXattr(req, size, made",
-            "              : absl::optional_ref<const FileDescriptor>()));\n" +
-            "  return ReplyXattr(req, size, made",
+            "                  : OpenFdOf(id)));\n" +
+            "  ASSIGN_OR_RETURN(XattrBytes made",
+            "                  : absl::optional_ref<const FileDescriptor>()));\n" +
+            "  ASSIGN_OR_RETURN(XattrBytes made",
         ),
     ],
     replaced = XATTR_READ_REPLACED,
@@ -10929,12 +10990,12 @@ call_proof(
         (
             "another_error_told",
             "error",
-            "  RETURN_IF_ERROR(value.status());\n" +
-            "  if (value->has_value()) {\n" +
-            "    return XattrBytes{",
-            "  if (!value.ok()) return absl::UnavailableError(\"\");\n" +
-            "  if (value->has_value()) {\n" +
-            "    return XattrBytes{",
+            "    RETURN_IF_ERROR(value.status());\n" +
+            "    if (value->has_value()) {\n" +
+            "      return XattrBytes{",
+            "    if (!value.ok()) return absl::UnavailableError(\"\");\n" +
+            "    if (value->has_value()) {\n" +
+            "      return XattrBytes{",
         ),
         (
             "too_little_room",
@@ -10953,41 +11014,38 @@ call_proof(
         (
             "another_length",
             "length",
-            "    return XattrBytes{.length = (*value)->size(), .bytes = " +
-            "**std::move(value)};\n",
-            "    return XattrBytes{.length = name.size(), .bytes = " +
-            "**std::move(value)};\n",
+            "      return XattrBytes{.length = (*value)->size(),\n" +
+            "                        .bytes = **std::move(value)};\n",
+            "      return XattrBytes{.length = name.size(),\n" +
+            "                        .bytes = **std::move(value)};\n",
         ),
         (
             "other_bytes",
             "bytes",
-            "    return XattrBytes{.length = (*value)->size(), .bytes = " +
-            "**std::move(value)};\n",
-            "    return XattrBytes{.length = (*value)->size(), .bytes = " +
-            "std::string(name)};\n",
+            "      return XattrBytes{.length = (*value)->size(),\n" +
+            "                        .bytes = **std::move(value)};\n",
+            "      return XattrBytes{.length = (*value)->size(),\n" +
+            "                        .bytes = std::string(name)};\n",
         ),
         (
             "a_known_one_read",
             "read-though-known",
-            "  if (value->has_value()) {\n" +
-            "    return XattrBytes{",
-            "  if (id == 0 && value->has_value()) {\n" +
-            "    return XattrBytes{",
+            "    if (value->has_value()) {\n" +
+            "      return XattrBytes{",
+            "    if (id == 0 && value->has_value()) {\n" +
+            "      return XattrBytes{",
         ),
         (
             "read_with_another_size",
             "read-of-another",
-            "  return ResolveXattrForClient(ctx_, id, name, size, " +
-            "OpenFdOf(id));\n",
-            "  return ResolveXattrForClient(ctx_, id, name, 0, " +
-            "OpenFdOf(id));\n",
+            "  co_return co_await ResolveXattrForClient(ctx_, id, name, size, OpenFdOf(id));\n",
+            "  co_return co_await ResolveXattrForClient(ctx_, id, name, 0, OpenFdOf(id));\n",
         ),
         (
             "the_open_file_unused",
             "descriptor",
-            "  return ResolveXattrForClient(ctx_, id, name, size, " +
-            "OpenFdOf(id));\n",
-            "  return ResolveXattrForClient(ctx_, id, name, size);\n",
+            "  co_return co_await ResolveXattrForClient(ctx_, id, name, size, OpenFdOf(id));\n",
+            "  co_return co_await ResolveXattrForClient(ctx_, id, name, size);\n",
         ),
         (
             "no_row_no_error",
@@ -11001,20 +11059,19 @@ call_proof(
         (
             "a_failure_of_the_cache_passed_over",
             "answer",
-            "  RETURN_IF_ERROR(value.status());\n" +
-            "  if (value->has_value()) {\n" +
-            "    return XattrBytes{",
-            "  if (value.ok() && value->has_value()) {\n" +
-            "    return XattrBytes{",
+            "    RETURN_IF_ERROR(value.status());\n" +
+            "    if (value->has_value()) {\n" +
+            "      return XattrBytes{",
+            "    if (value.ok() && value->has_value()) {\n" +
+            "      return XattrBytes{",
         ),
         (
             "a_removed_one_in_the_cache",
             "statement-of-a-removed-object",
-            "  if (auto it = removed_.Find(id); it != removed_.end()) {\n" +
-            "    // Read through the held descriptor",
-            "  if (auto it = removed_.Find(id); id == 0 && it != " +
-            "removed_.end()) {\n" +
-            "    // Read through the held descriptor",
+            "  if (!removed_.Contains(id)) {\n" +
+            "    absl::StatusOr<std::optional<std::string>> value",
+            "  if (id != 0) {\n" +
+            "    absl::StatusOr<std::optional<std::string>> value",
         ),
         (
             "a_stub_as_any_other",
@@ -14277,6 +14334,37 @@ call_proof(
             "state-of-another",
             "  auto keeps = KeepsRequestState(ctx);\n  if (question.held == nullptr &&",
             "  if (question.held == nullptr &&",
+        ),
+    ],
+    replaced = READ_CALLS_REPLACED,
+    source = "proof_only/harness_read_calls.cc",
+    stubs = [
+        ":read_calls_stubs",
+        ":xattr_stubs",
+    ],
+    deps = READ_CALLS_DEPS,
+)
+
+call_proof(
+    name = "call_no_xattr_handler",
+    src = "backing.cc",
+    defines = ["CALL=kNoHandler"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_CALLS_NOT_INLINED,
+    plants = [
+        (
+            "the_state_of_another",
+            "state-of-another",
+            "  auto keeps = KeepsRequestState(ctx);\n" +
+            "  // The prefix alone first",
+            "  // The prefix alone first",
+        ),
+        (
+            "none_told_as_supported",
+            "another-answer",
+            "  co_return IsXattrUnsupported(asked) ? EOPNOTSUPP : 0;\n",
+            "  static_cast<void>(asked);\n" +
+            "  co_return 0;\n",
         ),
     ],
     replaced = READ_CALLS_REPLACED,
@@ -31648,6 +31736,19 @@ OPEN_NODE_PLANTS = {
             "    return SettleStat(ctx, answer->fd, {});\n",
         ),
     ],
+    "open_node_waiting_in_root_2_replaced": [
+        (
+            "another_opened",
+            "descriptor-of-another",
+            "  co_return EndOpen(ctx, id,\n" +
+            "                    Compared(ctx, question.snapshot, id,\n" +
+            "                             std::move(question.row), std::move(answer)));\n",
+            "  if (answer.ok()) co_return std::move(answer->fd);\n" +
+            "  co_return EndOpen(ctx, id,\n" +
+            "                    Compared(ctx, question.snapshot, id,\n" +
+            "                             std::move(question.row), std::move(answer)));\n",
+        ),
+    ],
     "open_node_by_name_in_root_2": [
         (
             "the_root_not_opened_for_a_name",
@@ -31741,6 +31842,22 @@ OPEN_NODE_PLANTS = {
             lowest,
             stale,
             ["ATTRIBUTES"] + (["REPLACED"] if replaced else []),
+        )
+        for of, lowest, stale, replaced in [
+            ("in_root", 2, 2, ""),
+            ("in_root", 2, 2, "_replaced"),
+            ("in_root", 2, 3, ""),
+            ("in_root", 2, 4, ""),
+            ("of_root", 3, 3, ""),
+            ("of_root", 3, 4, ""),
+        ]
+    ] + [
+        # What a coroutine opens, in the root and the root itself.
+        (
+            "open_node_waiting_%s_%d%s" % (of, stale, replaced),
+            lowest,
+            stale,
+            ["WAITING"] + (["REPLACED"] if replaced else []),
         )
         for of, lowest, stale, replaced in [
             ("in_root", 2, 2, ""),
