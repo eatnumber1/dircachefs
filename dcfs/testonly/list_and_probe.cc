@@ -17,7 +17,7 @@ namespace dcfs {
 absl::Status ListAndProbe(Context &ctx, InodeId dir) {
   Populated populated = {.waits = true};
   while (populated.waits) {
-    ASSIGN_OR_RETURN(populated, PopulateDirectory(ctx, dir));
+    ASSIGN_OR_RETURN(populated, PopulateDirectory(ctx, ctx.request, dir));
     ASSIGN_OR_RETURN(
         std::vector<UnknownRow> unknown,
         ListUnknownRows(ctx, dir, 0, std::numeric_limits<int64_t>::max()));

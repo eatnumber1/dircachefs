@@ -960,9 +960,9 @@ struct RawRemovedRead {
   uintptr_t status;
   RemovedRead value;
 };
-RawRemovedRead RemovedStatx(Context &, InodeId id) __asm__(
-    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl");
-RawRemovedRead RemovedStatx(Context &, InodeId id) {
+RawRemovedRead RemovedStatx(Context &, Request &, InodeId id) __asm__(
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextERNS_7RequestEl");
+RawRemovedRead RemovedStatx(Context &, Request &, InodeId id) {
   CheckMayRead();
   size_t at = Place(id);
   Object &object = g_names.objects[at];

@@ -3147,7 +3147,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
-    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl",
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
@@ -3454,7 +3454,7 @@ NFS_REMOVAL_MEMBERS = [
 ]
 
 NFS_REMOVAL_STUBS = NFS_REMOVAL_MEMBERS + [
-    "_ZN4dcfs10OpenHiddenERNS_7ContextERKNS_15NameInDirectoryE",
+    "_ZN4dcfs10OpenHiddenERNS_7ContextERNS_7RequestERKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles12EndSuspicionEl",
     "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615" +
     "EEE",
@@ -12569,14 +12569,14 @@ call_proof(
         (
             "the_parent_as_itself",
             "entry-of-another",
-            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, " +
+            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, " +
             "parent));\n" +
             "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));\n" +
             "    return ReplyEntry(req, entry);\n" +
             "  }\n" +
             "\n" +
             "  ASSIGN_OR_RETURN(bool refused,",
-            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, " +
+            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, " +
             "parent));\n" +
             "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up == " +
             "0 ? up : parent));\n" +
@@ -12725,7 +12725,7 @@ call_proof(
         ("_ZN4dcfs19MayHaveNameOfClientERKNS_7ContextENSt3__117basic_string_v" +
          "iewIcNS3_11char_traitsIcEEEE"),
         "_ZN4dcfs7GetAttrERNS_7ContextEl",
-        ("_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17InterruptionP" +
+        ("_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optionalINS_17InterruptionP" +
          "ointEEE"),
         "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
         ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__les" +
@@ -12840,7 +12840,7 @@ LISTING_REPLACED = [
     "_ZN4dcfs24AskAgainForNamesOfClientERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs8DirEpochERNS_7ContextEl",
-    ("_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17Interruption" +
+    ("_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optionalINS_17Interruption" +
      "PointEEE"),
     "_ZN4dcfs9OpenFiles11DirectoryOfEm",
     SORTED_STRINGS,
@@ -21299,7 +21299,7 @@ SYNC_COMMIT_STUBS = [
     "_ZN4dcfs16LookForHeldTimesERNS_7ContextE",
     "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextE",
     "_ZN4dcfs6IsKeptERKNS_7ContextEl",
-    "_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17InterruptionPoint" +
+    "_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optionalINS_17InterruptionPoint" +
     "EEE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
     "_ZN4dcfs9CommitAllERNS_7ContextE",
@@ -24448,7 +24448,7 @@ SYNC_WALK_STUBS = [
     "_ZN4dcfs10DirtySinceERNS_7ContextEl",
     "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
     "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
-    "_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17InterruptionPoint" +
+    "_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optionalINS_17InterruptionPoint" +
     "EEE",
     "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
 ]
@@ -25688,7 +25688,7 @@ PROBE_STUBS = [
     "_ZN4dcfs10LookAtSideERNS_7ContextEl",
     "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Bo" +
     "rnE",
-    "_ZN4dcfs12BackingNlinkERNS_7ContextEl",
+    "_ZN4dcfs12BackingNlinkERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs12CachedLookupERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
     "_11char_traitsIcEEEE",
     "_ZN4dcfs12ResolveNamesERNS_7ContextElNSt3__14spanIKNS2_12basic_strin" +
@@ -25705,7 +25705,7 @@ PROBE_STUBS = [
     "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",
-    "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl",
+    "_ZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
     "_ZN4dcfs21MarkDirectoriesFailedERNS_7ContextE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
@@ -27594,7 +27594,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
-    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl",
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptor" +
     "EP5statx",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
@@ -28821,7 +28821,7 @@ NFS_RENAME_MEMBERS = [
 ]
 
 NFS_RENAME_STUBS = NFS_RENAME_MEMBERS + [
-    "_ZN4dcfs10OpenHiddenERNS_7ContextERKNS_15NameInDirectoryE",
+    "_ZN4dcfs10OpenHiddenERNS_7ContextERNS_7RequestERKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles12EndSuspicionEl",
     "_ZN4dcfs11HiddenFiles7RenamedElRKNS_15NameInDirectoryES1_",
     "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615" +
@@ -31202,15 +31202,15 @@ HIDDEN_STEPS = {
             (
                 "the_client_is_believed",
                 "believed-the-client",
-                "    RETURN_IF_ERROR(AskForNamesAgain(ctx, ctx.request, from_fd));\n",
+                "    RETURN_IF_ERROR(AskForNamesAgain(ctx, request, from_fd));\n",
                 "",
             ),
             (
                 "the_client_is_believed_of_a_name_in_doubt",
                 "believed-the-client",
-                "  RETURN_IF_ERROR(AskForNamesAgain(ctx, ctx.request, from_fd));\n" +
-                "  BackingCall(ctx, ctx.request, \"openat, ",
-                "  BackingCall(ctx, ctx.request, \"openat, ",
+                "  RETURN_IF_ERROR(AskForNamesAgain(ctx, request, from_fd));\n" +
+                "  BackingCall(ctx, request, \"openat, ",
+                "  BackingCall(ctx, request, \"openat, ",
             ),
             (
                 "no_doubt_of_the_old_name",
@@ -31642,7 +31642,7 @@ cc_library(
 HIDDEN_CHANGE_STUBS = LOG_STUBS + [
     "_ZN4dcfs11HiddenFiles17ForgetDirectoriesEv",
     "_ZN4dcfs11HiddenFiles8EndPriorEv",
-    "_ZN4dcfs12HasShownNameERNS_7ContextERKNS_11HiddenFiles10HiddenNameE",
+    "_ZN4dcfs12HasShownNameERNS_7ContextERNS_7RequestERKNS_11HiddenFiles10HiddenNameE",
     "_ZN4dcfs8StatNodeERNS_7ContextEl",
     "_ZN4dcfs9OpenFiles5ClearEv",
     "_ZNK4dcfs11HiddenFiles20DirectoriesWithTimesEv",
@@ -31653,13 +31653,13 @@ HIDDEN_CHANGE_STUBS = LOG_STUBS + [
     "_ZN4dcfs11HiddenFiles4WaitEmRKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615EE" +
     "E",
-    "_ZN4dcfs12MoveHiddenToERNS_7ContextERNS_11HiddenFilesERKNS2_10HiddenNa" +
+    "_ZN4dcfs12MoveHiddenToERNS_7ContextERNS_7RequestERNS_11HiddenFilesERKNS4_10HiddenNa" +
     "meEl",
     "_ZN4dcfs12SillyRenames14MayHaveMadeOneEv",
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
-    "_ZN4dcfs14RemoveHiddenAtERNS_7ContextERNS_11HiddenFilesEmRKNS_15NameIn" +
+    "_ZN4dcfs14RemoveHiddenAtERNS_7ContextERNS_7RequestERNS_11HiddenFilesEmRKNS_15NameIn" +
     "DirectoryE",
     "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
     "_ZN4dcfs15MayBeHiddenNameENSt3__117basic_string_viewIcNS0_11char_trait" +
@@ -31883,9 +31883,11 @@ HIDDEN_CHANGES = {
             (
                 "moved_within_the_directory",
                 "moved-elsewhere",
-                "            : MoveHiddenTo(ctx_, hidden_files, hidden, " +
+                "            : MoveHiddenTo(ctx_, ctx_.request, " +
+                "hidden_files, hidden, " +
                 "parent);\n",
-                "            : MoveHiddenTo(ctx_, hidden_files, hidden, " +
+                "            : MoveHiddenTo(ctx_, ctx_.request, " +
+                "hidden_files, hidden, " +
                 "directory.id);\n",
             ),
             (
@@ -32878,7 +32880,7 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIc" +
     "NS2_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
-    "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl",
+    "_ZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MarkHiddenNameFoundERNS_7ContextElm",
     "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
@@ -33382,8 +33384,8 @@ PARENT_OF_PLANTS = [
     (
         "read_from_the_directory_itself",
         "another-directory",
-        "  return ParentOf(ctx, snapshot, dir, up_fd);\n",
-        "  return ParentOf(ctx, snapshot, dir, dir_fd);\n",
+        "  return ParentOf(ctx, request, snapshot, dir, up_fd);\n",
+        "  return ParentOf(ctx, request, snapshot, dir, dir_fd);\n",
     ),
     (
         "told_as_current",
@@ -33402,19 +33404,19 @@ PARENT_OF_PLANTS = [
     (
         "interrupted_after_the_snapshot",
         "interrupted-late",
-        "    RETURN_IF_ERROR(CheckInterrupted(ctx, ctx.request, *interruption_point));\n" +
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, request, *interruption_point));\n" +
         "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
         "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n" +
         "  if (interruption_point.has_value()) {\n" +
-        "    RETURN_IF_ERROR(CheckInterrupted(ctx, ctx.request, *interruption_point));\n" +
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, request, *interruption_point));\n" +
         "  }\n",
     ),
     (
         "an_interrupt_passed_over",
         "found-though-interrupted",
-        "    RETURN_IF_ERROR(CheckInterrupted(ctx, ctx.request, *interruption_point));\n" +
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, request, *interruption_point));\n" +
         "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
-        "    CheckInterrupted(ctx, ctx.request, *interruption_point).IgnoreError();\n" +
+        "    CheckInterrupted(ctx, request, *interruption_point).IgnoreError();\n" +
         "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
     ),
     (
@@ -33454,8 +33456,9 @@ PARENT_OF_PLANTS = [
     (
         "snapshot_after_the_read",
         "snapshot-after-the-read",
-        "  return ParentOf(ctx, snapshot, dir, up_fd);\n",
-        "  return ParentOf(ctx, dir == 0 ? snapshot : BeginFill(ctx), " +
+        "  return ParentOf(ctx, request, snapshot, dir, up_fd);\n",
+        "  return ParentOf(ctx, request, dir == 0 ? snapshot : " +
+        "BeginFill(ctx), " +
         "dir, up_fd);\n",
     ),
     (

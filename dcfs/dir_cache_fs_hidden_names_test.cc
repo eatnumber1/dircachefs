@@ -1352,7 +1352,7 @@ TEST_F(DirCacheFSTest, ARemovalOfAHiddenNameIsDoneIfItsDirectoryIsGone) {
     });
     observers_->Add(&unlink);
     absl::Status removed =
-        RemoveHiddenAt(ctx_, *hidden_, hidden.ino, hidden.name);
+        RemoveHiddenAt(ctx_, ctx_.request, *hidden_, hidden.ino, hidden.name);
     observers_->Remove(&unlink);
     EXPECT_EQ(removed.ok() ? 0 : StatusToErrno(removed), c.error) << removed;
     EXPECT_EQ(unlink.count(), c.gone == Gone::kBeforeTheOpen ? 0 : 1);
@@ -1870,7 +1870,8 @@ TEST_F(DirCacheFSTest, NoProgramIsToldOfAHiddenName) {
   ASSERT_EQ(opened.error, 0);
   EXPECT_EQ(Getattr(id).second.nlink, 2u);
   EXPECT_EQ(Release(id, fh).error, 0);
-  EXPECT_THAT(BackingNlink(ctx_, id), IsOkAndHolds(testing::Eq(2u)));
+  EXPECT_THAT(BackingNlink(ctx_, ctx_.request, id),
+              IsOkAndHolds(testing::Eq(2u)));
 }
 
 // A file that a program has open there is replaced, and the server refuses it a
@@ -2082,7 +2083,7 @@ TEST_F(DirCacheFSTest, AListingThatCannotAskTheServerFails) {
     if (count == asked) StatxFailure() = EIO;
   });
   observers_->Add(&refused);
-  EXPECT_EQ(ErrnoOf(PopulateDirectory(ctx_, d).status()), EIO);
+  EXPECT_EQ(ErrnoOf(PopulateDirectory(ctx_, ctx_.request, d).status()), EIO);
   observers_->Remove(&refused);
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_TRUE(hidden_->IsSuspect(d));
@@ -2100,7 +2101,7 @@ TEST_F(DirCacheFSTest, AListingThatMeetsTheClientsNameEndsNoSuspicion) {
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   hidden_->Suspect(d, {});
-  EXPECT_THAT(PopulateDirectory(ctx_, d),
+  EXPECT_THAT(PopulateDirectory(ctx_, ctx_.request, d),
               IsOkAndHolds(testing::Field(&Populated::waits, false)));
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(hidden_->IsSuspect(d));

@@ -227,7 +227,7 @@ absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &, InodeId) {
   Check(false, "another-scheme");
   return std::nullopt;
 }
-absl::StatusOr<InodeId> ParentOf(Context &, InodeId,
+absl::StatusOr<InodeId> ParentOf(Context &, Request &, InodeId,
                                  std::optional<InterruptionPoint>) {
   Check(false, "another-scheme");
   return 0;

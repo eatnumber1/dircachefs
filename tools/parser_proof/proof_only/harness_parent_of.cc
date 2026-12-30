@@ -130,7 +130,8 @@ void Prove() {
   if (Either("interruptible")) {
     point = InterruptionPoint("a directory's parent");
   }
-  absl::StatusOr<InodeId> parent = ParentOf(ctx.value, kAsked, point);
+  absl::StatusOr<InodeId> parent =
+      ParentOf(ctx.value, ctx.value.request, kAsked, point);
 
   if (parent.ok()) {
     CheckFound(*parent);

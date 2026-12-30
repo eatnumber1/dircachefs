@@ -142,10 +142,10 @@ RawId UpFromSubvolume(Context &, InodeId id) {
   Check(id == g_lookup.directory, "parent-of-another");
   return {StatusOf(LookupStep::kSubvolumeParent), kLookupUp};
 }
-RawId Up(Context &, InodeId id, std::optional<InterruptionPoint>) __asm__(
-    "_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_"
-    "17InterruptionPointEEE");
-RawId Up(Context &, InodeId id, std::optional<InterruptionPoint>) {
+RawId Up(Context &, Request &, InodeId id, std::optional<InterruptionPoint>) __asm__(
+    "_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optional"
+    "INS_17InterruptionPointEEE");
+RawId Up(Context &, Request &, InodeId id, std::optional<InterruptionPoint>) {
   Check(id == g_lookup.directory, "parent-of-another");
   return {StatusOf(LookupStep::kParent), kLookupUp};
 }

@@ -18,17 +18,18 @@
 namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
-absl::StatusOr<std::optional<uint64_t>> RealBackingNlink(
-    Context &ctx,
-    InodeId id) asm("__real__ZN4dcfs12BackingNlinkERNS_7ContextEl");
+absl::StatusOr<std::optional<uint64_t>>
+RealBackingNlink(Context &ctx, Request &request, InodeId id) asm(
+    "__real__ZN4dcfs12BackingNlinkERNS_7ContextERNS_7RequestEl");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
-absl::StatusOr<std::optional<uint64_t>> WrapBackingNlink(
-    Context &ctx,
-    InodeId id) asm("__wrap__ZN4dcfs12BackingNlinkERNS_7ContextEl");
+absl::StatusOr<std::optional<uint64_t>>
+WrapBackingNlink(Context &ctx, Request &request, InodeId id) asm(
+    "__wrap__ZN4dcfs12BackingNlinkERNS_7ContextERNS_7RequestEl");
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<std::optional<uint64_t>> WrapBackingNlink(Context &ctx,
+                                                         Request &request,
                                                          InodeId id) {
   static bool crashed = false;
   if (!crashed) {
@@ -36,12 +37,12 @@ absl::StatusOr<std::optional<uint64_t>> WrapBackingNlink(Context &ctx,
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs12BackingNlinkERNS_7ContextEl"){WrapperScope::kScenario,
-                                                     ""};
+            "_ZN4dcfs12BackingNlinkERNS_7ContextERNS_7RequestEl"){
+            WrapperScope::kScenario, ""};
     calls.Fired();
     return absl::UnavailableError("testonly: this probe fails once");
   }
-  return RealBackingNlink(ctx, id);
+  return RealBackingNlink(ctx, request, id);
 }
 
 }  // namespace dcfs

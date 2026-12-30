@@ -121,7 +121,7 @@ class RefusalLog {
 // The listing shows the boundary, as its stub.
 TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
   ASSERT_OK_AND_ASSIGN(Populated populated,
-                       PopulateDirectory(ctx_, kRootInode));
+                       PopulateDirectory(ctx_, ctx_.request, kRootInode));
   EXPECT_TRUE(populated.cached);
   absl::StatusOr<LookupResult> resolved = [&] {
     RefusalLog log(1);

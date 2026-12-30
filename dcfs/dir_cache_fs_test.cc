@@ -3068,9 +3068,11 @@ TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
   AtBackingCall fail("FileHandle::FromFd, ReadGeneration",
                      [](int /*n*/) { ReadReopenFailure() = EIO; });
   observers_->Add(&fail);
-  EXPECT_EQ(StatusToErrno(ParentOf(ctx_, e, std::nullopt).status()), EIO);
+  EXPECT_EQ(
+      StatusToErrno(ParentOf(ctx_, ctx_.request, e, std::nullopt).status()),
+      EIO);
   observers_->Remove(&fail);
-  EXPECT_THAT(ParentOf(ctx_, e, std::nullopt), IsOkAndHolds(d));
+  EXPECT_THAT(ParentOf(ctx_, ctx_.request, e, std::nullopt), IsOkAndHolds(d));
   name = "d";
   ReadReopenFailure() = EIO;
   EXPECT_EQ(StatusToErrno(
@@ -4004,11 +4006,13 @@ TEST_F(DirCacheFSTest, AnEstaleOfTheStatxIsAStaleHandle) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   StatxFailure() = ESTALE;
-  ASSERT_OK_AND_ASSIGN(RemovedRead read, ReadRemovedAttrs(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(RemovedRead read,
+                       ReadRemovedAttrs(ctx_, ctx_.request, f));
   EXPECT_TRUE(read.stale);
   EXPECT_FALSE(read.stx.has_value());
   StatxFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(ReadRemovedAttrs(ctx_, f).status()), EIO);
+  EXPECT_EQ(StatusToErrno(ReadRemovedAttrs(ctx_, ctx_.request, f).status()),
+            EIO);
 }
 
 // A stale handle whose row is kept (another link known) says nothing to the

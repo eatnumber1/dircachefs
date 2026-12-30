@@ -513,7 +513,7 @@ TEST_F(DirCacheFSTest, ARefusalIsRecordedOnlyWithItsListing) {
     EXPECT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
   });
   observers_->Add(&change);
-  EXPECT_THAT(PopulateDirectory(ctx_, d),
+  EXPECT_THAT(PopulateDirectory(ctx_, ctx_.request, d),
               IsOkAndHolds(testing::Field(&Populated::cached, false)));
   observers_->Remove(&change);
   EXPECT_EQ(Cached(d, "v").first, LookupResult::Kind::kUnknown);
@@ -534,7 +534,7 @@ TEST_F(DirCacheFSTest, AListingOfADirectoryThatGoesFails) {
                   IsOk());
     };
   };
-  EXPECT_THAT(PopulateDirectory(ctx_, d).status(), Not(IsOk()));
+  EXPECT_THAT(PopulateDirectory(ctx_, ctx_.request, d).status(), Not(IsOk()));
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
 }
 

@@ -85,7 +85,7 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
   ASSERT_OK_AND_ASSIGN(LookupResult by_name,
                        LookupOrPopulate(ctx, kRootInode, "share"));
   EXPECT_EQ(by_name.kind, LookupResult::Kind::kRefused);
-  EXPECT_THAT(PopulateDirectory(ctx, kRootInode).status(), IsOk());
+  EXPECT_THAT(PopulateDirectory(ctx, ctx.request, kRootInode).status(), IsOk());
   ASSERT_OK_AND_ASSIGN(LookupResult found,
                        LookupOrPopulate(ctx, kRootInode, "share"));
   EXPECT_EQ(found.id, by_name.id);
