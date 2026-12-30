@@ -178,6 +178,12 @@ struct StartGhost {
   // Which objects were read by handle, and when a fill of them began.
   std::array<bool, kStartRows> read = {};
   bool fill_begun = false;
+  // On NFS (start_late_stubs.cc): whether the objects that a killed run was
+  // changing were noted, which of the two, and whether the rows of all that are
+  // noted were found.
+  bool late_noted = false;
+  std::array<bool, kStartRows> noted_late = {};
+  bool late_rows_found = false;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern StartGhost g_start __asm__("proof_start_ghost");
