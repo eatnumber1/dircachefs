@@ -1857,8 +1857,10 @@ absl::StatusOr<std::string> DirCacheFS::AclOf(InodeId id) {
   // No row is one that was not asked for yet (XattrsOf in backing.cc).
   if (!known.ok() && !absl::IsNotFound(known.status())) return known.status();
   BackingCall("RefreshXattr");
-  ASSIGN_OR_RETURN(std::optional<std::string> read,
-                   RefreshXattr(ctx_, id, kAclAccessXattr, OpenFdOf(id)));
+  InlineIo io;
+  co::Request<absl::StatusOr<std::optional<std::string>>> request(
+      io, RefreshXattr(ctx_, id, kAclAccessXattr, OpenFdOf(id)));
+  ASSIGN_OR_RETURN(std::optional<std::string> read, AnswerAtOnce(request));
   return std::move(read).value_or("");
 }
 
@@ -6095,34 +6097,46 @@ absl::Status DirCacheFS::ReplyDerivedXattr(FuseRequest &req, InodeId id,
   // The cache says nothing of these (XattrsOf in backing.cc).
   auto it = removed_.Find(id);
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  ASSIGN_OR_RETURN(
-      XattrBytes made,
-      ReadDerivedXattr(
-          ctx_, caller, id, name, size,
-          it != removed_.end()
-              ? absl::optional_ref<const FileDescriptor>(it->second.fd)
-              : OpenFdOf(id)));
+  InlineIo io;
+  co::Request<absl::StatusOr<XattrBytes>> request(
+      io, ReadDerivedXattr(
+              ctx_, caller, id, name, size,
+              it != removed_.end()
+                  ? absl::optional_ref<const FileDescriptor>(it->second.fd)
+                  : OpenFdOf(id)));
+  ASSIGN_OR_RETURN(XattrBytes made, AnswerAtOnce(request));
   return ReplyXattr(req, size, made.length, made.bytes);
 }
 
-absl::StatusOr<std::optional<XattrBytes>> DirCacheFS::ReadKnownXattr(
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> DirCacheFS::ReadSourceXattr(
     InodeId id, std::string_view name, size_t size) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // Read through the held descriptor (the kernel asks for the ACLs of a
     // removed directory, say, when checking an open of it).
-    BackingCall("ReadXattrFdSized");
-    return ReadXattrFdSized(it->second.fd, name, size);
-  }
-  absl::StatusOr<std::optional<std::string>> value = GetXattr(ctx_, id, name);
-  if (absl::IsNotFound(value.status())) return std::nullopt;
-  RETURN_IF_ERROR(value.status());
-  if (value->has_value()) {
-    return XattrBytes{.length = (*value)->size(), .bytes = **std::move(value)};
+    co_return co_await ReadXattrFdSized(ctx_, it->second.fd, name, size);
   }
   // Unknown: resolve just this name (a sizing and a read), record it and
   // answer from what was read; a refresh that raced is the backing's own
   // answer to the client's request.
-  return ResolveXattrForClient(ctx_, id, name, size, OpenFdOf(id));
+  co_return co_await ResolveXattrForClient(ctx_, id, name, size, OpenFdOf(id));
+}
+
+absl::StatusOr<std::optional<XattrBytes>> DirCacheFS::ReadKnownXattr(
+    InodeId id, std::string_view name, size_t size) {
+  // What the cache has is answered without a coroutine (Readlink).
+  if (!removed_.Contains(id)) {
+    absl::StatusOr<std::optional<std::string>> value = GetXattr(ctx_, id, name);
+    if (absl::IsNotFound(value.status())) return std::nullopt;
+    RETURN_IF_ERROR(value.status());
+    if (value->has_value()) {
+      return XattrBytes{.length = (*value)->size(),
+                        .bytes = **std::move(value)};
+    }
+  }
+  InlineIo io;
+  co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
+      io, ReadSourceXattr(id, name, size));
+  return AnswerAtOnce(request);
 }
 
 absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
@@ -6138,8 +6152,14 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
   bool derived = IsDerivedXattr(ctx_.filesystem, name);
   if (!derived) {
     // Before the cache, which keeps no row for what no object can have.
-    ASSIGN_OR_RETURN(int error, ErrnoWithoutXattrHandler(ctx_, name));
-    if (error != 0) return req.ReplyErrno(error);
+    std::optional<int> error = KnownErrnoWithoutXattrHandler(ctx_, name);
+    if (!error.has_value()) {
+      InlineIo io;
+      co::Request<absl::StatusOr<int>> request(
+          io, ErrnoWithoutXattrHandler(ctx_, name));
+      ASSIGN_OR_RETURN(error, AnswerAtOnce(request));
+    }
+    if (*error != 0) return req.ReplyErrno(*error);
   }
   // The kernel keeps an ACL with the inode, whatever its attributes' timeout:
   // dropped before the reply, which it then does not keep.

@@ -559,6 +559,15 @@ TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
               IsOk());
 }
 
+// ReadXattrFdSized, for a caller that is no coroutine.
+absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
+    const FileDescriptor &fd, std::string_view name, size_t size) {
+  InlineIo io;
+  co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
+      io, ReadXattrFdSized(fd, name, size));
+  return AnswerAtOnce(request);
+}
+
 // ListXattrsFdSized goes through /proc/self/fd, so an O_PATH descriptor on a
 // symlink lists the symlink's own xattrs, not its target's.
 TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
@@ -570,7 +579,7 @@ TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
                   Field(&XattrBytes::length, kUserTestListBytes),
                   Field(&XattrBytes::bytes,
                         std::string("user.test\0", kUserTestListBytes)))));
-  EXPECT_THAT(ReadXattrFdSized(file, "user.test", kUserTestValueBytes),
+  EXPECT_THAT(ReadXattrAtOnce(file, "user.test", kUserTestValueBytes),
               IsOkAndHolds(Optional(
                   AllOf(Field(&XattrBytes::length, kUserTestValueBytes),
                         Field(&XattrBytes::bytes, "value")))));
@@ -580,7 +589,7 @@ TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
       BackingOpenat(DirFd::kCwd, Path("link"), O_PATH | O_NOFOLLOW));
   EXPECT_THAT(ListXattrsFdSized(link, kRoomyBuffer),
               IsOkAndHolds(Field(&XattrBytes::length, 0u)));
-  EXPECT_THAT(ReadXattrFdSized(link, "user.test", kUserTestValueBytes),
+  EXPECT_THAT(ReadXattrAtOnce(link, "user.test", kUserTestValueBytes),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 

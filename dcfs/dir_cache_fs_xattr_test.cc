@@ -44,6 +44,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
+#include "absl/log/globals.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -66,6 +67,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
@@ -76,6 +78,7 @@
 #include "dcfs/testonly/observers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "ringwork/co.h"
 
 namespace dcfs {
 namespace {
@@ -323,7 +326,8 @@ TEST_F(Nfs4AclsTest, AnUnreadableAclIsAnErrorOfTheQuestionForIt) {
 TEST_F(Nfs4AclsTest, ARemovedObjectKeepsItsAcl) {
   MakeFile("f", kGroupless);
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.empty", BlobOf(""), 0), IsOk());
-  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  std::string acl = Nfs4AclRefusing({kRefused});
+  FakeNfs4Acl() = acl;
   StartOnNfs();
   auto [found, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(found.error, 0);
@@ -333,6 +337,10 @@ TEST_F(Nfs4AclsTest, ARemovedObjectKeepsItsAcl) {
   EXPECT_EQ(Getxattr(f, kPosixAcl, 1).error, -ERANGE);
   Nfs4AclFailures() = {EIO};
   EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, -EIO);
+  EXPECT_EQ(Getxattr(f, "system.nfs4_acl", kRoom).payload, acl);
+  GetxattrFailures() = {{"user.empty", EIO}};
+  EXPECT_EQ(Getxattr(f, "user.empty", kRoom).error, -EIO);
+  GetxattrFailures().clear();
   FakeNfs4Acl().reset();
   EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, -ENODATA) << "ext4 has none";
   EXPECT_EQ(Getxattr(f, "user.empty", kRoom).error, 0) << "there, and empty";
@@ -679,6 +687,69 @@ TEST_F(DirCacheFSTest, AnotherErrorOfTheRootIsNotTheObjects) {
   // There is no root to ask.
   ctx_.mounts = MountFds();
   EXPECT_EQ(Getxattr(f, "foo.bar").error, -ENOENT);
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, kRootInode), IsOk());
+  EXPECT_EQ(Getxattr(kRootInode, "trusted.none").error, -ENOENT);
+}
+
+// A client's own read of an xattr that the cache does not know, while something
+// happens between the sizing and the read of its value.
+// No proof: tried crux-llvm, which proves what such a read answers
+// (//tools/parser_proof:xattr_for_client_proof_test) over stubs of its calls.
+// It cannot run the kernel's own, with the request and the reply, as here.
+TEST_F(DirCacheFSTest, AnUnknownXattrIsReadThoughItChangesMeanwhile) {
+  constexpr uint32_t kRoom = 64;
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf("v"), 0), IsOk());
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.empty", BlobOf(""), 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto unknown = [&] { ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk()); };
+  auto grow = [&](std::string_view value) {
+    EXPECT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf(value), 0), IsOk());
+  };
+
+  // It grew: the client's own request is asked, with the client's room.
+  unknown();
+  GetxattrSizedHook() = [&] { grow("vv"); };
+  Calls() = XattrCalls();
+  EXPECT_EQ(Getxattr(f, "user.k", kRoom).payload, "vv");
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, kRoom));
+
+  // Another request changed the object: it is answered and not recorded.
+  unknown();
+  GetxattrSizedHook() = [&] {
+    EXPECT_THAT(BeginAttrChange(ctx_, f), IsOk());  // Ends at once.
+  };
+  int before = absl::SetVLogLevel("backing", 1);
+  EXPECT_EQ(Getxattr(f, "user.k", kRoom).payload, "vv");
+  absl::SetVLogLevel("backing", before);
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
+              IsOkAndHolds(testing::Eq(std::nullopt)));
+
+  // An empty value needs no read.
+  unknown();
+  Calls() = XattrCalls();
+  Reply empty = Getxattr(f, "user.empty", kRoom);
+  EXPECT_EQ(empty.error, 0);
+  EXPECT_EQ(empty.payload, "");
+  EXPECT_THAT(Calls().getxattr, ElementsAre(0u));
+
+  // The read fails, or finds the file gone when it is asked again.
+  unknown();
+  GetxattrSizedHook() = [] { GetxattrFailures() = {{"user.k", EIO}}; };
+  EXPECT_EQ(Getxattr(f, "user.k", kRoom).error, -EIO);
+  GetxattrFailures().clear();
+  unknown();
+  GetxattrSizedHook() = [&] {
+    grow("vvv");
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  };
+  EXPECT_EQ(Getxattr(f, "user.k", kRoom).error, -ESTALE);
+  // Its row went with it.
+  InlineIo io;
+  co::Request<absl::StatusOr<std::optional<std::string>>> request(
+      io, RefreshXattr(ctx_, f, "user.k"));
+  EXPECT_THAT(AnswerAtOnce(request).status(), Not(IsOk()));
 }
 
 // Which those are, the start asks: none on ext4, and of procfs, which has no
