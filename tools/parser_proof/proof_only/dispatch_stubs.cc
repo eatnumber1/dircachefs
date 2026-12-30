@@ -180,15 +180,15 @@ absl::Status DirCacheFS::Opendir(Request &, FuseRequest &req, InodeId id,
   return KeepAndAnswer(req,
                        {.op = Op::kOpendir, .node = id, .request = &request});
 }
-absl::Status DirCacheFS::Readdir(FuseRequest &req, InodeId dir, uint64_t fh,
-                                 size_t size, off_t off) {
+absl::Status DirCacheFS::Readdir(Request &, FuseRequest &req, InodeId dir,
+                                 uint64_t fh, size_t size, off_t off) {
   return KeepAndAnswer(req,
                        {.op = Op::kReaddir,
                         .node = dir,
                         .numbers = {fh, size, static_cast<uint64_t>(off)}});
 }
-absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, uint64_t fh,
-                                     size_t size, off_t off) {
+absl::Status DirCacheFS::Readdirplus(Request &, FuseRequest &req, InodeId dir,
+                                     uint64_t fh, size_t size, off_t off) {
   return KeepAndAnswer(req,
                        {.op = Op::kReaddirplus,
                         .node = dir,
@@ -199,7 +199,7 @@ absl::Status DirCacheFS::Releasedir(FuseRequest &req, InodeId id,
   return KeepAndAnswer(
       req, {.op = Op::kReleasedir, .node = id, .request = &request});
 }
-absl::Status DirCacheFS::Fsyncdir(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Fsyncdir(Request &, FuseRequest &req, InodeId id,
                                   const FsyncdirRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kFsyncdir, .node = id, .request = &request});

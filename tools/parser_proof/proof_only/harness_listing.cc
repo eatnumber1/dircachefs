@@ -171,10 +171,10 @@ absl::Status Answer(const Case &c) {
     g_listing.read_error = StatusToErrno(open.reading->end);
     g_listing.dots_unread = !open.reading->dot_dot.has_value();
   }
-  return kPlus ? fs.Readdirplus(asked.request(), c.world.directory, 1,
-                                c.world.room, c.from)
-               : fs.Readdir(asked.request(), c.world.directory, 1, c.world.room,
-                            c.from);
+  return kPlus ? fs.Readdirplus(fs.context().request, asked.request(),
+                                c.world.directory, 1, c.world.room, c.from)
+               : fs.Readdir(fs.context().request, asked.request(),
+                            c.world.directory, 1, c.world.room, c.from);
 }
 
 void CheckTold(const Case &c, const absl::Status &answer) {

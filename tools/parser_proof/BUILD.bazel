@@ -12851,7 +12851,7 @@ LISTING_NOT_INLINED = [
     ("_ZN4dcfs10DirCacheFS12EntryForAttrERNS_7RequestElNS_10CachedAttrENSt3_" +
      "_18optionalINS_17InterruptionPointEEE"),
     "_ZN4dcfs10DirCacheFS12NoteLifetimeElNS_12LifetimeStepEm",
-    "_ZN4dcfs10DirCacheFS12StampListingElm",
+    "_ZN4dcfs10DirCacheFS12StampListingERNS_7RequestElm",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17SettlePlaceholderEl",
     "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyERNS_7RequestEl",
@@ -12997,7 +12997,7 @@ LISTING_PLANTS = {
         (
             "stamp_forgotten",
             "access-time",
-            "  StampListing(dir, fh);\n" +
+            "  StampListing(request, dir, fh);\n" +
             "  return req.ReplyDirs(entries, size);",
             "  return req.ReplyDirs(entries, size);",
         ),
@@ -13091,12 +13091,10 @@ LISTING_PLANTS = {
             "known_attributes_not_given",
             "an-entry-left-out",
             "      if (e.attr.has_value()) {\n" +
-            "        return EntryForAttr(ctx_.request, e.child, *e.attr, " +
-            "point);\n" +
+            "        return EntryForAttr(request, e.child, *e.attr, point);\n" +
             "      }",
             "      if (e.attr.has_value() && !open.read_failed) {\n" +
-            "        return EntryForAttr(ctx_.request, e.child, *e.attr, " +
-            "point);\n" +
+            "        return EntryForAttr(request, e.child, *e.attr, point);\n" +
             "      }",
         ),
     ],
@@ -14553,8 +14551,8 @@ call_proof(
         (
             "always_fsync",
             "datasync",
-            "FsyncDir(ctx_, ctx_.request, id, request.datasync);",
-            "FsyncDir(ctx_, ctx_.request, id, false);",
+            "FsyncDir(ctx_, state, id, request.datasync);",
+            "FsyncDir(ctx_, state, id, false);",
         ),
         (
             "marked_by_another_errno",
@@ -33744,7 +33742,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_7RequestERNS_11FuseRequestENSt3__" +
     "14spanIKNS_9ForgetOneELm18446744073709551615EEE",
     "_ZN4dcfs10DirCacheFS11LookAtSidesERNS_7RequestERKNS_15ProtocolRequestE",
-    "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_11FuseRequestElmml",
+    "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseRequestElmml",
     "_ZN4dcfs10DirCacheFS11RemovexattrERNS_11FuseRequestElNSt3__117basic_str" +
     "ing_viewIcNS3_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS13CopyFileRangeERNS_7RequestERNS_11FuseRequestElRKN" +
@@ -33797,7 +33795,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS7GetattrERNS_7RequestERNS_11FuseRequestEl",
     "_ZN4dcfs10DirCacheFS7OpendirERNS_7RequestERNS_11FuseRequestElRKNS_14Ope" +
     "ndirRequestE",
-    "_ZN4dcfs10DirCacheFS7ReaddirERNS_11FuseRequestElmml",
+    "_ZN4dcfs10DirCacheFS7ReaddirERNS_7RequestERNS_11FuseRequestElmml",
     "_ZN4dcfs10DirCacheFS7ReleaseERNS_7RequestERNS_11FuseRequestElRKNS_14Rel" +
     "easeRequestE",
     "_ZN4dcfs10DirCacheFS7SetattrERNS_7RequestERNS_11FuseRequestElRKNS_14Set" +
@@ -33807,8 +33805,8 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS7SyncNowEv",
     "_ZN4dcfs10DirCacheFS7TmpfileERNS_7RequestERNS_11FuseRequestElRKNS_14Tmp" +
     "fileRequestE",
-    "_ZN4dcfs10DirCacheFS8FsyncdirERNS_11FuseRequestElRKNS_15FsyncdirRequest" +
-    "E",
+    "_ZN4dcfs10DirCacheFS8FsyncdirERNS_7RequestERNS_11FuseRequestElRKNS_15Fs" +
+    "yncdirRequestE",
     "_ZN4dcfs10DirCacheFS8GetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
     "viewIcNS3_11char_traitsIcEEEEm",
     "_ZN4dcfs10DirCacheFS8ReadlinkERNS_7RequestERNS_11FuseRequestEl",
@@ -34177,8 +34175,10 @@ DISPATCH_PLANTS = {
         (
             "the_size_for_the_handle",
             "another-number",
-            "fs.Readdir(fr, in.node(), r.fh, r.size, off)",
-            "fs.Readdir(fr, in.node(), r.size, r.fh, off)",
+            "fs.Readdir(fs.context().request, fr, in.node(), r.fh, " +
+            "r.size,\n                            off)",
+            "fs.Readdir(fs.context().request, fr, in.node(), r.size, " +
+            "r.fh,\n                            off)",
         ),
         (
             "changes_not_told",

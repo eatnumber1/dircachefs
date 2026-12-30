@@ -115,7 +115,7 @@ absl::Status Ask(const Case &c, AskedRequest &asked, DirCacheFS &fs,
       return fs.Opendir(fs.context().request, asked.request(), asked.id(),
                         OpendirRequest{});
     case Request::kFsyncdir:
-      return fs.Fsyncdir(asked.request(), asked.id(),
+      return fs.Fsyncdir(fs.context().request, asked.request(), asked.id(),
                          {.fh = handle, .datasync = c.datasync});
     case Request::kAccess:
       return fs.Access(asked.request(), asked.id(),
