@@ -76,6 +76,8 @@ dcfs/backing.cc|DecideReleaseRecord|pointer_without_nullability|2
 dcfs/backing.cc|FillAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillAttrs|const_local_value|1
 dcfs/backing.cc|FillAttrs|pointer_without_nullability|1
+dcfs/backing.cc|GenerationOrNone|const_local_value|1
+dcfs/backing.cc|GenerationOrNone|pointer_without_nullability|1
 dcfs/backing.cc|GetXattrOPath|const_local_value|1
 dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
@@ -88,8 +90,6 @@ dcfs/backing.cc|PopulateDirectory|const_local_value|3
 dcfs/backing.cc|PopulateDirectory|pointer_without_nullability|2
 dcfs/backing.cc|ProbeChild|const_local_value|1
 dcfs/backing.cc|ProbeChild|pointer_without_nullability|1
-dcfs/backing.cc|ReadGeneration|const_local_value|1
-dcfs/backing.cc|ReadGeneration|pointer_without_nullability|1
 dcfs/backing.cc|RecordChild|const_local_value|2
 dcfs/backing.cc|RecordNewChild|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordNewChild|const_local_value|3

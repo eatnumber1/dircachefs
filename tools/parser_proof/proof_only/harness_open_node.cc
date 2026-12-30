@@ -66,8 +66,10 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/identity_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
@@ -195,7 +197,12 @@ void CheckRefused(const absl::Status &refused, bool named) {
 [[maybe_unused]] absl::StatusOr<std::string> ReadSymlink(Context &ctx,
                                                          InodeId id) {
   ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx, id));
-  SymlinkAnswer answer = AskSymlink(ctx.mounts, question);
+  InlineIo io;
+  co::Request<SymlinkAnswer> request(io, AskSymlink(ctx, question));
+  request.Start();
+  Check(request.result().has_value(), "no-end");
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
+  SymlinkAnswer answer = *std::move(request.result());
   return EndReadSymlink(ctx, std::move(question), std::move(answer));
 }
 

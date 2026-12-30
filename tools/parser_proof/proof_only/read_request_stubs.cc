@@ -23,7 +23,6 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/mount_fds.h"
 #include "dcfs/periodic_sync.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -153,11 +152,12 @@ absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &, InodeId id) {
   }
   return SymlinkQuestion{.id = id, .snapshot = {}, .row = {}};
 }
-SymlinkAnswer AskSymlink(MountFds &, const SymlinkQuestion &question) {
+co::Co<SymlinkAnswer> AskSymlink(Context &, const SymlinkQuestion &question) {
   CheckHasARow(question.id);
   g_read.read = true;
-  return {.reached = absl::Status(absl::StatusCode::kUnknown, ""),
-          .target = TheTarget()};
+  co_return SymlinkAnswer{
+      .reached = absl::Status(absl::StatusCode::kUnknown, ""),
+      .target = TheTarget()};
 }
 // (An error of this one is told as one of the second.)
 // NOLINTNEXTLINE(performance-unnecessary-value-param): the product's signature
@@ -167,9 +167,10 @@ absl::StatusOr<std::string> EndReadSymlink(Context &, SymlinkQuestion question,
   return std::move(answer.target);
 }
 
-absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {
+co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &,
+                                                  const FileDescriptor &fd) {
   CheckRemoved(fd);
-  return TheTarget();
+  co_return TheTarget();
 }
 
 absl::StatusOr<bool> FillSymlink(Context &, FillSnapshot snapshot, InodeId id,

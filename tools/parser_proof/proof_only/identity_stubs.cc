@@ -44,6 +44,7 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/identity_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
@@ -382,6 +383,10 @@ absl::StatusOr<FileDescriptor> FileHandle::OpenQuietly(const MountFds &,
                                                        int) const {
   return OpenHandle(*this);
 }
+co::Co<absl::StatusOr<FileDescriptor>> FileHandle::CoOpenQuietly(
+    const MountFds &, int) const {
+  co_return OpenHandle(*this);
+}
 
 }  // namespace dcfs
 
@@ -527,5 +532,47 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &fd, mode_t) {
   if (ReachesAnother(level)) return of.another.gen;
   return Either("generation-read") ? of.row.gen : 0;
 }
+
+co::Co<absl::StatusOr<uint64_t>> CoReadGeneration(const FileDescriptor &fd,
+                                                  mode_t mode) {
+  co_return ReadGeneration(fd, mode);
+}
+
+}  // namespace dcfs
+
+// A coroutine's answer as the others.
+namespace dcfs {
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names.
+
+co::Co<absl::StatusOr<bedrock::FileDescriptor>>
+OpenedAt(bedrock::DirFd dirfd, std::string_view path, int flags) __asm__(
+    "_ZN2co8syscalls6openatEN7bedrock5DirFdENSt3__117basic_string_viewIcNS3_"
+    "11char_traitsIcEEEEi");
+co::Co<absl::StatusOr<bedrock::FileDescriptor>> OpenedAt(bedrock::DirFd dirfd,
+                                                         std::string_view path,
+                                                         int flags) {
+  co_return bedrock::BackingOpenat(dirfd, path, flags);
+}
+co::Co<absl::StatusOr<struct statx>>
+StatOfIt(bedrock::DirFd dirfd, std::string_view path, int flags, unsigned int mask) __asm__(
+    "_ZN2co8syscalls5statxEN7bedrock5DirFdENSt3__117basic_string_viewIcNS3_"
+    "11char_traitsIcEEEEij");
+co::Co<absl::StatusOr<struct statx>> StatOfIt(bedrock::DirFd dirfd,
+                                              std::string_view path, int flags,
+                                              unsigned int mask) {
+  co_return bedrock::BackingStatx(dirfd, path, flags, mask);
+}
+co::Co<absl::StatusOr<size_t>>
+TargetOfIt(bedrock::DirFd dirfd, std::string_view path, void *absl_nonnull buf, size_t size) __asm__(
+    "_ZN2co8syscalls10readlinkatEN7bedrock5DirFdENSt3__117basic_string_"
+    "viewIcNS3_11char_traitsIcEEEEPvm");
+co::Co<absl::StatusOr<size_t>> TargetOfIt(bedrock::DirFd dirfd,
+                                          std::string_view path,
+                                          void *absl_nonnull buf, size_t size) {
+  co_return bedrock::BackingReadlinkat(dirfd, path, static_cast<char *>(buf),
+                                       size);
+}
+// NOLINTEND(misc-use-internal-linkage)
 
 }  // namespace dcfs

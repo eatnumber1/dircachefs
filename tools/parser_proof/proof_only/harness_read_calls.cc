@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The functions of dcfs/backing.cc, as they are, that read a symlink, an
 // object's attributes or the filesystem's size, or sync a directory, with
-// FileHandle::OpenQuietly (dcfs/file_handle.cc), for crux-llvm, over the stubs
-// of the opens and of the calls (read_calls_stubs.cc). One proof for each, by
-// CALL.
+// FileHandle::CoOpenQuietly (dcfs/file_handle.cc), for crux-llvm, over the
+// stubs of the opens and of the calls (read_calls_stubs.cc). One proof for
+// each, by CALL.
 //
 // Proved, for every answer of the calls:
 // - the errno told is that of the call that failed, and none is made after it;
@@ -12,20 +12,23 @@
 // - AskSymlink and ReadSymlinkFd: the target, whole, or ERANGE where it became
 //   longer since its size was read; and where the object was asked for by its
 //   nodeid, it is read on the mount that moves no access time, or not at all;
+// - these three make each call as a coroutine waits, though others are served
+//   meanwhile: Context::request is this request's own at the end;
 // - AskAttrs: every attribute that the cache stores, of the descriptor that
 // dcfs
 //   holds, or of what the handle reaches or of the root, on that mount too.
 //
 // Not covered: how a nodeid is opened, and that a symlink's target or
 // attributes are told only if they are those of the row's object
-// (harness_open_node.cc); the read of a generation (ReadGeneration), as the row
-// here has none; a symlink that reports no size, as procfs's do; targets of
+// (harness_open_node.cc); the read of a generation (CoReadGeneration), as the
+// row here has none; a symlink that reports no size, as procfs's do; targets of
 // other lengths than these.
 
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -33,7 +36,9 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/read_calls_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
@@ -75,6 +80,22 @@ void CheckTold(const absl::Status &told, int calls) {
 #endif
 }
 
+// What `request` answers, whose calls each answer at once here.
+template <typename Answer>
+Answer AnswerOf(Context &ctx, co::Request<Answer> &request) {
+  RequestState &state = ctx.request;
+  g_calls.request = &state;
+  state.unique = kReadUnique;
+  request.Start();
+  Check(state.unique == kReadUnique, "state-of-another");
+  // Whoever begins the read has noted it, but for that of a removed symlink.
+  Check(state.backing_calls == (kCall == Call::kReadSymlinkFd ? 1 : 0),
+        "state-of-another");
+  Check(request.result().has_value(), "no-end");
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
+  return *std::move(request.result());
+}
+
 void ProveSync(Context &ctx, const FileDescriptor &fd) {
   g_calls.datasync = Either("datasync");
   // (An open and a sync.)
@@ -88,7 +109,17 @@ absl::StatusOr<std::string> AskedSymlink(Context &ctx) {
   SymlinkQuestion question;
   question.id = kReadInode;
   question.row.handle.handle_type = kReadHandleType;
-  return AskSymlink(ctx.mounts, question).target;
+  InlineIo io;
+  co::Request<SymlinkAnswer> request(io, AskSymlink(ctx, question));
+  SymlinkAnswer answer = AnswerOf(ctx, request);
+  if (!answer.reached.ok()) return answer.reached.status();
+  return std::move(answer.target);
+}
+
+absl::StatusOr<std::string> AskedByFd(Context &ctx, const FileDescriptor &fd) {
+  InlineIo io;
+  co::Request<absl::StatusOr<std::string>> request(io, ReadSymlinkFd(ctx, fd));
+  return AnswerOf(ctx, request);
 }
 
 // A target of `length` bytes, of which its statx said `size`.
@@ -97,7 +128,7 @@ void ProveSymlink(Context &ctx, const FileDescriptor &fd, size_t length,
   g_calls.target = AnyLongValue(length);
   g_calls.size = size;
   absl::StatusOr<std::string> target =
-      g_calls.by_nodeid ? AskedSymlink(ctx) : ReadSymlinkFd(fd);
+      g_calls.by_nodeid ? AskedSymlink(ctx) : AskedByFd(ctx, fd);
   if (g_calls.error == 0 && length > size) g_calls.error = ERANGE;
   // The mount, open, statx and readlink.
   constexpr int kByNodeid = 4;
@@ -137,7 +168,10 @@ void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
   }
   g_calls.every_attribute = true;
   g_calls.size = Any64("size");
-  absl::StatusOr<ReachedObject> answer = AskAttrs(ctx.mounts, question);
+  InlineIo io;
+  co::Request<absl::StatusOr<ReachedObject>> request(io,
+                                                     AskAttrs(ctx, question));
+  absl::StatusOr<ReachedObject> answer = AnswerOf(ctx, request);
   CheckTold(answer.status(), calls);
   if (answer.ok()) Check(answer->stx.stx_size == g_calls.size, "another-size");
 }

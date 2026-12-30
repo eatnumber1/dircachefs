@@ -11,7 +11,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/mount_fds.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 
 namespace dcfs {
@@ -30,10 +30,11 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
       .id = id, .snapshot = {}, .held = held.as_pointer(), .row = {}};
 }
 
-absl::StatusOr<ReachedObject> AskAttrs(MountFds &, const AttrsQuestion &) {
+co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &,
+                                               const AttrsQuestion &) {
   Check(g_parts == 1, "read-attributes-parts");
   g_parts = 2;
-  return ReachedObject();
+  co_return ReachedObject();
 }
 
 // NOLINTBEGIN(performance-unnecessary-value-param): dcfs's own moves from it.

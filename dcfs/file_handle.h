@@ -10,6 +10,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "dcfs/mount_fds.h"
+#include "ringwork/co.h"
 
 namespace dcfs {
 
@@ -66,6 +67,10 @@ struct FileHandle {
   // that dcfs only reads through.
   absl::StatusOr<FileDescriptor> OpenQuietly(const MountFds &mounts,
                                              int flags) const;
+
+  // OpenQuietly, for a coroutine. The handle outlives it.
+  co::Co<absl::StatusOr<FileDescriptor>> CoOpenQuietly(const MountFds &mounts,
+                                                       int flags) const;
 
   // open_by_handle_at(2) on `mount_fd`.
   absl::StatusOr<FileDescriptor> OpenOn(const FileDescriptor &mount_fd,
