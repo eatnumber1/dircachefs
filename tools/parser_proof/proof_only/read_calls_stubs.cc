@@ -63,13 +63,6 @@ absl::Status Calls(const void *absl_nonnull name) {
   return failed;
 }
 
-// The same of a call that a coroutine waits for, while another is served.
-absl::Status Waits(const void *absl_nonnull name) {
-  g_calls.request->unique = Any64("unique-of-another");
-  g_calls.request->backing_calls = Any64("calls-of-another");
-  return Calls(name);
-}
-
 absl::StatusOr<struct statx> Statx() {
   struct statx stx = {};
   stx.stx_size = g_calls.size;
@@ -151,7 +144,7 @@ co::Co<absl::StatusOr<FileDescriptor>> OpenedByHandle(
   Check(Is(mount_fd, ReadFd::kQuietMount), "moves-the-access-time");
   Check(handle.handle_type == kReadHandleType, "another-object");
   Check(flags == (O_PATH | O_NOFOLLOW), "another-open");
-  absl::Status opened = Waits("open-by-handle");
+  absl::Status opened = Calls("open-by-handle");
   if (!opened.ok()) co_return opened;
   co_return Descriptor(ReadFd::kQuiet);
 }
@@ -167,7 +160,7 @@ co::Co<absl::StatusOr<FileDescriptor>> OpenedAt(DirFd dirfd,
   Check(Is(*dirfd.descriptor(), ReadFd::kQuietMount), "moves-the-access-time");
   Check(path == ".", "another-object");
   Check(flags == (O_PATH | O_NOFOLLOW), "another-open");
-  absl::Status opened = Waits("open");
+  absl::Status opened = Calls("open");
   if (!opened.ok()) co_return opened;
   co_return Descriptor(ReadFd::kQuiet);
 }
@@ -185,7 +178,7 @@ co::Co<absl::StatusOr<struct statx>> StatOfIt(DirFd dirfd,
   constexpr unsigned int kStored = STATX_BASIC_STATS | STATX_BTIME;
   Check(!g_calls.every_attribute || (mask & kStored) == kStored,
         "attributes-not-asked-for");
-  absl::Status read = Waits("statx");
+  absl::Status read = Calls("statx");
   if (!read.ok()) co_return read;
   co_return Statx();
 }
@@ -201,7 +194,7 @@ co::Co<absl::StatusOr<size_t>> TargetOfIt(DirFd dirfd, std::string_view path,
                                           void *absl_nonnull buf, size_t size) {
   Check(IsTheObject(*dirfd.descriptor()), "another-descriptor");
   Check(path.empty(), "readlink-of-a-path");
-  absl::Status read = Waits("readlink");
+  absl::Status read = Calls("readlink");
   if (!read.ok()) co_return read;
   size_t length = std::min(size, g_calls.target.length);
   std::span<signed char> to = SpanOf(static_cast<signed char *>(buf), size);

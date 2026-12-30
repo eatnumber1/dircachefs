@@ -71,6 +71,7 @@
 #include <optional>
 
 #include "absl/base/nullability.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
@@ -302,6 +303,7 @@ uint64_t AnyOfThoseGivenBack(uint64_t lookups) {
 }
 
 void Prove() {
+  Request state;
   World world;
   DirCacheFS &fs = world.fs();
 #ifdef NFS
@@ -324,9 +326,9 @@ void Prove() {
     std::array<ForgetOne, 2> batch = {
         ForgetOne{.nodeid = kId, .nlookup = given},
         ForgetOne{.nodeid = kId, .nlookup = kept.lookups - given}};
-    fs.ForgetMulti(fs.context().request, request.value, batch);
+    fs.ForgetMulti(state, request.value, batch);
   } else {
-    fs.Forget(fs.context().request, request.value, kId, given);
+    fs.Forget(state, request.value, kId, given);
   }
 
   Check(g_open.replies == 1, "replies");

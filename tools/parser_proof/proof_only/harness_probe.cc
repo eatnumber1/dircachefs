@@ -147,6 +147,7 @@ void CheckStarted(const Context &ctx) {
 }
 
 void Prove() {
+  Request state;
   g_probe.last_run_died = Either("died");
   g_probe.each_object = Either("each-object");
   g_probe.read_only = Either("read-only");
@@ -176,8 +177,8 @@ void Prove() {
 #endif
 
   constexpr uint64_t kMount = 5;
-  absl::Status started = Startup(ctx.value, ctx.value.request, FileDescriptor(),
-                                 "b", kMount, HasADeadConnection());
+  absl::Status started = Startup(ctx.value, state, FileDescriptor(), "b",
+                                 kMount, HasADeadConnection());
 
   if (started.ok()) CheckStarted(ctx.value);
   if (started.ok()) {

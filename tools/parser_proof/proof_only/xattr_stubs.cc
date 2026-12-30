@@ -23,7 +23,6 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
-#include "dcfs/context.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
@@ -81,12 +80,6 @@ void AnotherMayChangeIt() {
 bool XattrCallFails() {
   AnotherMayChangeIt();
   return g_xattr.calls++ == g_xattr.failing;
-}
-
-void AnotherIsServed() {
-  if (g_xattr.request == nullptr) return;
-  g_xattr.request->unique = Any64("unique-of-another");
-  g_xattr.request->backing_calls = Any64("calls-of-another");
 }
 
 int AnyError() {
@@ -228,8 +221,7 @@ ListOfNames(std::string_view path, signed char *absl_nullable list, size_t size)
 absl::StatusOr<size_t> ListOfNames(std::string_view path,
                                    signed char *absl_nullable list,
                                    size_t size) {
-  Check(g_xattr.request == nullptr || g_xattr.has_caller,
-        "called-without-a-wait");
+  Check(!g_xattr.waits || g_xattr.has_caller, "called-without-a-wait");
   return NamesOfIt(path, list, size);
 }
 
@@ -275,7 +267,7 @@ namespace bedrock {
 absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
                                        std::string_view name,
                                        void *absl_nullable value, size_t size) {
-  dcfs::Check(dcfs::g_xattr.request == nullptr || dcfs::g_xattr.as_caller,
+  dcfs::Check(!dcfs::g_xattr.waits || dcfs::g_xattr.as_caller,
               "called-without-a-wait");
   return dcfs::ValueOfIt(path, name, value, size);
 }
@@ -292,7 +284,6 @@ co::Co<absl::StatusOr<size_t>> WaitForValue(std::string_view path,
                                             std::string_view name,
                                             void *absl_nullable value,
                                             size_t size) {
-  AnotherIsServed();
   co_return ValueOfIt(path, name, value, size);
 }
 
@@ -303,7 +294,6 @@ WaitForNames(std::string_view path, void *absl_nullable list, size_t size) __asm
 co::Co<absl::StatusOr<size_t>> WaitForNames(std::string_view path,
                                             void *absl_nullable list,
                                             size_t size) {
-  AnotherIsServed();
   co_return NamesOfIt(path, static_cast<signed char *>(list), size);
 }
 
@@ -318,7 +308,6 @@ absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
             caller.groups[0] == kCallersOtherGroup,
         "switch-caller");
   Check(!g_xattr.as_caller, "switch-in-a-switch");
-  AnotherIsServed();
   g_xattr.required = required;
   g_xattr.root = root;
   if (XattrCallFails()) {

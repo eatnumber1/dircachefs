@@ -138,6 +138,7 @@ void CheckDropped(const ReadCase &c) {
 }
 
 void ProveRequest(const ReadCase &c) {
+  Request state;
   AnObject(c);
   AskedRequest asked(c);
   Context &ctx = asked.ctx();
@@ -152,8 +153,8 @@ void ProveRequest(const ReadCase &c) {
   if (kName == Name::kDerived) ctx.filesystem.derived_xattrs = "system.nfs4_";
   if (kName == Name::kUnsupported) ctx.unsupported_xattrs = {"user."};
 
-  absl::Status answer = asked.fs().Getxattr(
-      ctx.request, asked.request(), asked.id(), g_request.name, g_read.size);
+  absl::Status answer = asked.fs().Getxattr(state, asked.request(), asked.id(),
+                                            g_request.name, g_read.size);
 
   CheckTold(c, answer, RightErrno(c));
   CheckDropped(c);

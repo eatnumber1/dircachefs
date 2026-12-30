@@ -92,6 +92,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
@@ -352,6 +353,7 @@ void CheckWhatIsNoted(DirCacheFS &fs) {
 }
 
 void Prove() {
+  Request state;
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
 #ifdef NFS
@@ -374,8 +376,7 @@ void Prove() {
   g_log = {.named = kLines};
 
   Storage<FuseRequest> request;
-  absl::Status answer =
-      fs.Release(fs.context().request, request.value, kId, {.fh = kHandle});
+  absl::Status answer = fs.Release(state, request.value, kId, {.fh = kHandle});
 
   SharedFd now = SharedFdOf(fs, kId);
   Check(g_open.replies == 1, "no-reply");

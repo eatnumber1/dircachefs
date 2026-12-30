@@ -161,6 +161,7 @@ bool IsTouched(const HiddenOne &hidden) {
 
 // Whether the answer is one of the two that a run shows there to be.
 bool Remove(DirCacheFS &fs, HiddenFiles &hidden_files) {
+  Request state;
   HiddenOne &hidden = g_change.names[0];
   // Its caller knows that no program needs the file.
   hidden.needed = false;
@@ -168,7 +169,7 @@ bool Remove(DirCacheFS &fs, HiddenFiles &hidden_files) {
       .ino = hidden.ino,
       .name = {.directory = kNamesDirectory, .name = std::string(kFirstName)}};
 
-  RemoveHiddenName(fs, fs.context().request, hidden_files, name);
+  RemoveHiddenName(fs, state, hidden_files, name);
 
   Check(hidden.removed != (hidden.known && hidden.waits), "answer");
   Check(hidden.removed || g_change.failed, "error-in-vain");
@@ -176,6 +177,7 @@ bool Remove(DirCacheFS &fs, HiddenFiles &hidden_files) {
 }
 
 bool MakeWay(DirCacheFS &fs, HiddenFiles &hidden_files) {
+  Request state;
   bool is_there = Either("the-name-of-a-hidden-one");
   bool elsewhere = Either("elsewhere");
   Name made = {
@@ -184,7 +186,7 @@ bool MakeWay(DirCacheFS &fs, HiddenFiles &hidden_files) {
   auto &[hidden, other] = g_change.names;
   bool in_the_way = hidden.known && is_there && !elsewhere;
 
-  absl::Status made_way = GiveWay(fs, fs.context().request, hidden_files, made);
+  absl::Status made_way = GiveWay(fs, state, hidden_files, made);
 
   Check(!other.moved && !other.removed && !hidden.removed, "another-touched");
   Check(!hidden.moved || in_the_way, "another-touched");
@@ -193,6 +195,7 @@ bool MakeWay(DirCacheFS &fs, HiddenFiles &hidden_files) {
 }
 
 bool Empty(DirCacheFS &fs, HiddenFiles &hidden_files) {
+  Request state;
   FileLosingName directory;
   directory.id = kNamesDirectory;
   directory.before.backing_ino = static_cast<uint64_t>(kNamesDirectory);
@@ -201,8 +204,8 @@ bool Empty(DirCacheFS &fs, HiddenFiles &hidden_files) {
   g_change.empties = true;
   g_change.moves_to = kOtherDirectory;
 
-  absl::StatusOr<bool> emptied = EmptyOfHiddenNames(
-      fs, fs.context().request, hidden_files, kOtherDirectory, directory);
+  absl::StatusOr<bool> emptied =
+      EmptyOfHiddenNames(fs, state, hidden_files, kOtherDirectory, directory);
 
   Check(emptied.ok() || g_change.failed, "error-in-vain");
   bool is_emptied = emptied.ok() && *emptied;
@@ -222,11 +225,12 @@ bool IsGoneOrWaits(const HiddenOne &hidden) {
 }
 
 bool RemoveOfAFile(DirCacheFS &fs) {
+  Request state;
   auto &[hidden, other] = g_change.names;
   // The kernel has forgotten the file. A program of an earlier run may have it.
   hidden.needed = hidden.prior = Either("prior");
 
-  RemoveHiddenNames(fs, fs.context().request, hidden.ino);
+  RemoveHiddenNames(fs, state, hidden.ino);
 
   Check(!IsTouched(other), "another-touched");
   Check(hidden.prior ? !IsTouched(hidden) : IsGoneOrWaits(hidden), "answer");
@@ -235,9 +239,10 @@ bool RemoveOfAFile(DirCacheFS &fs) {
 }
 
 bool EndPrior(DirCacheFS &fs) {
+  Request state;
   for (HiddenOne &hidden : g_change.names) hidden.prior = true;
 
-  EndPriorHiddenNames(fs, fs.context().request);
+  EndPriorHiddenNames(fs, state);
 
   bool all_removed = true;
   for (const HiddenOne &hidden : g_change.names) {
@@ -250,13 +255,14 @@ bool EndPrior(DirCacheFS &fs) {
 }
 
 bool Leave(DirCacheFS &fs, bool is_gone) {
+  Request state;
   g_change.stops = true;
   for (HiddenOne &hidden : g_change.names) {
     hidden.needed = hidden.prior = Either("prior");
   }
   if (is_gone) fs.NoteMountGone();
 
-  LeaveHiddenNames(fs, fs.context().request);
+  LeaveHiddenNames(fs, state);
 
   bool is_left = false;
   for (const HiddenOne &hidden : g_change.names) {

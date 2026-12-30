@@ -109,6 +109,7 @@ void SetUp(const NameTree &tree) {
 }
 
 void Prove() {
+  Request state;
   NameTree before = AnyTree();
   SetUp(before);
   auto refusal = static_cast<int32_t>(Any32("refusal"));
@@ -121,8 +122,8 @@ void Prove() {
   g_removal.unlink.fails = !done;
   NoContext ctx;
   Credentials caller = {};
-  absl::Status of_the_stub = UnlinkAt(ctx.value, ctx.value.request, caller,
-                                      kRemovedParent, "a", kFlags);
+  absl::Status of_the_stub =
+      UnlinkAt(ctx.value, state, caller, kRemovedParent, "a", kFlags);
   const Backing &backing = g_removal.backing;
 
   Check(of_the_stub.ok() == done && backing.removed == done, "answer");

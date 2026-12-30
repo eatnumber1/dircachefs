@@ -159,6 +159,7 @@ void AnObject(const Case &c) {
 }
 
 absl::Status Answer(const Case &c, bool files_unseen) {
+  Request state;
   AskedRequest asked(
       {.object = c.what == What::kStub ? Object::kStub : Object::kClosed});
   Context &ctx = asked.ctx();
@@ -177,7 +178,7 @@ absl::Status Answer(const Case &c, bool files_unseen) {
   if (c.what == What::kHeld || c.what == What::kWritten) {
     (fs.*MemberOf(WrittenTag())).Add(asked.id());
   }
-  return fs.Getattr(fs.context().request, asked.request(), asked.id());
+  return fs.Getattr(state, asked.request(), asked.id());
 }
 
 int ErrorOf(const Case &c) {

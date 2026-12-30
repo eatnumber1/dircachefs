@@ -418,8 +418,7 @@ class Dispatched {
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
     Context &ctx = ctx_.value;
     ctx.events = &events;
-    ctx.request.interrupts = &points;
-    ctx.request.unique = Any64("published");
+    ctx.interrupts = &points;
     ctx.mountpoints.taken_out = Either("taken-out");
     new (&options_.value) DirCacheFS::Options();
     options_.value.max_held_fds = 1;
@@ -599,7 +598,7 @@ void ProveMethod() {
       expected.told.op = Op::kLinkTmpfile;
     }
   }
-  expected.told.unique = run.fs().context().request.unique;
+  expected.told.unique = run.request.header.unique;
 
   run.Serve();
 

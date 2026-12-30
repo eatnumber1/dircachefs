@@ -188,8 +188,9 @@ TEST_F(BoundaryTest, BoundaryRefusalPersistsAcrossRestart) {
   ASSERT_OK_AND_ASSIGN(LookupResult before,
                        CachedLookup(ctx_, kRootInode, "boundary"));
   Context restarted{.db = db_, .mounts = mounts_, .rng = bitgen_};
+  Request first_request;
   absl::StatusOr<LookupResult> after =
-      LookupOrPopulate(restarted, restarted.request, kRootInode, "boundary");
+      LookupOrPopulate(restarted, first_request, kRootInode, "boundary");
   ASSERT_THAT(after, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
   EXPECT_EQ(after->id, before.id);
 }

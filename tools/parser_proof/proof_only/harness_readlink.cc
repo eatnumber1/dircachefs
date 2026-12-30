@@ -81,11 +81,11 @@ union Storage {
 };
 
 // ReadTarget, whatever fails, whether it is cancelled as it waits, and whatever
-// other requests do to the link meanwhile, also one that began before. And
-// after each wait Context::request is this request's own again, by its `unique`
-// and its count of backing calls ("state-of-another"). What the system calls
-// answered goes to the third part of the read, also where they failed, as that
-// part takes the row of an object that is gone. With ATTRIBUTES, also:
+// other requests do to the link meanwhile, also one that began before. And each
+// part of the read is given this request ("state-of-another"), whose backing
+// calls are noted before the wait ("noted-after-the-wait"). What the system
+// calls answered goes to the third part of the read, also where they failed, as
+// that part takes the row of an object that is gone. With ATTRIBUTES, also:
 // what is answered is what was read, by the descriptor that dcfs holds of the
 // object if it does; and nothing is recorded where the kernel may change it
 // unseen. With FILESYSTEM: the system call is made in the wait and nowhere
@@ -121,10 +121,10 @@ class OneWaits final : public co::Io {
   // The request's backing calls, when it began to wait. It makes none after.
   uint64_t calls() const { return calls_; }
   // The operation is carried out while others run.
-  void Finish(Context &ctx) {
+  void Finish(Context &ctx, const Request &state) {
     co::Operation *const operation = waiting_;
     waiting_ = nullptr;
-    calls_ = ctx.request.backing_calls;
+    calls_ = state.backing_calls;
     Others(ctx);
     g_link.in_wait = true;
     int result = operation->Call();
@@ -138,27 +138,28 @@ class OneWaits final : public co::Io {
   uint64_t calls_ = 0;
 };
 
-// Serves `request`, which waits once at most.
+// Serves `request`, which waits once at most and whose own state is `state`.
 template <typename Answer>
-void Finish(Context &ctx, OneWaits &io, co::Request<Answer> &request) {
+void Finish(Context &ctx, const Request &state, OneWaits &io,
+            co::Request<Answer> &request) {
   request.Start();
   if (Either("cancelled")) request.Cancel();
   if (io.waits()) {
-    io.Finish(ctx);
-    Check(ctx.request.backing_calls == io.calls(), "state-of-another");
+    io.Finish(ctx, state);
+    Check(state.backing_calls == io.calls(), "noted-after-the-wait");
   }
   Check(!io.waits(), "waits-again");
-  Check(ctx.request.unique == kUnique, "state-of-another");
   Check(request.result().has_value(), "no-end");
   Check(!g_link.half_read, "half-read");
 }
 
 #ifdef ATTRIBUTES
 void Serve(Context &ctx, DirCacheFS &fs, bool) {
+  Request state{.unique = kUnique};
   OneWaits io;
   co::Request<absl::StatusOr<ReplyAttr>> request(
-      io, (fs.*MemberOf(ReadAttrTag()))(ctx.request, kLink, {}));
-  Finish(ctx, io, request);
+      io, (fs.*MemberOf(ReadAttrTag()))(state, kLink, {}));
+  Finish(ctx, state, io, request);
   const std::optional<absl::StatusOr<ReplyAttr>> &result = request.result();
   if (!result.has_value()) return;
   const absl::StatusOr<ReplyAttr> &answer = *result;
@@ -183,10 +184,11 @@ void Serve(Context &ctx, DirCacheFS &fs, bool) {
 }
 #elif defined(FILESYSTEM)
 void Serve(Context &ctx, DirCacheFS &, bool) {
+  Request state{.unique = kUnique};
   OneWaits io;
   co::Request<absl::StatusOr<struct statvfs>> request(
-      io, StatFilesystem(ctx, ctx.request));
-  Finish(ctx, io, request);
+      io, StatFilesystem(ctx, state));
+  Finish(ctx, state, io, request);
   const std::optional<absl::StatusOr<struct statvfs>> &result =
       request.result();
   if (!result.has_value()) return;
@@ -210,10 +212,11 @@ void Serve(Context &ctx, DirCacheFS &, bool) {
 }
 #else
 void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
+  Request state{.unique = kUnique};
   OneWaits io;
-  co::Request<absl::StatusOr<std::string>> request(
-      io, fs.ReadTarget(fs.context().request, kLink));
-  Finish(ctx, io, request);
+  co::Request<absl::StatusOr<std::string>> request(io,
+                                                   fs.ReadTarget(state, kLink));
+  Finish(ctx, state, io, request);
   const std::optional<absl::StatusOr<std::string>> &result = request.result();
   if (!result.has_value()) return;
   const absl::StatusOr<std::string> &answer = *result;
@@ -260,7 +263,6 @@ void Prove() {
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.events = &events;
   ctx.value.now = [] { return absl::UnixEpoch(); };
-  ctx.value.request.unique = kUnique;
   ctx.value.fills.seq = Any32("seq");
   g_link.touched = Any32("touched");
   Assume(g_link.touched <= ctx.value.fills.seq);

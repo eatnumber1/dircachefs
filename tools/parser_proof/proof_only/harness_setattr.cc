@@ -92,6 +92,7 @@
 #include "bedrock/capability_set.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
@@ -516,6 +517,8 @@ void CheckAllIsRecorded(const Case &c) {
 }
 
 void ProveRequest(const Case &c) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_log = {.named = kLines};
   AnObject(c);
   ARemovedOne();
@@ -562,8 +565,7 @@ void ProveRequest(const Case &c) {
   Storage<FuseRequest> fuse;
   InodeId id = c.object == Object::kStub ? kStub : kRequestInode;
 
-  absl::Status answer = fs.value.Setattr(fs.value.context().request, fuse.value,
-                                         id, request.value);
+  absl::Status answer = fs.value.Setattr(state, fuse.value, id, request.value);
 
   CheckWhatIsKnownIsTrue();
   CheckTheInvariant();

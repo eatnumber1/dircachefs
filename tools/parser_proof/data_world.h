@@ -84,8 +84,6 @@ class World {
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
     ctx_.value.events = &events_;
     ctx_.value.kernel_cache = &TheKernel();
-    // The first call was made: its time is not asked for again.
-    ctx_.value.request.first_backing_call = "first";
     ctx_.value.filesystem.flushes_at_close = Either("flushes");
     static constexpr std::string_view kXattrs[] = {kCapabilityXattr};
     if (flags_change_the_xattr_) {

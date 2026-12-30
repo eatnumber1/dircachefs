@@ -142,16 +142,18 @@ void CheckAnswer(const Object &object, const Xattrs &answer) {
 }
 
 absl::StatusOr<Xattrs> ReadThem(Context &ctx) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   if constexpr (kWaiting) {
     g_xattr_change = {};
     InlineIo io;
     co::Request<absl::StatusOr<Xattrs>> request(
-        io, ReadXattrs(ctx, ctx.request, kXattrInode));
+        io, ReadXattrs(ctx, state, kXattrInode));
     return AnswerAtOnce(io, request);
   } else {
     FileDescriptor fd;
     g_xattr.fd = -1;
-    return ReadXattrs(ctx, ctx.request, fd);
+    return ReadXattrs(ctx, state, fd);
   }
 }
 

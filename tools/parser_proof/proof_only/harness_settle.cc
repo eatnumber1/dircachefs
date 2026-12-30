@@ -26,6 +26,7 @@
 // NoteRemoved); that each stub is what its
 // function does.
 
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/removed_files.h"
 #include "dcfs/written_files.h"
@@ -57,6 +58,7 @@ void CheckTheRowIsBack(DirCacheFS &fs, const Before &before) {
 }
 
 void Prove() {
+  Request state;
   World world;
   DirCacheFS &fs = world.fs();
   Before before = AnyFile(world.ctx(), fs, world.device(), Either("open"));
@@ -64,7 +66,7 @@ void Prove() {
   before.kernel = g_open.kernel;
   g_open.failed = g_open.reopen_failed = false;
 
-  bool settled = fs.SettleReinstated(fs.context().request);
+  bool settled = fs.SettleReinstated(state);
 
   bool unread = g_forget.rows_unread[0] != 0;
   Check(settled == !unread, "answer");

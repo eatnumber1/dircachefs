@@ -214,9 +214,9 @@ class Kernel final : public KernelCache {
 
 // One that is open, from the stub that opens the file.
 inline FileDescriptor NewDescriptor(Context &ctx, int flags = O_RDONLY) {
+  Request state;
   g_open.all_succeed = true;
-  absl::StatusOr<FileDescriptor> made =
-      OpenNodeToServe(ctx, ctx.request, kId, flags);
+  absl::StatusOr<FileDescriptor> made = OpenNodeToServe(ctx, state, kId, flags);
   g_open.all_succeed = false;
   return *std::move(made);
 }

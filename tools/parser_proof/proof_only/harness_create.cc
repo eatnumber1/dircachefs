@@ -56,6 +56,7 @@
 #include <cstdint>
 
 #include "absl/status/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/protocol_events.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -103,6 +104,7 @@ void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
 }
 
 void Prove() {
+  Request state;
   World world;
   DirCacheFS &fs = world.fs();
   // (An open that joins others also mends what a hold of theirs lacks.)
@@ -123,8 +125,8 @@ void Prove() {
   g_make.only_reads = !writes;
   g_make.needs_no_row =
       before.reads_move_nothing || (before.refs > 0 && g_open.mutation_row);
-  absl::Status answer = fs.Create(fs.context().request, request.value(),
-                                  kParent, {.name = "f", .flags = flags});
+  absl::Status answer =
+      fs.Create(state, request.value(), kParent, {.name = "f", .flags = flags});
 
   SharedFd now = SharedFdOf(fs, kId);
   bool replied = g_open.replies > 0;

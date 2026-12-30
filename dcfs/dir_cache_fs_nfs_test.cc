@@ -2277,8 +2277,8 @@ TEST_F(NamesBelowTest, AnInterruptedListingBelowGivesEachNameOnce) {
   }
   ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
   FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
-  absl::Cleanup restore = [this] { ctx_.request.interrupts = &NoInterrupts(); };
+  ctx_.interrupts = &interrupts;
+  absl::Cleanup restore = [this] { ctx_.interrupts = &NoInterrupts(); };
   size_t shortest = kRoomyListingBuffer;
   for (interrupts.at = 1;; ++interrupts.at) {
     interrupts.checkpoints = 0;
@@ -2712,9 +2712,9 @@ TEST_F(RenameAcrossTest, AnInterruptedRenameFindsADirectorysSide) {
   ASSERT_THAT(MarkUnknown(ctx_, outside_.top, {&name, 1}), IsOk());
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   EXPECT_EQ(Rename(outside_.deep, "dir", outside_.top, "dir").error, 0);
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("out/a/dir")), IsOk());
 }
 

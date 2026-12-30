@@ -106,6 +106,7 @@
 #include <cstdint>
 
 #include "absl/status/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
@@ -181,7 +182,8 @@ constexpr bool kOnTheBoundary = false;
          g_names.db.rows[kDestination].known != kIsOpened;
 }
 
-absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
+absl::Status AskIt(DirCacheFS &fs, FuseRequest &request) {
+  Request state;
   InodeId parent = kIds[kOldDirectory];
   if (kOnTheBoundary) {
     parent = kBoundary;
@@ -189,17 +191,17 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
   }
   if (kIsOpened) {
     return fs.Create(
-        fs.context().request, request, parent,
+        state, request, parent,
         {.name = "a", .flags = g_names.flags, .mode = S_IFREG | g_names.mode});
   }
   if (kIsDirectory) {
-    return fs.Mkdir(fs.context().request, request, parent, "a", g_names.mode);
+    return fs.Mkdir(state, request, parent, "a", g_names.mode);
   }
   if (kIsSymlink) {
-    return fs.Symlink(fs.context().request, request, "t", parent, "a");
+    return fs.Symlink(state, request, "t", parent, "a");
   }
-  return fs.Mknod(fs.context().request, request, parent, "a",
-                  S_IFREG | g_names.mode, g_names.device);
+  return fs.Mknod(state, request, parent, "a", S_IFREG | g_names.mode,
+                  g_names.device);
 }
 
 void Prove() {
@@ -271,9 +273,8 @@ void Prove() {
   MayKnowTheName(0);
   AnyRest();
 
-  absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
-    return Request(fs, request);
-  });
+  absl::Status answer = Serve(
+      [](DirCacheFS &fs, FuseRequest &request) { return AskIt(fs, request); });
 
   [[maybe_unused]] bool success = CheckAfterMaking(answer);
   CheckErrorOfMaking(answer);

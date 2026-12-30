@@ -59,10 +59,12 @@ union Storage {
 
 // The answer to the run's question.
 absl::Status Ask(Context &ctx) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   DurableGhost &g = g_durable;
 #ifdef ASK
   if (!FsyncOfAnObject().ok()) Assume(false);
-  absl::Status answer = CheckStillRunning(ctx, ctx.request);
+  absl::Status answer = CheckStillRunning(ctx, state);
   bool object_by_object = g.scheme == SyncScheme::kEachObject ||
                           g.scheme == SyncScheme::kEachObjectAndAsk;
   if (answer.ok()) {
@@ -78,9 +80,9 @@ absl::Status Ask(Context &ctx) {
 #ifdef COMMIT
   Assume(g.scheme == SyncScheme::kOneCommit ||
          g.scheme == SyncScheme::kOneCommitProvedLater);
-  absl::Status answer = CommitAll(ctx, ctx.request);
+  absl::Status answer = CommitAll(ctx, state);
   if (answer.ok() && g.scheme == SyncScheme::kOneCommit) {
-    answer = FilesystemHasNotFailed(ctx, ctx.request);
+    answer = FilesystemHasNotFailed(ctx, state);
   }
   if (answer.ok()) Check(g.durable || g.silent, "commit-not-durable");
   return answer;
@@ -88,7 +90,7 @@ absl::Status Ask(Context &ctx) {
 #ifdef UNHEARD
   g.unheard = Either("unheard");
   bool unheard = g.unheard;
-  absl::Status answer = UnheardWriteError(ctx, ctx.request, *g.root);
+  absl::Status answer = UnheardWriteError(ctx, state, *g.root);
   Check(answer.ok() || g.refused, "unheard-made-up");
   if (answer.ok()) Check(!unheard, "unheard-kept-quiet");
   return answer;
@@ -106,7 +108,6 @@ void Prove() {
   Storage<Context> ctx;
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
-  ctx.value.request.first_backing_call = "first";
   ctx.value.filesystem.sync_scheme = g.scheme;
   ctx.value.filesystem.syncfs_leaves_commits = g.syncfs_leaves_commits;
   ctx.value.syncfs_fails_if_stopped = g.syncfs_says_stopped;

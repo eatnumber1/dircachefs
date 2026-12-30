@@ -132,10 +132,8 @@ of these is a bug now, and each has to go before a request really waits (the
 order is in the
 [design](https://claude.ai/artifact/Fq5EhtM5tEsCDP7aMmiAXZ), under "Steps"):
 
-- `Context::request` is the state of the request that runs now.
-  `KeepsRequestState` puts it back after a wait.
 - `Context` is passed by reference, and nothing guards what is in it. There is
-  no `Cache`, `WriteLock`, `Request`, `DiskRef` or `CacheFill` (row F4162). A
+  no `Cache`, `WriteLock`, `DiskRef` or `CacheFill` (row F4162). A
   fill takes its `Version`, today a `FillSnapshot`, by hand (`BeginFill`),
   beside the values and not with them, so one taken too late compiles.
   `BeginMutation` reads `dirty.durable` before its transaction, and changes it
@@ -145,6 +143,9 @@ order is in the
   `Mutation`, and some that change the disk take no `Mutation` (row F4160).
 - A name created while another request reads on in an interrupted listing is
   not noted (row F4161).
+- Every `Request` has the one `Context::interrupts`, which knows a single
+  current request, from its `Begin` to its `End`. Of two that overlap, one
+  would ask about the interrupt of the other, or end it (row F4165).
 - There is one connection, and nothing checks an answer from the cache as
   point 7 says.
 - `formal/dcfs.tla` lets requests interleave at backing syscalls, and has each

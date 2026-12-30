@@ -766,7 +766,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
 
   ctx.mountpoints.names.insert(options.mountpoints.begin(),
                                options.mountpoints.end());
-  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, ctx.request, source_fd));
+  Request start;  // Of the start's own calls: no request asks for them.
+  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, start, source_fd));
   ASSIGN_OR_RETURN(struct stat source_root, BackingFstat(source_fd));
   if (root.source.kind == SourceIdentity::Kind::kNfs) {
     return RefuseNfs(held_source, source_fd);
@@ -779,9 +780,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Which instance of the backing filesystem this run serves: SOURCE's own
   // mount, held for the run.
   ASSIGN_OR_RETURN(uint64_t mount_id, SourceMountId(held_source));
-  auto look_at =
-      std::bind_front(LookAtObject, std::ref(ctx), std::ref(ctx.request),
-                      std::cref(look_through));
+  auto look_at = std::bind_front(LookAtObject, std::ref(ctx), std::ref(start),
+                                 std::cref(look_through));
   auto may_start_cold = [&](std::string_view why) {
     return RefuseColdStartOverLiveMount(db, cache_db, fusectl, why);
   };
@@ -797,8 +797,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Context::dead_held), until DirCacheFS sees every such connection gone.
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
                    LiveDeadConnections(db, fusectl));
-  RETURN_IF_ERROR(Startup(ctx, ctx.request, std::move(source_fd), boot_id,
-                          mount_id,
+  RETURN_IF_ERROR(Startup(ctx, start, std::move(source_fd), boot_id, mount_id,
                           /*dead_connection_lives=*/!dead_connections.empty(),
                           mountpoints_on_backing));
 
@@ -817,8 +816,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // From the time that the start counts the rows' ages from (Startup).
   DirCacheFS fs(ctx, opts, ctx.dirty.moved_at);
   WatchDisks(fs, source_root.st_dev, root.source, ctx.dirty.moved_at);
-  fs.KeepForDeadConnections(fs.context().request, std::move(dead_connections),
-                            fusectl);
+  fs.KeepForDeadConnections(start, std::move(dead_connections), fusectl);
   // The mount's data (fusewire/fuse_mount.h): dcfs's own options, then
   // the context= option's label. What the kernel shows for the mount
   // (mountinfo, df, findmnt) is the spec as written, with the type fuse.dcfs.
@@ -899,7 +897,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   DeviceMessageSource messages(device);
   DeviceReplySink replies(device);
   FuseDispatch dispatch(fs);
-  SessionLoop loop(messages, ctx.request.unique, replies, dispatch, termination,
+  // SessionLoop writes the number of the request that it serves here. dcfs
+  // reads it in the request's header instead (fuse_dispatch.cc).
+  uint64_t served_unique = 0;
+  SessionLoop loop(messages, served_unique, replies, dispatch, termination,
                    request.dirs.proc);
   // The mount is attached once dcfs serves it; if it cannot be, or the wrapper
   // cannot be told, the loop ends right after the INIT's message (SetOnInit).
@@ -936,16 +937,17 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // wake-ups are the requests and the watch above), before the failure is
   // read: their late close commits.
   loop.SetEndCheck([&fs] {
-    fs.CheckDeadConnections(fs.context().request);
+    Request check;  // Its own: no request asked for it.
+    fs.CheckDeadConnections(check);
     return fs.CacheFailure();
   });
-  ctx.request.interrupts = &loop;
+  ctx.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
   // At once: the stop below may wait long for a disk, and a dcfs that is killed
   // meanwhile records nothing.
   RecordIfFailed(db, cache_db, failure_record);
-  ctx.request.interrupts = &NoInterrupts();
+  ctx.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
 
   // Shutdown order matters: the connection ends first, so that nothing can

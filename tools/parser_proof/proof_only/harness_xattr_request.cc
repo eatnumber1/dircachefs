@@ -353,6 +353,8 @@ void CheckAllIsRecorded(const Case &c) {
 }
 
 void ProveRequest(const Case &c) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   ShortBytes value = AnyLongValue(kLonger);
   AnObject(c, value);
   XattrContext ctx;
@@ -383,11 +385,9 @@ void ProveRequest(const Case &c) {
   InodeId id = c.object == Object::kStub ? kStub : kRequestInode;
 
   absl::Status answer =
-      kRemove
-          ? fs.value.Removexattr(fs.value.context().request, request.value, id,
-                                 g_request.name)
-          : fs.value.Setxattr(fs.value.context().request, request.value, id,
-                              g_request.name, g_request.value, g_request.flags);
+      kRemove ? fs.value.Removexattr(state, request.value, id, g_request.name)
+              : fs.value.Setxattr(state, request.value, id, g_request.name,
+                                  g_request.value, g_request.flags);
 
   CheckWhatIsKnownIsTrue();
   CheckTheInvariant();

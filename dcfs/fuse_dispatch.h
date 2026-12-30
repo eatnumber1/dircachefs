@@ -3,6 +3,7 @@
 #define DCFS_FUSE_DISPATCH_H_
 
 #include "absl/status/statusor.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -23,7 +24,8 @@ class FuseDispatch final : public RequestHandler {
   void Serve(const DecodedRequest &request, ReplySink &sink) override;
   // The periodic sync point's next step, if one is under way or due.
   bool AfterRequest() override {
-    return fs_.RunDueSyncPoint(fs_.context().request);
+    Request request;  // The step's own: no request asked for it.
+    return fs_.RunDueSyncPoint(request);
   }
   bool ForgetsFirst() const override { return fs_.AwaitsForgets(); }
   // DirCacheFS::Init's choice.

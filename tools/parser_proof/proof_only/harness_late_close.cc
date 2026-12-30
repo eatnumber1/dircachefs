@@ -103,6 +103,7 @@ void CheckClosed(const StartDatabase &before, const StartRow &row,
 }
 
 void Prove() {
+  Request state;
   bool rebooted = Either("rebooted");
   g_start.db.boot = rebooted ? LastSeen::kAnother : LastSeen::kThis;
   g_start.db.mount =
@@ -132,7 +133,7 @@ void Prove() {
   hidden_files.GiveTo(ctx.value);
 #endif
 
-  absl::Status answer = LateClose(ctx.value, ctx.value.request, id, rebooted);
+  absl::Status answer = LateClose(ctx.value, state, id, rebooted);
 
   CheckNothingOwedIsLost();
   CheckTheDirtyRow(before.rows[0], row);

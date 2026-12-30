@@ -361,6 +361,7 @@ class Comparison {
   absl::Status OrDiffers(std::string_view path, const absl::Status &read);
 
   Context &ctx_;
+  Request request_;  // The comparison's own: no request asks for it.
   const FileDescriptor &source_;
   NextStart next_;
   absl::FunctionRef<void(std::string_view)> say_;
@@ -455,7 +456,7 @@ absl::StatusOr<SourceComparison> Comparison::Run(const FileHandle &root,
   ASSIGN_OR_RETURN(int64_t rows, CountInodes(ctx_));
   most_repairs_ = MostRepairs(rows);
   SeeFirst(kRootInode);
-  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, ctx_.request, source_));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, request_, source_));
   RETURN_IF_ERROR(
       OrDiffers(path, CompareObject(kRootInode, path, source_, stx)));
   unread_directories_.push_back(
@@ -543,7 +544,7 @@ absl::Status Comparison::ReadDirectory(DirectoryToRead dir) {
     Unread(dir.path, fd.status());
     return absl::OkStatus();
   }
-  absl::StatusOr<struct statx> stx = StatFd(ctx_, ctx_.request, *fd);
+  absl::StatusOr<struct statx> stx = StatFd(ctx_, request_, *fd);
   absl::StatusOr<Listing> listing = ReadNames(*fd);
   if (!stx.ok() || !listing.ok()) {
     Unread(dir.path, stx.ok() ? listing.status() : stx.status());
@@ -783,7 +784,7 @@ absl::Status Comparison::CompareXattrs(InodeId id, const std::string &path,
     return !keeps_attributes && name == kCapabilityXattr;
   };
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> read =
-      ReadXattrs(ctx_, ctx_.request, fd);
+      ReadXattrs(ctx_, request_, fd);
   if (!read.ok()) {
     Unread(path, read.status());
     return absl::OkStatus();
@@ -1031,7 +1032,8 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   MountFds mounts;
   absl::BitGen no_row_is_made{std::seed_seq{0}};
   Context ctx{.db = db, .mounts = mounts, .rng = no_row_is_made};
-  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, ctx.request, source));
+  Request request;  // Of this look at the root: no request asks for it.
+  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, request, source));
   if (root.source.kind == SourceIdentity::Kind::kNfs) {
     return UnimplementedErrorBuilder()
            << "the source is on NFS, which dcfs does not serve yet";

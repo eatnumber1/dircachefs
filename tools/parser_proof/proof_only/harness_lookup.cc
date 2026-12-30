@@ -158,6 +158,7 @@ void AWorld(const Case &c) {
 }
 
 absl::Status Answer(const Case &c) {
+  Request state;
   AskedRequest asked(c.directory, c.caller);
   Context &ctx = asked.ctx();
   ctx.filesystem.handle_format.emplace();
@@ -166,7 +167,7 @@ absl::Status Answer(const Case &c) {
   }
   if (c.covered) ctx.mountpoints.ids.try_emplace(kLookupChild);
   AWorld(c);
-  return asked.fs().Lookup(ctx.request, asked.request(), c.directory, c.name);
+  return asked.fs().Lookup(state, asked.request(), c.directory, c.name);
 }
 
 // The caller is told `right`, and nothing is replied but by a reply that fails.

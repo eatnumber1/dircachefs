@@ -46,15 +46,13 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
                        .row = {}};
 }
 
-co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
+co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &,
                                                const AttrsQuestion &question) {
   Check(question.id == kLink, "other-inode");
   Check(!g_link.held || IsHeld(question.held), "other-descriptor");
   g_link.half_read = true;
-  Request state = ctx.request;
   absl::StatusOr<int> read =
       co_await co::Blocking([] { return LinkIsRead("ask-attrs"); });
-  ctx.request = state;
   if (!read.ok()) co_return read.status();
   ReachedObject reached;
   reached.stx.stx_mask = STATX_BASIC_STATS;

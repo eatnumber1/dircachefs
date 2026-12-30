@@ -151,8 +151,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
                  .backing_stack_depth = {},
                  .proc_dir = proc},
                 ctx.dirty.moved_at);
-  fs.KeepForDeadConnections(fs.context().request, std::move(dead_connections),
-                            fusectl);
+  fs.KeepForDeadConnections(request, std::move(dead_connections), fusectl);
   ASSIGN_OR_RETURN(device,
                    BackingOpenat(DirFd::kCwd, kFuseDevice, O_RDWR | O_CLOEXEC));
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),
@@ -173,17 +172,19 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   DeviceMessageSource messages(device);
   DeviceReplySink replies(device);
   FuseDispatch dispatch(fs);
-  SessionLoop loop(messages, ctx.request.unique, replies, dispatch, dies, proc);
+  uint64_t served_unique = 0;  // As main.cc has it.
+  SessionLoop loop(messages, served_unique, replies, dispatch, dies, proc);
   loop.AddOnReadable(fs.DeadConnectionEvents(),
                      [&fs] { fs.OnDeadConnectionEvents(); });
   loop.SetEndCheck([&fs] {
-    fs.CheckDeadConnections(fs.context().request);
+    Request check;  // As main.cc has it.
+    fs.CheckDeadConnections(check);
     return fs.CacheFailure();
   });
-  ctx.request.interrupts = &loop;
+  ctx.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
-  ctx.request.interrupts = &NoInterrupts();
+  ctx.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
   if (dies.IsSet()) {
     Observe(ctx, &NoProtocolEvents());

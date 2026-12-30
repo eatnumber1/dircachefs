@@ -127,6 +127,7 @@ void CheckEnd(const SyncPoint &point) {
 }
 
 void Prove(const std::array<size_t, kTableRows> &cases) {
+  Request state;
   g_table = {};
   g_table.began = Any64("began");
   for (size_t i = 0; i < kTableRows; ++i) {
@@ -153,7 +154,7 @@ void Prove(const std::array<size_t, kTableRows> &cases) {
   SyncPoint point(DirtyBounds{.mutation = 1, .atime = 1});
   bool more = true;
   for (int i = 0; more && i < kMostSteps; ++i) {
-    absl::StatusOr<bool> step = point.Step(ctx.value, ctx.value.request);
+    absl::StatusOr<bool> step = point.Step(ctx.value, state);
     Check(step.ok(), "a-step-failed");
     more = step.ok() && *step;
     for (const GhostRow &one : g_table.rows) {

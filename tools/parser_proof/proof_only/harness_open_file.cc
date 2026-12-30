@@ -307,9 +307,9 @@ void ProveRefusedOnTheBoundary() {
   constexpr InodeId kBoundary = -1;
   World world;
   Storage<FuseRequest> request;
-  absl::Status answer =
-      world.fs().Open(world.ctx().request, request.value, kBoundary,
-                      {.flags = Any32("open-flags")});
+  Request state;
+  absl::Status answer = world.fs().Open(state, request.value, kBoundary,
+                                        {.flags = Any32("open-flags")});
   Check(answer.ok() && g_open.refused_as_a_stub == ENOTSUP, "another-errno");
 #ifdef VACUITY_ACCEPT
   Check(false, "vacuity-accept");
@@ -321,6 +321,7 @@ void ProveRefusedOnTheBoundary() {
 #endif
 
 [[maybe_unused]] void Prove() {
+  Request state;
   World world;
   DirCacheFS &fs = world.fs();
   // (An open that joins others also mends what a hold of theirs lacks.)
@@ -349,8 +350,7 @@ void ProveRefusedOnTheBoundary() {
   Storage<FuseRequest> request;
   uint32_t flags = Any32("open-flags");
   bool writes = (flags & O_ACCMODE) != O_RDONLY;
-  absl::Status answer =
-      fs.Open(fs.context().request, request.value, kId, {.flags = flags});
+  absl::Status answer = fs.Open(state, request.value, kId, {.flags = flags});
 
   SharedFd now = SharedFdOf(fs, kId);
   bool granted = g_open.replies > 0;

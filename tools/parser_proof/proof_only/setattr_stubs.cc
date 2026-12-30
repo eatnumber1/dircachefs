@@ -368,9 +368,9 @@ absl::StatusOr<struct statx> StatFd(Context &, Request &,
   if (g_request.succeeded) return ReadsAfter();
   return StatxNow();
 }
-co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &,
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &request,
                                               const FileDescriptor &fd) {
-  co_return StatFd(ctx, ctx.request, fd);
+  co_return StatFd(ctx, request, fd);
 }
 
 absl::StatusOr<struct statx> StatNode(Context &, Request &, InodeId id) {

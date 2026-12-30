@@ -113,8 +113,10 @@ struct Ran {
 };
 
 void Step(Context &ctx, SyncPoint &point, Ran &ran) {
+  // Not the first, so that no clock is read for it.
+  Request state{.first_backing_call = "an earlier call"};
   if (ran.ended || ran.failed) return;
-  absl::StatusOr<bool> more = point.Step(ctx, ctx.request);
+  absl::StatusOr<bool> more = point.Step(ctx, state);
   ran.failed = !more.ok();
   if (more.ok()) ran.ended = !*more && !point.AwaitsProof();
 }
@@ -124,10 +126,12 @@ void Step(Context &ctx, SyncPoint &point, Ran &ran) {
 template <typename Part>
 [[maybe_unused]] void RunToTheCommit(Context &ctx, SyncPoint &point,
                                      Part commit, Ran &ran) {
+  // Not the first, so that no clock is read for it.
+  Request state{.first_backing_call = "an earlier call"};
   // It begins, passes the row, and finds no other.
   constexpr int kLooks = 3;
   for (int i = 0; i < kLooks && !ran.failed; ++i) {
-    ran.failed = !(point.*Of(LookTag()))(ctx, ctx.request, /*most=*/1).ok();
+    ran.failed = !(point.*Of(LookTag()))(ctx, state, /*most=*/1).ok();
   }
   if (ran.failed || point.*Of(PartTag()) != commit) return;
   TimePasses();
@@ -189,11 +193,7 @@ void Prove() {
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
   new (&ctx.value)
-      Context{.db = db.value,
-              .mounts = mounts.value,
-              .rng = numbers.value,
-              // Not the first, so that no clock is read for it.
-              .request = {.first_backing_call = "an earlier call"}};
+      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.filesystem.sync_scheme =
       TELLS ? SyncScheme::kOneCommit : SyncScheme::kOneCommitProvedLater;
   ctx.value.dirty.proved_at = Any64("proved-at");

@@ -45,6 +45,7 @@
 #include "absl/status/status.h"
 #include "bedrock/ioctl_requests.h"
 #include "bedrock/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/data_ghost.h"
@@ -188,6 +189,8 @@ void ChooseSizes() {
 }
 
 void Prove() {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   World world;
   if (kKind == Kind::kSetsFlags && Either("flags-change-an-xattr")) {
     g_ioctl.flags_change_xattr = true;
@@ -204,10 +207,10 @@ void Prove() {
   uint32_t flags = Any32("flags");
   Storage<FuseRequest> request;
 
-  absl::Status answer = fs.Ioctl(
-      fs.context().request, request.value, kDataFile, g_ioctl.cmd, g_ioctl.arg,
-      flags, std::string_view(g_ioctl.input.data(), g_ioctl.in_size),
-      g_ioctl.out_size);
+  absl::Status answer =
+      fs.Ioctl(state, request.value, kDataFile, g_ioctl.cmd, g_ioctl.arg, flags,
+               std::string_view(g_ioctl.input.data(), g_ioctl.in_size),
+               g_ioctl.out_size);
 
   Check(g_data.replies == 1 || !answer.ok(), "no-reply");
   Check(!g_data.replied_in_flight, "reply-with-the-mutation-in-flight");

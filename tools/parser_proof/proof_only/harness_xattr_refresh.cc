@@ -38,7 +38,6 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -113,21 +112,12 @@ Answer Whole(absl::StatusOr<std::optional<std::string>> read) {
   return XattrBytes{.length = (*read)->size(), .bytes = **std::move(read)};
 }
 
-// What `request` answers, whose calls each answer at once here, while the
-// request's state is another's.
+// What `run` answers, whose calls each answer at once here.
 template <typename T>
-absl::StatusOr<T> AnswerOf(Context &ctx, InlineIo &io,
-                           co::Request<absl::StatusOr<T>> &request) {
-  constexpr uint64_t kUnique = 7;  // chosen: any
-  Request &state = ctx.request;
-  state.unique = kUnique;
-  g_xattr.request = &state;
-  absl::StatusOr<T> answer = AnswerAtOnce(io, request);
-  g_xattr.request = nullptr;
-  // The read, and a client's own after it.
-  constexpr uint64_t kMostNoted = 2;
-  Check(state.unique == kUnique && state.backing_calls <= kMostNoted,
-        "state-of-another");
+absl::StatusOr<T> AnswerOf(InlineIo &io, co::Request<absl::StatusOr<T>> &run) {
+  g_xattr.waits = true;
+  absl::StatusOr<T> answer = AnswerAtOnce(io, run);
+  g_xattr.waits = false;
   return answer;
 }
 
@@ -135,27 +125,29 @@ Answer AskOn(Context &ctx, const Case &c,
              absl::optional_ref<const FileDescriptor> open) {
   // (AnObject's name: one that another request changes keeps it.)
   std::string_view name = g_xattr.xattrs[0].name.view();
+  // Its first call was made: the time of that is not asked for again.
+  Request request{.first_backing_call = "first"};
   InlineIo io;
   switch (kRead) {
     case Read::kRefresh: {
-      co::Request<absl::StatusOr<std::optional<std::string>>> request(
-          io, RefreshXattr(ctx, ctx.request, kXattrInode, name, open));
-      return Whole(AnswerOf(ctx, io, request));
+      co::Request<absl::StatusOr<std::optional<std::string>>> run(
+          io, RefreshXattr(ctx, request, kXattrInode, name, open));
+      return Whole(AnswerOf(io, run));
     }
     case Read::kForClient: {
-      co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
-          io, ResolveXattrForClient(ctx, ctx.request, kXattrInode, name, c.size,
-                                    open));
-      return AnswerOf(ctx, io, request);
+      co::Request<absl::StatusOr<std::optional<XattrBytes>>> run(
+          io,
+          ResolveXattrForClient(ctx, request, kXattrInode, name, c.size, open));
+      return AnswerOf(io, run);
     }
     case Read::kPhase3:
-      return Whole(ReadPhase3Xattr(ctx, ctx.request, kXattrInode, name, open));
+      return Whole(ReadPhase3Xattr(ctx, request, kXattrInode, name, open));
     case Read::kDerived: {
       Credentials caller = XattrCaller();
-      co::Request<absl::StatusOr<XattrBytes>> request(
-          io, ReadDerivedXattr(ctx, ctx.request, caller, kXattrInode, name,
-                               c.size, open));
-      absl::StatusOr<XattrBytes> read = AnswerOf(ctx, io, request);
+      co::Request<absl::StatusOr<XattrBytes>> run(
+          io, ReadDerivedXattr(ctx, request, caller, kXattrInode, name, c.size,
+                               open));
+      absl::StatusOr<XattrBytes> read = AnswerOf(io, run);
       if (!read.ok()) return read.status();
       return *std::move(read);
     }

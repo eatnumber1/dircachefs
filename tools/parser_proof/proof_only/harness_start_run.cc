@@ -312,6 +312,7 @@ void CheckTheStart(const Context &ctx, const RowsToRecover &rows,
 }
 
 void Prove() {
+  Request state;
   AnyLastRun(g_start.db);
   for (size_t i = 0; i < kStartRows; ++i) {
     AnyRow(kShapes[i], g_start.db.rows[i]);
@@ -374,7 +375,7 @@ void Prove() {
   bool lives = kStart == Start::kDead ||
                (kStart == Start::kRebooted && Either("seems-to-live"));
   absl::StatusOr<RowsToRecover> rows =
-      StartRun(ctx.value, ctx.value.request, {kBoot, 1}, kThisMount, lives);
+      StartRun(ctx.value, state, {kBoot, 1}, kThisMount, lives);
 
   CheckNothingOwedIsLost();
   for (size_t i = 0; i < kStartRows; ++i) {

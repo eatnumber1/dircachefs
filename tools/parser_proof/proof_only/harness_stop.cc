@@ -75,6 +75,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/open_files.h"
@@ -247,6 +248,7 @@ void CheckTheOpens(DirCacheFS &fs) {
 }
 
 void Prove() {
+  Request state;
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
 #ifdef NFS
@@ -255,7 +257,7 @@ void Prove() {
   AnyStop(world);
 
   g_log = {.named = kLines};
-  fs.Destroy(fs.context().request);
+  fs.Destroy(state);
 
   SharedFd now = SharedFdOf(fs, kId);
   Check(g_stop.steps == kStepsAfter, "steps");
