@@ -37,6 +37,9 @@ the rules that say when they apply are here.
   [Who pushes and publishes](/docs/rules/process/never-push.md)
 - You are about to run a Docker command: [Docker is
   production](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/docker-is-production.md)
+- You are about to start another agent, or choose its model: [The cheapest
+  capable
+  model](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/choose-the-model.md)
 - You are about to stop or signal a process: [Kill only your own
   processes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/kill-only-your-own.md)
 - You are about to use pkill or pgrep: [No pkill of

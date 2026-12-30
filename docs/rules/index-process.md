@@ -67,6 +67,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/docker-is-production.md)
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (russ,
   2026-09-27). [process](/docs/rules/process/dont-modify-linux.md)
+- Give a task to the cheapest model that can do it, by the prices that the
+  provider publishes today (russ, 2026-12-29).
+  [AGENTS.md](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/choose-the-model.md)
 - A problem is reported solved only when its outcome is observed against the
   intent, not when the parts of its mechanism have merged; a mechanism not yet
   deployed is named as such (russ, 2026-10-31).
