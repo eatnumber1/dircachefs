@@ -324,9 +324,9 @@ void Prove() {
     std::array<ForgetOne, 2> batch = {
         ForgetOne{.nodeid = kId, .nlookup = given},
         ForgetOne{.nodeid = kId, .nlookup = kept.lookups - given}};
-    fs.ForgetMulti(request.value, batch);
+    fs.ForgetMulti(fs.context().request, request.value, batch);
   } else {
-    fs.Forget(request.value, kId, given);
+    fs.Forget(fs.context().request, request.value, kId, given);
   }
 
   Check(g_open.replies == 1, "replies");

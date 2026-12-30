@@ -73,62 +73,64 @@ uint64_t Number(int value) { return static_cast<uint32_t>(value); }
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
 // dcfs's own, whose members these are.
 
-absl::Status DirCacheFS::Getattr(FuseRequest &req, InodeId id) {
+absl::Status DirCacheFS::Getattr(Request &, FuseRequest &req, InodeId id) {
   return KeepAndAnswer(req, {.op = Op::kGetattr, .node = id});
 }
-absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Setattr(Request &, FuseRequest &req, InodeId id,
                                  const SetattrRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kSetattr, .node = id, .request = &request});
 }
-absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Lookup(Request &, FuseRequest &req, InodeId parent,
                                 std::string_view name) {
   return KeepAndAnswer(req,
                        {.op = Op::kLookup, .node = parent, .texts = {name}});
 }
-void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
+void DirCacheFS::Forget(Request &, FuseRequest &req, InodeId id,
+                        uint64_t nlookup) {
   Keep({.op = Op::kForget, .node = id, .numbers = {nlookup}});
   req.ReplyNone();
 }
-void DirCacheFS::ForgetMulti(FuseRequest &req,
+void DirCacheFS::ForgetMulti(Request &, FuseRequest &req,
                              std::span<const ForgetOne> forgets) {
   Keep({.op = Op::kBatchForget,
         .request = forgets.data(),
         .numbers = {forgets.size()}});
   req.ReplyNone();
 }
-absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
+absl::Status DirCacheFS::Readlink(Request &, FuseRequest &req, InodeId id) {
   return KeepAndAnswer(req, {.op = Op::kReadlink, .node = id});
 }
-absl::Status DirCacheFS::Mknod(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Mknod(Request &, FuseRequest &req, InodeId parent,
                                std::string_view name, mode_t mode, dev_t rdev) {
   return KeepAndAnswer(req, {.op = Op::kMknod,
                              .node = parent,
                              .numbers = {mode, rdev},
                              .texts = {name}});
 }
-absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Mkdir(Request &, FuseRequest &req, InodeId parent,
                                std::string_view name, mode_t mode) {
   return KeepAndAnswer(
       req,
       {.op = Op::kMkdir, .node = parent, .numbers = {mode}, .texts = {name}});
 }
-absl::Status DirCacheFS::Unlink(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Unlink(Request &, FuseRequest &req, InodeId parent,
                                 std::string_view name) {
   return KeepAndAnswer(req,
                        {.op = Op::kUnlink, .node = parent, .texts = {name}});
 }
-absl::Status DirCacheFS::Rmdir(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Rmdir(Request &, FuseRequest &req, InodeId parent,
                                std::string_view name) {
   return KeepAndAnswer(req,
                        {.op = Op::kRmdir, .node = parent, .texts = {name}});
 }
-absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
-                                 InodeId parent, std::string_view name) {
+absl::Status DirCacheFS::Symlink(Request &, FuseRequest &req,
+                                 std::string_view link, InodeId parent,
+                                 std::string_view name) {
   return KeepAndAnswer(
       req, {.op = Op::kSymlink, .node = parent, .texts = {name, link}});
 }
-absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Rename(Request &, FuseRequest &req, InodeId parent,
                                 std::string_view name, InodeId newparent,
                                 std::string_view newname, unsigned int flags) {
   return KeepAndAnswer(req,
@@ -137,8 +139,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
                         .numbers = {static_cast<uint64_t>(newparent), flags},
                         .texts = {name, newname}});
 }
-absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
-                              std::string_view newname) {
+absl::Status DirCacheFS::Link(Request &, FuseRequest &req, InodeId src,
+                              InodeId newparent, std::string_view newname) {
   return KeepAndAnswer(req, {.op = Op::kLink,
                              .node = src,
                              .numbers = {static_cast<uint64_t>(newparent)},
@@ -327,7 +329,7 @@ void DirCacheFS::LookAtSides(Request &, const ProtocolRequest &) {
   ++g_dispatch.looks;
 }
 bool DirCacheFS::HasReinstated() { return g_dispatch.reinstated; }
-bool DirCacheFS::SettleReinstated() {
+bool DirCacheFS::SettleReinstated(Request &) {
   ++g_dispatch.settled;
   return !g_dispatch.unsettled;
 }

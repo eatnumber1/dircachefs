@@ -108,7 +108,7 @@ absl::Status Ask(const Case &c, AskedRequest &asked, DirCacheFS &fs,
                  uint64_t handle) {
   switch (kRequest) {
     case Request::kReadlink:
-      return fs.Readlink(asked.request(), asked.id());
+      return fs.Readlink(fs.context().request, asked.request(), asked.id());
     case Request::kStatfs:
       return fs.Statfs(asked.request(), asked.id());
     case Request::kOpendir:

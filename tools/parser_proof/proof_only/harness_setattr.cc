@@ -562,7 +562,8 @@ void ProveRequest(const Case &c) {
   Storage<FuseRequest> fuse;
   InodeId id = c.object == Object::kStub ? kStub : kRequestInode;
 
-  absl::Status answer = fs.value.Setattr(fuse.value, id, request.value);
+  absl::Status answer = fs.value.Setattr(fs.value.context().request, fuse.value,
+                                         id, request.value);
 
   CheckWhatIsKnownIsTrue();
   CheckTheInvariant();

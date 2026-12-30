@@ -143,7 +143,7 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
       newparent = kBoundary;
     }
   }
-  return fs.Link(request, source, newparent, "a");
+  return fs.Link(fs.context().request, request, source, newparent, "a");
 }
 
 void Prove() {

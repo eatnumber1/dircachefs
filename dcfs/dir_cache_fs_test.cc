@@ -4619,11 +4619,12 @@ class LiveHandler final : public RequestHandler {
       Live().second = fr.ReplyErrno(EPERM);
     } else if (const auto *forget = std::get_if<ForgetRequest>(&request.body)) {
       fr.ReplyNone();
-      Live().fs->Forget(fr, node, forget->nlookup);
+      Live().fs->Forget(Live().fs->context().request, fr, node,
+                        forget->nlookup);
     } else if (const auto *batch =
                    std::get_if<BatchForgetRequest>(&request.body)) {
       fr.ReplyNone();
-      Live().fs->ForgetMulti(fr, batch->forgets);
+      Live().fs->ForgetMulti(Live().fs->context().request, fr, batch->forgets);
     } else {
       ADD_FAILURE() << "opcode " << request.header.opcode
                     << " sent to the live session";

@@ -459,7 +459,7 @@ void DirCacheFS::Destroy() {
   EndOpensNoProgramHas(ctx_.request);
   EndHoldsNothingCanStoreTo(ctx_.request);
   RetryRefusedDeletes(ctx_.request);
-  ForgetEveryRecord();
+  ForgetEveryRecord(ctx_.request);
   KeepHolds();
   // holds_ stays as it is: an unmarked hold (KeepHolds tried its row again)
   // keeps FinishRun from recording the stop clean. The kernel holds no nodeid
@@ -602,7 +602,7 @@ void DirCacheFS::EndHoldsNothingCanStoreTo(Request &request) {
     if (SaysNoOpenFile(id, NoOpenFileLeft(*held))) ended.push_back(id);
   });
   absl::c_sort(ended);
-  ReconcileWritten(ended);
+  ReconcileWritten(request, ended);
   // (A failed record leaves its files in written_: ReconcileWritten.)
   LOG(INFO) << "shutdown: recorded " << written - written_.entries() << " of "
             << written
@@ -791,7 +791,7 @@ absl::Status DirCacheFS::ReplyEntry(Request &request, FuseRequest &req,
   }
   // A nodeid given its row back in this request answers from the row from
   // this reply on (its lifetime line says so).
-  SettleReinstated();
+  SettleReinstated(request);
   absl::Cleanup settle = [&] {
     SettlePlaceholder(static_cast<InodeId>(entry.nodeid));
   };
@@ -2397,7 +2397,8 @@ struct XattrRead {
 }  // namespace
 
 struct statx DirCacheFS::AttrChangePhase3(
-    Mutation &mutation, InodeId id, absl::optional_ref<const FileDescriptor> fd,
+    Request &request, Mutation &mutation, InodeId id,
+    absl::optional_ref<const FileDescriptor> fd,
     std::span<const std::string_view> xattrs, std::string_view op) {
   // Open for writing, with no side-effect xattr to read back: the
   // attributes are all phase 3 would record, and WriteAttrs keeps them
@@ -2408,26 +2409,27 @@ struct statx DirCacheFS::AttrChangePhase3(
   // for the reply.
   if (xattrs.empty() && holds_.IsWriting(id)) {
     std::vector<AttrsRead> reads;
-    ReadAttrs(ctx_.request, id, fd, op, reads);
+    ReadAttrs(request, id, fd, op, reads);
     mutation.End();
     if (reads.empty()) return {};
     return reads.front().stx;
   }
-  return AttrChangePhase3(mutation, id, fd, xattrs, op,
+  return AttrChangePhase3(request, mutation, id, fd, xattrs, op,
                           [] { return absl::OkStatus(); });
 }
 
 struct statx DirCacheFS::AttrChangePhase3(
-    Mutation &mutation, InodeId id, absl::optional_ref<const FileDescriptor> fd,
+    Request &request, Mutation &mutation, InodeId id,
+    absl::optional_ref<const FileDescriptor> fd,
     std::span<const std::string_view> xattrs, std::string_view op,
     absl::FunctionRef<absl::Status()> own) {
   // The reads, with the mutation in flight (the model's A_dstat).
   std::vector<AttrsRead> reads;
-  ReadAttrs(ctx_.request, id, fd, op, reads);
+  ReadAttrs(request, id, fd, op, reads);
   std::vector<XattrRead> values;
   for (std::string_view name : xattrs) {
     absl::StatusOr<std::optional<std::string>> value =
-        ReadPhase3Xattr(ctx_, ctx_.request, id, name, fd);
+        ReadPhase3Xattr(ctx_, request, id, name, fd);
     if (!value.ok()) {
       NoteXattrReadFailure(op, id, name, value.status());
       continue;
@@ -2475,17 +2477,18 @@ void DirCacheFS::NoteBackingAccess(std::string_view what, absl::Time at) {
 }
 
 absl::Status DirCacheFS::AnswerToFailedMake(
-    const FuseRequest *absl_nullable asked_again, InodeId parent,
-    std::string_view name, absl::Status failed, std::optional<InodeId> linked) {
+    Request &request, const FuseRequest *absl_nullable asked_again,
+    InodeId parent, std::string_view name, absl::Status failed,
+    std::optional<InodeId> linked) {
   // First, for it makes an NFS client forget that the name was absent.
-  bool made = MadeAllTheSame(parent, name, failed);
-  absl::StatusOr<LookupResult> now = ReresolveName(parent, name);
+  bool made = MadeAllTheSame(request, parent, name, failed);
+  absl::StatusOr<LookupResult> now = ReresolveName(request, parent, name);
   NoteBestEffort("resolving a name after a failure", now.status());
-  RefreshAfterFailure(std::to_array({parent}));
+  RefreshAfterFailure(request, std::to_array({parent}));
   // Best effort, as Setattr: the op's own error is what gets replied.
   if (linked.has_value()) {
     NoteBestEffort("refresh after a failed link",
-                   RefreshAttrsOf(ctx_.request, *linked));
+                   RefreshAttrsOf(request, *linked));
   }
   // One that could not be looked at may be there.
   bool absent = now.ok() && now->kind == LookupResult::Kind::kNegative;
@@ -2555,10 +2558,10 @@ std::optional<absl::Status> DirCacheFS::TakeFailedMake(
 }
 
 absl::StatusOr<NewChild> DirCacheFS::CreateChild(
-    InodeId parent, std::string_view name,
+    Request &request, InodeId parent, std::string_view name,
     absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
     const FuseRequest *absl_nullable asked_again, bool open_for_write) {
-  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{parent, name}}));
+  RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));
 
   // Phase 1: mark (parent, name) unknown before touching the backing
   // filesystem, so a crash between here and phase 3 leaves "unknown"
@@ -2573,16 +2576,16 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   // returned, so phase 1's "unknown" doesn't linger on a name nothing else
   // is going to change -- e.g. a failed mkdir of an already-existing
   // directory must not leave that directory's own ".." unresolvable.
-  ASSIGN_OR_RETURN(
-      FileDescriptor parent_fd,
-      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor parent_fd,
+                   OpenNode(ctx_, request, parent, O_RDONLY | O_DIRECTORY));
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status created = do_create(parent_fd);
   // Model: CreateSyscall.
   MutationReturned(mutation, created, /*journaled=*/true);
   if (!created.ok()) {
     mutation.End();
-    return AnswerToFailedMake(asked_again, parent, name, std::move(created));
+    return AnswerToFailedMake(request, asked_again, parent, name,
+                              std::move(created));
   }
   NamesChanged({parent});
 
@@ -2595,7 +2598,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   // parent's attributes alone is logged, not replied (audit-races F7).
   bool probed = false;
   absl::StatusOr<NewChild> child =
-      RecordNewChild(ctx_, ctx_.request, mutation, parent, parent_fd, name,
+      RecordNewChild(ctx_, request, mutation, parent, parent_fd, name,
                      open_for_write, &probed);
   mutation.End();
   // The create changed `parent` (its modify fields, and its link count for
@@ -2632,16 +2635,17 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   return *std::move(child);
 }
 
-absl::Status DirCacheFS::Getattr(FuseRequest &req, InodeId id) {
+absl::Status DirCacheFS::Getattr(Request &request, FuseRequest &req,
+                                 InodeId id) {
   if (removed_.Contains(id)) {
-    ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(ctx_.request, id));
+    ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(request, id));
     ASSIGN_OR_RETURN(struct stat st, StatOf(reply));
-    return req.ReplyAttr(st, ReplyTimeoutFor(ctx_.request, id, reply));
+    return req.ReplyAttr(st, ReplyTimeoutFor(request, id, reply));
   }
   // A placeholder made for a nodeid the kernel holds no counted lookup of
   // goes again (a pin stays).
   absl::Cleanup settle = [&] { SettlePlaceholder(id); };
-  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, id));
+  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, id));
   return req.ReplyAttr(entry.attr, entry.attr_timeout);
 }
 
@@ -2786,14 +2790,15 @@ absl::Status SetCapabilitiesForChown(const FuseRequest &req,
 // FuseAclFactsTest). No other xattr's set changes the mode.
 // Pinned: SetidFactsTest.AnAccessAclClearsSetgidOutsideTheGroupWithoutCapFsetid
 // Pinned: SetidFactsTest.ANamespacedCapFsetidNeedsBothIdsMapped
-absl::Status DirCacheFS::SetCapFsetidForAcl(const FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::SetCapFsetidForAcl(Request &request,
+                                            const FuseRequest &req, InodeId id,
                                             const CachedAttr &row,
                                             Credentials &caller) {
-  ASSIGN_OR_RETURN(StatFields now, OwnerNow(ctx_.request, id, row));
+  ASSIGN_OR_RETURN(StatFields now, OwnerNow(request, id, row));
   return SetCapFsetidWrtInode(req, opts_.proc_dir, now, caller);
 }
 
-absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Setattr(Request &state, FuseRequest &req, InodeId id,
                                  const SetattrRequest &request) {
   if (IsStub(id)) return RefuseStub(req, id, "setattr");
   BackingFile *file = open_files_.FileOf(id);
@@ -2842,7 +2847,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // Pinned: FuseRequestFactsTest.ATruncateCarriesKillSuidgidOnlyWithoutCapFsetid
   if (TruncateKillsSuidgid(ctx_.filesystem, update)) update.kill_priv = true;
   if (auto it = removed_.Find(id); it != removed_.end()) {
-    return SetattrRemoved(req, id, it->second, update, caller);
+    return SetattrRemoved(state, req, id, it->second, update, caller);
   }
 
   // Confirm this nodeid still has a row before changing anything (a
@@ -2853,7 +2858,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
   ctx_.owner_is_mapped.erase(id);  // This may be a chown.
   if (update.kill_priv || RunsAChown(update)) {
-    ASSIGN_OR_RETURN(StatFields now, OwnerNow(ctx_.request, id, current));
+    ASSIGN_OR_RETURN(StatFields now, OwnerNow(state, id, current));
     RETURN_IF_ERROR(
         SetCapFsetidOverInode(req, opts_.proc_dir, update, now, caller));
     RETURN_IF_ERROR(
@@ -2883,27 +2888,27 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
 
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status set_status = SetAttr(ctx_, ctx_.request, caller, id, update,
+  absl::Status set_status = SetAttr(ctx_, state, caller, id, update,
                                     InItsOwnNamespace(req, opts_.proc_dir));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, set_status, /*journaled=*/false);
   if (!set_status.ok()) {
     mutation.End();
-    RestoreStampUnlessTaken(id, update, current);
-    return AfterFailedSet(id, std::move(set_status));
+    RestoreStampUnlessTaken(state, id, update, current);
+    return AfterFailedSet(state, id, std::move(set_status));
   }
   if (SetsMtime(update)) NamesChanged({id});
 
   // Phase 3, at most one transaction (row F1513; AttrChangePhase3), then
   // the reply; a failure is logged, never replied (audit-races F7).
   struct statx stx =
-      AttrChangePhase3(mutation, id, OpenFdOf(id), read_back, "Setattr");
-  return ReplyAfterSet(req, id, stx);
+      AttrChangePhase3(state, mutation, id, OpenFdOf(id), read_back, "Setattr");
+  return ReplyAfterSet(state, req, id, stx);
 }
 
-absl::Status DirCacheFS::ReplyAfterSet(FuseRequest &req, InodeId id,
-                                       const struct statx &stx) {
-  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(ctx_.request, id, stx);
+absl::Status DirCacheFS::ReplyAfterSet(Request &request, FuseRequest &req,
+                                       InodeId id, const struct statx &stx) {
+  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(request, id, stx);
   if (!entry.ok()) return DropAfterChange(id, "Setattr", entry.status());
   return req.ReplyAttr(entry->attr, entry->attr_timeout);
 }
@@ -2921,27 +2926,29 @@ void DirCacheFS::RestoreStamp(InodeId id, const AttrUpdate &update,
                  RestoreAtimeStamp(ctx_, id, before.times->atime));
 }
 
-void DirCacheFS::RestoreStampUnlessTaken(InodeId id, const AttrUpdate &update,
+void DirCacheFS::RestoreStampUnlessTaken(Request &request, InodeId id,
+                                         const AttrUpdate &update,
                                          const CachedAttr &before) {
   if (!SetsAtime(update)) return;
-  absl::StatusOr<struct statx> stx = StatNode(ctx_, ctx_.request, id);
+  absl::StatusOr<struct statx> stx = StatNode(ctx_, request, id);
   NoteBestEffort("stat after a failed set of an access time", stx.status());
   if (stx.ok() && SameCtime(StatxTimes(*stx), before.times)) {
     RestoreStamp(id, update, before);
   }
 }
 
-absl::Status DirCacheFS::AfterFailedSet(InodeId id, absl::Status set_status) {
+absl::Status DirCacheFS::AfterFailedSet(Request &request, InodeId id,
+                                        absl::Status set_status) {
   // Best effort: refresh right away rather than leaving the row "unknown"
   // until whatever the next access happens to be, but a failure here must
   // never shadow `set_status`, which is what actually gets reported.
   // (A side-effect xattr stays unknown, for its next reader.)
-  NoteBestEffort("refresh after a failed set",
-                 RefreshAttrs(ctx_, ctx_.request, id));
+  NoteBestEffort("refresh after a failed set", RefreshAttrs(ctx_, request, id));
   return set_status;
 }
 
-absl::Status DirCacheFS::AfterFailedIoctl(InodeId id, const FileDescriptor &fd,
+absl::Status DirCacheFS::AfterFailedIoctl(Request &request, InodeId id,
+                                          const FileDescriptor &fd,
                                           std::optional<Mutation> &mutation,
                                           absl::Status status) {
   if (!mutation.has_value()) {
@@ -2950,12 +2957,12 @@ absl::Status DirCacheFS::AfterFailedIoctl(InodeId id, const FileDescriptor &fd,
   // Best effort: a refresh, as a fill, after End().
   mutation->End();
   NoteBestEffort("refresh after a failed ioctl",
-                 RefreshAttrsFromFd(ctx_, ctx_.request, id, fd));
+                 RefreshAttrsFromFd(ctx_, request, id, fd));
   return status;
 }
 
-absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
-                                        RemovedFile &removed,
+absl::Status DirCacheFS::SetattrRemoved(Request &request, FuseRequest &req,
+                                        InodeId id, RemovedFile &removed,
                                         const AttrUpdate &update,
                                         Credentials &caller) {
   // No phase 1 or 3: nothing about a removed object is cached, in the
@@ -2963,17 +2970,17 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   // the access time the record keeps, so there is nothing to mark unknown or
   // record, and a crash loses nothing that could be stale (the record is in
   // memory only).
-  ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(ctx_.request, id));
+  ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(request, id));
   RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, update,
                                         before.attr.st, caller));
   RETURN_IF_ERROR(SetCapabilitiesForChown(req, opts_.proc_dir, update,
                                           before.attr.st, caller));
-  BackingCall(ctx_.request, "SetAttrFd");
+  BackingCall(request, "SetAttrFd");
   absl::Status set = SetAttrFd(caller, removed.fd, update,
                                InItsOwnNamespace(req, opts_.proc_dir));
   if (!set.ok()) {
     // A refused set leaves the time as it was: the stamp stays.
-    absl::StatusOr<ReplyAttr> after = RequireAttrOrRemoved(ctx_.request, id);
+    absl::StatusOr<ReplyAttr> after = RequireAttrOrRemoved(request, id);
     LogIfFailed(after, "whether a failed set took the time: taken for yes");
     if (SetsAtime(update) &&
         !SameCtime(after.value_or(ReplyAttr{}).attr.times, before.attr.times)) {
@@ -2983,32 +2990,32 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   }
   // The program's own time, or now: the source's is it.
   if (SetsAtime(update)) removed.row.times = std::nullopt;
-  absl::StatusOr<ReplyAttr> fresh = RequireAttrOrRemoved(ctx_.request, id);
+  absl::StatusOr<ReplyAttr> fresh = RequireAttrOrRemoved(request, id);
   absl::StatusOr<struct stat> st =
       fresh.ok() ? StatOf(*fresh) : absl::StatusOr<struct stat>(fresh.status());
   if (!st.ok()) return DropAfterChange(id, "Setattr", st.status());
-  return req.ReplyAttr(*st, ReplyTimeoutFor(ctx_.request, id, *fresh));
+  return req.ReplyAttr(*st, ReplyTimeoutFor(request, id, *fresh));
 }
 
-absl::Status DirCacheFS::RecordObjectOfHandle(InodeId id) {
+absl::Status DirCacheFS::RecordObjectOfHandle(Request &request, InodeId id) {
   if (!IsDerivedNodeid(id) || removed_.Contains(id) ||
       !ctx_.filesystem.handle_format.has_value() ||
       !absl::IsNotFound(GetAttr(ctx_, id).status())) {
     return absl::OkStatus();
   }
-  return RecordByNumber(ctx_, ctx_.request, opts_.proc_dir, id);
+  return RecordByNumber(ctx_, request, opts_.proc_dir, id);
 }
 
-absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
-                                std::string_view name) {
+absl::Status DirCacheFS::Lookup(Request &request, FuseRequest &req,
+                                InodeId parent, std::string_view name) {
   if (name == "." && IsSubvolumeStub(parent)) {
-    ASSIGN_OR_RETURN(EntryReply entry, SubvolumeEntry(ctx_.request, parent));
-    return ReplyEntry(ctx_.request, req, entry);
+    ASSIGN_OR_RETURN(EntryReply entry, SubvolumeEntry(request, parent));
+    return ReplyEntry(request, req, entry);
   }
   if (name == ".") {
-    RETURN_IF_ERROR(RecordObjectOfHandle(parent));
-    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, parent));
-    return ReplyEntry(ctx_.request, req, entry);
+    RETURN_IF_ERROR(RecordObjectOfHandle(request, parent));
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, parent));
+    return ReplyEntry(request, req, entry);
   }
   if (IsStub(parent)) {
     if (name != "..") return RefuseStub(req, parent, "lookup");
@@ -3018,29 +3025,28 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     // Pinned: FuseHandlesTest.AForgottenDirectoryIsReconnectedToTheRoot
     if (IsSubvolumeStub(parent) &&
         absl::IsNotFound(GetSubvolume(ctx_, parent).status())) {
-      ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, ctx_.request, parent));
-      ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, up));
-      return ReplyEntry(ctx_.request, req, entry);
+      ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, request, parent));
+      ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, up));
+      return ReplyEntry(request, req, entry);
     }
     RETURN_IF_ERROR(RequireAttr(parent).status());  // ESTALE if gone
     ASSIGN_OR_RETURN(SubvolumeRow stub, GetSubvolume(ctx_, parent));
-    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, stub.parent));
-    return ReplyEntry(ctx_.request, req, entry);
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, stub.parent));
+    return ReplyEntry(request, req, entry);
   }
   if (name == "..") {
-    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, parent));
-    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, up));
-    return ReplyEntry(ctx_.request, req, entry);
+    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, request, parent));
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, up));
+    return ReplyEntry(request, req, entry);
   }
 
-  ASSIGN_OR_RETURN(bool refused,
-                   RefusesTheWalk(ctx_.request, req, parent, name));
+  ASSIGN_OR_RETURN(bool refused, RefusesTheWalk(request, req, parent, name));
   if (refused) return absl::OkStatus();
   ASSIGN_OR_RETURN(LookupResult result,
-                   LookupOrPopulate(ctx_, ctx_.request, parent, name));
+                   LookupOrPopulate(ctx_, request, parent, name));
   if (result.kind == LookupResult::Kind::kNegative) {
-    return req.ReplyNegativeEntry(std::min(
-        NegativeTimeoutIn(ctx_.request, parent), EntryTimeoutFor(name)));
+    return req.ReplyNegativeEntry(
+        std::min(NegativeTimeoutIn(request, parent), EntryTimeoutFor(name)));
   }
   // LookupOrPopulate never returns kUnknown -- it always resolves to a
   // positive entry, a (possibly freshly-cached) negative one, or a refused
@@ -3060,9 +3066,9 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     remaking_placeholder_.reset();
     remade_placeholder_.reset();
   };
-  ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(ctx_.request, result.id));
+  ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(request, result.id));
   entry.entry_timeout = std::min(entry.entry_timeout, EntryTimeoutFor(name));
-  RETURN_IF_ERROR(ReplyEntry(ctx_.request, req, entry));
+  RETURN_IF_ERROR(ReplyEntry(request, req, entry));
   if (remade_placeholder_.has_value()) {
     placeholders_.insert_or_assign(result.id, *remade_placeholder_);
   }
@@ -3112,7 +3118,8 @@ absl::Status RecordWrittenForgotten(Context &ctx, InodeId id, bool unchanged,
 
 }  // namespace
 
-void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
+void DirCacheFS::ReconcileWritten(Request &request,
+                                  std::span<const InodeId> ids) {
   // See design.md "mmap after close" (held-fd workaround), and
   // formal/dcfs_atime.tla, FForget (row F3014). The kernel forgot each of
   // `ids` (distinct: it forgets each once, and written_ holds each once), so
@@ -3165,8 +3172,8 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
       // The held descriptor is the object itself (it pins it: no recycled
       // inode number to check for), and the statx touches no disk.
       snapshot = BeginFill(ctx_);
-      BackingCall(ctx_.request, "StatFd");
-      absl::StatusOr<struct statx> stx = StatFd(ctx_, ctx_.request, *held);
+      BackingCall(request, "StatFd");
+      absl::StatusOr<struct statx> stx = StatFd(ctx_, request, *held);
       if (stx.ok()) {
         fresh = *stx;
       } else {
@@ -3234,17 +3241,18 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
   }
 }
 
-void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
+void DirCacheFS::Forget(Request &request, FuseRequest &req, InodeId id,
+                        uint64_t nlookup) {
   // The last FORGET of a removed object closes its descriptor, which lets
   // the backing filesystem free it; that of a file written during this run
   // reconciles its attributes (see ReconcileWritten).
   // See design.md "mmap after close" (held-fd workaround).
   if (DropLookups(lookups_, id, nlookup)) {
-    ForgetRemovedFile(id);
+    ForgetRemovedFile(request, id);
     placeholders_.erase(id);
     walks_.Forgot(static_cast<Ino>(id));
     const InodeId ids[] = {id};
-    ReconcileWritten(ids);
+    ReconcileWritten(request, ids);
     bad_time_warned_.erase(id);
     ctx_.held_generations.erase(id);
     ctx_.keeps_atime.erase(id);
@@ -3258,7 +3266,7 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
   req.ReplyNone();
 }
 
-void DirCacheFS::ForgetMulti(FuseRequest &req,
+void DirCacheFS::ForgetMulti(Request &request, FuseRequest &req,
                              std::span<const ForgetOne> forgets) {
   // The batch's written files are reconciled together: one transaction
   // (see ReconcileWritten).
@@ -3266,13 +3274,13 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   for (const ForgetOne &forget : forgets) {
     InodeId id = static_cast<InodeId>(forget.nodeid);
     if (DropLookups(lookups_, id, forget.nlookup)) {
-      ForgetRemovedFile(id);
+      ForgetRemovedFile(request, id);
       placeholders_.erase(id);
       walks_.Forgot(static_cast<Ino>(id));
       dropped.push_back(id);
     }
   }
-  ReconcileWritten(dropped);
+  ReconcileWritten(request, dropped);
   for (InodeId id : dropped) {
     bad_time_warned_.erase(id);
     ctx_.held_generations.erase(id);
@@ -3288,16 +3296,17 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   req.ReplyNone();
 }
 
-co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
+co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(Request &request,
+                                                           InodeId id) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
-    co_return co_await ReadSymlinkFd(ctx_, ctx_.request, it->second.fd);
+    co_return co_await ReadSymlinkFd(ctx_, request, it->second.fd);
   }
   // Confirm this really is a symlink (rather than, say, a caller racing a
   // stale nodeid) before reading the backing filesystem.
   CO_ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
   ReplyAttr reply = {.attr = row};
   if (!row.valid) {
-    CO_ASSIGN_OR_RETURN(reply, co_await ReadAttr(ctx_.request, id, reply));
+    CO_ASSIGN_OR_RETURN(reply, co_await ReadAttr(request, id, reply));
   }
   if (!S_ISLNK(reply.attr.st.st_mode)) {
     co_return absl::InternalError(
@@ -3306,10 +3315,10 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
 
   FillSnapshot snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
-                      BeginReadSymlink(ctx_, ctx_.request, id));
+                      BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
-  absl::StatusOr<std::string> read = EndReadSymlink(
-      ctx_, ctx_.request, std::move(question), std::move(answer));
+  absl::StatusOr<std::string> read =
+      EndReadSymlink(ctx_, request, std::move(question), std::move(answer));
   CO_ASSIGN_OR_RETURN(std::string target, std::move(read));
   AnswerUnrecorded(ctx_, id, "symlink target",
                    FillSymlink(ctx_, snapshot, id, target).status());
@@ -3318,7 +3327,8 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   co_return target;
 }
 
-absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
+absl::Status DirCacheFS::Readlink(Request &request, FuseRequest &req,
+                                  InodeId id) {
   if (IsStub(id)) return RefuseStub(req, id, "readlink");
   // What the cache has is answered without a coroutine, whose frame costs an
   // allocation.
@@ -3332,58 +3342,59 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
     if (!absl::IsNotFound(cached.status())) return cached.status();
   }
   InlineIo io;
-  co::Request<absl::StatusOr<std::string>> request(io, ReadTarget(id));
-  ASSIGN_OR_RETURN(std::string target, AnswerAtOnce(io, request));
+  co::Request<absl::StatusOr<std::string>> run(io, ReadTarget(request, id));
+  ASSIGN_OR_RETURN(std::string target, AnswerAtOnce(io, run));
   return req.ReplyReadlink(target);
 }
 
-absl::Status DirCacheFS::Mknod(FuseRequest &req, InodeId parent,
-                               std::string_view name, mode_t mode, dev_t rdev) {
+absl::Status DirCacheFS::Mknod(Request &request, FuseRequest &req,
+                               InodeId parent, std::string_view name,
+                               mode_t mode, dev_t rdev) {
   if (IsStub(parent)) return RefuseStub(req, parent, "mknod");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   // bind(2) of a Unix socket does not make its call again.
   // Pinned: FuseAbsentNameFactsTest.AFailedBindIsNotRepeatedAndLeavesTheNameAbsent
   bool repeats = !S_ISSOCK(mode);
   ASSIGN_OR_RETURN(NewChild child, CreateChild(
-                                       parent, name,
+                                       request, parent, name,
                                        [&](const FileDescriptor &parent_fd) {
-                                         return MknodAt(ctx_, ctx_.request,
-                                                        caller, parent_fd, name,
-                                                        mode, rdev);
+                                         return MknodAt(ctx_, request, caller,
+                                                        parent_fd, name, mode,
+                                                        rdev);
                                        },
                                        repeats ? &req : nullptr));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
   absl::StatusOr<EntryReply> entry =
-      EntryAfterPhase2(ctx_.request, child.id, /*fetched=*/{}, child.stx);
+      EntryAfterPhase2(request, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
   }
-  return ReplyEntry(ctx_.request, req, *entry);
+  return ReplyEntry(request, req, *entry);
 }
 
-absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
-                               std::string_view name, mode_t mode) {
+absl::Status DirCacheFS::Mkdir(Request &request, FuseRequest &req,
+                               InodeId parent, std::string_view name,
+                               mode_t mode) {
   if (IsStub(parent)) return RefuseStub(req, parent, "mkdir");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(NewChild child, CreateChild(
-                                       parent, name,
+                                       request, parent, name,
                                        [&](const FileDescriptor &parent_fd) {
-                                         return MkdirAt(ctx_, ctx_.request,
-                                                        caller, parent_fd, name,
-                                                        mode);
+                                         return MkdirAt(ctx_, request, caller,
+                                                        parent_fd, name, mode);
                                        },
                                        &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
   absl::StatusOr<EntryReply> entry =
-      EntryAfterPhase2(ctx_.request, child.id, /*fetched=*/{}, child.stx);
+      EntryAfterPhase2(request, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
   }
-  return ReplyEntry(ctx_.request, req, *entry);
+  return ReplyEntry(request, req, *entry);
 }
 
 // Unlink, Rmdir and Rename never call fuse_lowlevel_notify_inval_entry():
@@ -3394,22 +3405,23 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
 // those names behind the kernel's back, so there is nothing left for dcfs
 // to invalidate in the kernel.
 
-absl::Status DirCacheFS::Unlink(FuseRequest &req, InodeId parent,
-                                std::string_view name) {
-  return RemoveChild(req, parent, name, /*is_dir=*/false);
+absl::Status DirCacheFS::Unlink(Request &request, FuseRequest &req,
+                                InodeId parent, std::string_view name) {
+  return RemoveChild(request, req, parent, name, /*is_dir=*/false);
 }
 
-absl::Status DirCacheFS::Rmdir(FuseRequest &req, InodeId parent,
-                               std::string_view name) {
-  return RemoveChild(req, parent, name, /*is_dir=*/true);
+absl::Status DirCacheFS::Rmdir(Request &request, FuseRequest &req,
+                               InodeId parent, std::string_view name) {
+  return RemoveChild(request, req, parent, name, /*is_dir=*/true);
 }
 
-absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
-                                     std::string_view name, bool is_dir) {
+absl::Status DirCacheFS::RemoveChild(Request &request, FuseRequest &req,
+                                     InodeId parent, std::string_view name,
+                                     bool is_dir) {
   if (IsStub(parent)) {
     return RefuseStub(req, parent, is_dir ? "rmdir" : "unlink");
   }
-  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{parent, name}}));
+  RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // The child's id is needed for phase 3 (its row's fate depends on its
@@ -3423,7 +3435,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   // Pinned: FuseDirectoryLockFactsTest.NoOtherChangeIsSentBeforeTheReply
   // Pinned: PassthroughRightsFactsTest.NoOtherChangeIsSentWhileRmdirWaits
   ASSIGN_OR_RETURN(LookupResult child,
-                   LookupOrPopulate(ctx_, ctx_.request, parent, name));
+                   LookupOrPopulate(ctx_, request, parent, name));
   // Model: UnlinkPhase1's ENOENT branch, if not found.
   ctx_.events->NameResolved(ctx_, parent, name,
                             child.kind != LookupResult::Kind::kNegative);
@@ -3446,24 +3458,24 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   // The kernel will keep asking about the child if something still refers
   // to it (a working directory, an O_PATH descriptor); once removed, it is
   // reachable only through a descriptor taken now.
-  std::optional<FileDescriptor> held = HoldForRemoval(ctx_.request, child.id);
+  std::optional<FileDescriptor> held = HoldForRemoval(request, child.id);
 
   // Phase 2: the backing unlinkat (RemoveName). On failure (ENOTEMPTY, EBUSY,
   // ...) the error is returned as is, after a best-effort re-resolve (see
   // ReresolveAfterFailure).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status unlinked = RemoveName(ctx_.request, caller, parent, name,
-                                     child.id, is_dir, before, held);
+  absl::Status unlinked =
+      RemoveName(request, caller, parent, name, child.id, is_dir, before, held);
   AskForNameOfClient(parent, std::to_array({child.id}));
   // Model: UnlinkSyscall.
   MutationReturned(mutation, unlinked, /*journaled=*/true);
   if (!unlinked.ok()) {
     mutation.End();
     absl::Status answer = AnswerToFailedChange(
-        std::move(unlinked),
+        request, std::move(unlinked),
         {{.directory = parent, .name = name, .is = child}});
-    ReresolveAfterFailure(parent, names);
-    RefreshAfterFailure(std::to_array({parent}));
+    ReresolveAfterFailure(request, parent, names);
+    RefreshAfterFailure(request, std::to_array({parent}));
     return answer;
   }
   NamesChanged({parent, child.id});
@@ -3477,10 +3489,10 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   // object overlapped this one (Mutation::Owns; else it stays unknown).
   constexpr std::string_view kOp = "Unlink/Rmdir";
   std::vector<AttrsRead> reads;
-  ReadAttrs(ctx_.request, parent, std::nullopt, kOp, reads);
+  ReadAttrs(request, parent, std::nullopt, kOp, reads);
   bool was_held = held.has_value();
   Removal removal{.id = child.id, .held = std::move(held)};
-  ReadRemoval(ctx_.request, removal, parent, is_dir, kOp);
+  ReadRemoval(request, removal, parent, is_dir, kOp);
   absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
     if (mutation.Owns(parent)) {
       RETURN_IF_ERROR(Phase3Step(
@@ -3491,7 +3503,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   });
   LogPhase3Failure(kOp, recorded);
   mutation.End();
-  SettleRemoval(ctx_.request, removal, recorded.ok());
+  SettleRemoval(request, removal, recorded.ok());
   NoteRemoved(child.id, was_held);
   // The kernel marks the parent's modify fields stale without moving its
   // attr_version (fs/fuse/dir.c: fuse_unlink, fuse_dir_changed, Linux
@@ -3502,27 +3514,28 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
-                                 InodeId parent, std::string_view name) {
+absl::Status DirCacheFS::Symlink(Request &request, FuseRequest &req,
+                                 std::string_view link, InodeId parent,
+                                 std::string_view name) {
   if (IsStub(parent)) return RefuseStub(req, parent, "symlink");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(NewChild child, CreateChild(
-                                       parent, name,
+                                       request, parent, name,
                                        [&](const FileDescriptor &parent_fd) {
-                                         return SymlinkAt(ctx_, ctx_.request,
-                                                          caller, parent_fd,
-                                                          name, link);
+                                         return SymlinkAt(ctx_, request, caller,
+                                                          parent_fd, name,
+                                                          link);
                                        },
                                        &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
   absl::StatusOr<EntryReply> entry =
-      EntryAfterPhase2(ctx_.request, child.id, /*fetched=*/{}, child.stx);
+      EntryAfterPhase2(request, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
   }
-  return ReplyEntry(ctx_.request, req, *entry);
+  return ReplyEntry(request, req, *entry);
 }
 
 namespace {
@@ -3584,7 +3597,8 @@ std::vector<InodeId> DirCacheFS::MovedAcross(InodeId parent, InodeId newparent,
   return moved;
 }
 
-absl::StatusOr<bool> DirCacheFS::TakesDirectoryAcross(InodeId parent,
+absl::StatusOr<bool> DirCacheFS::TakesDirectoryAcross(Request &request,
+                                                      InodeId parent,
                                                       InodeId newparent,
                                                       InodeId src,
                                                       const RenamePlan &plan) {
@@ -3601,12 +3615,13 @@ absl::StatusOr<bool> DirCacheFS::TakesDirectoryAcross(InodeId parent,
     // The request's own look at it failed: now it must be known.
     if (!mountpoints.unsettled.contains(dir)) continue;
     mountpoints.unsettled.erase(dir);
-    RETURN_IF_ERROR(LookAtSide(ctx_, ctx_.request, dir));
+    RETURN_IF_ERROR(LookAtSide(ctx_, request, dir));
   }
   return mountpoints.Below(parent) != mountpoints.Below(newparent);
 }
 
-void DirCacheFS::RecordRename(const RenameCall &rename, const RenamePlan &plan,
+void DirCacheFS::RecordRename(Request &request, const RenameCall &rename,
+                              const RenamePlan &plan,
                               std::optional<FileDescriptor> held_dst,
                               Mutation &mutation) {
   // The rename has happened: from here on each failure is logged and
@@ -3621,7 +3636,7 @@ void DirCacheFS::RecordRename(const RenameCall &rename, const RenamePlan &plan,
   constexpr std::string_view kOp = "Rename";
   std::vector<AttrsRead> reads;
   for (InodeId id : plan.read_again.Span()) {
-    ReadAttrs(ctx_.request, id, std::nullopt, kOp, reads);
+    ReadAttrs(request, id, std::nullopt, kOp, reads);
   }
   bool dst_was_held = held_dst.has_value();
   Removal removal{.id = rename.dst, .held = std::move(held_dst)};
@@ -3632,7 +3647,7 @@ void DirCacheFS::RecordRename(const RenameCall &rename, const RenamePlan &plan,
         !dst_attr.ok()) {
       LogPhase3Failure(kOp, dst_attr.status());
     } else {
-      ReadRemoval(ctx_.request, removal, rename.newparent,
+      ReadRemoval(request, removal, rename.newparent,
                   S_ISDIR(dst_attr->st.st_mode), kOp);
     }
   }
@@ -3651,13 +3666,13 @@ void DirCacheFS::RecordRename(const RenameCall &rename, const RenamePlan &plan,
   });
   LogPhase3Failure(kOp, recorded);
   mutation.End();
-  SettleRemoval(ctx_.request, removal, recorded.ok());
+  SettleRemoval(request, removal, recorded.ok());
   if (plan.replaced) {
     NoteRemoved(rename.dst, dst_was_held);
   }
 }
 
-void DirCacheFS::RecordCrossing(const RenameCall &rename,
+void DirCacheFS::RecordCrossing(Request &request, const RenameCall &rename,
                                 const RenamePlan &plan,
                                 std::optional<FileDescriptor> held_dst,
                                 Mutation &mutation) {
@@ -3671,9 +3686,7 @@ void DirCacheFS::RecordCrossing(const RenameCall &rename,
     outer_name = name;
   }
   std::vector<AttrsRead> reads;
-  if (outer.has_value()) {
-    ReadAttrs(ctx_.request, *outer, std::nullopt, kOp, reads);
-  }
+  if (outer.has_value()) ReadAttrs(request, *outer, std::nullopt, kOp, reads);
   LogPhase3Failure(kOp, ctx_.db.Transaction(
                             [&] { return RecordAttrs(mutation, reads, kOp); }));
   mutation.End();
@@ -3683,17 +3696,17 @@ void DirCacheFS::RecordCrossing(const RenameCall &rename,
   InodeId found = 0;
   if (outer.has_value()) {
     absl::StatusOr<LookupResult> looked =
-        LookupOrPopulate(ctx_, ctx_.request, *outer, outer_name);
+        LookupOrPopulate(ctx_, request, *outer, outer_name);
     LogPhase3Failure(kOp, looked.status());
     if (looked.ok()) found = looked->id;
   }
   // A replaced object that its name still has was not: both names were its.
   if (!plan.replaced || found == rename.dst) return;
-  RecordReplaced(rename.dst, rename.newparent, std::move(held_dst), kOp,
-                 mutation);
+  RecordReplaced(request, rename.dst, rename.newparent, std::move(held_dst),
+                 kOp, mutation);
 }
 
-void DirCacheFS::RecordReplaced(InodeId id, InodeId parent,
+void DirCacheFS::RecordReplaced(Request &request, InodeId id, InodeId parent,
                                 std::optional<FileDescriptor> held,
                                 std::string_view op, const Mutation &ended) {
   bool was_held = held.has_value();
@@ -3701,29 +3714,30 @@ void DirCacheFS::RecordReplaced(InodeId id, InodeId parent,
   absl::StatusOr<CachedAttr> row = RequireAttr(id);
   if (!row.ok()) {
     LogPhase3Failure(op, row.status());
-    SettleRemoval(ctx_.request, removal, /*recorded=*/false);
+    SettleRemoval(request, removal, /*recorded=*/false);
     return;
   }
   // Not read, it records nothing: the row's count may be from after the rename
   // already (RecordCrossing's look-up may find another link of the file), or a
   // native program may have made another name of the file
   // below. The attributes stay unknown, and a leftover row is harmless.
-  ReadRemoved(ctx_.request, removal, parent, S_ISDIR(row->st.st_mode), op,
+  ReadRemoved(request, removal, parent, S_ISDIR(row->st.st_mode), op,
               std::numeric_limits<uint32_t>::max());
   absl::Status recorded =
       ctx_.db.Transaction([&] { return RecordRemoval(ended, removal, op); });
   LogPhase3Failure(op, recorded);
-  SettleRemoval(ctx_.request, removal, recorded.ok());
+  SettleRemoval(request, removal, recorded.ok());
   NoteRemoved(id, was_held);
   // One that has other links, or is open: `ended` records nothing more.
   if (removal.fate == Removal::Fate::kAttrs) {
-    NoteBestEffort("refresh after a rename", RefreshAttrsOf(ctx_.request, id));
+    NoteBestEffort("refresh after a rename", RefreshAttrsOf(request, id));
   }
 }
 
-absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
-                                std::string_view name, InodeId newparent,
-                                std::string_view newname, unsigned int flags) {
+absl::Status DirCacheFS::Rename(Request &request, FuseRequest &req,
+                                InodeId parent, std::string_view name,
+                                InodeId newparent, std::string_view newname,
+                                unsigned int flags) {
   // The kernel's own check (fs/namei.c:6288-6293, Linux v7.3-rc7,
   // filename_renameat2; fs/fuse/dir.c:1319-1320, fuse_rename2).
   // Pinned: NameCallsFactsTest.EachCallDoesWhatItsStandInDoes
@@ -3735,7 +3749,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   }
 
   RETURN_IF_ERROR(
-      PrepareNames(ctx_.request, {{parent, name}, {newparent, newname}}));
+      PrepareNames(request, {{parent, name}, {newparent, newname}}));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // Resolve the source and the destination, then phase 1: phase 3 links
@@ -3749,7 +3763,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // what a change of the entries would do).
   // Pinned: FuseDirectoryLockFactsTest.NoOtherChangeIsSentBeforeTheReply
   ASSIGN_OR_RETURN(LookupResult src,
-                   LookupOrPopulate(ctx_, ctx_.request, parent, name));
+                   LookupOrPopulate(ctx_, request, parent, name));
   // Model: RenameResolveDst.
   ctx_.events->NameResolved(ctx_, parent, name,
                             src.kind != LookupResult::Kind::kNegative);
@@ -3767,7 +3781,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // handle, even when this name is not -- must learn its new link count
   // (or be deleted) in phase 3, and that needs its id.
   ASSIGN_OR_RETURN(LookupResult dst,
-                   LookupOrPopulate(ctx_, ctx_.request, newparent, newname));
+                   LookupOrPopulate(ctx_, request, newparent, newname));
   RET_CHECK_NE(dst.kind, LookupResult::Kind::kUnknown);
   if (dst.kind == LookupResult::Kind::kRefused) {
     return RefuseStub(req, dst.id, "rename", EXDEV);
@@ -3783,8 +3797,9 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
                                                      : std::nullopt},
       flags);
   if (!plan.has_value()) return req.ReplyErrno(ENOENT);
-  ASSIGN_OR_RETURN(bool refused,
-                   TakesDirectoryAcross(parent, newparent, src.id, *plan));
+  ASSIGN_OR_RETURN(
+      bool refused,
+      TakesDirectoryAcross(request, parent, newparent, src.id, *plan));
   if (refused) return req.ReplyErrno(EXDEV);
   std::vector<std::string> names = {std::string(name)};
   std::vector<std::string> newnames = {std::string(newname)};
@@ -3806,13 +3821,13 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // A replaced dst is removed as an unlink would remove it (see
   // RemoveChild).
   std::optional<FileDescriptor> held_dst;
-  if (plan->replaced) held_dst = HoldForRemoval(ctx_.request, dst.id);
+  if (plan->replaced) held_dst = HoldForRemoval(request, dst.id);
 
   // Phase 2: the backing renameat2. On failure (EXDEV, ENOTEMPTY, EEXIST
   // for RENAME_NOREPLACE, ...) the error is returned unchanged, after a
   // best-effort re-resolve (see ReresolveAfterFailure).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status renamed = RenameName(ctx_.request, caller,
+  absl::Status renamed = RenameName(request, caller,
                                     {.parent = parent,
                                      .name = name,
                                      .newparent = newparent,
@@ -3823,12 +3838,12 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   if (!renamed.ok()) {
     mutation.End();
     absl::Status answer = AnswerToFailedChange(
-        std::move(renamed),
+        request, std::move(renamed),
         {{.directory = parent, .name = name, .is = src},
          {.directory = newparent, .name = newname, .is = dst}});
-    ReresolveAfterFailure(parent, names);
-    ReresolveAfterFailure(newparent, newnames);
-    RefreshAfterFailure(std::to_array({parent, newparent}));
+    ReresolveAfterFailure(request, parent, names);
+    ReresolveAfterFailure(request, newparent, newnames);
+    RefreshAfterFailure(request, std::to_array({parent, newparent}));
     return answer;
   }
   // And that of a directory that was replaced goes with it.
@@ -3841,9 +3856,9 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
                      .src = src.id,
                      .dst = dst.id};
   if (crossing.empty()) {
-    RecordRename(call, *plan, std::move(held_dst), mutation);
+    RecordRename(request, call, *plan, std::move(held_dst), mutation);
   } else {
-    RecordCrossing(call, *plan, std::move(held_dst), mutation);
+    RecordCrossing(request, call, *plan, std::move(held_dst), mutation);
   }
   NoteRenamed(ctx_, src.id, dst.id, *plan,
               {.directory = parent, .name = names.front()},
@@ -3858,7 +3873,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   return req.ReplyErrno(0);
 }
 
-void DirCacheFS::ReresolveAfterFailure(InodeId parent,
+void DirCacheFS::ReresolveAfterFailure(Request &request, InodeId parent,
                                        std::span<const std::string> names) {
   // Phase 1 left `names` unknown, which is safe but not free: e.g. a
   // directory whose own dentry is unknown has no cached parent, so its ".."
@@ -3869,26 +3884,28 @@ void DirCacheFS::ReresolveAfterFailure(InodeId parent,
   // own error is what gets replied, whatever happens here.
   for (const std::string &name : names) {
     NoteBestEffort("resolving a name after a failure",
-                   ReresolveName(parent, name).status());
+                   ReresolveName(request, parent, name).status());
   }
 }
 
-absl::StatusOr<LookupResult> DirCacheFS::ReresolveName(InodeId parent,
+absl::StatusOr<LookupResult> DirCacheFS::ReresolveName(Request &request,
+                                                       InodeId parent,
                                                        std::string_view name) {
   // Model: RenameFailed2 before a rename's second re-resolve.
   ctx_.events->Reresolve(ctx_, parent, name);
   absl::StatusOr<LookupResult> resolved =
-      LookupOrPopulate(ctx_, ctx_.request, parent, name);
+      LookupOrPopulate(ctx_, request, parent, name);
   return resolved;
 }
 
-bool DirCacheFS::MadeAllTheSame(InodeId parent, std::string_view name,
+bool DirCacheFS::MadeAllTheSame(Request &request, InodeId parent,
+                                std::string_view name,
                                 const absl::Status &failed) {
   if (!ctx_.hidden_files.has_value()) return false;
   // The kernel asks only for a name that it knows to be of no file.
   bool exists = CarriedErrno(failed) == EEXIST;
   absl::StatusOr<bool> there =
-      exists ? true : ServerHasName(ctx_, ctx_.request, parent, name);
+      exists ? true : ServerHasName(ctx_, request, parent, name);
   LogIfFailed(there, "whether a name was made by a call that failed");
   if (!there.value_or(true)) return false;
   NamesChanged({parent});
@@ -3897,12 +3914,13 @@ bool DirCacheFS::MadeAllTheSame(InodeId parent, std::string_view name,
 }
 
 absl::Status DirCacheFS::AnswerToFailedChange(
-    absl::Status failed, std::initializer_list<KernelEntry> entries) {
+    Request &request, absl::Status failed,
+    std::initializer_list<KernelEntry> entries) {
   if (!ctx_.hidden_files.has_value()) return failed;
   absl::Status answer = failed;
   for (const KernelEntry &entry : entries) {
-    absl::StatusOr<bool> as_before = ServerHasAsBefore(
-        ctx_, ctx_.request, entry.directory, entry.name, entry.is);
+    absl::StatusOr<bool> as_before =
+        ServerHasAsBefore(ctx_, request, entry.directory, entry.name, entry.is);
     LogIfFailed(as_before, "whether a change of names that failed was made");
     if (as_before.value_or(false)) continue;
     LOG(WARNING) << "a change of " << EscapeBytes(entry.name)
@@ -3916,10 +3934,11 @@ absl::Status DirCacheFS::AnswerToFailedChange(
   return answer;
 }
 
-void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {
+void DirCacheFS::RefreshAfterFailure(Request &request,
+                                     std::span<const InodeId> parents) {
   for (InodeId parent : parents) {
     NoteBestEffort("refresh after a failed change of names",
-                   RefreshAttrsOf(ctx_.request, parent));
+                   RefreshAttrsOf(request, parent));
   }
 }
 
@@ -3927,11 +3946,11 @@ bool DirCacheFS::HasReinstated() {
   return removed_.identities().AnyReinstated();
 }
 
-bool DirCacheFS::SettleReinstated() {
-  return !HasReinstated() || SettleEachReinstated();
+bool DirCacheFS::SettleReinstated(Request &request) {
+  return !HasReinstated() || SettleEachReinstated(request);
 }
 
-bool DirCacheFS::SettleEachReinstated() {
+bool DirCacheFS::SettleEachReinstated(Request &request) {
   RemovedIdentities &identities = removed_.identities();
   bool all_read = true;
   for (InodeId id : identities.TakeReinstated()) {
@@ -3941,7 +3960,7 @@ bool DirCacheFS::SettleEachReinstated() {
     if (removed == removed_.end()) continue;
     absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
     if (row.ok()) {
-      NoteRowBack(id, removed->second);
+      NoteRowBack(request, id, removed->second);
       removed_.Erase(id);
       tmpfiles_.erase(id);
       continue;
@@ -3959,7 +3978,8 @@ bool DirCacheFS::SettleEachReinstated() {
   return all_read;
 }
 
-void DirCacheFS::NoteRowBack(InodeId id, const RemovedFile &removed) {
+void DirCacheFS::NoteRowBack(Request &request, InodeId id,
+                             const RemovedFile &removed) {
   // Its row came back unknown (ReinstateInode: a relinked object is a
   // written file); its last FORGET reconciles it. A removed object has no
   // written_ entry until here (RetiredInMemory takes it, BeginWriting adds
@@ -3975,7 +3995,7 @@ void DirCacheFS::NoteRowBack(InodeId id, const RemovedFile &removed) {
   // replies until the FORGET read it with no reopen by handle, and the
   // FORGET reconciles it to its current attributes. Without one (no room,
   // or the reopen failed), the FORGET leaves it unknown and dirty.
-  BackingCall(ctx_.request, "ReopenFd");
+  BackingCall(request, "ReopenFd");
   absl::StatusOr<FileDescriptor> path_fd =
       ReopenFd(removed.fd, O_PATH | O_CLOEXEC);
   if (!path_fd.ok()) {
@@ -3992,13 +4012,13 @@ void DirCacheFS::NoteRowBack(InodeId id, const RemovedFile &removed) {
   }
 }
 
-void DirCacheFS::ForgetEveryRecord() {
+void DirCacheFS::ForgetEveryRecord(Request &request) {
   for (InodeId id : removed_.Ids()) {
-    ForgetRecord(id, ReinstatedHold::kWritten);
+    ForgetRecord(request, id, ReinstatedHold::kWritten);
   }
 }
 
-void DirCacheFS::ForgetRemovedFile(InodeId id) {
+void DirCacheFS::ForgetRemovedFile(Request &request, InodeId id) {
   if (ctx_.hidden_files.has_value()) ctx_.hidden_files->Forgotten(id);
   // A file that a link gave a name again is hidden from nobody by its hidden
   // one.
@@ -4006,11 +4026,12 @@ void DirCacheFS::ForgetRemovedFile(InodeId id) {
   if (auto it = removed_.Find(id); it != removed_.end() && !it->second.named) {
     hidden = it->second.row.backing_ino;
   }
-  ForgetRecord(id, ReinstatedHold::kNone);
-  if (hidden.has_value()) RemoveHiddenNames(ctx_.request, *hidden);
+  ForgetRecord(request, id, ReinstatedHold::kNone);
+  if (hidden.has_value()) RemoveHiddenNames(request, *hidden);
 }
 
-void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
+void DirCacheFS::ForgetRecord(Request &request, InodeId id,
+                              ReinstatedHold hold) {
   deletes_.Forgotten(id);
   auto it = removed_.Find(id);
   if (it == removed_.end()) return;
@@ -4018,12 +4039,13 @@ void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
   // Named by a link of dcfs's, or by one behind it that a resolve found (the
   // row it gave back is not settled yet: SettleReinstated).
   if (removed.named || removed_.identities().Reinstated(id)) {
-    RecordNamedRow(id, removed, hold);
+    RecordNamedRow(request, id, removed, hold);
   }
   removed_.Erase(id);
 }
 
-void DirCacheFS::RecordNamedRow(InodeId id, const RemovedFile &removed,
+void DirCacheFS::RecordNamedRow(Request &request, InodeId id,
+                                const RemovedFile &removed,
                                 ReinstatedHold hold) {
   // The row may be there already: a resolve gave it back, with a written
   // hold (ReinstateInode), and SettleReinstated could not read that it had
@@ -4042,7 +4064,7 @@ void DirCacheFS::RecordNamedRow(InodeId id, const RemovedFile &removed,
     return;
   }
   absl::Status recorded = RecordNamedRemoved(
-      ctx_, ctx_.request, id, removed.row.fuse_gen, removed.fd, hold);
+      ctx_, request, id, removed.row.fuse_gen, removed.fd, hold);
   LOG_IF(ERROR, !recorded.ok())
       << "inode " << id << " has a name on the backing filesystem that "
       << "a link gave it but could not record, and no row: its NFS "
@@ -4056,10 +4078,10 @@ absl::Status DirCacheFS::ForgetRemoved(InodeId id) {
   return status;
 }
 
-absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
-                                     InodeId newparent,
+absl::Status DirCacheFS::LinkRemoved(Request &request, FuseRequest &req,
+                                     InodeId src, InodeId newparent,
                                      std::string_view newname) {
-  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{newparent, newname}}));
+  RETURN_IF_ERROR(PrepareNames(request, {{newparent, newname}}));
   auto removed = removed_.Find(src);
   RET_CHECK(removed != removed_.end()) << "LinkRemoved of inode " << src;
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
@@ -4074,14 +4096,14 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // kernel still held it, which RetireRemoved made a removed object: that
   // link succeeds), and refuses a directory (EPERM).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status linked =
-      LinkFd(ctx_, ctx_.request, caller, fd, newparent, newname);
+  absl::Status linked = LinkFd(ctx_, request, caller, fd, newparent, newname);
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
     // The linked object's too, which the mutation does not name (no row).
     DropKernelAttrs(std::to_array({src}), "Link");
-    return AnswerToFailedMake(&req, newparent, newname, std::move(linked));
+    return AnswerToFailedMake(request, &req, newparent, newname,
+                              std::move(linked));
   }
   NamesChanged({newparent});
   // Phase 3, one transaction (row F1513): the object's row back under its
@@ -4092,14 +4114,14 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // failed), and there is no interruption point.
   CachedAttr row = removed->second.row;
   absl::StatusOr<struct statx> relinked = RecordRelinked(
-      ctx_, ctx_.request, mutation, src, row.fuse_gen, fd, newparent, newname);
+      ctx_, request, mutation, src, row.fuse_gen, fd, newparent, newname);
   mutation.End();
   // The object has a row again (or, if recording it failed, none: the
   // record still answers for it until the last FORGET). Settled here, at
   // once, while `removed` is valid: ReinstateInode noted the reinstatement,
   // which the settle at the request's end then finds settled already.
   if (relinked.ok()) {
-    NoteRowBack(src, removed->second);
+    NoteRowBack(request, src, removed->second);
     removed_.Erase(src);
   } else {
     // The object has a name the cache does not know, and no row: a resolve
@@ -4131,9 +4153,9 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   absl::StatusOr<struct stat> st = StatOf(adopted);
   if (!st.ok()) return LinkNotCompleted(src, newparent, newname, st.status());
   entry.attr = *st;
-  entry.attr_timeout = ReplyTimeoutFor(ctx_.request, src, adopted);
+  entry.attr_timeout = ReplyTimeoutFor(request, src, adopted);
   entry.entry_timeout = kKernelCacheTimeout;
-  return ReplyEntry(ctx_.request, req, entry);
+  return ReplyEntry(request, req, entry);
 }
 
 absl::Status DirCacheFS::LinkNotCompleted(InodeId src, InodeId newparent,
@@ -4150,8 +4172,8 @@ absl::Status DirCacheFS::LinkNotCompleted(InodeId src, InodeId newparent,
   return CreatedButNotCompleted(newparent, newname, why);
 }
 
-absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
-                              std::string_view newname) {
+absl::Status DirCacheFS::Link(Request &request, FuseRequest &req, InodeId src,
+                              InodeId newparent, std::string_view newname) {
   // A stub, or into one: across the boundary (the kernel links no
   // directory anyway, so only a forged request gets here).
   if (IsStub(src)) return RefuseStub(req, src, "link", EXDEV);
@@ -4160,15 +4182,15 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   }
   RETURN_IF_ERROR(RequireAttr(newparent).status());
   // The linkat has CAP_DAC_OVERRIDE (LinkFd), which a server knows nothing of.
-  RETURN_IF_ERROR(AskAsCaller(ctx_.request, req, newparent, W_OK | X_OK));
+  RETURN_IF_ERROR(AskAsCaller(request, req, newparent, W_OK | X_OK));
   if (auto removed = removed_.Find(src); removed != removed_.end()) {
-    return LinkRemoved(req, src, newparent, newname);
+    return LinkRemoved(request, req, src, newparent, newname);
   }
 
   // Missing row -> ESTALE, as above; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(src).status());
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{newparent, newname}}));
+  RETURN_IF_ERROR(PrepareNames(request, {{newparent, newname}}));
 
   // Phase 1: mark (newparent, newname) unknown, and the attributes the
   // link changes (src's nlink/ctime, newparent's mtime/ctime/size).
@@ -4184,12 +4206,12 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // (newparent, newname) is re-resolved from the backing filesystem, as
   // CreateChild does, before the error is replied (AnswerToFailedMake).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status linked =
-      LinkAt(ctx_, ctx_.request, caller, src, newparent, newname);
+  absl::Status linked = LinkAt(ctx_, request, caller, src, newparent, newname);
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
-    return AnswerToFailedMake(&req, newparent, newname, std::move(linked), src);
+    return AnswerToFailedMake(request, &req, newparent, newname,
+                              std::move(linked), src);
   }
   NamesChanged({newparent});
 
@@ -4206,9 +4228,9 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   tmpfiles_.erase(src);
   // Linked, so not removed (an O_TMPFILE file whose row's delete was refused).
   deletes_.Drop(src);
-  LogPhase3Failure("Link", RecordNewLink(ctx_, ctx_.request, mutation, src,
-                                         newparent, newname)
-                               .status());
+  LogPhase3Failure(
+      "Link",
+      RecordNewLink(ctx_, request, mutation, src, newparent, newname).status());
   mutation.End();
   // The kernel marks newparent's modify fields stale without moving its
   // attr_version (fs/fuse/dir.c: create_new_entry, fuse_dir_changed, Linux
@@ -4218,11 +4240,11 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // Pinned: FuseInvalInodeFactsTest.AnOlderReplyIsNotKept
   DropKernelAttrs(std::to_array({newparent}), "Link");
 
-  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(ctx_.request, src);
+  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(request, src);
   if (!entry.ok()) {
     return LinkNotCompleted(src, newparent, newname, entry.status());
   }
-  return ReplyEntry(ctx_.request, req, *entry);
+  return ReplyEntry(request, req, *entry);
 }
 
 absl::StatusOr<BackingFile> DirCacheFS::MakeBackingFile(InodeId id) {
@@ -5978,7 +6000,7 @@ absl::Status DirCacheFS::ReplyListed(FuseRequest &req,
   // Every entry collected above fits the reply (checked as it was listed),
   // so all of them were sent. A nodeid given its row back by the listing
   // answers from the row (as at ReplyEntry).
-  SettleReinstated();
+  SettleReinstated(ctx_.request);
   for (const FuseDirEntryPlus &e : entries) {
     if (e.name != "." && e.name != ".." && e.entry.nodeid != 0) {
       CountLookup(static_cast<InodeId>(e.entry.nodeid));
@@ -6074,7 +6096,9 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
     if (name == kAclAccessXattr) {
       ASSIGN_OR_RETURN(ReplyAttr before,
                        RequireAttrOrRemoved(ctx_.request, id));
-      RETURN_IF_ERROR(SetCapFsetidForAcl(req, id, before.attr, caller));
+      absl::Status fsetid =
+          SetCapFsetidForAcl(ctx_.request, req, id, before.attr, caller);
+      RETURN_IF_ERROR(fsetid);
     }
     BackingCall(ctx_.request, "SetXattrFd");
     absl::Status set = SetXattrFd(caller, it->second.fd, name, value, flags);
@@ -6086,9 +6110,10 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   // Missing row -> ESTALE; see RequireAttr().
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  absl::Status asked = name == kAclAccessXattr
-                           ? SetCapFsetidForAcl(req, id, current, caller)
-                           : absl::OkStatus();
+  absl::Status asked =
+      name == kAclAccessXattr
+          ? SetCapFsetidForAcl(ctx_.request, req, id, current, caller)
+          : absl::OkStatus();
   RETURN_IF_ERROR(asked);
 
   // Phase 1: mark this one xattr unknown, not the whole set (see
@@ -6123,10 +6148,11 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   // above). If the read-back failed, `name` stays unknown. Also left
   // unknown if another mutation of `id` overlapped this one.
   NoteXattrReadFailure("Setxattr", id, name, stored->status());
-  AttrChangePhase3(mutation, id, std::nullopt, read_back, "Setxattr", [&] {
-    if (!stored->ok()) return absl::OkStatus();
-    return RecordPhase3Xattr(ctx_, mutation, id, name, **stored);
-  });
+  AttrChangePhase3(
+      ctx_.request, mutation, id, std::nullopt, read_back, "Setxattr", [&] {
+        if (!stored->ok()) return absl::OkStatus();
+        return RecordPhase3Xattr(ctx_, mutation, id, name, **stored);
+      });
   // Read, not pinned: nothing rests on it
   // The kernel marks the ctime stale without moving the attr_version
   // (fs/fuse/xattr.c:fuse_setxattr's fuse_update_ctime, Linux v7.3-rc7), and
@@ -6467,9 +6493,10 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   // and the attributes (removexattr(2) bumps ctime), unless another
   // mutation of `id` overlapped this one: then they stay unknown. Failures
   // are logged, never replied (audit-races F7).
-  AttrChangePhase3(mutation, id, std::nullopt, read_back, "Removexattr", [&] {
-    return RecordPhase3Xattr(ctx_, mutation, id, name, std::nullopt);
-  });
+  AttrChangePhase3(
+      ctx_.request, mutation, id, std::nullopt, read_back, "Removexattr", [&] {
+        return RecordPhase3Xattr(ctx_, mutation, id, name, std::nullopt);
+      });
   // As Setxattr's.
   DropKernelAttrs(std::to_array({id}), "Removexattr");
   return req.ReplyErrno(0);
@@ -6522,7 +6549,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   absl::StatusOr<NewChild> made = CreateChild(
-      parent, name,
+      ctx_.request, parent, name,
       [&](const FileDescriptor &parent_fd) -> absl::Status {
         absl::Status status = CreateAt(ctx_, ctx_.request, caller, parent_fd,
                                        name, open_flags, request.mode)
@@ -6665,7 +6692,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
   // the file is open for writing and phase 1 forgot none. Failures are
   // logged, never replied (audit-races F7).
   if (mutation.has_value()) {
-    AttrChangePhase3(*mutation, id, fd, read_back, "Fallocate");
+    AttrChangePhase3(ctx_.request, *mutation, id, fd, read_back, "Fallocate");
   }
   // Before the reply: from then on only the program's own open may keep a
   // program from starting (KeepsWriteFd).
@@ -6785,7 +6812,8 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   // open for writing and phase 1 forgot none. Failures are logged, never
   // replied.
   if (mutation.has_value()) {
-    AttrChangePhase3(*mutation, out, out_fd, read_back, "CopyFileRange");
+    AttrChangePhase3(ctx_.request, *mutation, out, out_fd, read_back,
+                     "CopyFileRange");
   }
   for_this_call.reset();  // before the reply, as Fallocate's
   // At the source's end there was nothing to copy, and nothing is synced
@@ -6993,11 +7021,13 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
     MutationReturned(*mutation, out.status(), /*journaled=*/false);
   }
   LearnFlagsSet(ctx_, id, fd, flags);
-  if (!out.ok()) return AfterFailedIoctl(id, fd, mutation, out.status());
+  if (!out.ok()) {
+    return AfterFailedIoctl(ctx_.request, id, fd, mutation, out.status());
+  }
   if (mutation.has_value()) {
     // Phase 3, one transaction (row F1513; AttrChangePhase3): the
     // attributes, read through `fd`. Failures are logged, never replied.
-    AttrChangePhase3(*mutation, id, fd, side_effects, "Ioctl",
+    AttrChangePhase3(ctx_.request, *mutation, id, fd, side_effects, "Ioctl",
                      [] { return absl::OkStatus(); });
   }
   // The kernel keeps the attributes it cached of `id` after a fileattr set
@@ -7189,7 +7219,7 @@ void DirCacheFS::NoteLifetime(InodeId id, LifetimeStep step, uint64_t arg) {
 }
 
 void DirCacheFS::NoteRemoved(InodeId id, bool was_held) {
-  SettleReinstated();
+  SettleReinstated(ctx_.request);
   NoteLifetime(id, LifetimeStep::kRemoved, was_held ? 1 : 0);
 }
 

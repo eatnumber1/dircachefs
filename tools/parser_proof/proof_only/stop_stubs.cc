@@ -164,7 +164,7 @@ void DirCacheFS::RetryRefusedDeletes(Request &) {
 // The record goes. An object that a link named, and that has no row, gets one
 // with a written hold, unless that fails; one that has a row, or whose row
 // cannot be read, is a written file (RecordNamedRow).
-void DirCacheFS::ForgetEveryRecord() {
+void DirCacheFS::ForgetEveryRecord(Request &) {
   Check(g_stop.steps++ == 2, "order");
   // From here on they are KeepHolds's.
   g_open.hold_failed = g_open.reconcile_failed = false;

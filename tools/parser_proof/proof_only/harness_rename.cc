@@ -425,7 +425,8 @@ void Prove() {
         newparent = kBoundary;
       }
     }
-    return fs.Rename(request, parent, "a", newparent, "b", g_names.flags);
+    return fs.Rename(fs.context().request, request, parent, "a", newparent, "b",
+                     g_names.flags);
   });
 
   [[maybe_unused]] bool success = CheckAfter(answer, !kExchange);
