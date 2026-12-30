@@ -71,7 +71,8 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
   mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
-  ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, root));
+  ASSERT_OK_AND_ASSIGN(RootIdentity identity,
+                       ProbeRoot(ctx, ctx.request, root));
   ASSERT_THAT(Migrate(db, identity), IsOk());
   // A name for mountpoints=, as one that another filesystem is on.
   std::string names[] = {"share"};
@@ -85,18 +86,18 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
 
   // The name by itself, before anything listed its directory, and after.
   ASSERT_OK_AND_ASSIGN(LookupResult by_name,
-                       LookupOrPopulate(ctx, kRootInode, "share"));
+                       LookupOrPopulate(ctx, ctx.request, kRootInode, "share"));
   EXPECT_EQ(by_name.kind, LookupResult::Kind::kRefused);
   EXPECT_THAT(PopulateDirectory(ctx, ctx.request, kRootInode).status(), IsOk());
   ASSERT_OK_AND_ASSIGN(LookupResult found,
-                       LookupOrPopulate(ctx, kRootInode, "share"));
+                       LookupOrPopulate(ctx, ctx.request, kRootInode, "share"));
   EXPECT_EQ(found.id, by_name.id);
   EXPECT_EQ(found.kind, LookupResult::Kind::kRefused);
   EXPECT_TRUE(IsPlaceholderStub(found.id));
   EXPECT_THAT(GetSubvolume(ctx, found.id).status(), IsOk());
   // The directory beside it is as any other.
   ASSERT_OK_AND_ASSIGN(LookupResult beside,
-                       LookupOrPopulate(ctx, kRootInode, "t"));
+                       LookupOrPopulate(ctx, ctx.request, kRootInode, "t"));
   EXPECT_EQ(beside.kind, LookupResult::Kind::kFound);
 }
 

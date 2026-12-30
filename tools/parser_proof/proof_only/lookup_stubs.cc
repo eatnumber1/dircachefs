@@ -136,9 +136,9 @@ RawSubvolume RowOfStub(Context &, InodeId id) {
 }
 
 using RawId = Raw<InodeId>;
-RawId UpFromSubvolume(Context &, InodeId id) __asm__(
-    "_ZN4dcfs15SubvolumeParentERNS_7ContextEl");
-RawId UpFromSubvolume(Context &, InodeId id) {
+RawId UpFromSubvolume(Context &, Request &, InodeId id) __asm__(
+    "_ZN4dcfs15SubvolumeParentERNS_7ContextERNS_7RequestEl");
+RawId UpFromSubvolume(Context &, Request &, InodeId id) {
   Check(id == g_lookup.directory, "parent-of-another");
   return {StatusOf(LookupStep::kSubvolumeParent), kLookupUp};
 }
@@ -151,10 +151,12 @@ RawId Up(Context &, Request &, InodeId id, std::optional<InterruptionPoint>) {
 }
 
 using RawResult = Raw<LookupResult>;
-RawResult Resolve(Context &, InodeId directory, std::string_view name) __asm__(
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEE");
-RawResult Resolve(Context &, InodeId directory, std::string_view name) {
+RawResult
+Resolve(Context &, Request &, InodeId directory, std::string_view name) __asm__(
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic"
+    "_string_viewIcNS4_11char_traitsIcEEEE");
+RawResult Resolve(Context &, Request &, InodeId directory,
+                  std::string_view name) {
   AsksForTheName(directory, name);
   bool fails = Fails(LookupStep::kResolve) || g_lookup.unresolved;
   return {fails ? Inlined(Refusal()) : Inlined(absl::StatusCode::kOk),
@@ -240,7 +242,7 @@ absl::Status Refuse(void *absl_nonnull, FuseRequest &, InodeId id,
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::Status RecordByNumber(Context &, const ProcDir &, InodeId id) {
+absl::Status RecordByNumber(Context &, Request &, const ProcDir &, InodeId id) {
   Check(id == g_lookup.directory && g_lookup.absent_row, "records-another");
   if (Fails(LookupStep::kRecordObject)) return Refusal();
   g_lookup.absent_row = false;

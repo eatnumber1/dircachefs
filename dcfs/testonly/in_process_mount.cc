@@ -104,7 +104,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
   ASSIGN_OR_RETURN(ctx.overflow_ids, proc.ReadOverflowIds());
-  ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
+  ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, ctx.request, root));
   // As main.cc has it: without it the next start would believe no file's row.
   std::string_view name = cache_db;
   name.remove_prefix(name.rfind('/') + 1);

@@ -4816,8 +4816,9 @@ TRACE_DAEMON_WRAPS = {
     ],
     "generation_moves": [
         # LookupOrPopulate.
-        "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_" +
-        "viewIcNS2_11char_traitsIcEEEE",
+        "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__1" +
+        "17basic_string_" +
+        "viewIcNS4_11char_traitsIcEEEE",
     ],
 }
 

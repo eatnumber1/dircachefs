@@ -290,34 +290,34 @@ TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
 // russ, 2026-12-28: "No, read only what was asked". So a lookup in
 // a directory that no program has listed reads its own name alone.
 TEST_F(BackingTest, ALookupInAnUnlistedDirectoryResolvesItsNameAlone) {
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "file"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "dir"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
   // Both answers are recorded: neither needs the backing again.
   uint64_t before = ctx_.backing_calls;
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "file"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   EXPECT_EQ(ctx_.backing_calls, before);
 }
 
 TEST_F(BackingTest, MissingNameIsCachedAsNegative) {
   ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
 
   Lock();
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   // The listing is complete, so another absent name needs no I/O either.
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "also_missing"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "also_missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
 }
 
@@ -482,7 +482,7 @@ TEST_F(BackingTest, BackingReadsByInode) {
   }
   // A subdirectory is populated through its handle.
   EXPECT_THAT(ListAndProbe(ctx_, dir), IsOk());
-  EXPECT_THAT(LookupOrPopulate(ctx_, dir, "inner"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, dir, "inner"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
 }
@@ -821,7 +821,7 @@ TEST_F(BackingTest, OpenNodeDetectsANewFileInADirectory) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
   ASSERT_THAT(ListAndProbe(ctx_, dir), IsOk());
   // Caches "newfile" as known absent.
-  ASSERT_THAT(LookupOrPopulate(ctx_, dir, "newfile"),
+  ASSERT_THAT(LookupOrPopulate(ctx_, ctx_.request, dir, "newfile"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   ASSERT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
   WaitForNextTimestamp();
@@ -835,7 +835,7 @@ TEST_F(BackingTest, OpenNodeDetectsANewFileInADirectory) {
     // its unchanged children again.
     ASSERT_THAT(ListAndProbe(ctx_, dir), IsOk());
     ASSERT_OK_AND_ASSIGN(LookupResult found,
-                         LookupOrPopulate(ctx_, dir, "newfile"));
+                         LookupOrPopulate(ctx_, ctx_.request, dir, "newfile"));
     EXPECT_EQ(found.kind, LookupResult::Kind::kFound);
   }
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
@@ -854,7 +854,7 @@ TEST_F(BackingTest, OpenNodeDetectsAnOutOfBandXattr) {
     ASSERT_THAT(OpenNode(ctx_, ctx_.request, file, O_RDONLY), IsOk());
   }
   EXPECT_THAT(ListXattrs(ctx_, file), IsOkAndHolds(std::nullopt));
-  ASSERT_THAT(RefreshXattrs(ctx_, file), IsOk());
+  ASSERT_THAT(RefreshXattrs(ctx_, ctx_.request, file), IsOk());
   ASSERT_OK_AND_ASSIGN(std::optional<std::vector<std::string>> names,
                        ListXattrs(ctx_, file));
   ASSERT_TRUE(names.has_value());
@@ -959,7 +959,7 @@ TEST_F(BackingTest, ALookupRecordsNoXattrsAMutationOvertook) {
   ChangeAtTheFirstProbe change(
       [&] { EXPECT_THAT(BeginXattrChange(ctx_, file, "user.test"), IsOk()); });
   ctx_.events = &change;
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "file"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   ctx_.events = &NoProtocolEvents();
   EXPECT_THAT(ListXattrs(ctx_, file), IsOkAndHolds(std::nullopt));
@@ -1108,7 +1108,7 @@ TEST_F(BackingTest, StartRefusesARootWithAnotherBirthTime) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, fd));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, ctx_.request, fd));
   ASSERT_THAT(root.btime, Optional(_)) << "the source reports no birth time";
   ASSERT_THAT(Migrate(db_, root), IsOk());
   ASSERT_THAT(
@@ -1132,7 +1132,7 @@ class RootCheckTest : public BackingTest {
     BackingTest::SetUp();
     ASSERT_OK_AND_ASSIGN(
         fd_, BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(root_, ProbeRoot(ctx_, fd_));
+    ASSERT_OK_AND_ASSIGN(root_, ProbeRoot(ctx_, ctx_.request, fd_));
   }
 
   absl::Status Check() { return Migrate(db_, root_); }
@@ -1283,7 +1283,7 @@ TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
 
   // And the truth is re-read from the backing filesystem: inner still
   // exists there (the phase 2 unlink never ran in this test).
-  EXPECT_THAT(LookupOrPopulate(ctx_, dir, "inner"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, dir, "inner"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
 }
 
@@ -1722,14 +1722,14 @@ TEST_F(BackingTest, ReresolvingOneUnknownNameProbesOnlyThatName) {
   ASSERT_THAT(MarkAttrsUnknown(ctx_, file), IsOk());
   // Phase 1 of `mkdir dir` (which will fail: EEXIST).
   ASSERT_THAT(BeginCreate(ctx_, kRootInode, "dir"), IsOk());
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "dir"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "dir"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   EXPECT_THAT(Id("dir"), IsOkAndHolds(dir));
   ASSERT_OK_AND_ASSIGN(CachedAttr file_attr, GetAttr(ctx_, file));
   EXPECT_FALSE(file_attr.valid) << "the sibling was re-probed";
   // And a name that turns out not to exist is resolved absent.
   ASSERT_THAT(BeginCreate(ctx_, kRootInode, "nothere"), IsOk());
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "nothere"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "nothere"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   ASSERT_OK_AND_ASSIGN(file_attr, GetAttr(ctx_, file));
   EXPECT_FALSE(file_attr.valid) << "the sibling was re-probed";
@@ -2014,7 +2014,8 @@ class NameLimitTest : public BackingTest {
 TEST_F(NameLimitTest, NamesWithinTheLimitAreAnsweredFromTheCache) {
   ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   uint64_t before = ctx_.backing_calls;
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, std::string(kNameLimit, 'm')),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode,
+                               std::string(kNameLimit, 'm')),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   EXPECT_EQ(ctx_.backing_calls, before);
 }
@@ -2024,14 +2025,14 @@ TEST_F(NameLimitTest, LongerNamesGoToTheBackingEveryTime) {
   for (int i = 0; i < 2; ++i) {
     // Present in the listing, yet not answered from the cache.
     uint64_t before = ctx_.backing_calls;
-    EXPECT_THAT(
-        LookupOrPopulate(ctx_, kRootInode, std::string(kOverTheLimit, 'e')),
-        IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+    EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode,
+                                 std::string(kOverTheLimit, 'e')),
+                IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
     EXPECT_GT(ctx_.backing_calls, before) << "lookup " << i;
     // Over the real limit too: the backing's ENAMETOOLONG, never recorded.
     before = ctx_.backing_calls;
-    absl::StatusOr<LookupResult> result =
-        LookupOrPopulate(ctx_, kRootInode, std::string(kOverNameMax, 'x'));
+    absl::StatusOr<LookupResult> result = LookupOrPopulate(
+        ctx_, ctx_.request, kRootInode, std::string(kOverNameMax, 'x'));
     ASSERT_FALSE(result.ok());
     EXPECT_EQ(ErrnoOf(result.status()), ENAMETOOLONG) << result.status();
     EXPECT_GT(ctx_.backing_calls, before) << "lookup " << i;
@@ -2040,9 +2041,9 @@ TEST_F(NameLimitTest, LongerNamesGoToTheBackingEveryTime) {
 
 TEST_F(NameLimitTest, ALongNameInAnIncompleteDirectoryIsResolvedAlone) {
   ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
-  EXPECT_THAT(
-      LookupOrPopulate(ctx_, kRootInode, std::string(kOverTheLimit, 'm')),
-      IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode,
+                               std::string(kOverTheLimit, 'm')),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   // Nothing listed the directory.
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
 }
@@ -2051,8 +2052,8 @@ TEST_F(NameLimitTest, ALongNameInAnIncompleteDirectoryIsResolvedAlone) {
 // from a complete listing.
 TEST_F(BackingTest, NameBeyondTheBackingsLimitGetsItsEnametoolong) {
   ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
-  absl::StatusOr<LookupResult> result =
-      LookupOrPopulate(ctx_, kRootInode, std::string(kOverNameMax, 'x'));
+  absl::StatusOr<LookupResult> result = LookupOrPopulate(
+      ctx_, ctx_.request, kRootInode, std::string(kOverNameMax, 'x'));
   ASSERT_FALSE(result.ok());
   EXPECT_EQ(ErrnoOf(result.status()), ENAMETOOLONG) << result.status();
 }

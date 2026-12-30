@@ -124,11 +124,12 @@ TEST_F(DirCacheFSTest, ASourceWhoseHandlesAreTooLongIsRefusedSayingSo) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor proc,
       BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
-  EXPECT_THAT(ProbeRoot(ctx_, proc), StatusIs(absl::StatusCode::kUnimplemented))
+  EXPECT_THAT(ProbeRoot(ctx_, ctx_.request, proc),
+              StatusIs(absl::StatusCode::kUnimplemented))
       << "no UUID";
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   NameToHandleFailure() = EOVERFLOW;
-  EXPECT_THAT(ProbeRoot(ctx_, source),
+  EXPECT_THAT(ProbeRoot(ctx_, ctx_.request, source),
               StatusIs(testing::_, HasSubstr("handles are longer than Linux "
                                              "takes (128 bytes")));
 }
@@ -299,7 +300,8 @@ TEST_F(DirCacheFSTest, AFreshStartOverAnOlderCacheSyncsTheSourceOnce) {
   Start();
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                       ProbeRoot(ctx_, ctx_.request, source));
   // An older cache whose run did not end cleanly.
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                                     kTooOld, ", clean_shutdown = 0")),
@@ -349,7 +351,8 @@ class StartOrder final : public ProtocolEvents {
 TEST_F(DirCacheFSTest, AFreshDatabaseSyncsTheBackingBeforeItRecordsTheRoot) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                       ProbeRoot(ctx_, ctx_.request, source));
   // An older cache, so that Migrate starts a fresh one.
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                                     kTooOld, ", clean_shutdown = 1")),
@@ -370,7 +373,8 @@ TEST_F(DirCacheFSTest, AFreshDatabaseSyncsTheBackingBeforeItRecordsTheRoot) {
 TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                       ProbeRoot(ctx_, ctx_.request, source));
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                                     kTooOld, ", clean_shutdown = 0")),
               IsOk());
@@ -462,7 +466,8 @@ TEST_F(DirCacheFSTest, AFailedCheckpointAtStartFailsTheStart) {
   Start();
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0) << "a commit, in the WAL";
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                       ProbeRoot(ctx_, ctx_.request, source));
 
   FsyncFailsFor() = DbInode();
   absl::Status started = Migrate(db_, root);
@@ -527,9 +532,9 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
   // is gone, and ctx_'s is the crashed process's.)
   ctx_.dirty.durable.clear();
   ctx_.dirty.any = true;
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "f"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "g"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "g"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   EXPECT_THAT(ListDirty(ctx_),
               IsOkAndHolds(::testing::IsSupersetOf({kRootInode, f})));

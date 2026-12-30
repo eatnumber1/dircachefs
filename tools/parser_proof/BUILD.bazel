@@ -3145,8 +3145,8 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
-    "S2_11char_traitsIcEEEE",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIcN" +
+    "S4_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
@@ -3954,16 +3954,16 @@ call_proof(
             "decided_before_the_xattrs",
             "record-not-allowed",
             "    if (xattrs && stx.ok()) {\n" +
-            "      set = ReadReleasedXattrs(ctx, id, fd);\n" +
+            "      set = ReadReleasedXattrs(ctx, request, id, fd);\n" +
             "    }\n" +
             "    ReleaseRecord record =\n" +
-            "        DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? " +
-            "&*stx : nullptr);\n",
+            "        DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? &*stx " +
+            ": nullptr);\n",
             "    ReleaseRecord record =\n" +
-            "        DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? " +
-            "&*stx : nullptr);\n" +
+            "        DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? &*stx " +
+            ": nullptr);\n" +
             "    if (xattrs && stx.ok()) {\n" +
-            "      set = ReadReleasedXattrs(ctx, id, fd);\n" +
+            "      set = ReadReleasedXattrs(ctx, request, id, fd);\n" +
             "    }\n",
         ),
         (
@@ -4182,11 +4182,10 @@ call_proof(
         (
             "written_file_as_another",
             "hold-lost",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
-            "IsWrittenFile(id),\n" +
-            "                                                xattrs, " +
-            "&released);",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "    if (absl::Status filled = FillReleasedAttrs(\n" +
+            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id), " +
+            "xattrs, &released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, ctx_.request, id, fd, " +
             "false,\n" +
             "                                                xattrs, " +
             "&released);",
@@ -4194,11 +4193,10 @@ call_proof(
         (
             "xattrs_always",
             "xattrs-not-wanted",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
-            "IsWrittenFile(id),\n" +
-            "                                                xattrs, " +
-            "&released);",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "    if (absl::Status filled = FillReleasedAttrs(\n" +
+            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id), " +
+            "xattrs, &released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, ctx_.request, id, fd, " +
             "IsWrittenFile(id),\n" +
             "                                                xattrs || " +
             "!writes, &released);",
@@ -4206,11 +4204,10 @@ call_proof(
         (
             "statx_kept_back",
             "released",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
-            "IsWrittenFile(id),\n" +
-            "                                                xattrs, " +
-            "&released);",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "    if (absl::Status filled = FillReleasedAttrs(\n" +
+            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id), " +
+            "xattrs, &released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, ctx_.request, id, fd, " +
             "IsWrittenFile(id),\n" +
             "                                                xattrs, " +
             "nullptr);",
@@ -4218,11 +4215,11 @@ call_proof(
         (
             "a_writer_left",
             "current",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
-            "IsWrittenFile(id),",
+            "    if (absl::Status filled = FillReleasedAttrs(\n" +
+            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id),",
             "    holds_.BeginWriting(id);\n" +
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
-            "IsWrittenFile(id),",
+            "    if (absl::Status filled = FillReleasedAttrs(\n" +
+            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id),",
         ),
         (
             "unmarked_left",
@@ -8646,10 +8643,10 @@ call_proof(
             "recorded-old",
             "  ASSIGN_OR_RETURN((std::vector<std::pair<std::string, " +
             "std::string>> xattrs),\n" +
-            "                   AnswerAtOnce(io, request));\n",
+            "                   AnswerAtOnce(io, run));\n",
             "  absl::StatusOr<std::vector<std::pair<std::string, " +
             "std::string>>> read =\n" +
-            "      AnswerAtOnce(io, request);\n" +
+            "      AnswerAtOnce(io, run);\n" +
             "  std::vector<std::pair<std::string, std::string>> " +
             "xattrs;\n" +
             "  if (read.ok()) xattrs = *std::move(read);\n",
@@ -8659,10 +8656,10 @@ call_proof(
             "recorded-an-error",
             "  ASSIGN_OR_RETURN((std::vector<std::pair<std::string, " +
             "std::string>> xattrs),\n" +
-            "                   AnswerAtOnce(io, request));\n",
+            "                   AnswerAtOnce(io, run));\n",
             "  absl::StatusOr<std::vector<std::pair<std::string, " +
             "std::string>>> read =\n" +
-            "      AnswerAtOnce(io, request);\n" +
+            "      AnswerAtOnce(io, run);\n" +
             "  if (!read.ok()) {\n" +
             "    FillXattrs(ctx, snapshot, id, {}).IgnoreError();\n" +
             "    return read.status();\n" +
@@ -12647,12 +12644,13 @@ call_proof(
         (
             "another_errno_than_the_resolvers",
             "another-errno",
-            "  ASSIGN_OR_RETURN(LookupResult result, " +
-            "LookupOrPopulate(ctx_, parent, name));\n" +
+            "  ASSIGN_OR_RETURN(LookupResult result,\n" +
+            "                   LookupOrPopulate(ctx_, ctx_.request, parent, " +
+            "name));\n" +
             "  if (result.kind == LookupResult::Kind::kNegative) {\n" +
             "    return req",
             "  ASSIGN_OR_RETURN(LookupResult result, " +
-            "LookupOrPopulate(ctx_, parent, name),\n" +
+            "LookupOrPopulate(ctx_, ctx_.request, parent, name),\n" +
             "                   absl::InternalError(\"\"));\n" +
             "  if (result.kind == LookupResult::Kind::kNegative) {\n" +
             "    return req",
@@ -12670,9 +12668,9 @@ call_proof(
             "another_errno_than_of_a_subvolumes_parent",
             "another-errno",
             "      ASSIGN_OR_RETURN(InodeId up, " +
-            "SubvolumeParent(ctx_, parent));\n",
+            "SubvolumeParent(ctx_, ctx_.request, parent));\n",
             "      ASSIGN_OR_RETURN(InodeId up, " +
-            "SubvolumeParent(ctx_, parent),\n" +
+            "SubvolumeParent(ctx_, ctx_.request, parent),\n" +
             "                       absl::InternalError(\"\"));\n",
         ),
         (
@@ -12725,11 +12723,11 @@ call_proof(
          "tionE"),
         "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
         "_ZN4dcfs13MayWarnUnreadERNS_7ContextE",
-        "_ZN4dcfs14RecordByNumberERNS_7ContextERKNS_7ProcDirEl",
+        "_ZN4dcfs14RecordByNumberERNS_7ContextERNS_7RequestERKNS_7ProcDirEl",
         "_ZN4dcfs15IsNeverRecordedERKNS_7ContextEl",
-        "_ZN4dcfs15SubvolumeParentERNS_7ContextEl",
-        ("_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_view" +
-         "IcNS2_11char_traitsIcEEEE"),
+        "_ZN4dcfs15SubvolumeParentERNS_7ContextERNS_7RequestEl",
+        ("_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic_string_view" +
+         "IcNS4_11char_traitsIcEEEE"),
         ("_ZN4dcfs19MayHaveNameOfClientERKNS_7ContextENSt3__117basic_string_v" +
          "iewIcNS3_11char_traitsIcEEEE"),
         "_ZN4dcfs7GetAttrERNS_7ContextEl",
@@ -12833,16 +12831,16 @@ LISTING_REPLACED = [
      "6081711FunctionRefIFNS4_8StatusOrIbEENSt3__117basic_string_viewIcN" +
      "S8_11char_traitsIcEEEEllPKNS_10CachedAttrEPKNS_8ListedAsEEEEl"),
     "_ZN4dcfs12ReadingWaitsERNS_7ContextEl",
-    ("_ZN4dcfs12ResolveNamesERNS_7ContextElNSt3__14spanIKNS2_12basic_str" +
-     "ingIcNS2_11char_traitsIcEENS2_9allocatorIcEEEELm184467440737095516" +
+    ("_ZN4dcfs12ResolveNamesERNS_7ContextERNS_7RequestElNSt3__14spanIKNS4_12basic_str" +
+     "ingIcNS4_11char_traitsIcEENS4_9allocatorIcEEEELm184467440737095516" +
      "15EEEb"),
     "_ZN4dcfs13MayWarnUnreadERNS_7ContextE",
     "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
-    "_ZN4dcfs14ReadNamesAloneERNS_7ContextEll",
+    "_ZN4dcfs14ReadNamesAloneERNS_7ContextERNS_7RequestEll",
     "_ZN4dcfs15GetListingStateERNS_7ContextEllNS_9ListingOfE",
     "_ZN4dcfs15IsNeverRecordedERKNS_7ContextEl",
     "_ZN4dcfs15ListUnknownRowsERNS_7ContextElllNS_9ListingOfE",
-    "_ZN4dcfs17ListUntilCompleteERNS_7ContextEl",
+    "_ZN4dcfs17ListUntilCompleteERNS_7ContextERNS_7RequestEl",
     ("_ZN4dcfs19MayHaveNameOfClientERKNS_7ContextENSt3__117basic_string_" +
      "viewIcNS3_11char_traitsIcEEEE"),
     "_ZN4dcfs24AskAgainForNamesOfClientERNS_7ContextEl",
@@ -17279,10 +17277,10 @@ RELEASE_FILE_STUBS = [
     "_ZN4dcfs14EndWriteErrorsERNS_7ContextEl",
     "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
     "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE",
-    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescriptorE" +
+    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE" +
     "bbP5statx",
     "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
-    "_ZN4dcfs18ReadReleasedXattrsERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs18ReadReleasedXattrsERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
 ]
@@ -17548,10 +17546,10 @@ call_proof(
             "  FillSnapshot snapshot = BeginFill(ctx_);\n" +
             "  std::optional<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
-            "      ReadReleasedXattrs(ctx_, id, fd);\n",
+            "      ReadReleasedXattrs(ctx_, ctx_.request, id, fd);\n",
             "  std::optional<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
-            "      ReadReleasedXattrs(ctx_, id, fd);\n" +
+            "      ReadReleasedXattrs(ctx_, ctx_.request, id, fd);\n" +
             "  FillSnapshot snapshot = BeginFill(ctx_);\n",
         ),
         (
@@ -18311,7 +18309,7 @@ STOP_STUBS = STOP_MEMBERS + [
     "NSt3__117basic_string_viewIcNS7_11char_traitsIcEEEE",
     "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
     "_ZN4dcfs16NoOpenFileBesideERKN7bedrock14FileDescriptorE",
-    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescript" +
+    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescript" +
     "orEbbP5statx",
     "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERNS_7RequestERKN7bedrock14FileDescripto" +
     "rE",
@@ -25695,26 +25693,26 @@ PROBE_STUBS = [
     "_ZN4dcfs10ForgetNameERNS_7ContextElNSt3__117basic_string_viewIcNS2_1" +
     "1char_traitsIcEEEE",
     "_ZN4dcfs10ListXattrsERNS_7ContextEl",
-    "_ZN4dcfs10LookAtSideERNS_7ContextEl",
+    "_ZN4dcfs10LookAtSideERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Bo" +
     "rnE",
     "_ZN4dcfs12BackingNlinkERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs12CachedLookupERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
     "_11char_traitsIcEEEE",
-    "_ZN4dcfs12ResolveNamesERNS_7ContextElNSt3__14spanIKNS2_12basic_strin" +
-    "gIcNS2_11char_traitsIcEENS2_9allocatorIcEEEELm18446744073709551615EE" +
+    "_ZN4dcfs12ResolveNamesERNS_7ContextERNS_7RequestElNSt3__14spanIKNS4_12basic_strin" +
+    "gIcNS4_11char_traitsIcEENS4_9allocatorIcEEEELm18446744073709551615EE" +
     "Eb",
     "_ZN7bedrock12FileClockNowEv",
     "_ZN4dcfs12RefreshAttrsERNS_7ContextERNS_7RequestElP5statx",
     "_ZN4dcfs13IsDirCompleteERNS_7ContextEl",
-    "_ZN4dcfs13RefreshXattrsERNS_7ContextEl",
+    "_ZN4dcfs13RefreshXattrsERNS_7ContextERNS_7RequestEl",
     "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
     "_ZN4dcfs15ListUnknownRowsERNS_7ContextElllNS_9ListingOfE",
     "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
-    "S2_11char_traitsIcEEEE",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIcN" +
+    "S4_11char_traitsIcEEEE",
     "_ZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
     "_ZN4dcfs21MarkDirectoriesFailedERNS_7ContextE",
@@ -25858,8 +25856,9 @@ PROBE_PLANTS = {
         (
             "side_not_asked",
             "listed-before-its-side",
-            "    if (listed) failed += RereadFailed(id, \"side\", " +
-            "LookAtSide(ctx, id));\n",
+            "    if (listed) {\n" +
+            "      failed += RereadFailed(id, \"side\", LookAtSide(ctx, " +
+            "request, id));\n    }\n",
             "",
         ),
         (
@@ -25871,15 +25870,17 @@ PROBE_PLANTS = {
         (
             "attributes_not_read",
             "attributes-not-read-again",
-            "failed += RereadAttrs(ctx, id) + RereadXattrs(ctx, id);",
-            "failed += RereadXattrs(ctx, id);",
+            "failed += RereadAttrs(ctx, request, id) + RereadXattrs(ctx, " +
+            "request, id);",
+            "failed += RereadXattrs(ctx, request, id);",
         ),
         (
             "xattrs_not_read",
             "xattrs-not-read-again",
-            "failed += RereadAttrs(ctx, id) + RereadXattrs(ctx, id);",
-            "failed += RereadAttrs(ctx, id) +\n" +
-            "              (id == 0 ? RereadXattrs(ctx, id) : 0);",
+            "failed += RereadAttrs(ctx, request, id) + RereadXattrs(ctx, " +
+            "request, id);",
+            "failed += RereadAttrs(ctx, request, id) +\n" +
+            "              (id == 0 ? RereadXattrs(ctx, request, id) : 0);",
         ),
         (
             "still_rereading",
@@ -25910,19 +25911,19 @@ PROBE_PLANTS = {
             "ordered_after_the_probe",
             "ordered-too-late",
             "  OrderByPlace(ctx, rows.accessed);\n" +
-            "  std::vector<InodeId> alive = " +
-            "ProbeRecoveredRows(ctx, rows.mutated);\n",
-            "  std::vector<InodeId> alive = " +
-            "ProbeRecoveredRows(ctx, rows.mutated);\n" +
+            "  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, request, " +
+            "rows.mutated);\n",
+            "  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, request, " +
+            "rows.mutated);\n" +
             "  OrderByPlace(ctx, rows.accessed);\n",
         ),
         (
             "accessed_not_read",
             "attributes-not-read-again",
             "    if (ctx.dead_held.contains(id)) continue;\n" +
-            "    failed += RereadAttrs(ctx, id);",
+            "    failed += RereadAttrs(ctx, request, id);",
             "    if (!ctx.dead_held.contains(id)) continue;\n" +
-            "    failed += RereadAttrs(ctx, id);",
+            "    failed += RereadAttrs(ctx, request, id);",
         ),
     ],
     "stale": [
@@ -25944,9 +25945,9 @@ PROBE_PLANTS = {
         (
             "lost_name_not_asked",
             "name-not-read-again",
-            "  int64_t failed = RereadNames(ctx, rows);\n",
+            "  int64_t failed = RereadNames(ctx, request, rows);\n",
             "  int64_t failed =\n" +
-            "      alive.empty() ? RereadNames(ctx, rows) : 0;\n",
+            "      alive.empty() ? RereadNames(ctx, request, rows) : 0;\n",
         ),
         (
             "name_of_an_incomplete_listing_asked",
@@ -25960,14 +25961,15 @@ PROBE_PLANTS = {
         (
             "known_name_not_asked",
             "known-name-not-read-again",
-            "    failed += RereadNamesAlone(ctx, dir, *names);\n",
-            "    if (dir == 0) failed += RereadNamesAlone(ctx, dir, *names);\n",
+            "    failed += RereadNamesAlone(ctx, request, dir, *names);\n",
+            "    if (dir == 0) failed += RereadNamesAlone(ctx, request, dir, " +
+            "*names);\n",
         ),
         (
             "known_name_before_its_side",
             "name-read-before-its-side",
-            "  int64_t failed = RereadFailed(dir, \"side\", " +
-            "LookAtSide(ctx, dir));\n",
+            "  int64_t failed = RereadFailed(dir, \"side\", LookAtSide(ctx, " +
+            "request, dir));\n",
             "  int64_t failed = 0;\n",
         ),
     ],
@@ -25984,8 +25986,8 @@ PROBE_PLANTS = {
             "held_file_read_again",
             "read-again-though-held",
             "    if (ctx.dead_held.contains(id)) continue;\n" +
-            "    failed += RereadAttrs(ctx, id) + ",
-            "    failed += RereadAttrs(ctx, id) + ",
+            "    failed += RereadAttrs(ctx, request, id) + ",
+            "    failed += RereadAttrs(ctx, request, id) + ",
         ),
     ],
 }
@@ -26028,7 +26030,7 @@ START_FINDS_NAMES = (
 )
 
 START_PROBES = (
-    "  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, rows.mutated);\n"
+    "  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, ctx.request, rows.mutated);\n"
 )
 
 call_proof(
@@ -27597,13 +27599,13 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
-    "_ZN4dcfs10LookAtSideERNS_7ContextEl",
+    "_ZN4dcfs10LookAtSideERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
-    "S2_11char_traitsIcEEEE",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIcN" +
+    "S4_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptor" +
@@ -28072,11 +28074,12 @@ RENAME_PLANTS = {
         (
             "a_failed_lookup_told_as_absent",
             "another-errno",
-            "  ASSIGN_OR_RETURN(LookupResult src, " +
-            "LookupOrPopulate(ctx_, parent, name));\n" +
+            "  ASSIGN_OR_RETURN(LookupResult src,\n" +
+            "                   LookupOrPopulate(ctx_, ctx_.request, parent, " +
+            "name));\n" +
             "  // Model: RenameResolveDst.",
             "  absl::StatusOr<LookupResult> found = " +
-            "LookupOrPopulate(ctx_, parent, name);\n" +
+            "LookupOrPopulate(ctx_, ctx_.request, parent, name);\n" +
             "  if (!found.ok()) return req.ReplyErrno(ENOENT);\n" +
             "  LookupResult src = *found;\n" +
             "  // Model: RenameResolveDst.",
@@ -32903,8 +32906,8 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs15ListUnknownRowsERNS_7ContextElllNS_9ListingOfE",
     "_ZN4dcfs15SettleTakenNameERNS_7ContextERNS_7RequestERNS_11HiddenFilesE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIc" +
-    "NS2_11char_traitsIcEEEE",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIc" +
+    "NS4_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",

@@ -408,12 +408,13 @@ struct RawLookup {
   uintptr_t status;
   LookupResult value;
 };
-RawLookup NameLookup(Context &, InodeId parent, std::string_view) __asm__(
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEE");
+RawLookup
+NameLookup(Context &, Request &, InodeId parent, std::string_view) __asm__(
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic"
+    "_string_viewIcNS4_11char_traitsIcEEEE");
 // The name is what the backing filesystem has, or an error; what it records of
 // it, it may fail to.
-RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
+RawLookup NameLookup(Context &, Request &, InodeId parent, std::string_view) {
   Check(parent == g_removal.parent, "lookup-parent");
   Check(g_removal.transactions == 0, "lookup-in-a-transaction");
   RawLookup raw;

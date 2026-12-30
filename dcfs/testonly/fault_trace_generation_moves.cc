@@ -20,21 +20,24 @@
 namespace dcfs {
 
 absl::StatusOr<LookupResult>
-RealLookupOrPopulate(Context &ctx, InodeId parent, std::string_view name) asm(
-    "__real__ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEE");
+RealLookupOrPopulate(Context &ctx, Request &request, InodeId parent, std::string_view name) asm(
+    "__real__ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__1"
+    "17basic_string_viewIcNS4_11char_traitsIcEEEE");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::StatusOr<LookupResult>
-WrapLookupOrPopulate(Context &ctx, InodeId parent, std::string_view name) asm(
-    "__wrap__ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEE");
+WrapLookupOrPopulate(Context &ctx, Request &, InodeId parent, std::string_view name) asm(
+    "__wrap__ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__1"
+    "17basic_string_viewIcNS4_11char_traitsIcEEEE");
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::StatusOr<LookupResult> WrapLookupOrPopulate(Context &ctx, InodeId parent,
+absl::StatusOr<LookupResult> WrapLookupOrPopulate(Context &ctx,
+                                                  Request &request,
+                                                  InodeId parent,
                                                   std::string_view name) {
-  absl::StatusOr<LookupResult> found = RealLookupOrPopulate(ctx, parent, name);
+  absl::StatusOr<LookupResult> found =
+      RealLookupOrPopulate(ctx, request, parent, name);
   if (!found.ok() || found->kind != LookupResult::Kind::kFound ||
       found->id == kRootInode) {
     return found;

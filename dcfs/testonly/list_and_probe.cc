@@ -22,7 +22,8 @@ absl::Status ListAndProbe(Context &ctx, InodeId dir) {
         std::vector<UnknownRow> unknown,
         ListUnknownRows(ctx, dir, 0, std::numeric_limits<int64_t>::max()));
     for (const UnknownRow &row : unknown) {
-      RETURN_IF_ERROR(LookupOrPopulate(ctx, dir, row.name).status());
+      RETURN_IF_ERROR(
+          LookupOrPopulate(ctx, ctx.request, dir, row.name).status());
     }
   }
   return absl::OkStatus();

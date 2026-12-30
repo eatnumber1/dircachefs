@@ -266,7 +266,7 @@ absl::StatusOr<int64_t> DirEpoch(Context &, InodeId dir) {
   return g_listing.db.epoch;
 }
 
-absl::StatusOr<bool> ListUntilComplete(Context &, InodeId dir) {
+absl::StatusOr<bool> ListUntilComplete(Context &, Request &, InodeId dir) {
   ChecksTheDirectory(dir);
   absl::Status failed =
       AsItFails({Failure::kCache, Failure::kBacking, Failure::kOwn,
@@ -320,7 +320,7 @@ absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &, InodeId dir,
   return unknown;
 }
 
-absl::StatusOr<ResolvedNames> ResolveNames(Context &, InodeId parent,
+absl::StatusOr<ResolvedNames> ResolveNames(Context &, Request &, InodeId parent,
                                            std::span<const std::string> names,
                                            bool has_entry) {
   ChecksTheDirectory(parent);
@@ -360,8 +360,8 @@ absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
   return AttrOf(id);
 }
 
-absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &, InodeId dir,
-                                                int64_t) {
+absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &, Request &,
+                                                InodeId dir, int64_t) {
   ChecksTheDirectory(dir);
   g_listing.read_alone = true;
   g_listing.read = {};

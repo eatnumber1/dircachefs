@@ -363,7 +363,8 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_NO_FATAL_FAILURE(OpenCache());
       ASSERT_THAT(SetNoAtime(mounts_), ::absl_testing::IsOk());
       ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
-      ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
+      ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                           ProbeRoot(ctx_, ctx_.request, owned));
       ASSERT_THAT(Migrate(db_, root), ::absl_testing::IsOk());
       ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(owned)),
                   ::absl_testing::IsOk());
@@ -1525,7 +1526,8 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   absl::StatusOr<InodeId> Id(std::string_view name, InodeId dir = kRootInode) {
-    absl::StatusOr<LookupResult> result = LookupOrPopulate(ctx_, dir, name);
+    absl::StatusOr<LookupResult> result =
+        LookupOrPopulate(ctx_, ctx_.request, dir, name);
     if (!result.ok()) return result.status();
     if (result->kind != LookupResult::Kind::kFound) {
       return absl::NotFoundError(absl::StrCat(name, " not found"));

@@ -2712,7 +2712,8 @@ TEST_F(ListingAtimeTest, AListingWithOneUnknownNameMovesTheRowAlone) {
 // The names read for a listing alone, after a failed read of an inode.
 TEST_F(ListingAtimeTest, AReadingOfTheNamesMovesNone) {
   StartOverOldDirectory();
-  ASSERT_OK_AND_ASSIGN(DirectoryReading reading, ReadNamesAlone(ctx_, d_, 0));
+  ASSERT_OK_AND_ASSIGN(DirectoryReading reading,
+                       ReadNamesAlone(ctx_, ctx_.request, d_, 0));
   EXPECT_THAT(reading.end, IsOk());
   EXPECT_EQ(reading.names.size(), 1u);
   EXPECT_TRUE(reading.names.contains("f"));
@@ -2726,7 +2727,7 @@ TEST_F(ListingAtimeTest, AReadingOfTheNamesSaysThatTheDirectoryIsGone) {
   StartOverOldDirectory();
   ASSERT_THAT(syscalls::unlink(Path("d/f")), IsOk());
   ASSERT_THAT(syscalls::rmdir(Path("d")), IsOk());
-  EXPECT_THAT(ReadNamesAlone(ctx_, d_, 0), Not(IsOk()));
+  EXPECT_THAT(ReadNamesAlone(ctx_, ctx_.request, d_, 0), Not(IsOk()));
 }
 
 // A part of a listing after the first, as a program asks for it: relatime moves

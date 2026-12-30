@@ -151,7 +151,8 @@ void ProveRefresh(const Case &c) {
   XattrContext ctx;
 
   ServeAnother(ctx.get());
-  absl::Status status = RefreshXattrs(ctx.get(), kXattrInode);
+  absl::Status status =
+      RefreshXattrs(ctx.get(), ctx.get().request, kXattrInode);
   CheckOwnState(ctx.get());
 
   CheckAsked(g_xattr.lists);
@@ -200,7 +201,8 @@ void ProveReleased(const Case &c) {
   FileDescriptor fd;
   g_xattr.fd = -1;
 
-  std::optional<Xattrs> set = ReadReleasedXattrs(ctx.get(), kXattrInode, fd);
+  std::optional<Xattrs> set =
+      ReadReleasedXattrs(ctx.get(), ctx.get().request, kXattrInode, fd);
 
   CheckAsked(g_xattr.lists);
   CheckAsked(g_xattr.values);

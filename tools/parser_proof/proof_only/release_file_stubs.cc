@@ -140,8 +140,8 @@ RawRow RowRead(Context &ctx, InodeId id) {
 }
 
 // What harness_release_record.cc proves of it.
-absl::Status FillReleasedAttrs(Context &ctx, InodeId id, const FileDescriptor &,
-                               bool written, bool,
+absl::Status FillReleasedAttrs(Context &ctx, Request &, InodeId id,
+                               const FileDescriptor &, bool written, bool,
                                struct statx *absl_nullable fetched) {
   Check(id == g_open.id, "record-inode");
   Check(!MayBeWritten(ctx), "record-while-open-for-writing");
@@ -170,7 +170,7 @@ FillSnapshot BeginFill(const Context &) {
   g_counts.fill_begun = true;
   return snapshot;
 }
-std::optional<XattrSet> ReadReleasedXattrs(Context &, InodeId id,
+std::optional<XattrSet> ReadReleasedXattrs(Context &, Request &, InodeId id,
                                            const FileDescriptor &) {
   Check(id == g_open.id, "xattrs-inode");
   // Else the fill passes over a change that came after the read.

@@ -624,7 +624,7 @@ TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
   StartTrace();
   EXPECT_EQ(Rename(d, "missing", d, "b").error, -ENOENT);
   counter_.Reset();
-  EXPECT_THAT(LookupOrPopulate(ctx_, d, "missing"), IsOk());
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, d, "missing"), IsOk());
   EXPECT_THAT(Id("b", d), IsOk());
   EXPECT_EQ(Cached(d, "missing").first, LookupResult::Kind::kNegative);
   EXPECT_EQ(Cached(d, "b"),
@@ -648,7 +648,7 @@ TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
   EXPECT_EQ(Rename2(d, "a", d, "missing", RENAME_EXCHANGE).error, -ENOENT);
   counter_.Reset();
   EXPECT_THAT(Id("a", d), IsOk());
-  EXPECT_THAT(LookupOrPopulate(ctx_, d, "missing"), IsOk());
+  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, d, "missing"), IsOk());
   EXPECT_EQ(Cached(d, "a"),
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
   EXPECT_EQ(Cached(d, "missing").first, LookupResult::Kind::kNegative);
@@ -1431,7 +1431,8 @@ TEST_F(DirCacheFSTest, AnObjectIsUnchangedByItsNumberAndChangeTime) {
   NotATime() = {.ctime_in_second_0 = true};
   EXPECT_THAT(LookAtObject(ctx_, ctx_.request, source, as_it_is),
               IsOkAndHolds(ObjectNow::kNoAnswer));
-  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                       ProbeRoot(ctx_, ctx_.request, source));
   EXPECT_EQ(root.ctime, std::nullopt);
   NotATime() = {};
   // The client's inode opens, and the server does not know it.
@@ -3062,7 +3063,7 @@ TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   ReadReopenFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, source).status()), EIO);
+  EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, ctx_.request, source).status()), EIO);
   std::string name = "e";
   ASSERT_THAT(MarkUnknown(ctx_, d, {&name, 1}), IsOk());
   AtBackingCall fail("FileHandle::FromFd, ReadGeneration",

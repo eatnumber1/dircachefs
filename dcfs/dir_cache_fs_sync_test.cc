@@ -559,7 +559,8 @@ TEST_F(FullCacheTest, ACacheOfVersion23GetsTheMarkAndForgetsNothing) {
                 IsOk());
     ASSERT_NO_FATAL_FAILURE(NewMark());
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                         ProbeRoot(ctx_, ctx_.request, source));
     ASSERT_THAT(Migrate(db_, root, StartFacts{.mark = ctx_.mark}), IsOk());
   };
   ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
