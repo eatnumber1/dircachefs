@@ -154,8 +154,10 @@ model that relies on it lists it as temporary
   counts the requests in flight, which the thread pool bounds
   ([Bounded memory](#bounded-memory)). A worker thread will need its own
   umask, through `unshare(CLONE_FS)` ([Caller credentials](#caller-credentials)).
-  Each worker thread has one io_uring ring and one SQLite connection
-  ([Future work](#future-work)). Plan step: none numbered yet.
+  Each worker thread has one io_uring ring ([Future work](#future-work)). How
+  they share the cache database is in
+  [Rules that hold now](#rules-that-hold-now-so-that-coroutines-need-no-redesign).
+  Plan step: none numbered yet.
 - **dcfs requests `FUSE_PARALLEL_DIROPS` once it is multi-threaded**
   (russ, 2026-10-31: "Dcfs will request parallel directory operations when
   it's multi-threaded."). Today it does not request it; what the kernel
@@ -166,9 +168,10 @@ model that relies on it lists it as temporary
   io_uring"; russ, 2026-12-27: "Fusewire should become a fuse library for
   using fuse over io_uring." and "There should not even be library bindings
   generated that don't use coroutines + io_uring"). FUSE over io_uring
-  arrived in 6.14, so the minimum kernel becomes 6.18, the oldest one it was
-  tried on (russ's choice, 2026-12-27; it replaces "Keep 6.12 as the minimum
-  and make io_uring optional." of 2026-12-10; row F1431). Today's dcfs still
+  arrived in 6.14, but the minimum kernel becomes 6.18, a long-term one (russ,
+  2026-12-27, and again on 2026-12-30, on a call: "let's keep 6.[18] for
+  DCFS"; it replaces "Keep 6.12 as the minimum and make io_uring optional." of
+  2026-12-10; row F1431). Today's dcfs still
   runs on 6.12. The kernel offers the ring only while the `fuse` module's
   parameter `enable_uring` is on, and it is off by default
   (`fs/fuse/dev_uring.c:15-17`; `fs/fuse/inode.c:1522-1523`; Linux v6.18).
