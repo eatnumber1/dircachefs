@@ -872,7 +872,7 @@ TEST_F(AtimeTest, AFillWhileHeldRecordsNothingCurrent) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   ReadBacking(Path("f"));
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, f), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, f), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
   EXPECT_EQ(Release(f, fh).error, 0);
@@ -1266,7 +1266,7 @@ TEST_F(AtimeTest, ARemovedFileHeldForReadingThatIsLinkedGetsItsHold) {
   ASSERT_GT(BackingAtime(Path("named")), before);
   ASSERT_THAT(Restart("boot",
                       [&](Context &ctx) {
-                        EXPECT_THAT(RefreshAttrs(ctx, ctx.request, tmp.id),
+                        EXPECT_THAT(RefreshAttrs(ctx, request_, tmp.id),
                                     IsOk());
                       }),
               IsOk());
@@ -1628,13 +1628,11 @@ TEST_F(AtimeTest, TheLastForgetOfAnUnsettledOutsideLinkEndsItsWrittenHold) {
   checker_->RecordViolations(true);  // The corrupt row, a finding.
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor outside,
-      OpenNode(ctx_, ctx_.request, tmp.id, O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor outside,
+                       OpenNode(ctx_, request_, tmp.id, O_PATH | O_NOFOLLOW));
   ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
-      OpenNode(ctx_, ctx_.request, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenNode(ctx_, request_, kRootInode,
+                                                     O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
   ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
   std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
@@ -1703,13 +1701,11 @@ TEST_F(AtimeTest, AStoreWhoseLastForgetFailedIsNotTrustedAfterAPowerLoss) {
   checker_->RecordViolations(true);  // The corrupt row, a finding.
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor outside,
-      OpenNode(ctx_, ctx_.request, tmp.id, O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor outside,
+                       OpenNode(ctx_, request_, tmp.id, O_PATH | O_NOFOLLOW));
   ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
-      OpenNode(ctx_, ctx_.request, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenNode(ctx_, request_, kRootInode,
+                                                     O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
   std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
   Lookup(kRootInode, "named");
@@ -1806,7 +1802,7 @@ TEST_F(AtimeTest, AFailedOpenKeepsTheHoldOfAFailedRecord) {
   set_immutable(true);
   EXPECT_EQ(Open(f, O_WRONLY).first.error, -EPERM);
   set_immutable(false);
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, f), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, f), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
 }
@@ -2041,7 +2037,7 @@ TEST_F(ClockTest, AStepOfAFailingPointCostsTheSameWhateverTheDirtySetsSize) {
     clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
     int64_t most = 0;
     TakeVirtualMachineSteps(db_);
-    while (fs_->RunDueSyncPoint(fs_->context().request)) {
+    while (fs_->RunDueSyncPoint(request_)) {
       most = std::max(most, TakeVirtualMachineSteps(db_));
     }
     dearest.push_back(most);
@@ -2713,7 +2709,7 @@ TEST_F(ListingAtimeTest, AListingWithOneUnknownNameMovesTheRowAlone) {
 TEST_F(ListingAtimeTest, AReadingOfTheNamesMovesNone) {
   StartOverOldDirectory();
   ASSERT_OK_AND_ASSIGN(DirectoryReading reading,
-                       ReadNamesAlone(ctx_, ctx_.request, d_, 0));
+                       ReadNamesAlone(ctx_, request_, d_, 0));
   EXPECT_THAT(reading.end, IsOk());
   EXPECT_EQ(reading.names.size(), 1u);
   EXPECT_TRUE(reading.names.contains("f"));
@@ -2727,7 +2723,7 @@ TEST_F(ListingAtimeTest, AReadingOfTheNamesSaysThatTheDirectoryIsGone) {
   StartOverOldDirectory();
   ASSERT_THAT(syscalls::unlink(Path("d/f")), IsOk());
   ASSERT_THAT(syscalls::rmdir(Path("d")), IsOk());
-  EXPECT_THAT(ReadNamesAlone(ctx_, ctx_.request, d_, 0), Not(IsOk()));
+  EXPECT_THAT(ReadNamesAlone(ctx_, request_, d_, 0), Not(IsOk()));
 }
 
 // A part of a listing after the first, as a program asks for it: relatime moves
@@ -2822,7 +2818,7 @@ TEST_F(ListingAtimeTest, TheFlagIsKnownWhileTheKernelHoldsTheDirectory) {
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(d, &flags), IsOk());
   for (bool batch : {false, true}) {
     SCOPED_TRACE(batch);
-    LearnAtimeFlag(ctx_, ctx_.request, d_, d);
+    LearnAtimeFlag(ctx_, request_, d_, d);
     EXPECT_TRUE(ctx_.keeps_atime.contains(d_));
     if (batch) {
       BatchForget({{d_, 1}});
@@ -2838,7 +2834,7 @@ TEST_F(ListingAtimeTest, TheFlagIsKnownWhileTheKernelHoldsTheDirectory) {
 TEST_F(ListingAtimeTest, ADirectoryWhoseFlagsCannotBeReadIsStamped) {
   StartOverOldDirectory();
   WarningCapture capture;
-  LearnAtimeFlag(ctx_, ctx_.request, d_, FileDescriptor());
+  LearnAtimeFlag(ctx_, request_, d_, FileDescriptor());
   EXPECT_THAT(capture.lines,
               ElementsAre(HasSubstr("could not read the flags")));
   ASSERT_THAT(List(d_, false), IsOk());
@@ -2852,7 +2848,7 @@ TEST_F(ListingAtimeTest, AFilesystemWithoutTheFlagsIsNoFailure) {
   WarningCapture capture;
   for (int err : {ENOTTY, EOPNOTSUPP, EINVAL}) {
     FsIoctl() = {.enabled = true, .cmd = FS_IOC_GETFLAGS, .err = err};
-    LearnAtimeFlag(ctx_, ctx_.request, d_, source);
+    LearnAtimeFlag(ctx_, request_, d_, source);
     EXPECT_EQ(FsIoctl().calls, 1);
   }
   EXPECT_THAT(capture.lines, IsEmpty());
@@ -2891,12 +2887,12 @@ TEST_F(ListingAtimeTest, AReplyIsStampedOnce) {
 TEST_F(ListingAtimeTest, WhetherTheSourceStampsNeedsARowAndTheMount) {
   constexpr InodeId kNoRow = 12345;  // chosen
   StartOverOldDirectory();
-  EXPECT_THAT(SourceStamps(ctx_, ctx_.request, options_.proc_dir, kNoRow,
-                           clock_.TimeNow()),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(
+      SourceStamps(ctx_, request_, options_.proc_dir, kNoRow, clock_.TimeNow()),
+      StatusIs(absl::StatusCode::kNotFound));
   mounts_ = MountFds();
   EXPECT_THAT(
-      SourceStamps(ctx_, ctx_.request, options_.proc_dir, d_, clock_.TimeNow()),
+      SourceStamps(ctx_, request_, options_.proc_dir, d_, clock_.TimeNow()),
       StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -2968,7 +2964,7 @@ class IdmappedSourceTest : public ListingAtimeTest {
 
   // Takes what the test changed on the source for d's row and its names.
   void ReadAgain() {
-    ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, d_), IsOk());
+    ASSERT_THAT(RefreshAttrs(ctx_, request_, d_), IsOk());
     ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   }
 
@@ -3022,7 +3018,7 @@ TEST_F(IdmappedSourceTest, AnUnmappedOwnersTimeDoesNot) {
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
                                                        O_RDONLY | O_DIRECTORY));
-  LearnAtimeFlag(ctx_, ctx_.request, d_, d);
+  LearnAtimeFlag(ctx_, request_, d_, d);
   ASSERT_THAT(List(d_, false), IsOk());
   EXPECT_EQ(source_reads_.count(), 2);
   struct fuse_setattr_in chown = {};
@@ -3073,7 +3069,7 @@ TEST_F(IdmappedSourceTest, NorOneReadAsTheSettingsChanged) {
 TEST_F(IdmappedSourceTest, ARequestFollowsAChangeOfTheSettings) {
   StartOverDirectoryOf(0);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d_));
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, f), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, f), IsOk());
   ctx_.overflow_ids = {.uid = kOtherOverflow, .gid = kOtherOverflow};
   ctx_.owner_is_mapped[d_] = true;
   ASSERT_THAT(RefuseTheRecord(), IsOk());
@@ -3117,10 +3113,10 @@ TEST_F(IdmappedSourceTest, ATimeThatWasNotDueSaysNothingOfTheOwner) {
   // is not due.
   SetTimes(Path("d"), 1, kOldMtimeAgo);
   absl::Time later = BackingAtime(Path("d"));
-  EXPECT_THAT(SourceStamps(ctx_, ctx_.request, options_.proc_dir, d_, later),
+  EXPECT_THAT(SourceStamps(ctx_, request_, options_.proc_dir, d_, later),
               IsOkAndHolds(false));
   EXPECT_TRUE(ctx_.owner_is_mapped.empty());
-  EXPECT_THAT(SourceStamps(ctx_, ctx_.request, options_.proc_dir, d_,
+  EXPECT_THAT(SourceStamps(ctx_, request_, options_.proc_dir, d_,
                            later + absl::Nanoseconds(1)),
               IsOkAndHolds(false));
   auto learnt = ctx_.owner_is_mapped.find(d_);
@@ -3374,7 +3370,7 @@ TEST_F(UnrecordableStampTest, AReadWithoutTheFineClockIsStampedOnTheSource) {
 TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
   constexpr InodeId kNoRow = 12345;  // chosen
   StartOverOldBoth();
-  EXPECT_THAT(StampOnSource(ctx_, ctx_.request, kNoRow),
+  EXPECT_THAT(StampOnSource(ctx_, request_, kNoRow),
               StatusIs(absl::StatusCode::kNotFound));
   ASSERT_THAT(MarkAttrsUnknown(ctx_, s_), IsOk());
   WarningCapture capture;
@@ -3388,7 +3384,7 @@ TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
   observers_->Remove(&refused);
   AtBackingCall unread("statx, readlinkat", [](int) { StatxFailure() = EIO; });
   observers_->Add(&unread);
-  EXPECT_THAT(StampOnSource(ctx_, ctx_.request, s_), Not(IsOk()));
+  EXPECT_THAT(StampOnSource(ctx_, request_, s_), Not(IsOk()));
   observers_->Remove(&unread);
   EXPECT_EQ(BackingAtime(Path("s")), old_link_);
 }
@@ -3788,7 +3784,7 @@ TEST_F(ClockTest, CarriedRowsWaitForTheNextChange) {
   ASSERT_EQ(Mkdir(d, "carried").first.error, 0);
   std::vector<InodeId> carried = Dirty();
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   ASSERT_EQ(Dirty(), carried);
   clock_.AdvanceTime(kNoPeriodInATest);
   Tick();

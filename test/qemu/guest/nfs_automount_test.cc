@@ -71,8 +71,8 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
   mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
-  ASSERT_OK_AND_ASSIGN(RootIdentity identity,
-                       ProbeRoot(ctx, ctx.request, root));
+  Request request;
+  ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, request, root));
   ASSERT_THAT(Migrate(db, identity), IsOk());
   // A name for mountpoints=, as one that another filesystem is on.
   std::string names[] = {"share"};
@@ -80,24 +80,23 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
       CheckMountpointsOnBacking(ctx.filesystem, root, names);
   EXPECT_THAT(on_backing.status(), IsOk());
   if (on_backing.ok()) EXPECT_FALSE((*on_backing)["share"].has_value());
-  ASSERT_THAT(
-      Startup(ctx, ctx.request, std::move(root), "boot", /*mount_id=*/1),
-      IsOk());
+  ASSERT_THAT(Startup(ctx, request, std::move(root), "boot", /*mount_id=*/1),
+              IsOk());
 
   // The name by itself, before anything listed its directory, and after.
   ASSERT_OK_AND_ASSIGN(LookupResult by_name,
-                       LookupOrPopulate(ctx, ctx.request, kRootInode, "share"));
+                       LookupOrPopulate(ctx, request, kRootInode, "share"));
   EXPECT_EQ(by_name.kind, LookupResult::Kind::kRefused);
-  EXPECT_THAT(PopulateDirectory(ctx, ctx.request, kRootInode).status(), IsOk());
+  EXPECT_THAT(PopulateDirectory(ctx, request, kRootInode).status(), IsOk());
   ASSERT_OK_AND_ASSIGN(LookupResult found,
-                       LookupOrPopulate(ctx, ctx.request, kRootInode, "share"));
+                       LookupOrPopulate(ctx, request, kRootInode, "share"));
   EXPECT_EQ(found.id, by_name.id);
   EXPECT_EQ(found.kind, LookupResult::Kind::kRefused);
   EXPECT_TRUE(IsPlaceholderStub(found.id));
   EXPECT_THAT(GetSubvolume(ctx, found.id).status(), IsOk());
   // The directory beside it is as any other.
   ASSERT_OK_AND_ASSIGN(LookupResult beside,
-                       LookupOrPopulate(ctx, ctx.request, kRootInode, "t"));
+                       LookupOrPopulate(ctx, request, kRootInode, "t"));
   EXPECT_EQ(beside.kind, LookupResult::Kind::kFound);
 }
 

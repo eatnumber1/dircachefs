@@ -211,6 +211,7 @@ class NfsSourceTest : public DcfsCthon04Test {
     MountFds mounts;
     absl::BitGen rng = SeededBitGen();
     Context ctx{.db = db, .mounts = mounts, .rng = rng};
+    Request request;
     std::string source = Outside(kNfs);
     ASSIGN_OR_RETURN(
         FileDescriptor opened,
@@ -218,22 +219,21 @@ class NfsSourceTest : public DcfsCthon04Test {
     ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
     FileDescriptor root = std::move(clones.serving);
     mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
-    ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, ctx.request, root));
+    ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, request, root));
     EXPECT_EQ(identity.source.kind, SourceIdentity::Kind::kNfs);
     auto look_at =
         [&](const CachedObject &object) -> absl::StatusOr<ObjectNow> {
       if (away) RETURN_IF_ERROR(StopThreads());
-      return LookAtObject(ctx, ctx.request, root, object);
+      return LookAtObject(ctx, request, root, object);
     };
     ++mount_id_;
     RETURN_IF_ERROR(Migrate(db, identity,
                             {.boot_id = std::string(kBootId),
                              .mount_id = mount_id_,
                              .look_at = look_at}));
-    RETURN_IF_ERROR(
-        Startup(ctx, ctx.request, std::move(root), kBootId, mount_id_));
+    RETURN_IF_ERROR(Startup(ctx, request, std::move(root), kBootId, mount_id_));
     if (!fill) return absl::OkStatus();
-    RETURN_IF_ERROR(RefreshAttrs(ctx, ctx.request, kRootInode));
+    RETURN_IF_ERROR(RefreshAttrs(ctx, request, kRootInode));
     ASSIGN_OR_RETURN(ClientObject child,
                      ObjectAt(absl::StrCat(source, "/", child_)));
     return UpsertInode(ctx, child.handle, child.stx, /*backing_gen=*/0)

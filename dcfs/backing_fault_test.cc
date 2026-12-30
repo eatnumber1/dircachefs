@@ -546,10 +546,11 @@ class BackingFaultTest : public ::testing::Test {
     MountFds mounts;
     absl::BitGen rng{std::seed_seq{1}};
     Context ctx{.db = db, .mounts = mounts, .rng = rng};
+    Request request;
     InlineIo io;
-    co::Request<absl::StatusOr<std::string>> request(
-        io, ReadSymlinkFd(ctx, ctx.request, link));
-    return AnswerAtOnce(io, request);
+    co::Request<absl::StatusOr<std::string>> run(
+        io, ReadSymlinkFd(ctx, request, link));
+    return AnswerAtOnce(io, run);
   }
 
   FileDescriptor tmpdir_fd_;
@@ -1115,10 +1116,9 @@ class BackingBtimeFaultTest : public BackingFaultTest {
         FileDescriptor no_atime,
         BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
     mounts_.SetNoAtime(std::move(no_atime), /*id_map=*/"");
-    ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                         ProbeRoot(ctx_, ctx_.request, owned));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
-    ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(owned)), IsOk());
+    ASSERT_THAT(InitRoot(ctx_, request_, std::move(owned)), IsOk());
   }
 
   void TearDown() override {
@@ -1146,7 +1146,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   // The inode of `name` in the root, populating the root if it is unknown.
   absl::StatusOr<InodeId> Id(std::string_view name) {
     ASSIGN_OR_RETURN(LookupResult result,
-                     LookupOrPopulate(ctx_, ctx_.request, kRootInode, name));
+                     LookupOrPopulate(ctx_, request_, kRootInode, name));
     if (result.kind != LookupResult::Kind::kFound) {
       return absl::NotFoundError(absl::StrCat(name, " not found"));
     }
@@ -1192,6 +1192,8 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   // Fixed seed: generations are random, but tests should be reproducible.
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
+  // What a test passes to the functions that it calls itself.
+  Request request_;
   // The identity trace of IdentityResolvedTellsAnEpochZeroRowFromAnother,
   // declared before recorder_, which writes to it.
   std::string path_;
@@ -1208,12 +1210,11 @@ TEST_F(BackingBtimeFaultTest, PoisonedProbeDoesNotStaleALiveObject) {
   ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"file"}),
               IsOk());
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_OK_AND_ASSIGN(
-      LookupResult looked,
-      LookupOrPopulate(ctx_, ctx_.request, kRootInode, "file"));
+  ASSERT_OK_AND_ASSIGN(LookupResult looked,
+                       LookupOrPopulate(ctx_, request_, kRootInode, "file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_EQ(looked.kind, LookupResult::Kind::kFound);
-  EXPECT_THAT(OpenNode(ctx_, ctx_.request, file, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, request_, file, O_PATH), IsOk());
 }
 
 // Birth-time design note T4 (C1c): a listing whose child statx is poisoned
@@ -1221,12 +1222,11 @@ TEST_F(BackingBtimeFaultTest, PoisonedProbeDoesNotStaleALiveObject) {
 // listing's upsert stores the dummy and the reopen answers ESTALE.
 TEST_F(BackingBtimeFaultTest, PoisonedListingDoesNotStaleALiveObject) {
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_OK_AND_ASSIGN(
-      LookupResult looked,
-      LookupOrPopulate(ctx_, ctx_.request, kRootInode, "file"));
+  ASSERT_OK_AND_ASSIGN(LookupResult looked,
+                       LookupOrPopulate(ctx_, request_, kRootInode, "file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_EQ(looked.kind, LookupResult::Kind::kFound);
-  EXPECT_THAT(OpenNode(ctx_, ctx_.request, looked.id, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, request_, looked.id, O_PATH), IsOk());
 }
 
 // Birth-time design note T9 (C3): a probe reporting a known 0,0 (the epoch,
@@ -1241,7 +1241,7 @@ TEST_F(BackingBtimeFaultTest, VerifyTellsAnEpochZeroBirthTimeFromAnother) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
   absl::StatusOr<FileDescriptor> reopened =
-      OpenNode(ctx_, ctx_.request, file, O_PATH);
+      OpenNode(ctx_, request_, file, O_PATH);
   EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
 }
 
@@ -1251,9 +1251,9 @@ TEST_F(BackingBtimeFaultTest, VerifyTellsAnEpochZeroBirthTimeFromAnother) {
 TEST_F(BackingBtimeFaultTest, PoisonedRefreshDoesNotStaleALiveObject) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, file, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, file, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
-  EXPECT_THAT(OpenNode(ctx_, ctx_.request, file, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, request_, file, O_PATH), IsOk());
 }
 
 // A symlink whose target cannot be read fails its lookup, as its readlink
@@ -1277,10 +1277,10 @@ TEST_F(BackingBtimeFaultTest, ADirectoryWhoseFlagsCannotBeReadIsNotServed) {
       BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
   for (int err : {ENOTTY, EOPNOTSUPP, ENOSYS, EACCES, EPERM}) {
     GetFaultState().getflags_errno = err;
-    EXPECT_THAT(ProbeRoot(ctx_, ctx_.request, fd), IsOk()) << err;
+    EXPECT_THAT(ProbeRoot(ctx_, request_, fd), IsOk()) << err;
   }
   GetFaultState().getflags_errno = EIO;
-  EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, ctx_.request, fd).status()), EIO);
+  EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, request_, fd).status()), EIO);
   EXPECT_EQ(StatusToErrno(Id("d").status()), EIO);
   GetFaultState().getflags_errno = 0;
   EXPECT_THAT(Id("d"), IsOk());
@@ -1311,7 +1311,7 @@ TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
   ProbeCapture capture;
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "file"), IsOk());
+  ASSERT_THAT(LookupOrPopulate(ctx_, request_, kRootInode, "file"), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_THAT(capture.probe,
               Optional(AllOf(Field(&NameProbe::btime_known, false),
@@ -1325,16 +1325,16 @@ TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
 // stored in the root row.
 TEST_F(BackingBtimeFaultTest, RootRefreshKeepsOnlyAReportedBirthTime) {
   using BtimeValue = std::optional<std::pair<int64_t, int64_t>>;
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, kRootInode, nullptr), IsOk());
   ASSERT_OK_AND_ASSIGN(BtimeValue reported, RootBtime());
   ASSERT_TRUE(reported.has_value()) << "the backing reports no birth time";
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, kRootInode, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_OK_AND_ASSIGN(BtimeValue poisoned, RootBtime());
   EXPECT_EQ(poisoned, reported);
   GetFaultState().btime_fault = BtimeFault::kOmit;
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, kRootInode, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_OK_AND_ASSIGN(poisoned, RootBtime());
   EXPECT_EQ(poisoned, reported);
@@ -1364,7 +1364,7 @@ TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
       IsOk());
   // The reopen is the fault-free one: the identity statx reports the
   // object's own birth time, another known value than 0,0.
-  OpenNode(ctx_, ctx_.request, file, O_PATH).IgnoreError();
+  OpenNode(ctx_, request_, file, O_PATH).IgnoreError();
   std::vector<std::string> lines = IdentLines(file);
   ASSERT_THAT(lines, Contains(HasSubstr("\"ev\":\"resolve\"")));
   EXPECT_THAT(lines, Contains(HasSubstr("\"bt\":\"other\"")));
@@ -1391,7 +1391,7 @@ TEST_F(BackingBtimeFaultTest, IdentityCheckZeroesAnUnreportedBirthTime) {
   IdentityCapture capture;
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(OpenNode(ctx_, ctx_.request, file, O_PATH), IsOk());
+  ASSERT_THAT(OpenNode(ctx_, request_, file, O_PATH), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_THAT(capture.check,
               Optional(AllOf(Field(&IdentityCheck::outcome,
@@ -1414,7 +1414,7 @@ TEST_F(BackingBtimeFaultTest, MismatchWithAnUnreportedBirthTimeIsEstale) {
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kOmit;
   absl::StatusOr<FileDescriptor> reopened =
-      OpenNode(ctx_, ctx_.request, file, O_PATH);
+      OpenNode(ctx_, request_, file, O_PATH);
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
   EXPECT_THAT(capture.check,
@@ -1486,32 +1486,29 @@ class StartFaultTest : public BackingFaultTest {
     ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
     MountFds mounts;
     Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
+    Request request;
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-    ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                         ProbeRoot(ctx, ctx.request, source));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx, request, source));
     ASSERT_THAT(Migrate(db, root), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenSource());
     ctx.mounts.SetNoAtime(std::move(no_atime), /*id_map=*/"");
-    ASSERT_THAT(Startup(ctx, ctx.request, std::move(source), kBoot, kMount),
+    ASSERT_THAT(Startup(ctx, request, std::move(source), kBoot, kMount),
                 IsOk());
     ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dir"), kAfter, 0), IsOk());
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("lost"), kBefore), IsOk());
     ASSERT_OK_AND_ASSIGN(LookupResult dir,
-                         LookupOrPopulate(ctx, ctx.request, kRootInode, "dir"));
-    ASSERT_OK_AND_ASSIGN(
-        LookupResult lost,
-        LookupOrPopulate(ctx, ctx.request, kRootInode, "lost"));
-    ASSERT_THAT(LookupOrPopulate(ctx, ctx.request, dir.id, "inner"), IsOk());
+                         LookupOrPopulate(ctx, request, kRootInode, "dir"));
+    ASSERT_OK_AND_ASSIGN(LookupResult lost,
+                         LookupOrPopulate(ctx, request, kRootInode, "lost"));
+    ASSERT_THAT(LookupOrPopulate(ctx, request, dir.id, "inner"), IsOk());
     dir_ = dir.id;
     lost_ = lost.id;
-    ASSERT_OK_AND_ASSIGN(
-        LookupResult clean,
-        LookupOrPopulate(ctx, ctx.request, kRootInode, "clean"));
-    ASSERT_OK_AND_ASSIGN(
-        LookupResult changed,
-        LookupOrPopulate(ctx, ctx.request, clean.id, "changed"));
+    ASSERT_OK_AND_ASSIGN(LookupResult clean,
+                         LookupOrPopulate(ctx, request, kRootInode, "clean"));
+    ASSERT_OK_AND_ASSIGN(LookupResult changed,
+                         LookupOrPopulate(ctx, request, clean.id, "changed"));
     ASSERT_OK_AND_ASSIGN(LookupResult read,
-                         LookupOrPopulate(ctx, ctx.request, clean.id, "read"));
+                         LookupOrPopulate(ctx, request, clean.id, "read"));
     read_ = read.id;
     InodeId dirty[] = {kRootInode, dir.id, lost.id, changed.id};
     ASSERT_THAT(MarkDirty(ctx, dirty), IsOk());
@@ -1618,7 +1615,8 @@ class StartFaultTest : public BackingFaultTest {
     ASSIGN_OR_RETURN(FileDescriptor no_atime, OpenSource());
     ctx.mounts.SetNoAtime(std::move(no_atime), /*id_map=*/"");
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    return Startup(ctx, ctx.request, std::move(source), boot, kMount);
+    Request request;
+    return Startup(ctx, request, std::move(source), boot, kMount);
   }
 
   // What the cache in `db` says and the backing contradicts, read by a run
@@ -1819,20 +1817,21 @@ TEST_F(StartFaultTest, AHandlesObjectIsRecordedWholeOrNotAtAll) {
   ASSERT_OK_AND_ASSIGN(InodeId link, id_of("dir/link"));
   ASSERT_OK_AND_ASSIGN(InodeId directory, id_of("clean/read/new"));
   auto lookups = [&](Context &ctx) -> absl::Status {
+    Request request;
     FaultState &st = GetFaultState();
     st.sqlite_counting = false;
     RETURN_IF_ERROR(StartOn(ctx, kBoot));
     st.sqlite_counting = true;
-    RETURN_IF_ERROR(RecordByNumber(ctx, ctx.request, ProcDir(), link));
+    RETURN_IF_ERROR(RecordByNumber(ctx, request, ProcDir(), link));
     // Again, after its row went and left its mark.
     st.sqlite_counting = false;
     RETURN_IF_ERROR(
         ctx.db.Exec(absl::StrCat("DELETE FROM inodes WHERE id = ", link)));
     st.sqlite_counting = true;
-    RETURN_IF_ERROR(RecordByNumber(ctx, ctx.request, ProcDir(), link));
-    RETURN_IF_ERROR(RecordByNumber(ctx, ctx.request, ProcDir(), directory));
-    RETURN_IF_ERROR(LookupOrPopulate(ctx, ctx.request, dir_, "link").status());
-    return LookupOrPopulate(ctx, ctx.request, read_, "new").status();
+    RETURN_IF_ERROR(RecordByNumber(ctx, request, ProcDir(), link));
+    RETURN_IF_ERROR(RecordByNumber(ctx, request, ProcDir(), directory));
+    RETURN_IF_ERROR(LookupOrPopulate(ctx, request, dir_, "link").status());
+    return LookupOrPopulate(ctx, request, read_, "new").status();
   };
   ForEachSqliteCall(
       /*clean=*/true, lookups,

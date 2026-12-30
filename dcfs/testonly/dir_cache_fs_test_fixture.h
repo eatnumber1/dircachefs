@@ -363,10 +363,9 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_NO_FATAL_FAILURE(OpenCache());
       ASSERT_THAT(SetNoAtime(mounts_), ::absl_testing::IsOk());
       ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
-      ASSERT_OK_AND_ASSIGN(RootIdentity root,
-                           ProbeRoot(ctx_, ctx_.request, owned));
+      ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, request_, owned));
       ASSERT_THAT(Migrate(db_, root), ::absl_testing::IsOk());
-      ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(owned)),
+      ASSERT_THAT(InitRoot(ctx_, request_, std::move(owned)),
                   ::absl_testing::IsOk());
       // As StartRun does: no name of mountpoints= was set before.
       ASSERT_THAT(SetClosedMountpoints(db_, "/"), ::absl_testing::IsOk());
@@ -430,13 +429,14 @@ class DirCacheFSTest : public ::testing::Test {
       bool dead_connection_lives = false) {
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    Request request;
     // The new process is checked too, and recorded.
     ctx.events = ctx_.events;
     ctx.mountpoints.names = ctx_.mountpoints.names;  // The same options.
     ctx.overflow_ids = ctx_.overflow_ids;
     RETURN_IF_ERROR(SetNoAtime(mounts));
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    absl::Status started = Startup(ctx, ctx.request, std::move(source), boot_id,
+    absl::Status started = Startup(ctx, request, std::move(source), boot_id,
                                    mount_id_, dead_connection_lives);
     if (started.ok()) then(ctx);
     // From here on ctx_ is the dead process's memory, which no longer
@@ -843,7 +843,7 @@ class DirCacheFSTest : public ::testing::Test {
   // The rest of the sync point the last request found due, if any, as the
   // loop does it while no request waits (SessionLoop::Run).
   void EndSyncPoint() {
-    while (fs_->RunDueSyncPoint(fs_->context().request)) {
+    while (fs_->RunDueSyncPoint(request_)) {
     }
   }
 
@@ -1423,7 +1423,7 @@ class DirCacheFSTest : public ::testing::Test {
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
     Sweep().at = "Startup";
     absl::Status started =
-        Startup(ctx_, ctx_.request, std::move(source), boot_id, kMountId);
+        Startup(ctx_, request_, std::move(source), boot_id, kMountId);
     Sweep().at.clear();
     return started;
   }
@@ -1527,7 +1527,7 @@ class DirCacheFSTest : public ::testing::Test {
 
   absl::StatusOr<InodeId> Id(std::string_view name, InodeId dir = kRootInode) {
     absl::StatusOr<LookupResult> result =
-        LookupOrPopulate(ctx_, ctx_.request, dir, name);
+        LookupOrPopulate(ctx_, request_, dir, name);
     if (!result.ok()) return result.status();
     if (result->kind != LookupResult::Kind::kFound) {
       return absl::NotFoundError(absl::StrCat(name, " not found"));
@@ -1546,6 +1546,8 @@ class DirCacheFSTest : public ::testing::Test {
   static constexpr int kSeed = 410;
   absl::BitGen bitgen_{std::seed_seq{kSeed}};
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
+  // What a test passes to the functions that it calls itself.
+  Request request_;
   // What Start() makes the DirCacheFS with (a test may change it first).
   // Held descriptors (written_) up to a fixed cap, not the default derived
   // from the test process's descriptor limit (0 at the usual 1024).

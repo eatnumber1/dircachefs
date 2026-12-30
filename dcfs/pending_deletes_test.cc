@@ -78,7 +78,7 @@ class PendingDeletesTest : public ::testing::Test {
     std::vector<InodeId> tried;
     had_descriptor_.clear();
     deletes_.Retry(
-        ctx_.request, [&](InodeId id) { return id == open; },
+        request_, [&](InodeId id) { return id == open; },
         [&](InodeId id, std::optional<FileDescriptor> &held) -> absl::Status {
           tried.push_back(id);
           had_descriptor_.push_back(held.has_value());
@@ -96,6 +96,8 @@ class PendingDeletesTest : public ::testing::Test {
   MountFds mounts_;
   absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
+  // What a test passes to the functions that it calls itself.
+  Request request_;
   PendingDeletes deletes_{ctx_};
   // Whether each delete of the last Retry had the object's descriptor.
   std::vector<bool> had_descriptor_;

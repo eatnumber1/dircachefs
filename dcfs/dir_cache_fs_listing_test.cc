@@ -513,7 +513,7 @@ TEST_F(DirCacheFSTest, ARefusalIsRecordedOnlyWithItsListing) {
     EXPECT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
   });
   observers_->Add(&change);
-  EXPECT_THAT(PopulateDirectory(ctx_, ctx_.request, d),
+  EXPECT_THAT(PopulateDirectory(ctx_, request_, d),
               IsOkAndHolds(testing::Field(&Populated::cached, false)));
   observers_->Remove(&change);
   EXPECT_EQ(Cached(d, "v").first, LookupResult::Kind::kUnknown);
@@ -534,7 +534,7 @@ TEST_F(DirCacheFSTest, AListingOfADirectoryThatGoesFails) {
                   IsOk());
     };
   };
-  EXPECT_THAT(PopulateDirectory(ctx_, ctx_.request, d).status(), Not(IsOk()));
+  EXPECT_THAT(PopulateDirectory(ctx_, request_, d).status(), Not(IsOk()));
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
 }
 
@@ -587,9 +587,9 @@ TEST_F(DirCacheFSTest, AProbeNotRecordedAnswersForItsName) {
   Start();
   absl::StatusOr<Mutation> other = BeginCreate(ctx_, kRootInode, "other");
   ASSERT_THAT(other, IsOk());
-  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "g"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, request_, kRootInode, "g"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, kRootInode, "f"),
+  EXPECT_THAT(LookupOrPopulate(ctx_, request_, kRootInode, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   for (std::string_view name : {"f", "g"}) {
     EXPECT_THAT(CachedLookup(ctx_, kRootInode, name),
@@ -1126,7 +1126,7 @@ TEST_F(ListingPartsTest, ANameThatCannotBeRecordedKeepsNoneBeforeItBack) {
   ASSERT_THAT(
       BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0),
       IsOk());
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, d_), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, d_), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
   Lose({Name(0), Name(1), Name(2), Name(kNames - 2), Name(kNames - 1)});
   Damage(Name(1));
@@ -1563,7 +1563,7 @@ TEST_F(ListingPartsTest, AGoneNameIsNotListedAfterAFailure) {
   }
   Lose({Name(0), Name(1), Name(kGone)});
   // (dcfs knows the directory as it is now, but not that the names are gone.)
-  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, d_), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, request_, d_), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
   ASSERT_EQ(Cached(d_, Name(kKnownGone)).first, LookupResult::Kind::kFound);
   NameToHandleFailure() = EIO;
@@ -2047,7 +2047,7 @@ TEST_F(PlainListingTest, IsOfWhatTheDirectorySays) {
   int read = reads_.count;
   EXPECT_THAT(Listed(), as_there);
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(Listed(), as_there);
   EXPECT_EQ(reads_.count, read);
   EXPECT_EQ(probes_.count, 0);
@@ -2197,8 +2197,7 @@ class ReadingInPartsTest : public DirCacheFSTest {
 
   // Reads the next part of `dir`, as a request that needs it, and not the last.
   void ReadAPart(InodeId dir) {
-    EXPECT_THAT(ListUntilComplete(ctx_, ctx_.request, dir),
-                IsOkAndHolds(false));
+    EXPECT_THAT(ListUntilComplete(ctx_, request_, dir), IsOkAndHolds(false));
   }
   // The same while d changes, so that nothing read is recorded.
   void ReadAPartAmidAChange() {
@@ -2207,8 +2206,7 @@ class ReadingInPartsTest : public DirCacheFSTest {
       mutation.End();
     });
     observers_->Add(&change);
-    EXPECT_EQ(ErrnoOf(ListUntilComplete(ctx_, ctx_.request, d_).status()),
-              EAGAIN);
+    EXPECT_EQ(ErrnoOf(ListUntilComplete(ctx_, request_, d_).status()), EAGAIN);
     observers_->Remove(&change);
     EXPECT_TRUE(ctx_.interrupted_readings.EpochOf(d_).has_value());
   }
@@ -2297,7 +2295,7 @@ TEST_F(ReadingInPartsTest, EachRequestGoesOnWithIt) {
     ReadAPart(d_);
     EXPECT_EQ(reads_.count, read);
   }
-  EXPECT_THAT(ListUntilComplete(ctx_, ctx_.request, d_), IsOkAndHolds(true));
+  EXPECT_THAT(ListUntilComplete(ctx_, request_, d_), IsOkAndHolds(true));
   EXPECT_EQ(rows.count(), kNames);
   EXPECT_THAT(ListWhole(),
               IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
@@ -2551,9 +2549,9 @@ TEST_F(ReadingInPartsTest, AFullCacheDiskIsTold) {
 TEST_F(ReadingInPartsTest, AWholeListingIsNotReadAgain) {
   Build();
   for (int read = 1; read <= kWaits; ++read) ReadAPart(d_);
-  EXPECT_THAT(ListUntilComplete(ctx_, ctx_.request, d_), IsOkAndHolds(true));
+  EXPECT_THAT(ListUntilComplete(ctx_, request_, d_), IsOkAndHolds(true));
   EXPECT_EQ(reads_.count, kReads);
-  EXPECT_THAT(ListUntilComplete(ctx_, ctx_.request, d_), IsOkAndHolds(true));
+  EXPECT_THAT(ListUntilComplete(ctx_, request_, d_), IsOkAndHolds(true));
   EXPECT_EQ(reads_.count, kReads);
 }
 
@@ -2582,7 +2580,7 @@ TEST_F(ReadingInPartsTest, EachReadTellsOfTheNamesBeforeToo) {
     EXPECT_TRUE(absl::c_includes(told.names, before));
     before = told.names;
   }
-  EXPECT_THAT(ListUntilComplete(ctx_, ctx_.request, d_), IsOkAndHolds(true));
+  EXPECT_THAT(ListUntilComplete(ctx_, request_, d_), IsOkAndHolds(true));
   EXPECT_THAT(told.names, ::testing::SizeIs(kNames));
   observers_->Remove(&told);
 }
@@ -2598,7 +2596,7 @@ TEST_F(ReadingInPartsTest, APartNotRecordedIsRecordedLater) {
   ReadAPart(d_);
   EXPECT_EQ(reads_.count, 2);
   int64_t of_two_parts = rows.count();
-  EXPECT_THAT(ListUntilComplete(ctx_, ctx_.request, d_), IsOkAndHolds(true));
+  EXPECT_THAT(ListUntilComplete(ctx_, request_, d_), IsOkAndHolds(true));
   EXPECT_LT(of_two_parts, kNames);
   EXPECT_EQ(rows.count(), kNames);
   EXPECT_THAT(ListWhole(),

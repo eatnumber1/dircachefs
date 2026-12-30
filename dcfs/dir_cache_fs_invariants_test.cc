@@ -1722,7 +1722,7 @@ TEST_F(DirCacheFSDeathTest, OpenOlderThanTheRunIsLeftOutUntilReleased) {
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   absl::StatusOr<RowsToRecover> recovered =
-      StartRun(ctx_, ctx_.request, "boot", kMountId);
+      StartRun(ctx_, request_, "boot", kMountId);
   // Recovered; and taken out of the dirty set, as the first sync point
   // after the start would (the old open is not one of this run's).
   ASSERT_THAT(recovered, Recovers(Contains(f)));
@@ -1978,7 +1978,7 @@ TEST_F(DirCacheFSDeathTest, UnhookedBackingSyscallInATransaction) {
   EXPECT_DEATH(
       {
         ASSERT_THAT(ctx_.db.Transaction([&]() -> absl::Status {
-          return StatFd(ctx_, ctx_.request, fd).status();
+          return StatFd(ctx_, request_, fd).status();
         }),
                     IsOk());
       },

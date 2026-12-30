@@ -121,11 +121,11 @@ class RefusalLog {
 // The listing shows the boundary, as its stub.
 TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
   ASSERT_OK_AND_ASSIGN(Populated populated,
-                       PopulateDirectory(ctx_, ctx_.request, kRootInode));
+                       PopulateDirectory(ctx_, request_, kRootInode));
   EXPECT_TRUE(populated.cached);
   absl::StatusOr<LookupResult> resolved = [&] {
     RefusalLog log(1);
-    return LookupOrPopulate(ctx_, ctx_.request, kRootInode, "boundary");
+    return LookupOrPopulate(ctx_, request_, kRootInode, "boundary");
   }();
   ASSERT_OK_AND_ASSIGN(LookupResult listed, std::move(resolved));
   EXPECT_EQ(listed.kind, LookupResult::Kind::kRefused);
@@ -154,7 +154,7 @@ TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
 TEST_F(BoundaryTest, LookupOfABoundaryReturnsItsStubWithoutCachingNegative) {
   absl::StatusOr<LookupResult> first = [&] {
     RefusalLog log(1);
-    return LookupOrPopulate(ctx_, ctx_.request, kRootInode, "boundary");
+    return LookupOrPopulate(ctx_, request_, kRootInode, "boundary");
   }();
   ASSERT_THAT(first, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
   EXPECT_EQ(first->id, StubId(Boundary()));
@@ -163,7 +163,7 @@ TEST_F(BoundaryTest, LookupOfABoundaryReturnsItsStubWithoutCachingNegative) {
   // and the same stub rather than ENOENT.
   absl::StatusOr<LookupResult> second = [&] {
     RefusalLog log(0);
-    return LookupOrPopulate(ctx_, ctx_.request, kRootInode, "boundary");
+    return LookupOrPopulate(ctx_, request_, kRootInode, "boundary");
   }();
   ASSERT_THAT(second, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
   EXPECT_EQ(second->id, first->id);
