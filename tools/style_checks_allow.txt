@@ -82,6 +82,7 @@ dcfs/backing.cc|GetXattrOPath|const_local_value|1
 dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
+dcfs/backing.cc|LogXattrNotCached|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|OpenToResolve|pointer_without_nullability|1
 dcfs/backing.cc|ParentOf|const_local_value|2
@@ -100,8 +101,6 @@ dcfs/backing.cc|RecordTmpfile|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordTmpfile|const_local_value|2
 dcfs/backing.cc|RefreshAttrs|const_local_value|1
 dcfs/backing.cc|RefreshAttrsFromFd|const_local_value|1
-dcfs/backing.cc|RefreshXattr|const_local_value|2
-dcfs/backing.cc|RefreshXattr|pointer_without_nullability|1
 dcfs/backing.cc|RefreshXattrs|const_local_value|2
 dcfs/backing.cc|RefreshXattrs|pointer_without_nullability|1
 dcfs/backing.cc|ResolveName|pointer_without_nullability|1

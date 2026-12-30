@@ -36,8 +36,10 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/time_convert.h"
+#include "ringwork/co.h"
 
 namespace dcfs {
 namespace {
@@ -321,17 +323,26 @@ absl::Status CheckListings(Context &ctx, std::vector<std::string> &found) {
   return absl::OkStatus();
 }
 
+// ReadXattrFdSized, for a caller that is no coroutine.
+absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
+    const FileDescriptor &fd, std::string_view name, size_t size) {
+  InlineIo io;
+  co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
+      io, ReadXattrFdSized(fd, name, size));
+  return AnswerAtOnce(request);
+}
+
 // The value of `name` on `fd`'s object, or nullopt if it has none: read as
 // dcfs reads it, through any descriptor, O_PATH and a symlink's included
 // (backing.h's ReadXattrFdSized: /proc/self/fd).
 absl::StatusOr<std::optional<std::string>> XattrValue(const FileDescriptor &fd,
                                                       std::string_view name) {
   ASSIGN_OR_RETURN(std::optional<XattrBytes> sized,
-                   ReadXattrFdSized(fd, name, 0));
+                   ReadXattrAtOnce(fd, name, 0));
   if (!sized.has_value()) return std::nullopt;
   if (sized->length == 0) return std::string();
   ASSIGN_OR_RETURN(std::optional<XattrBytes> read,
-                   ReadXattrFdSized(fd, name, sized->length));
+                   ReadXattrAtOnce(fd, name, sized->length));
   if (!read.has_value()) return std::nullopt;
   return std::move(read->bytes);
 }

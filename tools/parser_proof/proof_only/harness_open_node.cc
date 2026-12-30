@@ -31,7 +31,9 @@
 // root (BeginReadSymlink, AskSymlink and EndReadSymlink), which is told only if
 // it was read through such a descriptor; the way up is OpenNode's. ATTRIBUTES
 // is the same for the attributes of an object in the root, or of the root
-// (StatNode, which is BeginReadAttrs, AskAttrs and EndReadAttrs). Not covered
+// (StatNode, which is BeginReadAttrs, AskAttrs and EndReadAttrs), and WAITING
+// for one that a coroutine opens (CoOpenNode, which has the first two of
+// these). Not covered
 // there: what others do between the three, an ESTALE of the readlinkat itself,
 // which is told as it is, a descriptor that dcfs holds, and that the attributes
 // are told as SettleStat leaves them where dcfs has hidden files (NFS).
@@ -230,6 +232,11 @@ void Prove() {
   absl::StatusOr<std::string> opened = ReadSymlink(ctx.value, kId);
 #elif defined(ATTRIBUTES)
   absl::StatusOr<struct statx> opened = StatNode(ctx.value, kId);
+#elif defined(WAITING)
+  InlineIo io;
+  co::Request<absl::StatusOr<FileDescriptor>> request(
+      io, CoOpenNode(ctx.value, kId));
+  absl::StatusOr<FileDescriptor> opened = AnswerAtOnce(request);
 #else
   absl::StatusOr<FileDescriptor> opened = OpenNode(ctx.value, kId, 0);
 #endif
