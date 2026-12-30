@@ -50,6 +50,12 @@
 // in one commit, and while a connection of an earlier run lives no file's
 // attributes are trusted (Context::files_unseen). With it nothing of that is.
 
+// And on NFS (dcfs/hidden_files.h, LateObject): what the last run was changing
+// when it was killed on this boot, each row that the recovery is to find with a
+// mutation's mark, is noted before the recovery, and no other row is; nothing
+// is after a stop or a boot; and the rows of all that are noted are found,
+// before a late close can record anything of one.
+
 // START says how the last run ended, FIRST and SECOND which rows it left, NAMES
 // which names there are and IDS how ids are mapped (the shape of the lists has
 // to be fixed for crux); BUILD.bazel has the combinations.
@@ -71,8 +77,10 @@
 #include <array>
 #include <cstddef>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/random/random.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
@@ -85,6 +93,12 @@
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/start_ghost.h"
+
+#if ON_NFS
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/silly_renames.h"
+#endif
 
 namespace dcfs {
 namespace {
@@ -283,7 +297,14 @@ void CheckTheStart(const Context &ctx, const RowsToRecover &rows,
         "files-unseen");
   Check(rows.last_run_died == (!before.clean && kStart != Start::kRebooted),
         "last-run-died");
+  Check(g_start.late_rows_found == ON_NFS, "late-rows-not-found");
+  Check(g_start.late_noted == (ON_NFS && rows.last_run_died),
+        "late-objects-not-noted");
   for (size_t i = 0; i < kStartRows; ++i) {
+    Check(g_start.noted_late[i] ==
+              (g_start.late_noted &&
+               absl::c_linear_search(rows.mutated, kStartIds[i])),
+          "another-late-object");
     CheckTheLists(rows, kStartIds[i], before.rows[i]);
     CheckStarted(ctx, kStartIds[i], before.rows[i], g_start.db.rows[i],
                  g_start.objects[i]);
@@ -339,6 +360,14 @@ void Prove() {
   if (g_start.names == Names::kSame || g_start.names == Names::kAdded) {
     ctx.value.mountpoints.names.emplace(1, kName);
   }
+
+#if ON_NFS
+  Storage<HiddenNameNotes> notes;
+  Storage<SillyRenames> silly_renames;
+  ctx.value.hidden_files.emplace(*Cleared(notes.value),
+                                 "the-boot-that-the-notes-are-told-of",
+                                 std::move(*Cleared(silly_renames.value)));
+#endif
 
   constexpr char kBoot[] = {kThisBoot};
   // One that seems to live after a reboot is another mount's.

@@ -5301,20 +5301,26 @@ absl::StatusOr<std::vector<HiddenFiles::HiddenName>> HiddenNamesIn(
 }
 
 // Has every name in `dir` recorded, and those that the NFS client may have made
-// probed.
-absl::Status FindNamesOfClient(Context &ctx, InodeId dir) {
+// probed. Whether `dir` is there: false if it was removed.
+absl::StatusOr<bool> FindNamesOfClient(Context &ctx, InodeId dir) {
   Populated populated = {.waits = true};
   while (populated.waits) {
-    ASSIGN_OR_RETURN(populated, PopulateDirectory(ctx, dir));
+    absl::StatusOr<Populated> part = PopulateDirectory(ctx, dir);
+    if (SaysRemoved(part.status())) return false;
+    ASSIGN_OR_RETURN(populated, std::move(part));
   }
   constexpr int64_t kEvery = std::numeric_limits<int64_t>::max();
   ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
                    ListUnknownRows(ctx, dir, 0, kEvery));
   for (const UnknownRow &row : unknown) {
     if (!MayHaveNameOfClient(ctx, row.name)) continue;
-    RETURN_IF_ERROR(LookupOrPopulate(ctx, dir, row.name).status());
+    absl::Status found = LookupOrPopulate(ctx, dir, row.name).status();
+    // The client removed it during the probe: that says nothing of `dir`, which
+    // may have another.
+    if (SaysRemoved(found)) continue;
+    RETURN_IF_ERROR(found);
   }
-  return absl::OkStatus();
+  return true;
 }
 
 // Lists the dirty directories, one of which may have a name of the NFS client's
@@ -5328,14 +5334,11 @@ absl::Status ListForNamesOfClient(Context &ctx, HiddenFiles &hidden_files) {
     // An access time marks none that has such a name.
     if (row.reason != DirtyReason::kMutation) continue;
     hidden_files.Suspect(row.id, {});
-    absl::Status listed = FindNamesOfClient(ctx, row.id);
-    if (SaysRemoved(listed)) {
-      hidden_files.EndSuspicion(row.id);
-      continue;
-    }
-    RETURN_IF_ERROR(listed)
-        << "looking for the NFS client's names of removed files in directory "
-        << row.id;
+    ASSIGN_OR_RETURN(bool is_there, FindNamesOfClient(ctx, row.id),
+                     _ << "looking for the NFS client's names of removed files "
+                          "in directory "
+                       << row.id);
+    if (!is_there) hidden_files.EndSuspicion(row.id);
   }
   return absl::OkStatus();
 }

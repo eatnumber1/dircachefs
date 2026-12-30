@@ -1917,8 +1917,11 @@ TEST_F(DirCacheFSTest, AListingThatCannotAskTheServerFails) {
   EXPECT_TRUE(hidden_->IsSuspect(d));
 }
 
-// Nor does one that met the client's name, though it probes none. No proof, and
-// none tried: it takes the kernel's listing of the name.
+// Nor does one that met the client's name, though it probes none. If the client
+// removes it before anything has found it, as a start may see
+// (FindNamesOfClient), the directory is not suspect for ever: the next listing
+// asks for the name, and then for all of them. No proof, and none tried: it
+// takes the kernel's listing of the name.
 TEST_F(DirCacheFSTest, AListingThatMeetsTheClientsNameEndsNoSuspicion) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/.nfs01"));
@@ -1930,6 +1933,11 @@ TEST_F(DirCacheFSTest, AListingThatMeetsTheClientsNameEndsNoSuspicion) {
               IsOkAndHolds(testing::Field(&Populated::waits, false)));
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(hidden_->IsSuspect(d));
+
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/.nfs01"), 0), IsOk());
+  EXPECT_THAT(List(d, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  EXPECT_FALSE(hidden_->IsSuspect(d));
 }
 
 // An open on NFS that asks for the names that the cache lost finds the file's,

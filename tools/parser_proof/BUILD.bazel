@@ -24156,6 +24156,26 @@ cc_library(
 )
 
 cc_library(
+    name = "start_late_stubs",
+    srcs = ["proof_only/start_late_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":start_ghost",
+        "//dcfs:context",
+        "//dcfs:hidden_files",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+START_LATE_STUBS = [
+    "_ZN4dcfs12FindLateRowsERNS_7ContextERNS_11HiddenFilesE",
+    "_ZN4dcfs15NoteLateObjectsERNS_7ContextERNS_11HiddenFilesENSt3__14span" +
+    "IKlLm18446744073709551615EEE",
+]
+
+cc_library(
     name = "start_stubs",
     srcs = ["proof_only/start_stubs.cc"],
     deps = [
@@ -24267,8 +24287,12 @@ START_DEPS = [
     ":start_ghost",
     "//dcfs:cache_mark",
     "//dcfs:context",
+    "//dcfs:hidden_files",
+    "//dcfs:hidden_name_notes",
     "//dcfs:metadata_cache",
     "//dcfs:mount_fds",
+    "//dcfs:silly_renames",
+    "@absl//absl/algorithm:container",
     "@bedrock//bedrock:sqlite",
     "@absl//absl/random",
 ]
@@ -24527,6 +24551,17 @@ STARTS = {
             "both": ("kMutation, true, true", "kMutation, false, false"),
         },
     ),
+}
+
+# On NFS, of a run that may have been killed or not: a row that it was changing,
+# and one that is of neither list or of the other. Before the recovery, a start
+# is as elsewhere.
+STARTS_ON_NFS = {
+    "trusted": ("kTrusted", "kMutation", "kOther"),
+    "died": ("kDied", "kMutation", "kCarried"),
+    "rebooted": ("kRebooted", "kMutation", "kOther"),
+    "another": ("kAnother", "kMutation", "kOther"),
+    "dead": ("kDead", "kMutation", "kNone"),
 }
 
 # How StartRun does what the names ask for, and then recovers.
@@ -24936,6 +24971,7 @@ START_PLANTS = {
             "'SECOND={Dirt::" + second + "}'",
             "NAMES=" + NAMES.get(rows, "kNone"),
             "IDS=" + IDS.get(rows, "kPlain"),
+            "ON_NFS=false",
         ],
         last = [":start_text_stubs"],
         plants = START_PLANTS.get(
@@ -24953,6 +24989,67 @@ START_PLANTS = {
     )
     for start, (how, left) in STARTS.items()
     for rows, (first, second) in left.items()
+]
+
+# In the run named, each is found by what it breaks.
+START_NFS_PLANTS = {
+    "died": [
+        (
+            "another_list_noted",
+            "another-late-object",
+            "FindLateObjects(ctx, last, rows.mutated)",
+            "FindLateObjects(ctx, last, rows.accessed)",
+        ),
+    ],
+    "rebooted": [
+        (
+            "noted_after_a_boot",
+            "late-objects-not-noted",
+            "  if (last == LastRun::kDied) {\n" +
+            "    RETURN_IF_ERROR(NoteLate",
+            "  if (last != LastRun::kStopped) {\n" +
+            "    RETURN_IF_ERROR(NoteLate",
+        ),
+    ],
+    "trusted": [
+        (
+            "rows_found_after_a_death_alone",
+            "late-rows-not-found",
+            "  if (last == LastRun::kDied) {\n" +
+            "    RETURN_IF_ERROR(NoteLate",
+            "  if (last != LastRun::kDied) return absl::OkStatus();\n" +
+            "  {\n" +
+            "    RETURN_IF_ERROR(NoteLate",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = "start_run_%s_on_nfs" % start,
+        src = "backing.cc",
+        asserts = False,
+        defines = [
+            "START=" + how,
+            "'FIRST={Dirt::%s, false, true}'" % first,
+            "'SECOND={Dirt::%s, false, true}'" % second,
+            "NAMES=kNone",
+            "IDS=kPlain",
+            "ON_NFS=true",
+        ],
+        last = [":start_text_stubs"],
+        plants = START_NFS_PLANTS.get(start, []),
+        replaced = START_STUBS + NO_SQLITE_STUBS + START_LATE_STUBS,
+        source = "proof_only/harness_start_run.cc",
+        stubs = [
+            ":no_sqlite_stubs",
+            "@bedrock//bedrock/proof:log_stubs",
+            ":start_stubs",
+            ":start_late_stubs",
+        ],
+        deps = START_DEPS,
+    )
+    for start, (how, first, second) in STARTS_ON_NFS.items()
 ]
 
 # That what every request leaves is enough for the start after it.
@@ -25070,6 +25167,19 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "probe_names_stubs",
+    srcs = ["proof_only/probe_names_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":probe_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:hidden_files",
+        "@absl//absl/status",
+    ],
+)
+
 # The symbols that log_stubs.cc and probe_stubs.cc define.
 PROBE_STUBS = [
     name
@@ -25119,6 +25229,9 @@ PROBE_DEPS = [
     ":cleared",
     ":probe_ghost",
     "//dcfs:context",
+    "//dcfs:hidden_files",
+    "//dcfs:hidden_name_notes",
+    "//dcfs:silly_renames",
     "@bedrock//bedrock:sqlite",
     "@absl//absl/random",
 ]
@@ -25380,6 +25493,7 @@ PROBE_PLANTS = {
             "'FIRST={" + first + "}'",
             "'SECOND={" + second + "}'",
             "LOST_NAME=" + lost,
+            "ON_NFS=false",
         ],
         not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
         plants = PROBE_PLANTS.get(name, []),
@@ -25394,6 +25508,64 @@ PROBE_PLANTS = {
     )
     for name, (first, second, lost) in PROBES.items()
 ]
+
+FIND_EARLIER_NAMES = (
+    "_ZN4dcfs22FindNamesOfEarlierRunsERNS_7ContextERNS_11HiddenFilesENSt3__1" +
+    "17basic_string_viewIcNS4_11char_traitsIcEEEE"
+)
+
+# How Startup has the names found on NFS.
+START_FINDS_NAMES = (
+    "    RETURN_IF_ERROR(FindNamesOfEarlierRuns(ctx, *ctx.hidden_files, " +
+    "boot_id));\n  }\n"
+)
+
+START_PROBES = (
+    "  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, rows.mutated);\n"
+)
+
+call_proof(
+    name = "probe_on_nfs",
+    src = "backing.cc",
+    asserts = False,
+    defines = [
+        "'FIRST={Owed::kMutated, Reached::kObject}'",
+        "'SECOND={Owed::kAccessed, Reached::kObject}'",
+        "LOST_NAME=kReadable",
+        "ON_NFS=true",
+    ],
+    not_inlined = [
+        "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+        FIND_EARLIER_NAMES,
+    ],
+    plants = [
+        (
+            "run_not_noted",
+            "run-not-noted",
+            "    RETURN_IF_ERROR(ctx.hidden_files->BeginRun());\n",
+            "",
+        ),
+        (
+            "names_not_found",
+            "names-not-found",
+            START_FINDS_NAMES,
+            "    FindNamesOfEarlierRuns(ctx, *ctx.hidden_files, " +
+            "boot_id).IgnoreError();\n  }\n",
+        ),
+    ],
+    replaced = PROBE_STUBS + NO_SQLITE_STUBS + [
+        FIND_EARLIER_NAMES,
+        "_ZN4dcfs11HiddenFiles8BeginRunEv",
+    ],
+    source = "proof_only/harness_probe.cc",
+    stubs = [
+        ":no_sqlite_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
+        ":probe_stubs",
+        ":probe_names_stubs",
+    ],
+    deps = PROBE_DEPS,
+)
 
 # A request on an open file's data (data_stubs.cc).
 cc_library(
@@ -31880,6 +32052,485 @@ cc_library(
         "@bedrock//bedrock:syscalls",
     ],
 )
+
+# How a start on NFS finds the names of earlier runs.
+cc_library(
+    name = "earlier_names_ghost",
+    hdrs = ["proof_only/earlier_names_ghost.h"],
+    deps = [
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
+    name = "earlier_names_stubs",
+    srcs = ["proof_only/earlier_names_stubs.cc"],
+    deps = [
+        ":earlier_names_ghost",
+        ":io_ghost",
+        ":raw_answer",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:hidden_files",
+        "//dcfs:hidden_name_notes",
+        "//dcfs:hidden_names",
+        "//dcfs:interrupted_readings",
+        "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@bedrock//bedrock:sqlite",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/proof:crucible",
+    ],
+)
+
+# What earlier_names_stubs.cc and the stubs linked last define.
+EARLIER_NAMES_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIyEERS2_RKT_",
+    "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Untyped" +
+    "FormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+    "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
+    "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs10KnownBtimeERK5statx",
+    "_ZN4dcfs10SettleStatERNS_7ContextERKN7bedrock14FileDescriptorE5statx",
+    "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEEE",
+    "_ZN4dcfs11BtimeOrZeroERKNS_10CachedAttrE",
+    "_ZN4dcfs11HiddenFiles12EndSuspicionEl",
+    "_ZN4dcfs11HiddenFiles5FoundEmRKNS_15NameInDirectoryE",
+    "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615E" +
+    "EE",
+    "_ZN4dcfs11HiddenFiles8GiveBackEv",
+    "_ZN4dcfs11HiddenFiles9KeepPriorERKNS0_10HiddenNameE",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Bor" +
+    "nE",
+    "_ZN4dcfs12IsHiddenNameERKNS_13HiddenNameKeyENSt3__117basic_string_vie" +
+    "wIcNS3_11char_traitsIcEEEERKNS_14HiddenNameFileE",
+    "_ZN4dcfs14DirectoryNames7AddPartENSt3__16vectorImNS1_9allocatorImEEEE",
+    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
+    "_ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj",
+    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Cache" +
+    "dAttrERK5statx",
+    "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
+    "_ZN4dcfs15HiddenNameNotes11DirectoriesEv",
+    "_ZN4dcfs15HiddenNameNotes4LateEv",
+    "_ZN4dcfs15HiddenNameNotes5TakenEv",
+    "_ZN4dcfs15HiddenNameNotes6ForgetERKNS_10FileHandleE",
+    "_ZN4dcfs15HiddenNameNotes8BeginRunENSt3__117basic_string_viewIcNS1_11" +
+    "char_traitsIcEEEE",
+    "_ZN4dcfs15ListUnknownRowsERNS_7ContextElllNS_9ListingOfE",
+    "_ZN4dcfs15SettleTakenNameERNS_7ContextERNS_11HiddenFilesE",
+    "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIc" +
+    "NS2_11char_traitsIcEEEE",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs19MarkHiddenNameFoundERNS_7ContextElm",
+    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615" +
+    "EEENS_10DirtyNeedsE",
+    "_ZN4dcfs9NextDirtyERNS_7ContextERKNS_12DirtyStretchENS_9DirtyKindE",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+    "1char_traitsIcEEEEij",
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEEij",
+    "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm",
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Fu" +
+    "nctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+    "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
+    "_ZNK4dcfs11HiddenFiles9IsSuspectEl",
+    "_Znwm",
+]
+
+# The notes, each of a directory and whether it is of this boot; what the two
+# directories have; the directories with a mark, and its reason; and whether a
+# name was taken, or no directory can be read (harness_earlier_names.cc).
+EARLIER_NAMES = {
+    "of_this_boot": (
+        ["{0, true}"],
+        "Has::kHidden, Has::kHidden",
+        [],
+        "NONE",
+    ),
+    "of_another_boot": (
+        ["{0, false}"],
+        "Has::kHidden, Has::kHidden",
+        [],
+        "NONE",
+    ),
+    "noted_twice": (
+        [
+            "{0, true}",
+            "{0, false}",
+        ],
+        "Has::kHidden, Has::kNothing",
+        [],
+        "NONE",
+    ),
+    "none_left": (
+        ["{0, true}"],
+        "Has::kNothing, Has::kNothing",
+        [],
+        "NONE",
+    ),
+    "of_a_program": (
+        ["{0, true}"],
+        "Has::kLookalike, Has::kNothing",
+        [],
+        "NONE",
+    ),
+    "unreadable": (
+        ["{0, true}"],
+        "Has::kHidden, Has::kNothing",
+        [],
+        "UNREADABLE",
+    ),
+    "taken": (
+        [],
+        "Has::kNothing, Has::kNothing",
+        [],
+        "TAKEN",
+    ),
+    "of_the_client": (
+        [],
+        "Has::kNothing, Has::kNothing",
+        [
+            "{0, DirtyReason::kAtime}",
+            "{1, DirtyReason::kMutation}",
+        ],
+        "NONE",
+    ),
+}
+
+# In the run named, each is found by what it breaks.
+EARLIER_NAMES_PLANTS = {
+    "of_this_boot": [
+        (
+            "hidden_names_note_goes",
+            "note-of-a-hidden-name-forgotten",
+            "    if (hidden.empty()) {\n" +
+            "      RETURN_IF_ERROR(hidden_files.ForgetDirectory",
+            "    if (hidden.size() <= 1) {\n" +
+            "      RETURN_IF_ERROR(hidden_files.ForgetDirectory",
+        ),
+        (
+            "mark_not_made",
+            "found-name-not-marked",
+            "    RETURN_IF_ERROR(MarkHiddenNameFound(ctx, dir, " +
+            "file.ino));\n",
+            "    static_cast<void>(ctx);\n",
+        ),
+    ],
+    "of_another_boot": [
+        (
+            "kept_whatever_the_boot",
+            "kept-for-another-boot",
+            "    if (!looked.mapped()) continue;\n",
+            "",
+        ),
+    ],
+    "noted_twice": [
+        (
+            "the_last_note_counts",
+            "kept-for-another-boot",
+            "    of_this_boot[note.directory] |= note.boot_id == boot_id;",
+            "    of_this_boot[note.directory] = note.boot_id == boot_id;",
+        ),
+    ],
+    "of_a_program": [
+        (
+            "any_that_looks_like_one",
+            "another-hidden-name",
+            "  if (!IsHiddenName(ctx.hidden_files->key(), name, file)) " +
+            "return false;\n",
+            "  if (!IsHiddenName(ctx.hidden_files->key(), name, file)) " +
+            "return true;\n",
+        ),
+    ],
+    "taken": [
+        (
+            "taken_name_left",
+            "read-with-a-name-taken",
+            "  return SettleTakenName(ctx, hidden_files);\n" +
+            "}\n" +
+            "\n" +
+            "// Every name in",
+            "  return absl::OkStatus();\n" +
+            "}\n" +
+            "\n" +
+            "// Every name in",
+        ),
+    ],
+    "none_left": [
+        (
+            "client_believed",
+            "believed-the-client",
+            "  RETURN_IF_ERROR(AskForNamesAgain(ctx, opened.fd()));\n" +
+            "  absl::FixedArray",
+            "  absl::FixedArray",
+        ),
+        (
+            "note_kept_for_nothing",
+            "note",
+            "    if (hidden.empty()) {\n" +
+            "      RETURN_IF_ERROR(hidden_files.ForgetDirectory(handle));\n",
+            "    if (hidden.empty()) {\n",
+        ),
+    ],
+    "unreadable": [
+        (
+            "unread_is_empty",
+            "answer",
+            "    if (dir.has_value()) {\n" +
+            "      ASSIGN_OR_RETURN(hidden, HiddenNamesIn(ctx, *dir),\n" +
+            "                       _ <<",
+            "    if (dir.has_value()) {\n" +
+            "      absl::StatusOr<std::vector<HiddenFiles::HiddenName>> " +
+            "read =\n" +
+            "          HiddenNamesIn(ctx, *dir);\n" +
+            "      ASSIGN_OR_RETURN(hidden, read.ok() ? std::move(read) : " +
+            "hidden,\n" +
+            "                       _ <<",
+        ),
+    ],
+    "of_the_client": [
+        (
+            "vanished_name_ends_it",
+            "suspicion-ended-though-there",
+            "    if (SaysRemoved(found)) continue;\n" +
+            "    RETURN_IF_ERROR(found);",
+            "    if (SaysRemoved(found)) return false;\n" +
+            "    RETURN_IF_ERROR(found);",
+        ),
+        (
+            "after_an_access_too",
+            "listed-for-nothing",
+            "    if (row.reason != DirtyReason::kMutation) continue;\n" +
+            "    hidden_files.Suspect",
+            "    hidden_files.Suspect",
+        ),
+        (
+            "first_part_is_all",
+            "asked-before-the-listing",
+            "    ASSIGN_OR_RETURN(populated, std::move(part));\n" +
+            "  }\n" +
+            "  constexpr int64_t kEvery",
+            "    ASSIGN_OR_RETURN(populated, std::move(part));\n" +
+            "    populated.waits = false;\n" +
+            "  }\n" +
+            "  constexpr int64_t kEvery",
+        ),
+        (
+            "not_suspected_first",
+            "listed-before-it-is-suspect",
+            "    hidden_files.Suspect(row.id, {});\n" +
+            "    ASSIGN_OR_RETURN(bool is_there",
+            "    ASSIGN_OR_RETURN(bool is_there",
+        ),
+        (
+            "clients_name_left_unknown",
+            "clients-name-not-asked-for",
+            "    if (!MayHaveNameOfClient(ctx, row.name)) continue;\n" +
+            "    absl::Status found",
+            "    if (!row.name.empty()) continue;\n" +
+            "    absl::Status found",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = "earlier_names_" + name,
+        src = "backing.cc",
+        asserts = False,
+        defines = [
+            "NOTE_COUNT=%d" % len(notes),
+            "'NOTES={%s}'" % ", ".join(notes),
+            "'HAS={%s}'" % has,
+            "DIRTY_COUNT=%d" % len(dirty),
+            "'DIRTY={%s}'" % ", ".join(dirty),
+            "TAKEN=" + ("true" if special == "TAKEN" else "false"),
+            "UNREADABLE=" + ("true" if special == "UNREADABLE" else "false"),
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = [
+            ":any_heap_stub",
+            ":earlier_names_stubs",
+            ":exact_memory_stubs",
+        ],
+        plants = EARLIER_NAMES_PLANTS.get(name, []),
+        replaced = EARLIER_NAMES_STUBS + LOG_STUBS + NO_SQLITE_STUBS +
+                   SMALL_TABLE_STUB + [SORTED_STRINGS],
+        rewrite = ANY_STACK_REWRITE + UNUSED_LENGTH_REWRITE,
+        source = "proof_only/harness_earlier_names.cc",
+        stop_at_first = True,
+        # Each failure ends a run of the code, so the paths are few; merged,
+        # they make every byte of a name hang on whether an earlier step failed.
+        strategy = "split-dfs" if notes else "always-merge",
+        stubs = [
+            ":no_sqlite_stubs",
+            "@bedrock//bedrock/proof:log_stubs",
+            ":plain_stubs",
+            ":small_table_stub",
+        ],
+        deps = [
+            ":cleared",
+            ":earlier_names_ghost",
+            ":xattr_context",
+            "//dcfs:context",
+            "//dcfs:hidden_files",
+            "//dcfs:hidden_name_notes",
+            "//dcfs:metadata_cache",
+            "//dcfs:silly_renames",
+        ],
+    )
+    for name, (notes, has, dirty, special) in EARLIER_NAMES.items()
+]
+
+# What is noted of the objects that the NFS server may still change
+# (harness_late_rows.cc).
+cc_library(
+    name = "late_rows_ghost",
+    hdrs = ["proof_only/late_rows_ghost.h"],
+    deps = [
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
+    name = "late_rows_stubs",
+    srcs = ["proof_only/late_rows_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":late_rows_ghost",
+        ":raw_answer",
+        "//dcfs:context",
+        "//dcfs:hidden_name_notes",
+        "//dcfs:metadata_cache",
+        "@absl//absl/status",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+GET_ATTR_AND_HANDLE = "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl"
+
+LATE_ROWS = {
+    "of_the_change": (
+        "true",
+        [
+            (
+                "the_ended_too",
+                "noted",
+                "    if (row->attr.valid) continue;\n",
+                "",
+            ),
+            (
+                "gone_ends_the_start",
+                "answer",
+                "    if (absl::IsNotFound(row.status())) continue;\n",
+                "",
+            ),
+            (
+                "not_read_is_passed_over",
+                "answer",
+                "    if (absl::IsNotFound(row.status())) continue;\n",
+                "    if (!row.ok()) continue;\n",
+            ),
+            (
+                "found_not_changed",
+                "not-of-the-change",
+                "                    .changed = true});",
+                "                    .changed = false});",
+            ),
+        ],
+    ),
+    "found": (
+        "false",
+        [
+            (
+                "in_any_late_directory",
+                "read-for-nothing",
+                "  if (!hidden_files.MayGetLateName(dir)) return",
+                "  if (!hidden_files.IsLate(dir)) return",
+            ),
+            (
+                "nodeid_not_told",
+                "late",
+                "  hidden_files.NoteHandle(id, row.handle);\n",
+                "",
+            ),
+            (
+                "late_before_is_enough",
+                "count-of-notes",
+                "  if (!hidden_files.MayGetLateName(dir)) return",
+                "  if (!hidden_files.MayGetLateName(dir) || " +
+                "hidden_files.IsLate(id)) return",
+            ),
+        ],
+    ),
+}
+
+[
+    call_proof(
+        name = "late_rows_" + name,
+        src = "metadata_cache.cc",
+        asserts = False,
+        defines = ["OF_THE_CHANGE=" + of_the_change],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOVED_STRINGS_STUBS,
+        not_inlined = [GET_ATTR_AND_HANDLE],
+        plants = plants,
+        replaced = [
+            GET_ATTR_AND_HANDLE,
+            "_Znwm",
+            "_ZN4absl12lts_2026081712log_internal10LogMessagelsIyEERS2_RKT" +
+            "_",
+            "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_2" +
+            "1UntypedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+            "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
+            "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+            "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_" +
+            "6__lessIvvEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9alloc" +
+            "atorIcEEEELb0EEEvT1_SC_T0_NS_15iterator_traitsISC_E15differen" +
+            "ce_typeEb",
+            "_ZN4dcfs15HiddenNameNotes8NoteLateENSt3__14spanIKNS_10LateObject" +
+            "ELm18446744073709551615EEENS1_17basic_string_viewIcNS1_11char_tr" +
+            "aitsIcEEEE",
+        ],
+        rewrite = ANY_STACK_REWRITE,
+        source = "proof_only/harness_late_rows.cc",
+        strategy = "split-dfs",
+        stubs = [
+            ":plain_stubs",
+            ":late_rows_stubs",
+        ],
+        deps = [
+            ":cleared",
+            ":late_rows_ghost",
+            ":xattr_context",
+            "//dcfs:context",
+            "//dcfs:hidden_files",
+            "//dcfs:hidden_name_notes",
+            "//dcfs:metadata_cache",
+            "//dcfs:silly_renames",
+            "@bedrock//bedrock:span_of",
+        ],
+    )
+    for name, (of_the_change, plants) in LATE_ROWS.items()
+]
 
 # Finding a directory's parent.
 cc_library(

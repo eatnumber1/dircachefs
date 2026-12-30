@@ -172,6 +172,21 @@ class LeftHiddenNamesTest : public DirCacheFSTest {
     return FindNamesOfEarlierRuns(ctx_, *hidden_, boot_id);
   }
 
+  // Removes the directory `dir`, at `path`, and `name`, its one name, if the
+  // cache has listed that and nothing has looked it up.
+  void RemoveOnceListed(InodeId dir, std::string_view path,
+                        std::string_view name) {
+    ASSERT_OK_AND_ASSIGN(std::vector<UnknownRow> listed,
+                         ListUnknownRows(ctx_, dir, 0, 1));
+    std::string file = absl::StrCat(path, "/", name);
+    // (Already gone: a later call.)
+    if (listed.empty() || !BackingUnlinkat(DirFd::Cwd(), Path(file), 0).ok()) {
+      return;
+    }
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(path), AT_REMOVEDIR),
+                IsOk());
+  }
+
   // How long the kernel may keep what a LOOKUP of `name` in `dir` tells of it:
   // 0, or for ever.
   bool IsKept(InodeId dir, std::string_view name) {
@@ -367,6 +382,29 @@ TEST_F(LeftHiddenNamesTest, AStartListsForNamesOfTheClient) {
   // Without the listing a link count could be wrong, so there is no start.
   StatxFailure() = EIO;
   EXPECT_THAT(Find("later boot", "later boot"), Not(IsOk()));
+}
+
+// The client may remove its last name in a directory, and a program the
+// directory, once a start has listed it and before it looks that name up: that
+// fails no start. (Of a name that goes alone the lookup says only that there is
+// none.) No proof, and none tried: earlier_names_*_proof_test
+// (tools/parser_proof) has it with a stand-in of the lookup, and what the
+// kernel says then is what this asks.
+TEST_F(LeftHiddenNamesTest, ADirectoryThatGoesAfterItsListingFailsNoStart) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  WriteFile(Path("e/.nfs01"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
+  InodeId dirty[] = {e};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+
+  checker_->ObserveBackingCalls(
+      [this, e](absl::SourceLocation) { RemoveOnceListed(e, "e", ".nfs01"); });
+  EXPECT_THAT(Find("boot"), IsOk());
+  checker_->ObserveBackingCalls({});
+  EXPECT_EQ(
+      ErrnoOf(BackingStatx(DirFd::Cwd(), Path("e"), 0, STATX_INO).status()),
+      ENOENT);
 }
 
 // A cache that was made after a run of this boot knows no directory where the
