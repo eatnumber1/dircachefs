@@ -367,9 +367,12 @@ RawAttr AnyAttr(const void *absl_nonnull name) {
 }
 }  // namespace
 // (`void *`: DirCacheFS, whose members these are.)
-RawAttr RowOf(void *absl_nonnull,
-              InodeId) __asm__("_ZN4dcfs10DirCacheFS20RequireAttrOrRemovedEl");
-RawAttr RowOf(void *absl_nonnull, InodeId) { return AnyAttr("no-row"); }
+RawAttr RowOf(void *absl_nonnull, Request &, InodeId) __asm__(
+    "_ZN4dcfs10DirCacheFS20RequireAttrOrRemovedER"
+    "NS_7RequestEl");
+RawAttr RowOf(void *absl_nonnull, Request &, InodeId) {
+  return AnyAttr("no-row");
+}
 RawAttr
 FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &, std::optional<InterruptionPoint>) __asm__(
     "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17"

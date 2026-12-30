@@ -66,8 +66,9 @@
 namespace dcfs {
 
 // The member itself, which is private.
-void EndLastOpen(DirCacheFS &fs, InodeId id, const FileDescriptor &fd, bool writes, bool xattrs, struct statx &released) __asm__(
-    "_ZN4dcfs10DirCacheFS11EndLastOpenElRKN7bedrock14FileDescriptorEbbR5statx");
+void EndLastOpen(DirCacheFS &fs, Request &, InodeId id, const FileDescriptor &fd, bool writes, bool xattrs, struct statx &released) __asm__(
+    "_ZN4dcfs10DirCacheFS11EndLastOpenERNS_7RequestElRKN7bedrock14FileDescri"
+    "ptorEbbR5statx");
 
 namespace {
 
@@ -224,7 +225,8 @@ void Prove() {
   g_release.fd = &fd;
   struct statx released = {};
   if (end.read_before) released = g_release.stx;
-  EndLastOpen(fs.value, kId, fd, end.writes, end.xattrs, released);
+  EndLastOpen(fs.value, fs.value.context().request, kId, fd, end.writes,
+              end.xattrs, released);
 
   Check(g_release.transactions == 0, "transaction-left-open");
   bool still_held = ctx.value.open_files->contains(kId);

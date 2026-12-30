@@ -950,7 +950,7 @@ class FaultIteration : public DirCacheFSTest {
     }
     Start(/*after_startup=*/true);
     FileDescriptor fusectl;
-    fs_->KeepForDeadConnections({}, fusectl);
+    fs_->KeepForDeadConnections(fs_->context().request, {}, fusectl);
     Mkdir(kRootInode, "made");
     if (d = L(kRootInode, "d"); d != 0) L(d, "f2");
   }

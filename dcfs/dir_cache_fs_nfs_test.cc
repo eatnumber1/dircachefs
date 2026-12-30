@@ -208,7 +208,7 @@ TEST_F(LeftHiddenNamesTest, AfterACrashTheyGoOnceNoProgramHasTheFiles) {
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
   EXPECT_EQ(LinksOfOther(), 1u);
   FileDescriptor fusectl;
-  fs_->KeepForDeadConnections({}, fusectl);
+  fs_->KeepForDeadConnections(fs_->context().request, {}, fusectl);
   // The one of a file with another name waits for a change.
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(1)));
   EXPECT_EQ(LinksOfOther(), 1u);
@@ -259,7 +259,8 @@ class HiddenNamesOfALiveMountTest : public LeftHiddenNamesTest {
     std::vector<DeadConnection> live;
     if (seen.has_value()) live.push_back(*seen);
     ASSERT_THAT(live, SizeIs(1));
-    fs_->KeepForDeadConnections(std::move(live), connections_);
+    fs_->KeepForDeadConnections(fs_->context().request, std::move(live),
+                                connections_);
 
     InodeId e = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
     InodeId other = static_cast<InodeId>(Lookup(e, "other").second.nodeid);
@@ -299,7 +300,8 @@ TEST_F(HiddenNamesOfALiveMountTest, WithoutHiddenNamesNothingWaitsForIt) {
   std::vector<DeadConnection> live;
   if (seen.has_value()) live.push_back(*seen);
   ASSERT_THAT(live, SizeIs(1));
-  fs_->KeepForDeadConnections(std::move(live), connections_);
+  fs_->KeepForDeadConnections(fs_->context().request, std::move(live),
+                              connections_);
   EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
 }
 

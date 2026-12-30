@@ -145,7 +145,8 @@ class DirCacheFS : private Bookkeeping {
   // start found alive (DeadConnections), and with them the hidden names of
   // those runs. The session loop polls DeadConnectionEvents beside /dev/fuse,
   // and its end checks (main.cc) call CheckDeadConnections.
-  void KeepForDeadConnections(std::vector<DeadConnection> connections,
+  void KeepForDeadConnections(Request &request,
+                              std::vector<DeadConnection> connections,
                               const FileDescriptor &fusectl);
   void NoteOwnConnection(uint32_t number);
   const FileDescriptor &DeadConnectionEvents() const {
@@ -454,9 +455,9 @@ class DirCacheFS : private Bookkeeping {
   // right before each backing.h helper that takes only a descriptor
   // (backing.cc checks the calls it makes itself).
   void BackingCall(
-      std::string_view what,
+      Request &request, std::string_view what,
       absl::SourceLocation site = absl::SourceLocation::current()) const {
-    ctx_.NoteBackingCall(ctx_.request, what);
+    ctx_.NoteBackingCall(request, what);
     ctx_.events->BackingCall(ctx_, what, site);
   }
 
@@ -481,10 +482,11 @@ class DirCacheFS : private Bookkeeping {
   // apply changes to a removed object through that descriptor, step
   // 23.2); Lookup and Link keep using RequireAttr (ESTALE). A removed
   // object's statx time that is no time is in the result's raw_times.
-  absl::StatusOr<ReplyAttr> RequireAttrOrRemoved(InodeId id);
+  absl::StatusOr<ReplyAttr> RequireAttrOrRemoved(Request &request, InodeId id);
   // The same of `removed`, the record of `id` in removed_, which stays there
   // meanwhile.
-  co::Co<absl::StatusOr<ReplyAttr>> ReadRemovedAttr(InodeId id,
+  co::Co<absl::StatusOr<ReplyAttr>> ReadRemovedAttr(Request &request,
+                                                    InodeId id,
                                                     const RemovedFile &removed);
 
   // Boundary stubs (step 23.5; docs/design.md, "Boundaries"). A refused
@@ -660,7 +662,8 @@ class DirCacheFS : private Bookkeeping {
   // removed_ record, kept until the kernel's last FORGET (RetiredInMemory).
   // `held` is moved from only if the row is gone: a refused delete is tried
   // again with it (deletes_).
-  absl::Status RetireRemoved(InodeId id, std::optional<FileDescriptor> &held);
+  absl::Status RetireRemoved(Request &request, InodeId id,
+                             std::optional<FileDescriptor> &held);
 
   // An O_PATH descriptor on `id` to hold across its removal, if the kernel
   // holds its nodeid (otherwise nothing will ask about it afterwards);
@@ -669,13 +672,14 @@ class DirCacheFS : private Bookkeeping {
   // removal of a held file only renames it
   // (BackingFilesystem::removal_renames_held_files): there written_ lets go of
   // its one until the last FORGET, whatever the removal then answers.
-  std::optional<FileDescriptor> HoldForRemoval(InodeId id);
+  std::optional<FileDescriptor> HoldForRemoval(Request &request, InodeId id);
 
   // The unlinkat of `name`, `child`'s; or where the server forgets a file with
   // its last name, the rename to a hidden name that keeps it, with a descriptor
   // on that in `held` (`before`: its row from before phase 1).
-  absl::Status RemoveName(const Credentials &caller, InodeId parent,
-                          std::string_view name, InodeId child, bool is_dir,
+  absl::Status RemoveName(Request &request, const Credentials &caller,
+                          InodeId parent, std::string_view name, InodeId child,
+                          bool is_dir,
                           absl::optional_ref<const FileLosingName> file,
                           std::optional<FileDescriptor> &held);
   // `remove`, a call that removes `directory`, which `parent` holds. If the
@@ -683,16 +687,19 @@ class DirCacheFS : private Bookkeeping {
   // alone, those go or move to `parent`, and it is called again
   // (formal/nfs_removal.tla, rule 14).
   absl::Status RemoveDirectory(
-      InodeId parent, absl::optional_ref<const FileLosingName> directory,
+      Request &request, InodeId parent,
+      absl::optional_ref<const FileLosingName> directory,
       absl::FunctionRef<absl::Status()> remove);
   // Whether nothing is left in it: false if it has another name.
-  absl::StatusOr<bool> EmptyOfHiddenNames(HiddenFiles &hidden_files,
+  absl::StatusOr<bool> EmptyOfHiddenNames(Request &request,
+                                          HiddenFiles &hidden_files,
                                           InodeId parent,
                                           const FileLosingName &directory);
   // The renameat2 of a rename as `plan` says, whose new name is `dst`'s; the
   // same for a file that it replaces.
-  absl::Status RenameName(const Credentials &caller, const RenamedNames &names,
-                          unsigned int flags, const RenamePlan &plan,
+  absl::Status RenameName(Request &request, const Credentials &caller,
+                          const RenamedNames &names, unsigned int flags,
+                          const RenamePlan &plan,
                           absl::optional_ref<const FileLosingName> dst,
                           std::optional<FileDescriptor> &held_dst);
   // `id`, which has a name in `directory`, for RemoveName and RenameName,
@@ -701,7 +708,7 @@ class DirCacheFS : private Bookkeeping {
   std::optional<FileLosingName> BeforeRemoval(InodeId directory, InodeId id);
   // A descriptor on a hidden name of `file`, in `held`, if it has one and the
   // kernel has the nodeid.
-  void HoldByHiddenName(const HiddenFiles &hidden_files,
+  void HoldByHiddenName(Request &request, const HiddenFiles &hidden_files,
                         const FileLosingName &file,
                         std::optional<FileDescriptor> &held);
 
@@ -714,15 +721,17 @@ class DirCacheFS : private Bookkeeping {
     InodeId directory = 0;
     std::string_view name;
   };
-  absl::Status PrepareNames(std::initializer_list<NameToChange> names);
-  absl::Status GiveWay(HiddenFiles &hidden_files, const NameToChange &name);
+  absl::Status PrepareNames(Request &request,
+                            std::initializer_list<NameToChange> names);
+  absl::Status GiveWay(Request &request, HiddenFiles &hidden_files,
+                       const NameToChange &name);
   // After it, or a set of a modification time: the directories' times are of
   // that change.
   void NamesChanged(std::initializer_list<InodeId> directories);
   // The hidden names of the file `ino`, which no program has any more, go. No
   // program changed their directories, whose times move (formal/nfs_removal.
   // tla, rules 5 and 7).
-  void RemoveHiddenNames(uint64_t ino);
+  void RemoveHiddenNames(Request &request, uint64_t ino);
   // After a call that removes a name in `directory`, of one of `files`, or
   // that failed: whether the NFS client has kept the file by a name of its own
   // (HiddenFiles::Suspect). They are suspect too if a name that dcfs took in
@@ -731,20 +740,20 @@ class DirCacheFS : private Bookkeeping {
   // Those that runs before this one left on this boot, once none of their
   // connections lives.
   bool HasPriorHiddenNames() const;
-  void EndPriorHiddenNames();
+  void EndPriorHiddenNames(Request &request);
   // DESTROY's: with the mount gone, no program has any file, and the hidden
   // names go. Else they stay for the next start. The directories get their
   // times back.
-  void LeaveHiddenNames();
+  void LeaveHiddenNames(Request &request);
   // One of them. If it cannot be removed, it waits.
-  void RemoveHiddenName(HiddenFiles &hidden_files,
+  void RemoveHiddenName(Request &request, HiddenFiles &hidden_files,
                         const HiddenFiles::HiddenName &hidden);
   // `change`, a rename or a removal of `hidden` in its directory that no
   // program asked for: the directory gets its modification time back.
-  absl::Status ChangeHiddenName(HiddenFiles &hidden_files,
+  absl::Status ChangeHiddenName(Request &request, HiddenFiles &hidden_files,
                                 const HiddenFiles::HiddenName &hidden,
                                 absl::FunctionRef<absl::Status()> change);
-  absl::Status TryRemoveHiddenName(HiddenFiles &hidden_files,
+  absl::Status TryRemoveHiddenName(Request &request, HiddenFiles &hidden_files,
                                    const HiddenFiles::HiddenName &hidden);
 
   // The EntryReply for `id`: current cached attributes (refreshed
@@ -911,11 +920,11 @@ class DirCacheFS : private Bookkeeping {
   // too if `xattrs`. `released` is what a writer's release read of the file,
   // and gets what is read here. What fails is logged, and leaves `id` in
   // holds_.
-  void EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
-                   bool xattrs, struct statx &released);
+  void EndLastOpen(Request &request, InodeId id, const FileDescriptor &fd,
+                   bool writes, bool xattrs, struct statx &released);
   // Gives written file `id`, whose shared descriptor `fd` is about to be
   // closed, the O_PATH one that written_ holds until its last FORGET.
-  void HoldUntilForget(InodeId id, const FileDescriptor &fd);
+  void HoldUntilForget(Request &request, InodeId id, const FileDescriptor &fd);
   // The descriptor to read `id`'s attributes from while the cache's
   // MayStoreUnseen holds: the shared one while it is open, else the O_PATH
   // one written_ holds from its last close. None otherwise, or past the
@@ -1265,7 +1274,7 @@ class DirCacheFS : private Bookkeeping {
   // connection stays that one's.
   // Pinned: FusectlFactsTest.TheProbeWaitsForAPlainUnmountsTeardown
   // Pinned: FusectlFactsTest.OpenFileAfterUmountLAfterAKill
-  void EndOpensNoProgramHas();
+  void EndOpensNoProgramHas(Request &request);
   // DESTROY's, after any stop (row F3038; formal/dcfs_steps.tla,
   // StopEndsHold): ends the written hold of each file that no program can
   // store to any more, as its last FORGET would, so that the next start has
@@ -1274,7 +1283,7 @@ class DirCacheFS : private Bookkeeping {
   // can come). Its statx after that is final. Reads memory only (design.md,
   // "The stop's proof"). A file with no descriptor, or whose record fails,
   // stays held.
-  void EndHoldsNothingCanStoreTo();
+  void EndHoldsNothingCanStoreTo(Request &request);
   // Makes the cache's mark again, if it is missing: every hold has its row,
   // durable first, and no dead mount may read what nothing recorded
   // (formal/full_cache.tla, SpellOver to MarkSynced). If it cannot be made, the
@@ -1391,7 +1400,8 @@ class DirCacheFS : private Bookkeeping {
   };
   // Reads `id`'s attributes into `reads` (through `fd` if given); a failed
   // read is logged, and its attributes stay unknown.
-  void ReadAttrs(InodeId id, absl::optional_ref<const FileDescriptor> fd,
+  void ReadAttrs(Request &request, InodeId id,
+                 absl::optional_ref<const FileDescriptor> fd,
                  std::string_view op, std::vector<AttrsRead> &reads);
   // Inside phase 3's transaction: each of `reads`, a Phase3Step each.
   absl::Status RecordAttrs(const Mutation &mutation,
@@ -1430,13 +1440,13 @@ class DirCacheFS : private Bookkeeping {
   };
   // Decides the fate of `removal`, whose name was in `parent`, from its reads,
   // with the mutation in flight. A failed read is logged.
-  void ReadRemoval(Removal &removal, InodeId parent, bool is_dir,
-                   std::string_view op);
+  void ReadRemoval(Request &request, Removal &removal, InodeId parent,
+                   bool is_dir, std::string_view op);
   // What ReadRemoval has from the reads alone: false, with the fate still
   // kNothing, if there is no answer. A count above `most_links` is taken for
   // that.
-  bool ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
-                   std::string_view op, uint32_t most_links);
+  bool ReadRemoved(Request &request, Removal &removal, InodeId parent,
+                   bool is_dir, std::string_view op, uint32_t most_links);
   // Inside phase 3's transaction: the row deleted or its attributes
   // recorded, as `removal` says (a Phase3Step).
   absl::Status RecordRemoval(const Mutation &mutation, Removal &removal,
@@ -1445,9 +1455,9 @@ class DirCacheFS : private Bookkeeping {
   // row's in-memory state (RetiredInMemory). A delete that the database
   // refused, and an object that could not be read, are kept in deletes_, and
   // the ones kept before are tried again.
-  void SettleRemoval(Removal &removal, bool recorded);
+  void SettleRemoval(Request &request, Removal &removal, bool recorded);
   // PendingDeletes::Retry: at the next removal and at the stop.
-  void RetryRefusedDeletes();
+  void RetryRefusedDeletes(Request &request);
 
   // RetireRemoved's two halves. In the cache: `id`'s row deleted, with the
   // row it had (nullopt: already gone) in `removal`.
@@ -1455,7 +1465,8 @@ class DirCacheFS : private Bookkeeping {
   // In memory, once that deletion committed: `id` is no unnamed file and
   // no written file, and becomes a removed record if `held` and `row` and
   // the kernel still holds its nodeid.
-  void RetiredInMemory(InodeId id, const std::optional<CachedAttr> &row,
+  void RetiredInMemory(Request &request, InodeId id,
+                       const std::optional<CachedAttr> &row,
                        std::optional<FileDescriptor> held);
 
   // Phase 3 of a change of `id`'s attributes (Setattr, Setxattr,
@@ -1527,7 +1538,7 @@ class DirCacheFS : private Bookkeeping {
   // is an O_PATH one from then on). The connection serves no more, so none can
   // come and a statx after a yes is final. Waits for nothing and reads memory
   // only: the descriptors pin the inode. false too where it cannot tell.
-  bool NoProgramHasOpen(InodeId id, BackingFile &file);
+  bool NoProgramHasOpen(Request &request, InodeId id, BackingFile &file);
   // Whether `none`, NoOpenFileLeft's answer for `id`, is yes. An answer that
   // failed is not, and is said: the file stays held.
   bool SaysNoOpenFile(InodeId id, const absl::StatusOr<bool> &none);
@@ -1538,7 +1549,8 @@ class DirCacheFS : private Bookkeeping {
   // not on the disk, would go. The other opens are told too (WriteError),
   // unless this was the `last`. (Not of a mapping that outlives the last close:
   // docs/limitations.md.) No I/O.
-  void HearWriteError(InodeId id, const FileDescriptor &fd, bool last);
+  void HearWriteError(Request &request, InodeId id, const FileDescriptor &fd,
+                      bool last);
   // The same of an error heard already, `unheard`; OK does nothing.
   void RecordWriteError(InodeId id, const absl::Status &unheard, bool last);
   // The undo of a failing writable open (OPEN's or CREATE's) whose

@@ -83,22 +83,23 @@ struct Name {
   InodeId directory;
   std::string_view name;
 };
-void RemoveHiddenNames(DirCacheFS &fs, uint64_t ino) __asm__(
-    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesEm");
-void EndPriorHiddenNames(DirCacheFS &fs) __asm__(
-    "_ZN4dcfs10DirCacheFS19EndPriorHiddenNamesEv");
-void LeaveHiddenNames(DirCacheFS &fs) __asm__(
-    "_ZN4dcfs10DirCacheFS16LeaveHiddenNamesEv");
-void RemoveHiddenName(DirCacheFS &fs, HiddenFiles &hidden_files, const HiddenFiles::HiddenName &hidden) __asm__(
-    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_11HiddenFilesERKNS1_10HiddenNa"
-    "meE");
+void RemoveHiddenNames(DirCacheFS &fs, Request &, uint64_t ino) __asm__(
+    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesERNS_7RequestEm");
+void EndPriorHiddenNames(DirCacheFS &fs, Request &) __asm__(
+    "_ZN4dcfs10DirCacheFS19EndPriorHiddenNamesERNS_7RequestE");
+void LeaveHiddenNames(DirCacheFS &fs, Request &) __asm__(
+    "_ZN4dcfs10DirCacheFS16LeaveHiddenNamesERNS_7RequestE");
+void RemoveHiddenName(DirCacheFS &fs, Request &, HiddenFiles &hidden_files, const HiddenFiles::HiddenName &hidden) __asm__(
+    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_7RequestERNS_11HiddenFilesER"
+    "KNS3_10HiddenNameE");
 absl::Status
-GiveWay(DirCacheFS &fs, HiddenFiles &hidden_files, const Name &name) __asm__(
-    "_ZN4dcfs10DirCacheFS7GiveWayERNS_11HiddenFilesERKNS0_12NameToChangeE");
+GiveWay(DirCacheFS &fs, Request &, HiddenFiles &hidden_files, const Name &name) __asm__(
+    "_ZN4dcfs10DirCacheFS7GiveWayERNS_7RequestERNS_11HiddenFilesERKNS0_12Nam"
+    "eToChangeE");
 absl::StatusOr<bool>
-EmptyOfHiddenNames(DirCacheFS &fs, HiddenFiles &hidden_files, InodeId parent, const FileLosingName &directory) __asm__(
-    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_11HiddenFilesElRKNS_14FileLo"
-    "singNameE");
+EmptyOfHiddenNames(DirCacheFS &fs, Request &, HiddenFiles &hidden_files, InodeId parent, const FileLosingName &directory) __asm__(
+    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_7RequestERNS_11HiddenFiles"
+    "ElRKNS_14FileLosingNameE");
 
 namespace {
 
@@ -167,7 +168,7 @@ bool Remove(DirCacheFS &fs, HiddenFiles &hidden_files) {
       .ino = hidden.ino,
       .name = {.directory = kNamesDirectory, .name = std::string(kFirstName)}};
 
-  RemoveHiddenName(fs, hidden_files, name);
+  RemoveHiddenName(fs, fs.context().request, hidden_files, name);
 
   Check(hidden.removed != (hidden.known && hidden.waits), "answer");
   Check(hidden.removed || g_change.failed, "error-in-vain");
@@ -183,7 +184,7 @@ bool MakeWay(DirCacheFS &fs, HiddenFiles &hidden_files) {
   auto &[hidden, other] = g_change.names;
   bool in_the_way = hidden.known && is_there && !elsewhere;
 
-  absl::Status made_way = GiveWay(fs, hidden_files, made);
+  absl::Status made_way = GiveWay(fs, fs.context().request, hidden_files, made);
 
   Check(!other.moved && !other.removed && !hidden.removed, "another-touched");
   Check(!hidden.moved || in_the_way, "another-touched");
@@ -200,8 +201,8 @@ bool Empty(DirCacheFS &fs, HiddenFiles &hidden_files) {
   g_change.empties = true;
   g_change.moves_to = kOtherDirectory;
 
-  absl::StatusOr<bool> emptied =
-      EmptyOfHiddenNames(fs, hidden_files, kOtherDirectory, directory);
+  absl::StatusOr<bool> emptied = EmptyOfHiddenNames(
+      fs, fs.context().request, hidden_files, kOtherDirectory, directory);
 
   Check(emptied.ok() || g_change.failed, "error-in-vain");
   bool is_emptied = emptied.ok() && *emptied;
@@ -225,7 +226,7 @@ bool RemoveOfAFile(DirCacheFS &fs) {
   // The kernel has forgotten the file. A program of an earlier run may have it.
   hidden.needed = hidden.prior = Either("prior");
 
-  RemoveHiddenNames(fs, hidden.ino);
+  RemoveHiddenNames(fs, fs.context().request, hidden.ino);
 
   Check(!IsTouched(other), "another-touched");
   Check(hidden.prior ? !IsTouched(hidden) : IsGoneOrWaits(hidden), "answer");
@@ -236,7 +237,7 @@ bool RemoveOfAFile(DirCacheFS &fs) {
 bool EndPrior(DirCacheFS &fs) {
   for (HiddenOne &hidden : g_change.names) hidden.prior = true;
 
-  EndPriorHiddenNames(fs);
+  EndPriorHiddenNames(fs, fs.context().request);
 
   bool all_removed = true;
   for (const HiddenOne &hidden : g_change.names) {
@@ -255,7 +256,7 @@ bool Leave(DirCacheFS &fs, bool is_gone) {
   }
   if (is_gone) fs.NoteMountGone();
 
-  LeaveHiddenNames(fs);
+  LeaveHiddenNames(fs, fs.context().request);
 
   bool is_left = false;
   for (const HiddenOne &hidden : g_change.names) {
