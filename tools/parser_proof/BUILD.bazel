@@ -2624,6 +2624,7 @@ STATX_BY_FD = (
 cc_library(
     name = "cleared",
     hdrs = ["cleared.h"],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
     deps = [
         "@absl//absl/base:nullability",
         "@bedrock//bedrock:span_of",
@@ -7078,6 +7079,7 @@ cc_library(
 cc_library(
     name = "xattr_context",
     hdrs = ["xattr_context.h"],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
     deps = [
         ":cleared",
         "//dcfs:context",
