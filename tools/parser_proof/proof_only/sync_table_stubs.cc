@@ -276,11 +276,11 @@ void GuardRelease(uint8_t *absl_nonnull guard) __asm__("__cxa_guard_release");
 void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::Status CommitAll(Context &) {
+absl::Status CommitAll(Context &, Request &) {
   Check(false, "another-scheme");
   return absl::OkStatus();
 }
-absl::Status FilesystemHasNotFailed(Context &) {
+absl::Status FilesystemHasNotFailed(Context &, Request &) {
   Check(false, "another-scheme");
   return absl::OkStatus();
 }

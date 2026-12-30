@@ -137,7 +137,7 @@ void ProveList(size_t first, size_t second, size_t size, int failing) {
   Credentials caller = XattrCaller();
   InlineIo io;
   co::Request<absl::StatusOr<XattrBytes>> request(
-      io, ListXattrsFdSized(ctx.get(), caller, fd, size));
+      io, ListXattrsFdSized(ctx.get(), ctx.get().request, caller, fd, size));
   absl::StatusOr<XattrBytes> read = AnswerAtOnce(io, request);
 
   Check(g_xattr.bodies == (failing == 0 ? 0 : 1), "not-as-the-caller");

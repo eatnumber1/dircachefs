@@ -1166,7 +1166,7 @@ absl::StatusOr<ObjectNow> LookAtObject(Context &ctx, Request &request,
 
 namespace {
 // The sync a fresh database owes (defined below, beside SyncEveryBacking).
-absl::Status SyncIfOwed(Context &ctx);
+absl::Status SyncIfOwed(Context &ctx, Request &request);
 }  // namespace
 
 absl::Status InitRoot(Context &ctx, Request &request,
@@ -1210,7 +1210,7 @@ absl::Status InitRoot(Context &ctx, Request &request,
   // backing lost with no dirty row to say so (formal/durability.tla,
   // UnsyncedIsDirty). Needs ctx.mounts and the read-only and stopped-source
   // facts above (SyncfsMadeDurable).
-  RETURN_IF_ERROR(SyncIfOwed(ctx));
+  RETURN_IF_ERROR(SyncIfOwed(ctx, request));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(UpsertRoot(ctx, probe.identity.handle, probe.stx,
                                probe.identity.backing_gen));
@@ -1564,8 +1564,8 @@ absl::StatusOr<ReachedObject> ReachByName(Context &ctx, InodeId id,
 absl::Status VerifyBackingIdentity(Context &ctx, FillSnapshot snapshot,
                                    InodeId id, const CachedAttr &attr,
                                    ReachedObject &reached) {
-  ASSIGN_OR_RETURN(reached.stx, SettleStat(ctx, reached.fd, reached.stx));
-  const struct statx &stx = reached.stx;
+  struct statx &stx = reached.stx;
+  ASSIGN_OR_RETURN(stx, SettleStat(ctx, ctx.request, reached.fd, stx));
   bool same = stx.stx_ino == attr.backing_ino;
   uint64_t gen = reached.generation;
   if (same && attr.backing_gen != 0) {
@@ -1986,7 +1986,7 @@ absl::Status LetSourceStamp(Context &ctx, InodeId id, absl::Time now) {
   // By the source's own times: the row's access time may be another.
   ASSIGN_OR_RETURN(std::optional<struct timespec> due,
                    DueAtime(ctx, RawTimesOf(before), absl::ToTimespec(now)));
-  RETURN_IF_ERROR(StampOnSource(ctx, id));
+  RETURN_IF_ERROR(StampOnSource(ctx, ctx.request, id));
   struct statx after{};
   RETURN_IF_ERROR(RefreshAttrs(ctx, id, &after));
   absl::Time had = AtimeOf(before);
@@ -2076,10 +2076,10 @@ absl::StatusOr<struct statx> EndReadAttrs(
     absl::StatusOr<ReachedObject> answer) {
   if (question.held != nullptr) {
     RETURN_IF_ERROR(answer.status());
-    return SettleStat(ctx, *question.held, answer->stx);
+    return SettleStat(ctx, ctx.request, *question.held, answer->stx);
   }
   if (question.id == kRootInode && answer.ok()) {
-    return SettleStat(ctx, answer->fd, answer->stx);
+    return SettleStat(ctx, ctx.request, answer->fd, answer->stx);
   }
   OpenedOnce opened = Compared(ctx, question.snapshot, question.id,
                                std::move(question.row), std::move(answer));
@@ -3086,7 +3086,7 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrSized(
   std::optional<FileDescriptor> opened;
   CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                       co_await CoXattrFdOf(ctx, id, open_fd, opened));
-  co_return co_await ReadXattrFdSized(ctx, *fd, name, size);
+  co_return co_await ReadXattrFdSized(ctx, ctx.request, *fd, name, size);
 }
 
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ResolveXattrForClient(
@@ -3117,7 +3117,7 @@ co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &ctx,
                                                    const Credentials &caller,
                                                    InodeId id, size_t size) {
   CO_ASSIGN_OR_RETURN(FileDescriptor fd, co_await CoOpenNode(ctx, id));
-  co_return co_await ListXattrsFdSized(ctx, caller, fd, size);
+  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, size);
 }
 
 namespace {
@@ -5713,25 +5713,26 @@ absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, Request &request,
 absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
-  return SettleStat(ctx, fd, stx);
+  return SettleStat(ctx, ctx.request, fd, stx);
 }
 
-co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &request,
                                               const FileDescriptor &fd) {
-  BackingCall(ctx, ctx.request, "StatFd");
+  BackingCall(ctx, request, "StatFd");
   auto keeps = KeepsRequestState(ctx);
   absl::StatusOr<struct statx> stx =
       co_await co::syscalls::statx(fd, "", AT_EMPTY_PATH, kAttrMask);
   std::move(keeps).Invoke();
   if (!stx.ok()) co_return stx.status();
-  co_return SettleStat(ctx, fd, *stx);
+  co_return SettleStat(ctx, request, fd, *stx);
 }
 
-absl::StatusOr<struct statx> SettleStat(Context &ctx, const FileDescriptor &fd,
+absl::StatusOr<struct statx> SettleStat(Context &ctx, Request &request,
+                                        const FileDescriptor &fd,
                                         struct statx stx) {
   if (!ctx.hidden_files.has_value()) return stx;
   HiddenFiles &hidden_files = *ctx.hidden_files;
-  RETURN_IF_ERROR(SettleDoubts(ctx, ctx.request, hidden_files, stx.stx_ino));
+  RETURN_IF_ERROR(SettleDoubts(ctx, request, hidden_files, stx.stx_ino));
   if (std::optional<absl::Time> kept = hidden_files.KeptTime(stx.stx_ino);
       kept.has_value() && !hidden_files.Changing()) {
     // If this run is killed meanwhile, the server may do it later: the next
@@ -5739,7 +5740,7 @@ absl::StatusOr<struct statx> SettleStat(Context &ctx, const FileDescriptor &fd,
     InodeId directory[] = {hidden_files.DirectoryOfTime(stx.stx_ino)};
     RETURN_IF_ERROR(MarkDirty(ctx, directory));
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));
-    ASSIGN_OR_RETURN(stx, PutTimeBack(ctx, ctx.request, fd, stx, *kept));
+    ASSIGN_OR_RETURN(stx, PutTimeBack(ctx, request, fd, stx, *kept));
     hidden_files.DropTimeOf(stx.stx_ino);
   }
   return WithoutHiddenLinks(ctx, stx);
@@ -5827,9 +5828,9 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
 }
 
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
-    Context &ctx, const FileDescriptor &fd, std::string_view name,
-    size_t size) {
-  BackingCall(ctx, ctx.request, "ReadXattrFdSized");
+    Context &ctx, Request &request, const FileDescriptor &fd,
+    std::string_view name, size_t size) {
+  BackingCall(ctx, request, "ReadXattrFdSized");
   auto keeps = KeepsRequestState(ctx);
   co_return co_await ReadXattrFdSized(fd, name, size);
 }
@@ -5857,10 +5858,11 @@ int ListXattrsAs(const Credentials &caller, const FileDescriptor &fd,
 }  // namespace
 
 co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &ctx,
+                                                     Request &request,
                                                      const Credentials &caller,
                                                      const FileDescriptor &fd,
                                                      size_t size) {
-  BackingCall(ctx, ctx.request, "ListXattrsFdSized");
+  BackingCall(ctx, request, "ListXattrsFdSized");
   auto keeps = KeepsRequestState(ctx);
   absl::StatusOr<XattrBytes> read = XattrBytes();
   // One step on one thread, as ReadDerivedXattr's.
@@ -5871,22 +5873,23 @@ co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &ctx,
 }
 
 co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
+                                                  Request &request,
                                                   const FileDescriptor &fd) {
-  BackingCall(ctx, ctx.request, "statx, readlinkat");
+  BackingCall(ctx, request, "statx, readlinkat");
   auto keeps = KeepsRequestState(ctx);
   CO_ASSIGN_OR_RETURN(struct statx stx, co_await co::syscalls::statx(
                                             fd, "", AT_EMPTY_PATH, STATX_SIZE));
   co_return co_await ReadLinkAt(fd, stx.stx_size);
 }
 
-absl::Status StampOnSource(Context &ctx, InodeId id) {
+absl::Status StampOnSource(Context &ctx, Request &request, InodeId id) {
   ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
   if (S_ISLNK(attr.st.st_mode)) {
     ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
     InlineIo io;
-    co::Request<absl::StatusOr<std::string>> request(io,
-                                                     ReadSymlinkFd(ctx, fd));
-    return AnswerAtOnce(io, request).status();
+    co::Request<absl::StatusOr<std::string>> run(
+        io, ReadSymlinkFd(ctx, request, fd));
+    return AnswerAtOnce(io, run).status();
   }
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    OpenNode(ctx, id, O_RDONLY | O_DIRECTORY));
@@ -5894,7 +5897,7 @@ absl::Status StampOnSource(Context &ctx, InodeId id) {
   // records come from ReadNames alone.
   constexpr size_t kRoomForNames = 1024;  // chosen
   std::array<uint64_t, kRoomForNames / sizeof(uint64_t)> names = {};
-  BackingCall(ctx, ctx.request, "getdents64");
+  BackingCall(ctx, request, "getdents64");
   return BackingGetdents64(fd, names.data(), sizeof(names)).status();
 }
 
@@ -6181,8 +6184,9 @@ absl::Status NotGoneReadOnly(Context &ctx, Request &request,
 // The same for a sync point's own use, before it clears a row: also a
 // filesystem read-only from the start on may have an earlier run's change in
 // memory alone, if a disk error made it so (row F3121).
-absl::Status CanMakeDurable(Context &ctx, const FileDescriptor &fd) {
-  RETURN_IF_ERROR(NotGoneReadOnly(ctx, ctx.request, fd));
+absl::Status CanMakeDurable(Context &ctx, Request &request,
+                            const FileDescriptor &fd) {
+  RETURN_IF_ERROR(NotGoneReadOnly(ctx, request, fd));
   if (!ctx.source_read_only_at_start) return absl::OkStatus();
   return ProducedErrnoToStatus(
       EROFS,
@@ -6267,40 +6271,41 @@ absl::Status RootAnswers(Context &ctx, Request &request,
 
 }  // namespace
 
-absl::Status EndUnseenReads(Context &ctx) {
+absl::Status EndUnseenReads(Context &ctx, Request &request) {
   if (!ctx.files_unseen) return absl::OkStatus();
-  RETURN_IF_ERROR(SyncEveryBacking(ctx, ctx.request))
+  RETURN_IF_ERROR(SyncEveryBacking(ctx, request))
       << "the sync after the last read through a dead mount";
   ctx.files_unseen = false;
   return absl::OkStatus();
 }
 
-absl::Status CheckStillRunning(Context &ctx) {
+absl::Status CheckStillRunning(Context &ctx, Request &request) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
-  RETURN_IF_ERROR(CanMakeDurable(ctx, *fd));
+  RETURN_IF_ERROR(CanMakeDurable(ctx, request, *fd));
   if (ctx.filesystem.sync_scheme != SyncScheme::kEachObjectAndAsk) {
     return absl::OkStatus();
   }
-  return RootAnswers(ctx, ctx.request, *fd);
+  return RootAnswers(ctx, request, *fd);
 }
 
-absl::Status CommitAll(Context &ctx) {
+absl::Status CommitAll(Context &ctx, Request &request) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater) {
     // A directory's fsync is a commit of the whole journal
     // (fs/ext4/fsync.c:ext4_fsync_journal, Linux v6.18).
     // Pinned: AppendAcrossTheRootsFsyncTest.IsKept
-    BackingCall(ctx, ctx.request, "fsync");
+    BackingCall(ctx, request, "fsync");
     RETURN_IF_ERROR(BackingFsync(*fd));
-    return CanMakeDurable(ctx, *fd);
+    return CanMakeDurable(ctx, request, *fd);
   }
-  ASSIGN_OR_RETURN(uint64_t transaction, StartCommit(ctx, ctx.request, *fd));
-  BackingCall(ctx, ctx.request, "BTRFS_IOC_WAIT_SYNC");
+  ASSIGN_OR_RETURN(uint64_t transaction, StartCommit(ctx, request, *fd));
+  BackingCall(ctx, request, "BTRFS_IOC_WAIT_SYNC");
   return WaitFilesystemCommit(*fd, transaction);
 }
 
-absl::Status UnheardWriteError(Context &ctx, const FileDescriptor &fd) {
-  BackingCall(ctx, ctx.request, "sync_file_range");
+absl::Status UnheardWriteError(Context &ctx, Request &request,
+                               const FileDescriptor &fd) {
+  BackingCall(ctx, request, "sync_file_range");
   return BackingUnheardError(fd);
 }
 
@@ -6323,9 +6328,9 @@ bool LookForHeldTimes(Context &ctx) {
   return ctx.writeback.holds_times_back;
 }
 
-absl::Status FilesystemHasNotFailed(Context &ctx) {
+absl::Status FilesystemHasNotFailed(Context &ctx, Request &request) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
-  return StartCommit(ctx, ctx.request, *fd).status();
+  return StartCommit(ctx, request, *fd).status();
 }
 
 namespace {
@@ -6342,8 +6347,8 @@ absl::Status MarkedWritten(Context &ctx, absl::Status synced) {
   return synced;
 }
 
-absl::Status SyncOrMarkWritten(Context &ctx) {
-  return MarkedWritten(ctx, SyncEveryBacking(ctx, ctx.request));
+absl::Status SyncOrMarkWritten(Context &ctx, Request &request) {
+  return MarkedWritten(ctx, SyncEveryBacking(ctx, request));
 }
 
 // How long ago `began` was, for a log line, or why that is not known: no sync
@@ -6358,11 +6363,11 @@ std::string TimeSince(const Context &ctx, ClockReading began) {
 
 }  // namespace
 
-absl::Status SyncfsAfterFsyncs(Context &ctx) {
+absl::Status SyncfsAfterFsyncs(Context &ctx, Request &request) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
-  BackingCall(ctx, ctx.request, "syncfs");
+  BackingCall(ctx, request, "syncfs");
   RETURN_IF_ERROR(MarkedWritten(ctx, BackingSyncfs(*fd)));
-  return CanMakeDurable(ctx, *fd);
+  return CanMakeDurable(ctx, request, *fd);
 }
 
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
@@ -6370,7 +6375,7 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   // could not be written, once it has failed for that: each row waits for its
   // own fsync (formal/known_bugs/writeback_syncfs_clears_dirs).
   if (ctx.filesystem.sync_scheme == SyncScheme::kEachObject) {
-    return SyncOrMarkWritten(ctx);
+    return SyncOrMarkWritten(ctx, ctx.request);
   }
   // Where a sync needs the proof of a later change, the program has the
   // syncfs's own answer, as natively, and the rows wait: dcfs makes no change
@@ -6379,7 +6384,7 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   // fs/super.c:freeze_super holds; Linux v6.18), and every request with it.
   // Read, not pinned: nothing rests on it.
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater) {
-    return SyncOrMarkWritten(ctx);
+    return SyncOrMarkWritten(ctx, ctx.request);
   }
   ClockReading began = ctx.now();
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
@@ -6402,7 +6407,7 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
     // Model: the sync request's first step (S1From).
     ctx.events->SyncSnapshotTaken(ctx);
     ctx.events->SyncfsStarting(ctx);
-    RETURN_IF_ERROR(SyncOrMarkWritten(ctx));
+    RETURN_IF_ERROR(SyncOrMarkWritten(ctx, ctx.request));
     ctx.events->SyncfsDone(ctx);
     // The program has the source's own answer; the rows stay (CanMakeDurable).
     if (ctx.source_read_only_at_start) return absl::OkStatus();
@@ -7093,11 +7098,10 @@ namespace {
 // synced and checked as a sync point's (SyncEveryBacking), before
 // the start caches anything (InitRoot), then the debt cleared durably. A
 // failure fails the start and leaves the debt for the next.
-absl::Status SyncIfOwed(Context &ctx) {
+absl::Status SyncIfOwed(Context &ctx, Request &request) {
   ASSIGN_OR_RETURN(bool owed, GetSyncOwed(ctx.db));
   if (!owed) return absl::OkStatus();
-  RETURN_IF_ERROR(SyncEveryBacking(ctx, ctx.request))
-      << "the sync the start owes";
+  RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) << "the sync the start owes";
   RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncOwed(ctx.db, false); },
                                      sqlite3::Durability::kSync));
   LOG(INFO) << "startup: synced the backing once, before the cache records "
@@ -7375,7 +7379,7 @@ absl::StatusOr<bool> ListUntilComplete(Context &ctx, InodeId dir) {
                            "could not be recorded"));
 }
 
-absl::Status Startup(Context &ctx, FileDescriptor source_fd,
+absl::Status Startup(Context &ctx, Request &request, FileDescriptor source_fd,
                      std::string_view boot_id, uint64_t mount_id,
                      bool dead_connection_lives,
                      const MountpointsOnBacking &mountpoints) {
@@ -7386,7 +7390,7 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   ASSIGN_OR_RETURN(FileDescriptor mount, syscalls::dup(source_fd));
   ctx.mounts.Set(std::move(mount));
   // Before StartRun too, whose sync for an update asks for it.
-  BackingCall(ctx, ctx.request, "fstatvfs");
+  BackingCall(ctx, request, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_fd));
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
   if (ctx.hidden_files.has_value()) {
@@ -7395,7 +7399,7 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   }
   ASSIGN_OR_RETURN(RowsToRecover rows,
                    StartRun(ctx, boot_id, mount_id, dead_connection_lives));
-  RETURN_IF_ERROR(InitRoot(ctx, ctx.request, std::move(source_fd)));
+  RETURN_IF_ERROR(InitRoot(ctx, request, std::move(source_fd)));
   if (rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {
     RETURN_IF_ERROR(MarkDirectoriesFailed(ctx));
   }
@@ -7408,7 +7412,7 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   // Before anything is read again: a link count is less the hidden names, and
   // not recorded of a file that the NFS client may have a name for.
   if (ctx.hidden_files.has_value()) {
-    LogLateObjects(ctx, ctx.request, *ctx.hidden_files);
+    LogLateObjects(ctx, request, *ctx.hidden_files);
     RETURN_IF_ERROR(FindNamesOfEarlierRuns(ctx, *ctx.hidden_files, boot_id));
   }
   OrderByPlace(ctx, rows.mutated);

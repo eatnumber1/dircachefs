@@ -2673,7 +2673,8 @@ cc_library(
 
 # The symbol that settle_stat_stub.cc defines.
 SETTLE_STAT = (
-    "_ZN4dcfs10SettleStatERNS_7ContextERKN7bedrock14FileDescriptorE5statx"
+    "_ZN4dcfs10SettleStatERNS_7ContextERNS_7RequestERKN7bedrock14FileDescr" +
+    "iptorE5statx"
 )
 
 # How MayStoreUnseen asks whether an object is suspect, and a mistake there.
@@ -8777,7 +8778,7 @@ call_proof(
         (
             "as_the_daemon",
             "list-as-another",
-            "  co_return co_await ListXattrsFdSized(ctx, caller, fd, " +
+            "  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
             "size);\n",
             "  static_cast<void>(caller);\n" +
             "  co_return ListXattrsFdSized(fd, size);\n",
@@ -8785,29 +8786,29 @@ call_proof(
         (
             "a_byte_more_room",
             "too-long-for-the-room",
-            "  co_return co_await ListXattrsFdSized(ctx, caller, fd, " +
+            "  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
             "size);\n",
-            "  co_return co_await ListXattrsFdSized(ctx, caller, fd, " +
+            "  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
             "size == 0 ? 0 : size + 1);\n",
         ),
         (
             "asked_twice",
             "one-call",
-            "  co_return co_await ListXattrsFdSized(ctx, caller, fd, " +
+            "  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
             "size);\n",
             "  CO_RETURN_IF_ERROR(\n" +
-            "      (co_await ListXattrsFdSized(ctx, caller, fd, " +
+            "      (co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
             "size)).status());\n" +
-            "  co_return co_await ListXattrsFdSized(ctx, caller, fd, " +
+            "  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
             "size);\n",
         ),
         (
             "the_length_alone",
             "list",
-            "  co_return co_await ListXattrsFdSized(ctx, caller, fd, " +
+            "  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
             "size);\n",
             "  CO_ASSIGN_OR_RETURN(XattrBytes list,\n" +
-            "                      co_await ListXattrsFdSized(ctx, " +
+            "                      co_await ListXattrsFdSized(ctx, ctx.request, " +
             "caller, fd, size));\n" +
             "  list.bytes.clear();\n" +
             "  co_return list;\n",
@@ -8815,10 +8816,10 @@ call_proof(
         (
             "the_descriptor_leaked",
             "left-open",
-            "  co_return co_await ListXattrsFdSized(ctx, caller, fd, " +
+            "  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
             "size);\n",
             "  auto *leaked = new FileDescriptor(std::move(fd));\n" +
-            "  co_return co_await ListXattrsFdSized(ctx, caller, " +
+            "  co_return co_await ListXattrsFdSized(ctx, ctx.request, caller, " +
             "*leaked, size);\n",
         ),
     ],
@@ -9028,7 +9029,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "orEP5statx"),
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
-    "_ZN4dcfs8CoStatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs8CoStatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     ("_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
@@ -11108,10 +11109,10 @@ XATTR_READ_REPLACED = XATTR_REQUEST_REPLACED + [
     ("_ZN4dcfs16ReadDerivedXattrERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNS" +
      "t3__117basic_string_viewIcNS8_11char_traitsIcEEEEmN4absl12lts_202608" +
      "1712optional_refIKNS4_14FileDescriptorEEE"),
-    ("_ZN4dcfs16ReadXattrFdSizedERNS_7ContextERKN7bedrock14FileDescriptorE" +
-     "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEm"),
-    ("_ZN4dcfs17ListXattrsFdSizedERNS_7ContextERKN7bedrock11CredentialsERK" +
-     "NS2_14FileDescriptorEm"),
+    ("_ZN4dcfs16ReadXattrFdSizedERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE" +
+     "NSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEm"),
+    ("_ZN4dcfs17ListXattrsFdSizedERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERK" +
+     "NS4_14FileDescriptorEm"),
     ("_ZN4dcfs20ServerSurelyLetsReadEjjjNSt3__117basic_string_viewIcNS0_11" +
      "char_traitsIcEEEE"),
     ("_ZN4dcfs21ResolveXattrForClientERNS_7ContextElNSt3__117basic_string_" +
@@ -11895,7 +11896,7 @@ READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[len(XATTR
     "_ZN4dcfs14EndReadSymlinkERNS_7ContextENS_15SymlinkQuestionENS_13" +
     "SymlinkAnswerE",
     "_ZN4dcfs16BeginReadSymlinkERNS_7ContextERNS_7RequestEl",
-    "_ZN4dcfs13ReadSymlinkFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs13ReadSymlinkFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs14CachedReadlinkERNS_7ContextEl",
     "_ZN4dcfs14FsyncTellsOnceERKNS_7ContextEj",
     "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
@@ -12094,12 +12095,14 @@ call_proof(
         (
             "a_removed_one_read_twice",
             "reads",
-            "  CO_ASSIGN_OR_RETURN(struct statx stx, " +
-            "co_await CoStatFd(ctx_, removed.fd));\n",
+            "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
+            "                      co_await CoStatFd(ctx_, ctx_.request, " +
+            "removed.fd));\n",
             "  CO_RETURN_IF_ERROR(" +
-            "(co_await CoStatFd(ctx_, removed.fd)).status());\n" +
-            "  CO_ASSIGN_OR_RETURN(struct statx stx, " +
-            "co_await CoStatFd(ctx_, removed.fd));\n",
+            "(co_await CoStatFd(ctx_, ctx_.request, removed.fd)).status());\n" +
+            "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
+            "                      co_await CoStatFd(ctx_, ctx_.request, " +
+            "removed.fd));\n",
         ),
         (
             "a_failed_record_not_noted",
@@ -12232,10 +12235,12 @@ call_proof(
         (
             "another_errno_than_a_removed_ones",
             "another-errno",
-            "  CO_ASSIGN_OR_RETURN(struct statx stx, " +
-            "co_await CoStatFd(ctx_, removed.fd));\n",
-            "  CO_ASSIGN_OR_RETURN(struct statx stx, " +
-            "co_await CoStatFd(ctx_, removed.fd),\n" +
+            "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
+            "                      co_await CoStatFd(ctx_, ctx_.request, " +
+            "removed.fd));\n",
+            "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
+            "                      co_await CoStatFd(ctx_, ctx_.request, " +
+            "removed.fd),\n" +
             "                      absl::InternalError(\"\"));\n",
         ),
         (
@@ -12308,7 +12313,7 @@ call_proof(
         "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
         ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewI" +
          "cNS2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
-        "_ZN4dcfs8CoStatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+        "_ZN4dcfs8CoStatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
         "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
         "_ZN4dcfs7GetAttrERNS_7ContextEl",
         "_ZN4dcfs8StatNodeERNS_7ContextEl",
@@ -14246,7 +14251,8 @@ call_proof(
         (
             "a_removed_one_in_the_cache",
             "asked-of-another",
-            "    co_return co_await ReadSymlinkFd(ctx_, it->second.fd);\n",
+            "    co_return co_await ReadSymlinkFd(ctx_, ctx_.request, " +
+            "it->second.fd);\n",
             """    static_cast<void>(it);
     co_return CachedReadlink(ctx_, id);
 """,
@@ -15439,10 +15445,10 @@ call_proof(
             "cleared-not-durable",
             "    ctx.events->SyncSnapshotTaken(ctx);\n" +
             "    ctx.events->SyncfsStarting(ctx);\n" +
-            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx));\n",
+            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx, ctx.request));\n",
             "    ctx.events->SyncSnapshotTaken(ctx);\n" +
             "    ctx.events->SyncfsStarting(ctx);\n" +
-            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx));\n" +
+            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx, ctx.request));\n" +
             "    synced = BeginSync(ctx);\n",
         ),
         (
@@ -15459,7 +15465,7 @@ call_proof(
             "cleared-not-durable",
             "  if (ctx.filesystem.sync_scheme == SyncScheme::kEachObjec" +
             "t) {\n" +
-            "    return SyncOrMarkWritten(ctx);\n" +
+            "    return SyncOrMarkWritten(ctx, ctx.request);\n" +
             "  }\n",
             "",
         ),
@@ -15468,7 +15474,7 @@ call_proof(
             "cleared-not-durable",
             "  if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommit" +
             "ProvedLater) {\n" +
-            "    return SyncOrMarkWritten(ctx);\n" +
+            "    return SyncOrMarkWritten(ctx, ctx.request);\n" +
             "  }\n",
             "",
         ),
@@ -15626,14 +15632,14 @@ call_proof(
         (
             "read_only_since_the_start",
             "running-though-read-only",
-            "  RETURN_IF_ERROR(CanMakeDurable(ctx, *fd));\n",
-            "  RETURN_IF_ERROR(NotGoneReadOnly(ctx, ctx.request, *fd));\n",
+            "  RETURN_IF_ERROR(CanMakeDurable(ctx, request, *fd));\n",
+            "  RETURN_IF_ERROR(NotGoneReadOnly(ctx, request, *fd));\n",
         ),
         (
             "xfs_not_asked",
             "running-not-durable",
-            "  return RootAnswers(ctx, ctx.request, *fd);\n",
-            "  return fd == nullptr ? RootAnswers(ctx, ctx.request, *fd) : " +
+            "  return RootAnswers(ctx, request, *fd);\n",
+            "  return fd == nullptr ? RootAnswers(ctx, request, *fd) : " +
             "absl::OkStatus();\n",
         ),
         (
@@ -15696,20 +15702,20 @@ call_proof(
         (
             "read_only_not_looked_for",
             "commit-not-durable",
-            "    return CanMakeDurable(ctx, *fd);\n",
+            "    return CanMakeDurable(ctx, request, *fd);\n",
             "    return absl::OkStatus();\n",
         ),
         (
             "statvfs_asked_for_the_verdict",
             "commit-not-durable",
-            "  return StartCommit(ctx, ctx.request, *fd).status();\n",
-            "  return CanMakeDurable(ctx, *fd);\n",
+            "  return StartCommit(ctx, request, *fd).status();\n",
+            "  return CanMakeDurable(ctx, request, *fd);\n",
         ),
         (
             "the_verdict_not_asked",
             "commit-not-durable",
-            "  return StartCommit(ctx, ctx.request, *fd).status();\n",
-            "  return fd == nullptr ? StartCommit(ctx, ctx.request, " +
+            "  return StartCommit(ctx, request, *fd).status();\n",
+            "  return fd == nullptr ? StartCommit(ctx, request, " +
             "*fd).status() : " +
             "absl::OkStatus();\n",
         ),
@@ -16155,15 +16161,15 @@ call_proof(
         (
             "a_failed_sync_passed_over",
             "debt-cleared-though-failed",
-            "  RETURN_IF_ERROR(SyncEveryBacking(ctx, ctx.request))\n" +
-            "      << \"the sync the start owes\";\n",
-            "  SyncEveryBacking(ctx, ctx.request).IgnoreError();\n",
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) " +
+            "<< \"the sync the start owes\";\n",
+            "  SyncEveryBacking(ctx, request).IgnoreError();\n",
         ),
         (
             "synced_after_the_debt",
             "debt-cleared-not-durable",
-            "  RETURN_IF_ERROR(SyncEveryBacking(ctx, ctx.request))\n" +
-            "      << \"the sync the start owes\";\n" +
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) " +
+            "<< \"the sync the start owes\";\n" +
             "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
             "wed(ctx.db, false); },\n" +
             "                                     sqlite3::Durability::" +
@@ -16172,27 +16178,27 @@ call_proof(
             "wed(ctx.db, false); },\n" +
             "                                     sqlite3::Durability::" +
             "kSync));\n" +
-            "  RETURN_IF_ERROR(SyncEveryBacking(ctx, ctx.request))\n" +
-            "      << \"the sync the start owes\";\n",
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) " +
+            "<< \"the sync the start owes\";\n",
         ),
         (
             "synced_though_not_owed",
             "a-sync-not-owed",
             "  if (!owed) return absl::OkStatus();\n",
-            "  if (!owed) return SyncEveryBacking(ctx, ctx.request);\n",
+            "  if (!owed) return SyncEveryBacking(ctx, request);\n",
         ),
         (
             "a_failed_start_goes_on",
             "started-though-failed",
-            "  RETURN_IF_ERROR(SyncIfOwed(ctx));\n",
-            "  SyncIfOwed(ctx).IgnoreError();\n",
+            "  RETURN_IF_ERROR(SyncIfOwed(ctx, request));\n",
+            "  SyncIfOwed(ctx, request).IgnoreError();\n",
         ),
         (
             "recorded_before_the_sync",
             "recorded-while-owed",
-            "  RETURN_IF_ERROR(SyncIfOwed(ctx));\n",
+            "  RETURN_IF_ERROR(SyncIfOwed(ctx, request));\n",
             "  RETURN_IF_ERROR(EnsureDirectory(ctx, kRootInode));\n" +
-            "  RETURN_IF_ERROR(SyncIfOwed(ctx));\n",
+            "  RETURN_IF_ERROR(SyncIfOwed(ctx, request));\n",
         ),
         (
             "unkept_names_passed_over",
@@ -17272,7 +17278,7 @@ RELEASE_FILE_STUBS = [
     "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
     "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescriptorE" +
     "bbP5statx",
-    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs18ReadReleasedXattrsERNS_7ContextElRKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
@@ -18303,7 +18309,7 @@ STOP_STUBS = STOP_MEMBERS + [
     "_ZN4dcfs16NoOpenFileBesideERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescript" +
     "orEbbP5statx",
-    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKN7bedrock14FileDescripto" +
+    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERNS_7RequestERKN7bedrock14FileDescripto" +
     "rE",
     "_ZN4dcfs9OpenToAskERKN7bedrock14FileDescriptorE",
 ]
@@ -20721,7 +20727,7 @@ SYNC_OBJECT_STUBS = [
     "_ZN4dcfs14FsyncTellsOnceERKNS_7ContextEj",
     "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
     "_ZN4dcfs15BeginObjectSyncERKNS_7ContextE",
-    "_ZN4dcfs17CheckStillRunningERNS_7ContextE",
+    "_ZN4dcfs17CheckStillRunningERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs7FsyncFdERKN7bedrock14FileDescriptorEb",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
@@ -20764,7 +20770,7 @@ call_proof(
             "cleared-though-it-may-have-stopped",
             "  // After the call, not before: the filesystem may stop " +
             "between the two.\n" +
-            "  RETURN_IF_ERROR(CheckStillRunning(ctx));\n",
+            "  RETURN_IF_ERROR(CheckStillRunning(ctx, ctx.request));\n",
             "",
         ),
         (
@@ -21112,8 +21118,8 @@ SYNC_TABLE_STUBS = [
     "_ZN4dcfs15ClearCoveredNewERNS_7ContextERKNS_12DirtyStretchEmNSt3__14sp" +
     "anIKlLm18446744073709551615EEE",
     "_ZN4dcfs16LookForHeldTimesERNS_7ContextE",
-    "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextE",
-    "_ZN4dcfs9CommitAllERNS_7ContextE",
+    "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextERNS_7RequestE",
+    "_ZN4dcfs9CommitAllERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs9NextDirtyERNS_7ContextERKNS_12DirtyStretchENS_9DirtyKindE",
     "_ZN4dcfs9SyncPoint11LookAtOtherERNS_7ContextERKNS_8DirtyRowE",
     "_ZN4dcfs9SyncPoint11SyncWrittenERNS_7ContextERKNS_8DirtyRowE",
@@ -21297,12 +21303,12 @@ SYNC_COMMIT_STUBS = [
     "anIKlLm18446744073709551615EEE",
     "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
     "_ZN4dcfs16LookForHeldTimesERNS_7ContextE",
-    "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextE",
+    "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs6IsKeptERKNS_7ContextEl",
     "_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optionalINS_17InterruptionPoint" +
     "EEE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
-    "_ZN4dcfs9CommitAllERNS_7ContextE",
+    "_ZN4dcfs9CommitAllERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs9HoldersOfERNS_7ContextEl",
     "_ZN4dcfs9NextDirtyERNS_7ContextERKNS_12DirtyStretchENS_9DirtyKindE",
 ]
@@ -21320,7 +21326,7 @@ SYNC_COMMIT_PLANTS = {
         (
             "nobody_asks_whether_the_commit_failed",
             "cleared-though-it-may-have-failed",
-            "      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx));\n",
+            "      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx, ctx.request));\n",
             "",
         ),
         (
@@ -21356,15 +21362,15 @@ SYNC_COMMIT_PLANTS = {
         (
             "a_snapshot_from_after_the_commit",
             "cleared-changed-since-the-commit",
-            "  RETURN_IF_ERROR(CommitAll(ctx));\n",
-            "  RETURN_IF_ERROR(CommitAll(ctx));\n" +
+            "  RETURN_IF_ERROR(CommitAll(ctx, ctx.request));\n",
+            "  RETURN_IF_ERROR(CommitAll(ctx, ctx.request));\n" +
             "  began_ = BeginObjectSync(ctx);\n",
         ),
         (
             "a_commits_failure_passed_over",
             "cleared-before-the-commit",
-            "  RETURN_IF_ERROR(CommitAll(ctx));\n",
-            "  CommitAll(ctx).IgnoreError();\n",
+            "  RETURN_IF_ERROR(CommitAll(ctx, ctx.request));\n",
+            "  CommitAll(ctx, ctx.request).IgnoreError();\n",
         ),
         (
             "a_proof_from_before_the_commit",
@@ -32638,8 +32644,9 @@ OPEN_NODE_PLANTS = {
         (
             "none_told_as_read",
             "descriptor-of-something-else",
-            "    return SettleStat(ctx, answer->fd, answer->stx);\n",
-            "    return SettleStat(ctx, answer->fd, {});\n",
+            "    return SettleStat(ctx, ctx.request, answer->fd, " +
+            "answer->stx);\n",
+            "    return SettleStat(ctx, ctx.request, answer->fd, {});\n",
         ),
     ],
     "open_node_waiting_in_root_2_replaced": [
@@ -32849,7 +32856,7 @@ EARLIER_NAMES_STUBS = [
     "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10KnownBtimeERK5statx",
-    "_ZN4dcfs10SettleStatERNS_7ContextERKN7bedrock14FileDescriptorE5statx",
+    "_ZN4dcfs10SettleStatERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE5statx",
     "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEEE",
     "_ZN4dcfs11BtimeOrZeroERKNS_10CachedAttrE",
     "_ZN4dcfs11HiddenFiles12EndSuspicionEl",
@@ -34218,7 +34225,7 @@ READLINK_REPLACED = LOG_STUBS + SMALL_TABLE_STUB + READLINK_NOT_INLINED + [
     "_ZN4dcfs14EndReadSymlinkERNS_7ContextENS_15SymlinkQuestionENS_13" +
     "SymlinkAnswerE",
     "_ZN4dcfs16BeginReadSymlinkERNS_7ContextERNS_7RequestEl",
-    "_ZN4dcfs13ReadSymlinkFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs13ReadSymlinkFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcNS2_" +
     "11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
@@ -34281,9 +34288,10 @@ call_proof(
         (
             "a_removed_one_stamped",
             "stamps",
-            "    co_return co_await ReadSymlinkFd(ctx_, it->second.fd);\n",
+            "    co_return co_await ReadSymlinkFd(ctx_, ctx_.request, " +
+            "it->second.fd);\n",
             """    absl::StatusOr<std::string> target =
-        co_await ReadSymlinkFd(ctx_, it->second.fd);
+        co_await ReadSymlinkFd(ctx_, ctx_.request, it->second.fd);
     CO_RETURN_IF_ERROR(target.status());
     StampAtime(id);
     co_return target;

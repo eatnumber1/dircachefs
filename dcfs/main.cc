@@ -797,7 +797,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Context::dead_held), until DirCacheFS sees every such connection gone.
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
                    LiveDeadConnections(db, fusectl));
-  RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id, mount_id,
+  RETURN_IF_ERROR(Startup(ctx, ctx.request, std::move(source_fd), boot_id,
+                          mount_id,
                           /*dead_connection_lives=*/!dead_connections.empty(),
                           mountpoints_on_backing));
 

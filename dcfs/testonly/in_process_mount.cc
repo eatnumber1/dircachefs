@@ -133,7 +133,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
                    LiveDeadConnections(db, fusectl));
-  RETURN_IF_ERROR(Startup(ctx, std::move(root), kBootId,
+  RETURN_IF_ERROR(Startup(ctx, ctx.request, std::move(root), kBootId,
                           /*mount_id=*/1,
                           /*dead_connection_lives=*/!dead_connections.empty()));
   std::vector<std::string> options = {std::string(kDefaultPermissions),

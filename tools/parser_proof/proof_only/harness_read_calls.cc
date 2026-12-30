@@ -128,7 +128,8 @@ absl::StatusOr<std::string> AskedSymlink(Context &ctx) {
 
 absl::StatusOr<std::string> AskedByFd(Context &ctx, const FileDescriptor &fd) {
   InlineIo io;
-  co::Request<absl::StatusOr<std::string>> request(io, ReadSymlinkFd(ctx, fd));
+  co::Request<absl::StatusOr<std::string>> request(
+      io, ReadSymlinkFd(ctx, ctx.request, fd));
   return AnswerOf(ctx, request);
 }
 
@@ -190,7 +191,8 @@ void ProveStatFd(Context &ctx, const FileDescriptor &fd) {
   g_calls.every_attribute = true;
   g_calls.size = Any64("size");
   InlineIo io;
-  co::Request<absl::StatusOr<struct statx>> request(io, CoStatFd(ctx, fd));
+  co::Request<absl::StatusOr<struct statx>> request(
+      io, CoStatFd(ctx, ctx.request, fd));
   absl::StatusOr<struct statx> answer = AnswerOf(ctx, request);
   CheckTold(answer.status(), /*calls=*/1);
   if (answer.ok()) Check(answer->stx_size == g_calls.size, "another-size");

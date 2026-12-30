@@ -79,7 +79,9 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
       CheckMountpointsOnBacking(ctx.filesystem, root, names);
   EXPECT_THAT(on_backing.status(), IsOk());
   if (on_backing.ok()) EXPECT_FALSE((*on_backing)["share"].has_value());
-  ASSERT_THAT(Startup(ctx, std::move(root), "boot", /*mount_id=*/1), IsOk());
+  ASSERT_THAT(
+      Startup(ctx, ctx.request, std::move(root), "boot", /*mount_id=*/1),
+      IsOk());
 
   // The name by itself, before anything listed its directory, and after.
   ASSERT_OK_AND_ASSIGN(LookupResult by_name,

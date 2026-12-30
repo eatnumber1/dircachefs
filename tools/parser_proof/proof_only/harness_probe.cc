@@ -176,8 +176,8 @@ void Prove() {
 #endif
 
   constexpr uint64_t kMount = 5;
-  absl::Status started =
-      Startup(ctx.value, FileDescriptor(), "b", kMount, HasADeadConnection());
+  absl::Status started = Startup(ctx.value, ctx.value.request, FileDescriptor(),
+                                 "b", kMount, HasADeadConnection());
 
   if (started.ok()) CheckStarted(ctx.value);
   if (started.ok()) {

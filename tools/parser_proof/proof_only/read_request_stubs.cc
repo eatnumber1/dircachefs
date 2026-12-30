@@ -168,7 +168,7 @@ absl::StatusOr<std::string> EndReadSymlink(Context &, SymlinkQuestion question,
   return std::move(answer.target);
 }
 
-co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &,
+co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &, Request &,
                                                   const FileDescriptor &fd) {
   CheckRemoved(fd);
   co_return TheTarget();

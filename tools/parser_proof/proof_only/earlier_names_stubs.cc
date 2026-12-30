@@ -245,9 +245,10 @@ Raw<struct statx> AttributesOf(Context &, const FileDescriptor &fd) {
   return {Inlined(Answer(g_earlier.directories[place], false)), stx};
 }
 Raw<struct statx>
-SettledStat(Context &, const FileDescriptor &fd, struct statx stx) __asm__(
-    "_ZN4dcfs10SettleStatERNS_7ContextERKN7bedrock14FileDescriptorE5statx");
-Raw<struct statx> SettledStat(Context &, const FileDescriptor &fd,
+SettledStat(Context &, Request &, const FileDescriptor &fd, struct statx stx) __asm__(
+    "_ZN4dcfs10SettleStatERNS_7ContextERNS_7RequestERKN7bedrock14"
+    "FileDescriptorE5statx");
+Raw<struct statx> SettledStat(Context &, Request &, const FileDescriptor &fd,
                               struct statx stx) {
   PlaceOf(fd);
   return {Inlined(0), stx};

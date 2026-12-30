@@ -829,7 +829,7 @@ class RereadTest : public DirCacheFSTest {
     BackingCalls start;
     observers_->Add(&start);
     absl::Status started =
-        Startup(ctx_, std::move(source), "boot", ++mount_id_);
+        Startup(ctx_, ctx_.request, std::move(source), "boot", ++mount_id_);
     observers_->Remove(&start);
     ASSERT_THAT(started, IsOk());
     start_calls_ = std::move(start.calls);

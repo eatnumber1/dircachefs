@@ -330,7 +330,8 @@ absl::Status StatFile(Context &ctx) {
   stx.stx_nlink = g_hidden.links + (is_there ? 1 : 0);
   stx.stx_size = Any64("size");
 
-  absl::StatusOr<struct statx> settled = SettleStat(ctx, FileDescriptor(), stx);
+  absl::StatusOr<struct statx> settled =
+      SettleStat(ctx, ctx.request, FileDescriptor(), stx);
 
   Check(settled.ok() || g_hidden.asking_failed, "error-in-vain");
   Check(settled.ok() || !g_hidden.told_gone, "gone-not-believed");
@@ -367,7 +368,7 @@ absl::Status StatDirectory(Context &ctx, HiddenFiles &hidden_files) {
       OpenNode(ctx, kDirectory, O_RDONLY | O_DIRECTORY);
   if (!fd.ok()) return fd.status();
 
-  absl::StatusOr<struct statx> settled = SettleStat(ctx, *fd, stx);
+  absl::StatusOr<struct statx> settled = SettleStat(ctx, ctx.request, *fd, stx);
 
   bool still_kept = hidden_files.KeptTime(kDirectoryIno).has_value();
   Check(!g_hidden.time_was_put || gives_back, "time-of-nothing");

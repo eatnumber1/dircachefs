@@ -183,9 +183,10 @@ class DeadConnectionTest : public AtimeTest {
     ctx_.mounts = MountFds();
     ASSERT_THAT(SetNoAtime(ctx_.mounts), ::absl_testing::IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-    ASSERT_THAT(Startup(ctx_, std::move(source), boot_id, kMountId,
-                        /*dead_connection_lives=*/!connections.empty()),
-                ::absl_testing::IsOk());
+    ASSERT_THAT(
+        Startup(ctx_, ctx_.request, std::move(source), boot_id, kMountId,
+                /*dead_connection_lives=*/!connections.empty()),
+        ::absl_testing::IsOk());
     ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
     if (!connections.empty()) {
       fs_->KeepForDeadConnections(std::move(connections), connections_);

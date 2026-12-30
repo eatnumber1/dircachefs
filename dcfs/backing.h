@@ -1413,11 +1413,12 @@ absl::StatusOr<bool> PinGone(Context &ctx, Request &request,
 // not counted.
 absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd);
 // The same, for a coroutine, and the backing call is noted.
-co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &request,
                                               const FileDescriptor &fd);
 // The rest of StatFd, once its statx(2) of `fd` has answered `stx`: what dcfs
 // itself did to the object is taken out of that.
-absl::StatusOr<struct statx> SettleStat(Context &ctx, const FileDescriptor &fd,
+absl::StatusOr<struct statx> SettleStat(Context &ctx, Request &request,
+                                        const FileDescriptor &fd,
                                         struct statx stx);
 // Xattr `name` of `fd`'s object, and the names of its xattrs, for a client's
 // getxattr(2) or listxattr(2) that offers `size` bytes (as ReadXattrSized and
@@ -1426,7 +1427,8 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
     const FileDescriptor &fd, std::string_view name, size_t size);
 // The same for a request, whose backing call is noted.
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
-    Context &ctx, const FileDescriptor &fd, std::string_view name, size_t size);
+    Context &ctx, Request &request, const FileDescriptor &fd,
+    std::string_view name, size_t size);
 // The ACL that a server decides by about `fd`'s object, as a POSIX one
 // (PosixAclOf; BackingFilesystem::nfs4_acls): empty where it has none.
 absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd);
@@ -1435,11 +1437,13 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
 // The same as `caller` (AsCaller), for a client's listxattr(2), whose backing
 // call is noted.
 co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &ctx,
+                                                     Request &request,
                                                      const Credentials &caller,
                                                      const FileDescriptor &fd,
                                                      size_t size);
 // The target of the symlink `fd` refers to.
 co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
+                                                  Request &request,
                                                   const FileDescriptor &fd);
 
 // Reads the directory or symlink `id` once on the mount that dcfs serves from,
@@ -1448,7 +1452,7 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
 // stamps it (SourceStamps), or could not record the time
 // (DirCacheFS::StampAtime). Of its row the type alone is used, which is known
 // where the other attributes are not.
-absl::Status StampOnSource(Context &ctx, InodeId id);
+absl::Status StampOnSource(Context &ctx, Request &request, InodeId id);
 
 // Changes to such an object (step 23.2), through `fd` instead of a handle
 // (open_by_handle_at cannot reach an object that has no row): as SetAttr,
@@ -1524,22 +1528,22 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 // Context::files_unseen, after a sync of the backing filesystem, since the
 // access times that such reads moved are recorded from here on with no dirty
 // row (formal/full_cache.tla, DeadGone). If that fails, nothing changes.
-absl::Status EndUnseenReads(Context &ctx);
+absl::Status EndUnseenReads(Context &ctx, Request &request);
 
 // Asked after an fsync: fails if the backing filesystem has stopped, so that a
 // 0 may mean nothing, and a failure is not one object's: it went read-only by
 // itself, or has shut down (SyncScheme::kEachObjectAndAsk). With no I/O.
-absl::Status CheckStillRunning(Context &ctx);
+absl::Status CheckStillRunning(Context &ctx, Request &request);
 // On NFS, after a sync point's fsyncs: one syncfs, which hears of a COMMIT that
 // failed once the client had let go of the file. If it fails, every written
 // file is marked, as it does not say whose data it was.
-absl::Status SyncfsAfterFsyncs(Context &ctx);
+absl::Status SyncfsAfterFsyncs(Context &ctx, Request &request);
 
 // SyncScheme::kOneCommit and kOneCommitProvedLater: one commit of all that has
 // changed. Its success alone clears nothing: a commit that fails under the
 // calls, or had failed before, may leave them 0. FilesystemHasNotFailed, begun
 // later, tells of the first; the next change, of the second.
-absl::Status CommitAll(Context &ctx);
+absl::Status CommitAll(Context &ctx, Request &request);
 // Whether a failed fsync of an object of this `mode` may be the kernel's word
 // on data it could not write, which it says once, with any errno, the block
 // layer's many among them (lib/errseq.c, block/blk-core.c:blk_errors, Linux
@@ -1552,12 +1556,13 @@ absl::Status CommitAll(Context &ctx);
 bool FsyncTellsOnce(const Context &ctx, mode_t mode);
 // The error of an earlier write of the file's data that `fd` was not told of
 // yet, once (BackingUnheardError).
-absl::Status UnheardWriteError(Context &ctx, const FileDescriptor &fd);
+absl::Status UnheardWriteError(Context &ctx, Request &request,
+                               const FileDescriptor &fd);
 // Whether the source may be mounted with lazytime, so that times that change
 // alone stay in memory till a file's own fsync: as statmount(2) says now, or if
 // it cannot. The access times' wait follows (WritebackSettings::AtimeWait).
 bool LookForHeldTimes(Context &ctx);
-absl::Status FilesystemHasNotFailed(Context &ctx);
+absl::Status FilesystemHasNotFailed(Context &ctx, Request &request);
 
 // Startup, after Migrate() and before InitRoot(). After a
 // clean stop on the same boot (cache_state.boot_id is `boot_id`, the current
@@ -1631,7 +1636,7 @@ absl::Status ChangeOverflowIds(Context &ctx, const OverflowIds &now);
 // unknown. `mountpoints` are the names in Context::mountpoints, as
 // CheckMountpointsOnBacking found them; their rows are noted before anything is
 // read. (What may be below them StartRun has forgotten: ForgetForMountpoints.)
-absl::Status Startup(Context &ctx, FileDescriptor source_fd,
+absl::Status Startup(Context &ctx, Request &request, FileDescriptor source_fd,
                      std::string_view boot_id, uint64_t mount_id,
                      bool dead_connection_lives = false,
                      const MountpointsOnBacking &mountpoints = {});

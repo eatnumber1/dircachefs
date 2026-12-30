@@ -563,7 +563,7 @@ absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
   stx.stx_gid = g_request.group;
   return stx;
 }
-co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &,
                                               const FileDescriptor &fd) {
   co_return StatFd(ctx, fd);
 }

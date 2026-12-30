@@ -129,14 +129,14 @@ absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
   return std::move(answer.target);
 }
 // NOLINTEND(performance-unnecessary-value-param)
-co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
+co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &, Request &request,
                                                   const FileDescriptor &fd) {
   Check(*reinterpret_cast<const int *>(&fd) == kLinkFd, "other-descriptor");
-  ++ctx.request.backing_calls;
-  Request state = ctx.request;
+  ++request.backing_calls;
+  Request state = request;
   absl::StatusOr<int> read =
       co_await co::Blocking([] { return LinkIsRead("read-symlink-fd"); });
-  ctx.request = state;
+  request = state;
   if (!read.ok()) co_return read.status();
   co_return Text(g_link.answer);
 }
