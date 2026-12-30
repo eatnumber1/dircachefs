@@ -1368,12 +1368,16 @@ cc_test(
     deps = [
         ":inline_io",
         "//tools/parser_proof:inline_io_named",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@bedrock//bedrock/proof:proved_test",
         "@bedrock//bedrock/proof:proved_test_native",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@ringwork//ringwork:co",
         "@ringwork//ringwork:inbox",
         "@ringwork//ringwork:io",
+        "@ringwork//ringwork:turns",
     ],
 )
 
