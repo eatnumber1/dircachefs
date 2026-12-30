@@ -176,7 +176,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   loop.AddOnReadable(fs.DeadConnectionEvents(),
                      [&fs] { fs.OnDeadConnectionEvents(); });
   loop.SetEndCheck([&fs] {
-    fs.CheckDeadConnections();
+    fs.CheckDeadConnections(fs.context().request);
     return fs.CacheFailure();
   });
   ctx.request.interrupts = &loop;

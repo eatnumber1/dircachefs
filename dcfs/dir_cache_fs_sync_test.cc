@@ -643,11 +643,11 @@ TEST_F(FullCacheTest, NoFileIsKnownWhileADeadMountMayRead) {
 
   ASSERT_NO_FATAL_FAILURE(EndConnection(kConnection));
   SyncfsFailure() = EIO;
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_TRUE(ctx_.files_unseen) << "the source is not synced";
   std::vector<bool> known_at_syncs;
   SyncfsHook() = [&] { known_at_syncs.push_back(*RowSaysKnown(f_)); };
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(known_at_syncs, Not(::testing::IsEmpty()));
   EXPECT_FALSE(ctx_.files_unseen);
   EXPECT_EQ(ServedAtime(f_), BackingAtime(Path("f")));
@@ -1926,7 +1926,7 @@ class SyncTimerTest : public SyncPointTest {
       clock_.SetTime(*timer_.due);
       timer_.due.reset();
       fs_->OnSyncTimer();
-      if (!fs_->RunDueSyncPoint()) continue;
+      if (!fs_->RunDueSyncPoint(fs_->context().request)) continue;
       between_steps();
       EndSyncPoint();
     }

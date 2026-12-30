@@ -8,6 +8,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "ringwork/co.h"
@@ -17,7 +18,7 @@
 namespace dcfs {
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): it is dcfs's.
-co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &, InodeId id,
                                                        ReplyAttr current) {
   Check(id == kLink && !current.attr.valid, "read-though-known");
   if (LinkFails("read-attr")) co_return AnyErrno();

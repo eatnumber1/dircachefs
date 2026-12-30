@@ -153,7 +153,7 @@ class DirCacheFS : private Bookkeeping {
     return dead_connections_.Events();
   }
   void OnDeadConnectionEvents() { dead_connections_.OnEvents(); }
-  void CheckDeadConnections();
+  void CheckDeadConnections(Request &request);
   // Before Destroy, once this mount's superblock is proven gone
   // (dcfs/superblock_probe.h): no file is open and nothing is mapped through
   // it, whatever RELEASE never came (EndOpensNoProgramHas).
@@ -312,7 +312,7 @@ class DirCacheFS : private Bookkeeping {
     return ctx_.hidden_files.has_value() && ctx_.hidden_files->HasNames();
   }
   // The periodic sync point, its timer and DCFS_IOC_SYNC (PeriodicSync).
-  bool RunDueSyncPoint();
+  bool RunDueSyncPoint(Request &request);
   void UseSyncTimer(absl::AnyInvocable<void(absl::Duration after)> set) {
     periodic_sync_.UseSyncTimer(std::move(set));
   }
@@ -396,7 +396,7 @@ class DirCacheFS : private Bookkeeping {
   absl::Status AsTheSourceAnswers(absl::Status failed) const;
   // LookAtSide of the directories of `request`, before it is served; only
   // where MountpointNames::MarksFirstRecords.
-  void LookAtSides(const ProtocolRequest &request);
+  void LookAtSides(Request &state, const ProtocolRequest &request);
   // On an idmapped source, before a request is served: forgets every owner if
   // the ids by which a stat shows one that has no mapping are others than when
   // the rows were read (Context::overflow_ids), so that the request answers
@@ -414,7 +414,8 @@ class DirCacheFS : private Bookkeeping {
   // here, or by `handler` (the request's own) for the few whose handlers
   // answer a mountpoint themselves. The first request on each name in this
   // run is logged at INFO (mountpoints_logged_).
-  absl::Status ServeMountpoint(FuseRequest &req, const ProtocolRequest &request,
+  absl::Status ServeMountpoint(Request &state, FuseRequest &req,
+                               const ProtocolRequest &request,
                                std::string_view name,
                                absl::FunctionRef<absl::Status()> handler);
 
@@ -507,7 +508,7 @@ class DirCacheFS : private Bookkeeping {
   // instance its last LOOKUP made; a placeholder's entry timeout is 0.
   // ESTALE, and its pin dropped, if it has no row any more (its dentry
   // stopped being refused).
-  absl::StatusOr<EntryReply> StubEntry(InodeId id);
+  absl::StatusOr<EntryReply> StubEntry(Request &request, InodeId id);
 
   // The attributes of `stub`, a snapshot's placeholder, as btrfs makes one
   // at each lookup that finds no dentry of it (fs/btrfs/inode.c:
@@ -517,7 +518,8 @@ class DirCacheFS : private Bookkeeping {
   // instance is kept in placeholders_ while the kernel holds the nodeid, and
   // is the answer to a LOOKUP too when the parent's attributes cannot be read.
   // Pinned: SubvolFactsTest.APlaceholderIsMadeAnewAtEachInstantiation
-  absl::StatusOr<ReplyAttr> PlaceholderAttr(const SubvolumeRow &stub);
+  absl::StatusOr<ReplyAttr> PlaceholderAttr(Request &request,
+                                            const SubvolumeRow &stub);
 
   // Whether stub `id` is such a placeholder, and not an automount point, whose
   // attributes are its row's: which of the two a filesystem has is its type's.
@@ -527,7 +529,7 @@ class DirCacheFS : private Bookkeeping {
   // subvolume is now, row or none: the answer to LOOKUP(id, "."), the decode
   // of an NFS handle (FindSubvolume; formal/ident.tla, DotAnswer).
   // ESTALE if no subvolume of its tree id lies below SOURCE.
-  absl::StatusOr<EntryReply> SubvolumeEntry(InodeId id);
+  absl::StatusOr<EntryReply> SubvolumeEntry(Request &request, InodeId id);
 
   // A statx of `stub`'s root through its pin (pins_), pinning it first if
   // it has none (PinBoundary). A pin is first checked live
@@ -537,7 +539,8 @@ class DirCacheFS : private Bookkeeping {
   // kernel's nodeid (russ, 2026-12-16: "Pin for dcfs's lifetime"): a LOOKUP
   // after the last FORGET reuses it, so that a stat after the host evicted
   // the root's inode reads nothing.
-  absl::StatusOr<struct statx> PinnedRootStat(const SubvolumeRow &stub);
+  absl::StatusOr<struct statx> PinnedRootStat(Request &request,
+                                              const SubvolumeRow &stub);
 
   // Lets go of the pin of each stub that has no row (a relisting, or the
   // cascade of its parent's inode row, dropped it after the kernel forgot the
@@ -549,7 +552,7 @@ class DirCacheFS : private Bookkeeping {
   // unless a row was dropped since the last sweep. Read, not pinned: nothing
   // rests on it: the sweep lets go of the pins whether or not the space waits
   // for them.
-  void SweepPins();
+  void SweepPins(Request &request);
 
   // Phase 1 of a set or removal of `id`'s xattr `name`; phase 3 reads back
   // what it adds to `read_back`.
@@ -611,7 +614,7 @@ class DirCacheFS : private Bookkeeping {
   // it, counts the lookup it now holds (lookups_). Every reply that hands
   // the kernel a nodeid goes through this (or counts readdirplus entries
   // itself), or lookups_ undercounts.
-  absl::Status ReplyEntry(FuseRequest &req, EntryReply entry);
+  absl::Status ReplyEntry(Request &request, FuseRequest &req, EntryReply entry);
   // As ReplyEntry, for a READDIRPLUS's `entries`.
   absl::Status ReplyListed(FuseRequest &req,
                            std::vector<FuseDirEntryPlus> &entries, size_t size);
@@ -765,12 +768,12 @@ class DirCacheFS : private Bookkeeping {
   // backing each time, and the kernel asks each time: the mount over the name
   // changes them with no request. (A LOOKUP of a subvolume's name:
   // EntryAtName.)
-  absl::StatusOr<EntryReply> MountpointEntry(InodeId id);
+  absl::StatusOr<EntryReply> MountpointEntry(Request &request, InodeId id);
   // The inode number that a mountpoint shows. Reads no backing.
   absl::StatusOr<ino_t> MountpointIno(InodeId id);
 
   absl::StatusOr<EntryReply> EntryFor(
-      InodeId id,
+      Request &request, InodeId id,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
   // A READDIRPLUS's entry for `id`: EntryFor's or, if the attributes cannot be
   // read, the row's inode number and type, as READDIR gives them, with nodeid
@@ -787,27 +790,29 @@ class DirCacheFS : private Bookkeeping {
       std::optional<InterruptionPoint> interruption_point);
   // The ACL that the server decides by about `id` (ReadAclFd), from the cache,
   // or read and recorded.
-  absl::StatusOr<std::string> AclOf(InodeId id);
+  absl::StatusOr<std::string> AclOf(Request &request, InodeId id);
 
   // OK if the server lets `req`'s caller do `mode` (R_OK, W_OK, X_OK) with
   // `id`, asked as the caller, or if the source has no server that decides
   // (BackingFilesystem::checks_the_requester).
-  absl::Status AskAsCaller(FuseRequest &req, InodeId id, int mode);
+  absl::Status AskAsCaller(Request &request, FuseRequest &req, InodeId id,
+                           int mode);
 
   // The same for reading what the cache has of `id`, where a question could
   // wake the server's disk: not asked if its yes is sure
   // (ServerSurelyLetsRead).
-  absl::Status AskToRead(FuseRequest &req, InodeId id, const CachedAttr &attr);
+  absl::Status AskToRead(Request &request, FuseRequest &req, InodeId id,
+                         const CachedAttr &attr);
 
   // Whether the kernel, by the mode and the ACL that dcfs gives it of `dir`,
   // lets nobody walk through it whom the server refuses
   // (KernelSearchesAsServer): false too where the cache cannot say.
-  bool KernelSearchesRightly(InodeId dir);
+  bool KernelSearchesRightly(Request &request, InodeId dir);
 
   // Whether the server refuses `req`'s caller, a LOOKUP's, the walk to `name`
   // in `dir`, where the kernel may not know it: then `req` is replied.
-  absl::StatusOr<bool> RefusesTheWalk(FuseRequest &req, InodeId dir,
-                                      std::string_view name);
+  absl::StatusOr<bool> RefusesTheWalk(Request &request, FuseRequest &req,
+                                      InodeId dir, std::string_view name);
 
   // Getxattr of the ACL that the kernel checks by, of an object whose mode the
   // kernel was told as `mode`: ENODATA if that says as much (ModeSaysAll).
@@ -831,7 +836,7 @@ class DirCacheFS : private Bookkeeping {
   // EntryFor with `id`'s row already read (`attr`): the same reply, the
   // same getattr events, without the second read.
   absl::StatusOr<EntryReply> EntryForAttr(
-      InodeId id, CachedAttr attr,
+      Request &request, InodeId id, CachedAttr attr,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
   // Refreshes `id`'s cached attributes when they are not valid: from the
@@ -839,7 +844,7 @@ class DirCacheFS : private Bookkeeping {
   // reopen by handle, no disk access), else via RefreshAttrs. An
   // inode with a writable open outstanding always takes the first path,
   // since its attributes stay unknown for as long as that open lasts.
-  absl::Status RefreshAttrsOf(InodeId id);
+  absl::Status RefreshAttrsOf(Request &request, InodeId id);
 
   // The entry to reply for `id` after its mutation: from `fetched` (phase
   // 3's statx, if it got one: stx_mask nonzero) whether or not the cache
@@ -851,7 +856,7 @@ class DirCacheFS : private Bookkeeping {
   // row F1358 replies the raw times. Fails otherwise only if `id` has no
   // row at all.
   absl::StatusOr<EntryReply> EntryAfterPhase2(
-      InodeId id, const struct statx &fetched = {},
+      Request &request, InodeId id, const struct statx &fetched = {},
       absl::optional_ref<const struct statx> probed = std::nullopt);
 
   // The entry of `id` with `reply`'s attributes, which may be old: with
@@ -869,7 +874,7 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<EntryReply> EntryOfKnownDirectory(InodeId id,
                                                    const absl::Status &unread);
   // The entry a LOOKUP of a name that leads to `id` gets.
-  absl::StatusOr<EntryReply> EntryAtName(InodeId id);
+  absl::StatusOr<EntryReply> EntryAtName(Request &request, InodeId id);
   // The entry of `id`, a directory, by its `row`, for this reply alone.
   absl::StatusOr<EntryReply> LastKnownEntry(InodeId id, CachedAttr row) const;
 
@@ -909,7 +914,8 @@ class DirCacheFS : private Bookkeeping {
   // Before EndWriting, for MayRecordCapability. A record that fails leaves
   // the set as it was, for a later release to read again: a reader's last
   // one does so in its own record (FillReleasedAttrs).
-  void RecordReleasedXattrs(InodeId id, const FileDescriptor &fd);
+  void RecordReleasedXattrs(Request &request, InodeId id,
+                            const FileDescriptor &fd);
   // What a last writer's release that is the last of all reads of `id` through
   // `fd`, still open. stx_mask 0: a removed file's, which has no row to tell of
   // it, or one that could not be read.
@@ -942,12 +948,13 @@ class DirCacheFS : private Bookkeeping {
   // own timeout, but 0 for one that may be below a mountpoint name, or go
   // there, and for each in a directory where the kernel may let in one whom
   // the server refuses (KernelSearchesRightly).
-  absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry);
+  absl::Duration NameTimeoutIn(Request &request, InodeId dir,
+                               const EntryReply &entry);
   // The same, of a `dir` of which KernelSearchesRightly is known.
   absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry,
                                bool searched_rightly) const;
   // The same for "there is no such name".
-  absl::Duration NegativeTimeoutIn(InodeId dir);
+  absl::Duration NegativeTimeoutIn(Request &request, InodeId dir);
   // Of the entry `name`, or of its absence: none for a name of the form of the
   // NFS client's own.
   absl::Duration EntryTimeoutFor(std::string_view name) const;
@@ -978,11 +985,12 @@ class DirCacheFS : private Bookkeeping {
 
   // AttrTimeoutFor, but none for a reply of times as the backing reported
   // them, uncached (ReplyAttr::raw_times).
-  absl::Duration ReplyTimeoutFor(InodeId id, const ReplyAttr &reply) const;
+  absl::Duration ReplyTimeoutFor(Request &request, InodeId id,
+                                 const ReplyAttr &reply) const;
 
   // Whether a stat may show `attr`'s owner otherwise at any time, with no
   // change of the object: on an idmapped source, if it may have no mapping.
-  bool OwnerMayShowOtherwise(const CachedAttr &attr) const;
+  bool OwnerMayShowOtherwise(Request &request, const CachedAttr &attr) const;
 
   // One reply's worth of `dir`'s entries after `cursor` (a ListDir cursor), as
   // many as fit in `budget` bytes by `entry_size`, populating `dir` first if
@@ -1128,17 +1136,20 @@ class DirCacheFS : private Bookkeeping {
   // reads, for a READDIRPLUS's entries after the first; none for all others: no
   // request replies EINTR (docs/design.md, "Cancellation").
   absl::StatusOr<ReplyAttr> FreshAttr(
-      InodeId id, ReplyAttr current,
+      Request &request, InodeId id, ReplyAttr current,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
   // The same of an unknown `current`, by reads that may be waited for.
-  co::Co<absl::StatusOr<ReplyAttr>> ReadAttr(InodeId id, ReplyAttr current);
-  co::Co<absl::StatusOr<ReplyAttr>> ReadAttrOfSource(InodeId id,
+  co::Co<absl::StatusOr<ReplyAttr>> ReadAttr(Request &request, InodeId id,
+                                             ReplyAttr current);
+  co::Co<absl::StatusOr<ReplyAttr>> ReadAttrOfSource(Request &request,
+                                                     InodeId id,
                                                      ReplyAttr current);
 
   // The attributes of `id`, whose row is `row`, as they are, for whether a
   // caller holds a capability over its owner and group: where the row's are
   // unknown they may be those from before a chown that it has no record of.
-  absl::StatusOr<StatFields> OwnerNow(InodeId id, const CachedAttr &row);
+  absl::StatusOr<StatFields> OwnerNow(Request &request, InodeId id,
+                                      const CachedAttr &row);
   // Sets whether `caller`, who sets the access ACL of `id`, has CAP_FSETID over
   // its owner (OwnerNow). An error if that cannot be said.
   absl::Status SetCapFsetidForAcl(const FuseRequest &req, InodeId id,

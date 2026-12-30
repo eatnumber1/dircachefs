@@ -242,9 +242,10 @@ Found FindOpen(const void *absl_nonnull, const InodeId &id) {
   return {.control = &kFull, .slot = g_open_record};
 }
 
-bool OwnerMayChange(const void *absl_nonnull, const CachedAttr &) __asm__(
-    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE");
-bool OwnerMayChange(const void *absl_nonnull, const CachedAttr &) {
+bool OwnerMayChange(const void *absl_nonnull, Request &, const CachedAttr &) __asm__(
+    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERNS_7RequestERKNS_10Cached"
+    "AttrE");
+bool OwnerMayChange(const void *absl_nonnull, Request &, const CachedAttr &) {
   return g_setattr.owner_may_change;
 }
 

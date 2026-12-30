@@ -163,17 +163,18 @@ RawResult Resolve(Context &, Request &, InodeId directory,
           g_lookup.found};
 }
 
-bool Searches(void *absl_nonnull, InodeId directory) __asm__(
-    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyEl");
-bool Searches(void *absl_nonnull, InodeId directory) {
+bool Searches(void *absl_nonnull, Request &, InodeId directory) __asm__(
+    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyERNS_7RequestEl");
+bool Searches(void *absl_nonnull, Request &, InodeId directory) {
   Check(directory == g_lookup.directory, "searches-another");
   return g_lookup.searches;
 }
-absl::Status AskServer(
-    void *absl_nonnull, FuseRequest &, InodeId directory,
-    int mode) __asm__("_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli");
-absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId directory,
-                       int mode) {
+absl::Status
+AskServer(void *absl_nonnull, Request &, FuseRequest &, InodeId directory, int mode) __asm__(
+    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_7RequestERNS_11"
+    "FuseRequestEli");
+absl::Status AskServer(void *absl_nonnull, Request &, FuseRequest &,
+                       InodeId directory, int mode) {
   Check(directory == g_lookup.directory && mode == X_OK, "asks-another");
   ++g_lookup.asked;
   return AnswerOf(LookupStep::kAsk);
@@ -181,18 +182,18 @@ absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId directory,
 
 using RawEntry = Raw<EntryReply>;
 RawEntry
-EntryOf(void *absl_nonnull, InodeId id, std::optional<InterruptionPoint>) __asm__(
-    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_"
-    "17InterruptionPointEEE");
-RawEntry EntryOf(void *absl_nonnull, InodeId id,
+EntryOf(void *absl_nonnull, Request &, InodeId id, std::optional<InterruptionPoint>) __asm__(
+    "_ZN4dcfs10DirCacheFS8EntryForERNS_7RequestElNSt3__18optionalINS_17Inter"
+    "ruptionPointEEE");
+RawEntry EntryOf(void *absl_nonnull, Request &, InodeId id,
                  std::optional<InterruptionPoint>) {
   Check(g_lookup.replies == 0 && g_lookup.entry_of == 0, "a-second-entry");
   g_lookup.entry_of = id;
   return {StatusOf(LookupStep::kEntry), TheEntry(id)};
 }
-RawEntry EntryOfSubvolume(void *absl_nonnull, InodeId id) __asm__(
-    "_ZN4dcfs10DirCacheFS14SubvolumeEntryEl");
-RawEntry EntryOfSubvolume(void *absl_nonnull, InodeId id) {
+RawEntry EntryOfSubvolume(void *absl_nonnull, Request &, InodeId id) __asm__(
+    "_ZN4dcfs10DirCacheFS14SubvolumeEntryERNS_7RequestEl");
+RawEntry EntryOfSubvolume(void *absl_nonnull, Request &, InodeId id) {
   g_lookup.entry_of = id;
   g_lookup.by_subvolume = true;
   return {StatusOf(LookupStep::kSubvolume), TheEntry(id)};

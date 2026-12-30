@@ -128,7 +128,7 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     // reaches dcfs, is its empty directory (DirCacheFS::ServeMountpoint).
     std::optional<std::string> mountpoint = fs.MountpointOf(request);
     if (!mountpoint.has_value() && ctx.mountpoints.MarksFirstRecords()) {
-      fs.LookAtSides(request);
+      fs.LookAtSides(fs.context().request, request);
     }
     std::optional<absl::Status> failed = fs.TakeFailedMake(fr, request);
     bool of_another = !EndsAnOpen(request.op) && fs.MeansAnotherObject(request);
@@ -137,7 +137,7 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
       if (of_another) return fr.ReplyErrno(ESTALE);
       RETURN_IF_ERROR(CatchUp(fs, request));
       if (!mountpoint.has_value()) return handler(fs, fr);
-      return fs.ServeMountpoint(fr, request, *mountpoint,
+      return fs.ServeMountpoint(fs.context().request, fr, request, *mountpoint,
                                 [&] { return handler(fs, fr); });
     }());
     AnswerAsTheSource(fs, status);

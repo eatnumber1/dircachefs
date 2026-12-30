@@ -682,10 +682,10 @@ void DirCacheFS::NoteOwnConnection(uint32_t number) {
   if (ctx_.hidden_files.has_value()) ctx_.hidden_files->SetConnection(number);
 }
 
-void DirCacheFS::CheckDeadConnections() {
+void DirCacheFS::CheckDeadConnections(Request &request) {
   if (!dead_connections_.TheLastHasGone()) return;
-  EndPriorHiddenNames(ctx_.request);
-  if (absl::Status synced = EndUnseenReads(ctx_, ctx_.request); !synced.ok()) {
+  EndPriorHiddenNames(request);
+  if (absl::Status synced = EndUnseenReads(ctx_, request); !synced.ok()) {
     LOG_EVERY_N_SEC(WARNING, 60)
         << "every file stays unknown to the cache (each request tries again): "
         << synced;
@@ -780,10 +780,11 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadRemovedAttr(
   co_return reply;
 }
 
-absl::Status DirCacheFS::ReplyEntry(FuseRequest &req, EntryReply entry) {
+absl::Status DirCacheFS::ReplyEntry(Request &request, FuseRequest &req,
+                                    EntryReply entry) {
   RET_CHECK_NE(entry.nodeid, 0u);
   // (The directory of each request that is replied with an entry.)
-  entry.entry_timeout = NameTimeoutIn(req.nodeid(), entry);
+  entry.entry_timeout = NameTimeoutIn(request, req.nodeid(), entry);
   if (entry.entry_timeout == absl::ZeroDuration() &&
       lookups_.Counted(static_cast<InodeId>(entry.nodeid)).has_value()) {
     spinups_.KernelHasName();
@@ -1385,7 +1386,7 @@ bool AnswersThoughUnread(const absl::Status &unread) {
 
 }  // namespace
 
-absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
+absl::StatusOr<EntryReply> DirCacheFS::StubEntry(Request &request, InodeId id) {
   absl::StatusOr<SubvolumeRow> stub = GetSubvolume(ctx_, id);
   if (!stub.ok() && absl::IsNotFound(stub.status())) {
     // A listing found it gone: its pin, which would still answer
@@ -1401,7 +1402,7 @@ absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
   // (kernel_facts_btrfs_subvol_test's B9), so nothing pins it.
   ReplyAttr reply;
   if (IsMadePlaceholder(id)) {
-    ASSIGN_OR_RETURN(reply, PlaceholderAttr(*stub));
+    ASSIGN_OR_RETURN(reply, PlaceholderAttr(request, *stub));
   } else if (IsPlaceholderStub(id)) {
     // An automount point, or a case-insensitive or encrypted directory: as its
     // directory's listing read it. To ask again is a request to the server,
@@ -1412,7 +1413,7 @@ absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
     reply = ReplyAttr{.attr = stub->attr};
     reply.attr.valid = true;
   } else {
-    ASSIGN_OR_RETURN(struct statx root, PinnedRootStat(*stub));
+    ASSIGN_OR_RETURN(struct statx root, PinnedRootStat(request, *stub));
     // A root time that is no time is replied as the row's, as the probe
     // that recorded the row keeps it (russ, 2026-12-01, option (a) of row
     // F1357; SetRefused).
@@ -1450,7 +1451,7 @@ bool DirCacheFS::IsMadePlaceholder(InodeId id) const {
 }
 
 absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
-    const SubvolumeRow &stub) {
+    Request &request, const SubvolumeRow &stub) {
   bool remake = remaking_placeholder_ == stub.id;
   auto held = placeholders_.find(stub.id);
   if (!remake && held != placeholders_.end() && held->second.attr.valid) {
@@ -1459,7 +1460,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   // The parent is no stub: a stub refuses everything inside it.
   ASSIGN_OR_RETURN(CachedAttr parent_row, RequireAttr(stub.parent));
   absl::StatusOr<EntryReply> parent =
-      EntryForAttr(stub.parent, parent_row, std::nullopt);
+      EntryForAttr(request, stub.parent, parent_row, std::nullopt);
   absl::StatusOr<absl::Time> now = ctx_.now().ToStatusOr();
   const absl::Status &made = parent.ok() ? now.status() : parent.status();
   // An error would have the kernel detach what is mounted on the one it holds
@@ -1515,8 +1516,9 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   return reply;
 }
 
-absl::StatusOr<EntryReply> DirCacheFS::SubvolumeEntry(InodeId id) {
-  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx_, ctx_.request, id));
+absl::StatusOr<EntryReply> DirCacheFS::SubvolumeEntry(Request &request,
+                                                      InodeId id) {
+  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx_, request, id));
   EntryReply entry{};
   entry.nodeid = found.identity.nodeid;
   entry.generation = found.identity.generation;
@@ -1534,19 +1536,18 @@ absl::StatusOr<EntryReply> DirCacheFS::SubvolumeEntry(InodeId id) {
 }
 
 absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
-    const SubvolumeRow &stub) {
+    Request &request, const SubvolumeRow &stub) {
   if (auto pin = pins_.find(stub.id); pin != pins_.end()) {
     // A deleted subvolume's pin would still answer (B7 of
     // kernel_facts_btrfs_subvol_test; formal/subvol_pins.tla,
     // DeadNotServed).
-    absl::Status live =
-        CheckPinLive(ctx_, ctx_.request, stub, pin->second.handle);
+    absl::Status live = CheckPinLive(ctx_, request, stub, pin->second.handle);
     if (CarriedErrno(live) == ESTALE) pins_.erase(pin);
     RETURN_IF_ERROR(live);
-    BackingCall(ctx_.request, kPinnedRootCall);
-    return StatFd(ctx_, ctx_.request, pin->second.fd);
+    BackingCall(request, kPinnedRootCall);
+    return StatFd(ctx_, request, pin->second.fd);
   }
-  ASSIGN_OR_RETURN(PinnedRoot pinned, PinBoundary(ctx_, ctx_.request, stub));
+  ASSIGN_OR_RETURN(PinnedRoot pinned, PinBoundary(ctx_, request, stub));
   // A mountpoint's is held no longer than this (formal/subvol_pins.tla,
   // MountpointsNeverPinned).
   if (ctx_.mountpoints.Covers(stub.id)) return pinned.stx;
@@ -1555,7 +1556,7 @@ absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
   return pinned.stx;
 }
 
-void DirCacheFS::SweepPins() {
+void DirCacheFS::SweepPins(Request &request) {
   if (pins_.empty()) return;
   // One point read: no row went since the last sweep, so no pin lost its.
   absl::StatusOr<int64_t> dropped = GetSubvolumeRowsDropped(ctx_);
@@ -1574,7 +1575,7 @@ void DirCacheFS::SweepPins() {
       all_checked = all_checked && row.ok();  // unreadable: ask again
       continue;
     }
-    absl::StatusOr<bool> gone = PinGone(ctx_, ctx_.request, pin->second.handle);
+    absl::StatusOr<bool> gone = PinGone(ctx_, request, pin->second.handle);
     if (!gone.ok()) {
       LOG(WARNING) << "could not check the pin of subvolume nodeid "
                    << static_cast<uint64_t>(id)
@@ -1593,12 +1594,13 @@ void DirCacheFS::SweepPins() {
   if (all_checked) rows_dropped_at_sweep_ = *dropped;
 }
 
-bool DirCacheFS::RunDueSyncPoint() {
+bool DirCacheFS::RunDueSyncPoint(Request &request) {
   ClockReading now = ctx_.now();
   spinups_.Begins(now);
   // The pins are swept at each sync point, which comes with a request
   // (formal/subvol_pins.tla, Sweep).
-  bool more = periodic_sync_.RunDueSyncPoint(now, [this] { SweepPins(); });
+  bool more = periodic_sync_.RunDueSyncPoint(
+      now, [this, &request] { SweepPins(request); });
   if (now.ok()) spinups_.Worked(ctx_.backing_calls, now);
   return more;
 }
@@ -1678,11 +1680,10 @@ absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
   return absl::OkStatus();
 }
 
-void DirCacheFS::LookAtSides(const ProtocolRequest &request) {
+void DirCacheFS::LookAtSides(Request &state, const ProtocolRequest &request) {
   ctx_.mountpoints.unsettled.clear();
   for (Ino ino : {request.ino, request.newparent}) {
-    absl::Status looked =
-        LookAtSide(ctx_, ctx_.request, static_cast<InodeId>(ino));
+    absl::Status looked = LookAtSide(ctx_, state, static_cast<InodeId>(ino));
     if (looked.ok()) continue;
     // (A rename that must know asks again.)
     LOG_EVERY_N_SEC(WARNING, 60)
@@ -1720,7 +1721,8 @@ absl::StatusOr<ino_t> DirCacheFS::MountpointIno(InodeId id) {
   return row.backing_ino;
 }
 
-absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(InodeId id) {
+absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(Request &request,
+                                                       InodeId id) {
   // Whom it lets in is the kernel's to check, by what the backing has
   // (default_permissions): of what is below it a program or a handle reaches
   // what it would on the backing.
@@ -1728,10 +1730,10 @@ absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(InodeId id) {
   // Pinned: NfsFactsTest.ADirectoryIsSearchedAsWhoSendsTheHandleOfWhatIsInIt
   EntryReply entry{};
   if (IsStub(id)) {
-    ASSIGN_OR_RETURN(entry, StubEntry(id));
+    ASSIGN_OR_RETURN(entry, StubEntry(request, id));
   } else {
     ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
-    ASSIGN_OR_RETURN(entry, EntryForAttr(id, row));
+    ASSIGN_OR_RETURN(entry, EntryForAttr(request, id, row));
   }
   entry.attr = AsAnEmptyDirectory(entry.attr);
   entry.attr_timeout = absl::ZeroDuration();
@@ -1740,8 +1742,8 @@ absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(InodeId id) {
 }
 
 absl::Status DirCacheFS::ServeMountpoint(
-    FuseRequest &req, const ProtocolRequest &request, std::string_view name,
-    absl::FunctionRef<absl::Status()> handler) {
+    Request &state, FuseRequest &req, const ProtocolRequest &request,
+    std::string_view name, absl::FunctionRef<absl::Status()> handler) {
   // INFO, once per name per run (russ, 2026-12-18: "INFO, once per name per
   // run"): systemd's check that a mount point is empty, before it mounts
   // the bind, reaches dcfs at every boot, so the line says what is known,
@@ -1780,22 +1782,22 @@ absl::Status DirCacheFS::ServeMountpoint(
         ASSIGN_OR_RETURN(EntryReply entry, EntryBelow(id, request.name));
         // (An Ino, as a subvolume's nodeid is negative there.)
         if (held == static_cast<Ino>(entry.nodeid) && KernelHolds(entry)) {
-          return ReplyEntry(req, entry);
+          return ReplyEntry(state, req, entry);
         }
       }
       // Inside an empty directory: its "." and "..", nothing else.
       if (request.name == ".") {
-        ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(id));
-        return ReplyEntry(req, entry);
+        ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(state, id));
+        return ReplyEntry(state, req, entry);
       }
       if (request.name == "..") {
-        ASSIGN_OR_RETURN(EntryReply entry, EntryFor(kRootInode));
-        return ReplyEntry(req, entry);
+        ASSIGN_OR_RETURN(EntryReply entry, EntryFor(state, kRootInode));
+        return ReplyEntry(state, req, entry);
       }
       return req.ReplyErrno(ENOENT);
     }
     case Op::kGetattr: {
-      ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(id));
+      ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(state, id));
       return req.ReplyAttr(entry.attr, entry.attr_timeout);
     }
     case Op::kReadlink:
@@ -1867,16 +1869,17 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::EntryFor(
-    InodeId id, std::optional<InterruptionPoint> interruption_point) {
-  if (ctx_.mountpoints.Covers(id)) return MountpointEntry(id);
-  if (IsStub(id)) return StubEntry(id);
+    Request &request, InodeId id,
+    std::optional<InterruptionPoint> interruption_point) {
+  if (ctx_.mountpoints.Covers(id)) return MountpointEntry(request, id);
+  if (IsStub(id)) return StubEntry(request, id);
   ASSIGN_OR_RETURN(CachedAttr attr, RequireAttr(id));
-  return EntryForAttr(id, attr, interruption_point);
+  return EntryForAttr(request, id, attr, interruption_point);
 }
 
-absl::StatusOr<std::string> DirCacheFS::AclOf(InodeId id) {
+absl::StatusOr<std::string> DirCacheFS::AclOf(Request &request, InodeId id) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
-    BackingCall(ctx_.request, "ReadAclFd");
+    BackingCall(request, "ReadAclFd");
     return ReadAclFd(it->second.fd);
   }
   absl::StatusOr<std::optional<std::string>> known =
@@ -1884,43 +1887,47 @@ absl::StatusOr<std::string> DirCacheFS::AclOf(InodeId id) {
   if (known.ok() && known->has_value()) return *std::move(*known);
   // No row is one that was not asked for yet (XattrsOf in backing.cc).
   if (!known.ok() && !absl::IsNotFound(known.status())) return known.status();
-  BackingCall(ctx_.request, "RefreshXattr");
+  BackingCall(request, "RefreshXattr");
   InlineIo io;
-  co::Request<absl::StatusOr<std::optional<std::string>>> request(
-      io, RefreshXattr(ctx_, ctx_.request, id, kAclAccessXattr, OpenFdOf(id)));
-  ASSIGN_OR_RETURN(std::optional<std::string> read, AnswerAtOnce(io, request));
+  co::Request<absl::StatusOr<std::optional<std::string>>> run(
+      io, RefreshXattr(ctx_, request, id, kAclAccessXattr, OpenFdOf(id)));
+  ASSIGN_OR_RETURN(std::optional<std::string> read, AnswerAtOnce(io, run));
   return std::move(read).value_or("");
 }
 
-absl::Status DirCacheFS::AskAsCaller(FuseRequest &req, InodeId id, int mode) {
+absl::Status DirCacheFS::AskAsCaller(Request &request, FuseRequest &req,
+                                     InodeId id, int mode) {
   // (Root is the server's too: ServerSurelyLetsRead's precondition.)
   if (!ctx_.filesystem.checks_the_requester || req.caller_uid() == 0) {
     return absl::OkStatus();
   }
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   if (auto it = removed_.Find(id); it != removed_.end()) {
-    BackingCall(ctx_.request, "AccessFdAs");
+    BackingCall(request, "AccessFdAs");
     return AccessFdAs(caller, it->second.fd, mode);
   }
   // ESTALE of an object that has no row any more, not what the question says.
   RETURN_IF_ERROR(RequireAttr(id).status());
-  return AccessAs(ctx_, ctx_.request, caller, id, mode, OpenFdOf(id));
+  return AccessAs(ctx_, request, caller, id, mode, OpenFdOf(id));
 }
 
-bool DirCacheFS::KernelSearchesRightly(InodeId dir) {
+bool DirCacheFS::KernelSearchesRightly(Request &request, InodeId dir) {
   if (!ctx_.filesystem.checks_the_requester) return true;
   absl::StatusOr<CachedAttr> attr = RequireAttr(dir);
   if (!attr.ok() || !attr->valid) return false;
   absl::StatusOr<std::string> acl = "";
-  if (ctx_.filesystem.nfs4_acls) acl = AclOf(dir);
+  if (ctx_.filesystem.nfs4_acls) acl = AclOf(request, dir);
   return acl.ok() && KernelSearchesAsServer(attr->st.st_uid, attr->st.st_gid,
                                             attr->st.st_mode, *acl);
 }
 
-absl::StatusOr<bool> DirCacheFS::RefusesTheWalk(FuseRequest &req, InodeId dir,
+absl::StatusOr<bool> DirCacheFS::RefusesTheWalk(Request &request,
+                                                FuseRequest &req, InodeId dir,
                                                 std::string_view name) {
-  if (req.caller_uid() == 0 || KernelSearchesRightly(dir)) return false;
-  absl::Status asked = AskAsCaller(req, dir, X_OK);
+  if (req.caller_uid() == 0 || KernelSearchesRightly(request, dir)) {
+    return false;
+  }
+  absl::Status asked = AskAsCaller(request, req, dir, X_OK);
   if (asked.ok()) return false;
   // The server's call was interrupted, or the directory is gone.
   int error = StatusToErrno(asked);
@@ -1929,7 +1936,7 @@ absl::StatusOr<bool> DirCacheFS::RefusesTheWalk(FuseRequest &req, InodeId dir,
   // error of a LOOKUP but these two (docs/design.md, "Who gets in").
   // Pinned: FuseRevalidateFactsTest.AFailedLookupDetachesWhatIsMountedOnTheName
   absl::StatusOr<LookupResult> found =
-      LookupOrPopulate(ctx_, ctx_.request, dir, name);
+      LookupOrPopulate(ctx_, request, dir, name);
   bool may_be_held =
       !found.ok() || (found->kind != LookupResult::Kind::kNegative &&
                       lookups_.Counted(found->id).has_value());
@@ -1941,8 +1948,8 @@ absl::StatusOr<bool> DirCacheFS::RefusesTheWalk(FuseRequest &req, InodeId dir,
   return true;
 }
 
-absl::Status DirCacheFS::AskToRead(FuseRequest &req, InodeId id,
-                                   const CachedAttr &attr) {
+absl::Status DirCacheFS::AskToRead(Request &request, FuseRequest &req,
+                                   InodeId id, const CachedAttr &attr) {
   if (!ctx_.filesystem.checks_the_requester || req.caller_uid() == 0) {
     return absl::OkStatus();
   }
@@ -1953,33 +1960,34 @@ absl::Status DirCacheFS::AskToRead(FuseRequest &req, InodeId id,
   // The ACL is read only if it may settle the question, and once read is known.
   // (Attributes that are marked unknown may be older than a chown.)
   if (attr.valid && is_sure_with("")) {
-    absl::StatusOr<std::string> acl = AclOf(id);
+    absl::StatusOr<std::string> acl = AclOf(request, id);
     if (acl.ok() && is_sure_with(*acl)) return absl::OkStatus();
   }
-  return AskAsCaller(req, id, R_OK);
+  return AskAsCaller(request, req, id, R_OK);
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::EntryForAttr(
-    InodeId id, CachedAttr attr,
+    Request &request, InodeId id, CachedAttr attr,
     std::optional<InterruptionPoint> interruption_point) {
-  ASSIGN_OR_RETURN(ReplyAttr reply,
-                   FreshAttr(id, ReplyAttr{.attr = attr}, interruption_point));
+  ASSIGN_OR_RETURN(
+      ReplyAttr reply,
+      FreshAttr(request, id, ReplyAttr{.attr = attr}, interruption_point));
 
   EntryReply entry{};
   entry.nodeid = static_cast<uint64_t>(id);
   entry.generation = reply.attr.fuse_gen;
   ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
-  entry.attr_timeout = ReplyTimeoutFor(id, reply);
+  entry.attr_timeout = ReplyTimeoutFor(request, id, reply);
   entry.entry_timeout = kKernelCacheTimeout;
   return entry;
 }
 
-absl::Duration DirCacheFS::ReplyTimeoutFor(InodeId id,
+absl::Duration DirCacheFS::ReplyTimeoutFor(Request &request, InodeId id,
                                            const ReplyAttr &reply) const {
   // A reply that carries times as the backing reported them, uncached, is
   // asked for again.
   if (reply.raw_times.has_value()) return absl::ZeroDuration();
-  if (OwnerMayShowOtherwise(reply.attr)) return absl::ZeroDuration();
+  if (OwnerMayShowOtherwise(request, reply.attr)) return absl::ZeroDuration();
   // Whether the row records the attributes (a record can fail, or a mutation
   // overlap the read: CanFill) changes nothing here. They are what the
   // backing said at this reply, and the kernel's copy stays right until the
@@ -1989,13 +1997,14 @@ absl::Duration DirCacheFS::ReplyTimeoutFor(InodeId id,
   return AttrTimeoutFor(id, reply.attr.st.st_mode);
 }
 
-bool DirCacheFS::OwnerMayShowOtherwise(const CachedAttr &attr) const {
+bool DirCacheFS::OwnerMayShowOtherwise(Request &request,
+                                       const CachedAttr &attr) const {
   // One that is mapped to the same id costs the same requests, and is answered
   // as rightly.
   if (!ctx_.mounts.source_is_idmapped()) return false;
   if (ctx_.overflow_ids.MayBeOf(attr.st.st_uid, attr.st.st_gid)) return true;
   // From the rows alone, which were read when the settings were those.
-  if (ctx_.request.first_backing_call.empty()) return false;
+  if (request.first_backing_call.empty()) return false;
   // Read during this request, before or after a change of them in it.
   absl::StatusOr<OverflowIds> now = opts_.proc_dir.ReadOverflowIds();
   return !now.ok() || now->MayBeOf(attr.st.st_uid, attr.st.st_gid);
@@ -2019,11 +2028,12 @@ bool DirCacheFS::ReleasedXattrsWanted(InodeId id) const {
   return IsWrittenFile(id) && !removed_.Contains(id);
 }
 
-void DirCacheFS::RecordReleasedXattrs(InodeId id, const FileDescriptor &fd) {
+void DirCacheFS::RecordReleasedXattrs(Request &request, InodeId id,
+                                      const FileDescriptor &fd) {
   if (!ReleasedXattrsWanted(id)) return;
   FillSnapshot snapshot = BeginFill(ctx_);
   std::optional<std::vector<std::pair<std::string, std::string>>> xattrs =
-      ReadReleasedXattrs(ctx_, ctx_.request, id, fd);
+      ReadReleasedXattrs(ctx_, request, id, fd);
   if (!xattrs.has_value()) return;
   absl::Status recorded = FillXattrs(ctx_, snapshot, id, *xattrs).status();
   if (!recorded.ok()) {
@@ -2049,14 +2059,15 @@ bool DirCacheFS::IsKnownOutside(InodeId id) const {
   return known.ok() && *known;
 }
 
-absl::Duration DirCacheFS::NegativeTimeoutIn(InodeId dir) {
-  return IsNeverRecorded(ctx_, dir) || !KernelSearchesRightly(dir)
+absl::Duration DirCacheFS::NegativeTimeoutIn(Request &request, InodeId dir) {
+  return IsNeverRecorded(ctx_, dir) || !KernelSearchesRightly(request, dir)
              ? absl::ZeroDuration()
              : kKernelCacheTimeout;
 }
 
-absl::Duration DirCacheFS::NameTimeoutIn(InodeId dir, const EntryReply &entry) {
-  return NameTimeoutIn(dir, entry, KernelSearchesRightly(dir));
+absl::Duration DirCacheFS::NameTimeoutIn(Request &request, InodeId dir,
+                                         const EntryReply &entry) {
+  return NameTimeoutIn(dir, entry, KernelSearchesRightly(request, dir));
 }
 
 absl::Duration DirCacheFS::NameTimeoutIn(InodeId dir, const EntryReply &entry,
@@ -2104,19 +2115,19 @@ absl::Duration DirCacheFS::AttrTimeoutFor(InodeId id, mode_t mode) const {
   return kKernelCacheTimeout;
 }
 
-absl::Status DirCacheFS::RefreshAttrsOf(InodeId id) {
+absl::Status DirCacheFS::RefreshAttrsOf(Request &request, InodeId id) {
   // Always the case for an inode open for writing (its attributes stay
   // unknown while the kernel may be writing to it): the fd is already open,
   // so this is one statx that touches no disk, not a reopen by handle.
   if (absl::optional_ref<const FileDescriptor> fd = OpenFdOf(id);
       fd.has_value()) {
-    return RefreshAttrsFromFd(ctx_, ctx_.request, id, *fd);
+    return RefreshAttrsFromFd(ctx_, request, id, *fd);
   }
-  return RefreshAttrs(ctx_, ctx_.request, id);
+  return RefreshAttrs(ctx_, request, id);
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::EntryAfterPhase2(
-    InodeId id, const struct statx &fetched,
+    Request &request, InodeId id, const struct statx &fetched,
     absl::optional_ref<const struct statx> probed) {
   if (fetched.stx_mask != 0) {
     // What phase 3 read, whether or not it could record it.
@@ -2126,11 +2137,11 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryAfterPhase2(
     entry.nodeid = static_cast<uint64_t>(id);
     entry.generation = reply.attr.fuse_gen;
     ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
-    entry.attr_timeout = ReplyTimeoutFor(id, reply);
+    entry.attr_timeout = ReplyTimeoutFor(request, id, reply);
     entry.entry_timeout = kKernelCacheTimeout;
     return entry;
   }
-  absl::StatusOr<EntryReply> entry = EntryFor(id);
+  absl::StatusOr<EntryReply> entry = EntryFor(request, id);
   if (entry.ok()) return *entry;
   // Last resort: the row's last known attributes, marked unknown already
   // (phase 1), rather than failing an operation that happened. A new
@@ -2174,7 +2185,8 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryOfKnownDirectory(
   return LastKnownEntry(id, row);
 }
 
-absl::StatusOr<EntryReply> DirCacheFS::EntryAtName(InodeId id) {
+absl::StatusOr<EntryReply> DirCacheFS::EntryAtName(Request &request,
+                                                   InodeId id) {
   if (IsStub(id) && ctx_.mountpoints.Covers(id)) {
     // To find a subvolume is to read more than its root, which what is mounted
     // on the name does not keep in memory, and an error would unmount that. The
@@ -2182,7 +2194,7 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryAtName(InodeId id) {
     ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
     return LastKnownEntry(id, row);
   }
-  absl::StatusOr<EntryReply> entry = EntryFor(id);
+  absl::StatusOr<EntryReply> entry = EntryFor(request, id);
   if (entry.ok()) return entry;
   return EntryOfKnownDirectory(id, entry.status());
 }
@@ -2198,17 +2210,18 @@ absl::StatusOr<EntryReply> DirCacheFS::LastKnownEntry(InodeId id,
   return EntryForThisReply(id, ReplyAttr{.attr = row});
 }
 
-co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &request,
+                                                       InodeId id,
                                                        ReplyAttr current) {
   // Model: a getattr's first step (GAFrom), refreshed.
   Scope scope(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
               &ProtocolEvents::GetattrEnd, id, false);
   // The frame's result is its End's status.
-  co_return scope.Finish(co_await ReadAttrOfSource(id, current));
+  co_return scope.Finish(co_await ReadAttrOfSource(request, id, current));
 }
 
 co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
-    InodeId id, ReplyAttr current) {
+    Request &request, InodeId id, ReplyAttr current) {
   // The kernel may change it unseen: the row is unknown (`current` says
   // so, read with no syscall since) until its last release (a read
   // moves its access time: unknown on read) or its last FORGET (a write
@@ -2221,11 +2234,11 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
   bool recorded =
       !held.has_value() && !MayStoreUnseen(ctx_, id, current.attr.st.st_mode);
   CO_ASSIGN_OR_RETURN(AttrsQuestion question,
-                      BeginReadAttrs(ctx_, ctx_.request, id, held));
+                      BeginReadAttrs(ctx_, request, id, held));
   FillSnapshot snapshot = question.snapshot;
   absl::StatusOr<ReachedObject> answer = co_await AskAttrs(ctx_, question);
   absl::StatusOr<struct statx> read =
-      EndReadAttrs(ctx_, ctx_.request, std::move(question), std::move(answer));
+      EndReadAttrs(ctx_, request, std::move(question), std::move(answer));
   CO_ASSIGN_OR_RETURN(struct statx stx, std::move(read));
   if (held.has_value()) NoteHeldAttrsRead(ctx_, id, stx);
   if (recorded) {
@@ -2239,7 +2252,7 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
 }
 
 absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
-    InodeId id, ReplyAttr current,
+    Request &request, InodeId id, ReplyAttr current,
     std::optional<InterruptionPoint> interruption_point) {
   if (current.attr.valid) {
     // Model: a getattr's first step (GAFrom), served. Every caller read
@@ -2251,17 +2264,19 @@ absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
   }
   // The caller's interruption point, if it has one, before a backing read.
   if (interruption_point.has_value()) {
-    RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, *interruption_point));
+    RETURN_IF_ERROR(CheckInterrupted(ctx_, request, *interruption_point));
   }
   InlineIo io;
-  co::Request<absl::StatusOr<ReplyAttr>> request(io, ReadAttr(id, current));
-  return AnswerAtOnce(io, request);
+  co::Request<absl::StatusOr<ReplyAttr>> run(io,
+                                             ReadAttr(request, id, current));
+  return AnswerAtOnce(io, run);
 }
 
-absl::StatusOr<StatFields> DirCacheFS::OwnerNow(InodeId id,
+absl::StatusOr<StatFields> DirCacheFS::OwnerNow(Request &request, InodeId id,
                                                 const CachedAttr &row) {
   if (row.valid) return row.st;
-  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(id, ReplyAttr{.attr = row}));
+  ASSIGN_OR_RETURN(ReplyAttr now,
+                   FreshAttr(request, id, ReplyAttr{.attr = row}));
   return now.attr.st;
 }
 
@@ -2469,7 +2484,8 @@ absl::Status DirCacheFS::AnswerToFailedMake(
   RefreshAfterFailure(std::to_array({parent}));
   // Best effort, as Setattr: the op's own error is what gets replied.
   if (linked.has_value()) {
-    NoteBestEffort("refresh after a failed link", RefreshAttrsOf(*linked));
+    NoteBestEffort("refresh after a failed link",
+                   RefreshAttrsOf(ctx_.request, *linked));
   }
   // One that could not be looked at may be there.
   bool absent = now.ok() && now->kind == LookupResult::Kind::kNegative;
@@ -2620,12 +2636,12 @@ absl::Status DirCacheFS::Getattr(FuseRequest &req, InodeId id) {
   if (removed_.Contains(id)) {
     ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(ctx_.request, id));
     ASSIGN_OR_RETURN(struct stat st, StatOf(reply));
-    return req.ReplyAttr(st, ReplyTimeoutFor(id, reply));
+    return req.ReplyAttr(st, ReplyTimeoutFor(ctx_.request, id, reply));
   }
   // A placeholder made for a nodeid the kernel holds no counted lookup of
   // goes again (a pin stays).
   absl::Cleanup settle = [&] { SettlePlaceholder(id); };
-  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(id));
+  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, id));
   return req.ReplyAttr(entry.attr, entry.attr_timeout);
 }
 
@@ -2773,7 +2789,7 @@ absl::Status SetCapabilitiesForChown(const FuseRequest &req,
 absl::Status DirCacheFS::SetCapFsetidForAcl(const FuseRequest &req, InodeId id,
                                             const CachedAttr &row,
                                             Credentials &caller) {
-  ASSIGN_OR_RETURN(StatFields now, OwnerNow(id, row));
+  ASSIGN_OR_RETURN(StatFields now, OwnerNow(ctx_.request, id, row));
   return SetCapFsetidWrtInode(req, opts_.proc_dir, now, caller);
 }
 
@@ -2837,7 +2853,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
   ctx_.owner_is_mapped.erase(id);  // This may be a chown.
   if (update.kill_priv || RunsAChown(update)) {
-    ASSIGN_OR_RETURN(StatFields now, OwnerNow(id, current));
+    ASSIGN_OR_RETURN(StatFields now, OwnerNow(ctx_.request, id, current));
     RETURN_IF_ERROR(
         SetCapFsetidOverInode(req, opts_.proc_dir, update, now, caller));
     RETURN_IF_ERROR(
@@ -2887,7 +2903,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
 
 absl::Status DirCacheFS::ReplyAfterSet(FuseRequest &req, InodeId id,
                                        const struct statx &stx) {
-  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(id, stx);
+  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(ctx_.request, id, stx);
   if (!entry.ok()) return DropAfterChange(id, "Setattr", entry.status());
   return req.ReplyAttr(entry->attr, entry->attr_timeout);
 }
@@ -2971,7 +2987,7 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   absl::StatusOr<struct stat> st =
       fresh.ok() ? StatOf(*fresh) : absl::StatusOr<struct stat>(fresh.status());
   if (!st.ok()) return DropAfterChange(id, "Setattr", st.status());
-  return req.ReplyAttr(*st, ReplyTimeoutFor(id, *fresh));
+  return req.ReplyAttr(*st, ReplyTimeoutFor(ctx_.request, id, *fresh));
 }
 
 absl::Status DirCacheFS::RecordObjectOfHandle(InodeId id) {
@@ -2986,13 +3002,13 @@ absl::Status DirCacheFS::RecordObjectOfHandle(InodeId id) {
 absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
                                 std::string_view name) {
   if (name == "." && IsSubvolumeStub(parent)) {
-    ASSIGN_OR_RETURN(EntryReply entry, SubvolumeEntry(parent));
-    return ReplyEntry(req, entry);
+    ASSIGN_OR_RETURN(EntryReply entry, SubvolumeEntry(ctx_.request, parent));
+    return ReplyEntry(ctx_.request, req, entry);
   }
   if (name == ".") {
     RETURN_IF_ERROR(RecordObjectOfHandle(parent));
-    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(parent));
-    return ReplyEntry(req, entry);
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, parent));
+    return ReplyEntry(ctx_.request, req, entry);
   }
   if (IsStub(parent)) {
     if (name != "..") return RefuseStub(req, parent, "lookup");
@@ -3003,27 +3019,28 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     if (IsSubvolumeStub(parent) &&
         absl::IsNotFound(GetSubvolume(ctx_, parent).status())) {
       ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, ctx_.request, parent));
-      ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));
-      return ReplyEntry(req, entry);
+      ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, up));
+      return ReplyEntry(ctx_.request, req, entry);
     }
     RETURN_IF_ERROR(RequireAttr(parent).status());  // ESTALE if gone
     ASSIGN_OR_RETURN(SubvolumeRow stub, GetSubvolume(ctx_, parent));
-    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(stub.parent));
-    return ReplyEntry(req, entry);
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, stub.parent));
+    return ReplyEntry(ctx_.request, req, entry);
   }
   if (name == "..") {
     ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, parent));
-    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));
-    return ReplyEntry(req, entry);
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, up));
+    return ReplyEntry(ctx_.request, req, entry);
   }
 
-  ASSIGN_OR_RETURN(bool refused, RefusesTheWalk(req, parent, name));
+  ASSIGN_OR_RETURN(bool refused,
+                   RefusesTheWalk(ctx_.request, req, parent, name));
   if (refused) return absl::OkStatus();
   ASSIGN_OR_RETURN(LookupResult result,
                    LookupOrPopulate(ctx_, ctx_.request, parent, name));
   if (result.kind == LookupResult::Kind::kNegative) {
-    return req.ReplyNegativeEntry(
-        std::min(NegativeTimeoutIn(parent), EntryTimeoutFor(name)));
+    return req.ReplyNegativeEntry(std::min(
+        NegativeTimeoutIn(ctx_.request, parent), EntryTimeoutFor(name)));
   }
   // LookupOrPopulate never returns kUnknown -- it always resolves to a
   // positive entry, a (possibly freshly-cached) negative one, or a refused
@@ -3043,9 +3060,9 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     remaking_placeholder_.reset();
     remade_placeholder_.reset();
   };
-  ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(result.id));
+  ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(ctx_.request, result.id));
   entry.entry_timeout = std::min(entry.entry_timeout, EntryTimeoutFor(name));
-  RETURN_IF_ERROR(ReplyEntry(req, entry));
+  RETURN_IF_ERROR(ReplyEntry(ctx_.request, req, entry));
   if (remade_placeholder_.has_value()) {
     placeholders_.insert_or_assign(result.id, *remade_placeholder_);
   }
@@ -3280,7 +3297,7 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   CO_ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
   ReplyAttr reply = {.attr = row};
   if (!row.valid) {
-    CO_ASSIGN_OR_RETURN(reply, co_await ReadAttr(id, reply));
+    CO_ASSIGN_OR_RETURN(reply, co_await ReadAttr(ctx_.request, id, reply));
   }
   if (!S_ISLNK(reply.attr.st.st_mode)) {
     co_return absl::InternalError(
@@ -3339,11 +3356,11 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, InodeId parent,
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
   absl::StatusOr<EntryReply> entry =
-      EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
+      EntryAfterPhase2(ctx_.request, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
   }
-  return ReplyEntry(req, *entry);
+  return ReplyEntry(ctx_.request, req, *entry);
 }
 
 absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
@@ -3362,11 +3379,11 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
   absl::StatusOr<EntryReply> entry =
-      EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
+      EntryAfterPhase2(ctx_.request, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
   }
-  return ReplyEntry(req, *entry);
+  return ReplyEntry(ctx_.request, req, *entry);
 }
 
 // Unlink, Rmdir and Rename never call fuse_lowlevel_notify_inval_entry():
@@ -3501,11 +3518,11 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
   absl::StatusOr<EntryReply> entry =
-      EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
+      EntryAfterPhase2(ctx_.request, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
   }
-  return ReplyEntry(req, *entry);
+  return ReplyEntry(ctx_.request, req, *entry);
 }
 
 namespace {
@@ -3700,7 +3717,7 @@ void DirCacheFS::RecordReplaced(InodeId id, InodeId parent,
   NoteRemoved(id, was_held);
   // One that has other links, or is open: `ended` records nothing more.
   if (removal.fate == Removal::Fate::kAttrs) {
-    NoteBestEffort("refresh after a rename", RefreshAttrsOf(id));
+    NoteBestEffort("refresh after a rename", RefreshAttrsOf(ctx_.request, id));
   }
 }
 
@@ -3902,7 +3919,7 @@ absl::Status DirCacheFS::AnswerToFailedChange(
 void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {
   for (InodeId parent : parents) {
     NoteBestEffort("refresh after a failed change of names",
-                   RefreshAttrsOf(parent));
+                   RefreshAttrsOf(ctx_.request, parent));
   }
 }
 
@@ -4114,9 +4131,9 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   absl::StatusOr<struct stat> st = StatOf(adopted);
   if (!st.ok()) return LinkNotCompleted(src, newparent, newname, st.status());
   entry.attr = *st;
-  entry.attr_timeout = ReplyTimeoutFor(src, adopted);
+  entry.attr_timeout = ReplyTimeoutFor(ctx_.request, src, adopted);
   entry.entry_timeout = kKernelCacheTimeout;
-  return ReplyEntry(req, entry);
+  return ReplyEntry(ctx_.request, req, entry);
 }
 
 absl::Status DirCacheFS::LinkNotCompleted(InodeId src, InodeId newparent,
@@ -4143,7 +4160,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   }
   RETURN_IF_ERROR(RequireAttr(newparent).status());
   // The linkat has CAP_DAC_OVERRIDE (LinkFd), which a server knows nothing of.
-  RETURN_IF_ERROR(AskAsCaller(req, newparent, W_OK | X_OK));
+  RETURN_IF_ERROR(AskAsCaller(ctx_.request, req, newparent, W_OK | X_OK));
   if (auto removed = removed_.Find(src); removed != removed_.end()) {
     return LinkRemoved(req, src, newparent, newname);
   }
@@ -4201,11 +4218,11 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // Pinned: FuseInvalInodeFactsTest.AnOlderReplyIsNotKept
   DropKernelAttrs(std::to_array({newparent}), "Link");
 
-  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(src);
+  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(ctx_.request, src);
   if (!entry.ok()) {
     return LinkNotCompleted(src, newparent, newname, entry.status());
   }
-  return ReplyEntry(req, *entry);
+  return ReplyEntry(ctx_.request, req, *entry);
 }
 
 absl::StatusOr<BackingFile> DirCacheFS::MakeBackingFile(InodeId id) {
@@ -4405,7 +4422,7 @@ absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
                               const OpenRequest &request) {
   if (IsStub(id)) return RefuseStub(req, id, "open");
   int open_flags = static_cast<int>(request.flags);
-  RETURN_IF_ERROR(AskAsCaller(req, id, AccessModeOf(open_flags)));
+  RETURN_IF_ERROR(AskAsCaller(ctx_.request, req, id, AccessModeOf(open_flags)));
   if (constexpr int kDirectAppend = O_DIRECT | O_APPEND;
       ctx_.filesystem.refuses_direct_append &&
       (open_flags & kDirectAppend) == kDirectAppend) {
@@ -4444,7 +4461,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // answered by its record (reopened through its descriptor below).
   // Pinned: FuseRequestFactsTest.AnOpenAnsweredEstaleRetriesOnceWithReval
   ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(ctx_.request, id));
-  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));
+  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));
   // The kernel calls opendir(), not open(), on a directory, so this would
   // only trip on a row that changed type out from under a stale nodeid.
   RET_CHECK(!S_ISDIR(reply.attr.st.st_mode))
@@ -4674,7 +4691,8 @@ bool DirCacheFS::StampAtime(InodeId id, SourceReads reads) {
   };
   auto read_attrs = [&]() -> absl::StatusOr<struct stat> {
     ASSIGN_OR_RETURN(CachedAttr row, GetAttr(ctx_, id));
-    ASSIGN_OR_RETURN(ReplyAttr fresh, FreshAttr(id, ReplyAttr{.attr = row}));
+    ASSIGN_OR_RETURN(ReplyAttr fresh,
+                     FreshAttr(ctx_.request, id, ReplyAttr{.attr = row}));
     return StatOf(fresh);
   };
   auto stamp_on_source = [&] {
@@ -4919,7 +4937,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     // of a file whose row is gone, or goes with this release (no link left).
     attr = GetAttr(ctx_, id);
     if (attr->ok() && (released.stx_mask == 0 || released.stx_nlink > 0)) {
-      RecordReleasedXattrs(id, backing_file.fd);
+      RecordReleasedXattrs(ctx_.request, id, backing_file.fd);
     }
     // The end of the passthrough writes (see BeginWriting), first, for the
     // fill guards (EndWriting): a fill that read the attributes before the
@@ -5075,9 +5093,9 @@ absl::Status DirCacheFS::Opendir(FuseRequest &req, InodeId id,
   // directory it was); the kernel itself then answers its reads with
   // ENOENT, as for any removed directory.
   ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(ctx_.request, id));
-  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));
+  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));
   if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);
-  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));
+  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, reply.attr));
   uint64_t handle = open_files_.Open(OpenDirectory{
       .ino = id, .write_errors_seen = SampleWriteError(ctx_, id)});
   return req.ReplyOpen(OpenReply{.fh = handle, .backing_id = std::nullopt});
@@ -5499,7 +5517,8 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryToList(
     ASSIGN_OR_RETURN(row, RequireAttr(id));
   }
   if (!open.read_failed || row.valid) {
-    absl::StatusOr<EntryReply> entry = EntryFor(id, interruption_point);
+    absl::StatusOr<EntryReply> entry =
+        EntryFor(ctx_.request, id, interruption_point);
     if (entry.ok() || CarriedErrno(entry.status()) == EINTR) return entry;
     ASSIGN_OR_RETURN(row, RequireAttr(id));
     LogUnread(id, entry.status());
@@ -5545,7 +5564,7 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
   // EntryToList may refresh an entry's attributes (syscalls; a fill, guarded on
   // its own). Only entries that fit the reply were listed, so nothing is
   // refreshed for an entry the reply then drops.
-  bool searched_rightly = KernelSearchesRightly(dir);
+  bool searched_rightly = KernelSearchesRightly(ctx_.request, dir);
   for (const Listed &e : listed) {
     if (e.alone.has_value()) {
       entries.push_back({.name = e.name,
@@ -5566,7 +5585,9 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
         name.attr.st_mode = S_IFDIR;
         return name;
       }
-      if (e.attr.has_value()) return EntryForAttr(e.child, *e.attr, point);
+      if (e.attr.has_value()) {
+        return EntryForAttr(ctx_.request, e.child, *e.attr, point);
+      }
       return EntryToList(e.child, open, point);
     }();
     // Its object was found gone: the reply ends before the name, unknown now.
@@ -5702,8 +5723,8 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryBelow(InodeId dir,
   ASSIGN_OR_RETURN(LookupResult found,
                    LookupOrPopulate(ctx_, ctx_.request, dir, name));
   if (found.kind == LookupResult::Kind::kNegative) return EntryReply{};
-  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(found.id));
-  entry.entry_timeout = NameTimeoutIn(dir, entry);
+  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, found.id));
+  entry.entry_timeout = NameTimeoutIn(ctx_.request, dir, entry);
   return entry;
 }
 
@@ -5920,7 +5941,7 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, uint64_t fh,
       entries.push_back({.name = ".", .entry = entry, .off = 1});
     }
     if (off < 2) {
-      ASSIGN_OR_RETURN(EntryReply entry, EntryFor(kRootInode));
+      ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, kRootInode));
       entries.push_back({.name = "..", .entry = entry, .off = 2});
     }
     return req.ReplyDirsPlus(entries, size);
@@ -6089,7 +6110,8 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
     // `name` stays unknown (the syscall may or may not have changed it),
     // for the next reader to resolve; the attributes are refreshed as a
     // best effort, as Setattr does on its own phase-2 failure.
-    NoteBestEffort("refresh after a failed setxattr", RefreshAttrsOf(id));
+    NoteBestEffort("refresh after a failed setxattr",
+                   RefreshAttrsOf(ctx_.request, id));
     return stored.status();
   }
 
@@ -6149,7 +6171,7 @@ bool IsUserXattr(std::string_view name) { return name.starts_with("user."); }
 
 absl::Status DirCacheFS::ReplyAcl(FuseRequest &req, InodeId id, size_t size,
                                   mode_t mode) {
-  ASSIGN_OR_RETURN(std::string acl, AclOf(id));
+  ASSIGN_OR_RETURN(std::string acl, AclOf(ctx_.request, id));
   if (ModeSaysAll(acl, mode)) return req.ReplyErrno(ENODATA);
   return ReplyXattr(req, size, acl.size(), acl);
 }
@@ -6234,7 +6256,9 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
   if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {
     return ReplyAcl(req, id, size, row.attr.st.st_mode);
   }
-  if (IsUserXattr(name)) RETURN_IF_ERROR(AskToRead(req, id, row.attr));
+  if (IsUserXattr(name)) {
+    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));
+  }
   if (derived) return ReplyDerivedXattr(req, id, name, size);
   ASSIGN_OR_RETURN(std::optional<XattrBytes> read,
                    ReadKnownXattr(id, name, size));
@@ -6358,7 +6382,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   // names without the user.* ones (fs/nfs/nfs4proc.c:nfs4_listxattr_nfs4_user).
   // Pinned: NfsFactsTest.ListingXattrsNeedsTheRightToReadTheObject
   if (absl::c_any_of(*names, IsUserXattr)) {
-    RETURN_IF_ERROR(AskToRead(req, id, row.attr));
+    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));
   }
   // The ACL that dcfs makes for the kernel is not the filesystem's to list.
   if (ctx_.filesystem.nfs4_acls) {
@@ -6433,7 +6457,8 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   if (!remove_status.ok()) {
     mutation.End();
     // As Setxattr: `name` stays unknown.
-    NoteBestEffort("refresh after a failed removexattr", RefreshAttrsOf(id));
+    NoteBestEffort("refresh after a failed removexattr",
+                   RefreshAttrsOf(ctx_.request, id));
     return absl::StatusBuilder(std::move(remove_status));
   }
   NoteXattrRemoved(id, name);
@@ -6558,7 +6583,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   // attributes are served from its fd (RefreshAttrsOf), not a reopen; a
   // refresh that fails falls back to the probe's attributes.
   absl::StatusOr<EntryReply> entry =
-      EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
+      EntryAfterPhase2(ctx_.request, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     GiveBackFailedOpen(child.id, writable, counted->held_here,
                        HoldRow::kMaybeWritten);
@@ -6573,7 +6598,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
                .sync_flags = open_flags & O_SYNC,
                .write_errors_seen = SampleWriteError(ctx_, child.id)});
 
-  entry->entry_timeout = NameTimeoutIn(req.nodeid(), *entry);
+  entry->entry_timeout = NameTimeoutIn(ctx_.request, req.nodeid(), *entry);
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
   CountLookup(child.id);
   // The revalidation model's OpenF (formal/reval.tla), of a new file or of
@@ -7097,7 +7122,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
     undo();
     return status;
   }
-  absl::StatusOr<EntryReply> entry = EntryFor(child.id);
+  absl::StatusOr<EntryReply> entry = EntryFor(ctx_.request, child.id);
   if (!entry.ok()) {
     undo();
     return entry.status();
@@ -7107,7 +7132,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
                .writable = true,
                .sync_flags = open_flags & O_SYNC,
                .write_errors_seen = SampleWriteError(ctx_, child.id)});
-  entry->entry_timeout = NameTimeoutIn(req.nodeid(), *entry);
+  entry->entry_timeout = NameTimeoutIn(ctx_.request, req.nodeid(), *entry);
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
   CountLookup(child.id);
   ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,
