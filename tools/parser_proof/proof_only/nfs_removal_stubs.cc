@@ -250,10 +250,10 @@ absl::btree_set<int64_t> HiddenFiles::EndSuspicion(int64_t directory) {
 // Two private members of DirCacheFS: `fs` is its `this`.
 //
 // The name is gone, or it waits: which one, no caller asks.
-void RemoveHiddenName(void *absl_nonnull fs, HiddenFiles &, const HiddenFiles::HiddenName &hidden) __asm__(
-    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_11HiddenFilesERKNS1_10HiddenNa"
-    "meE");
-void RemoveHiddenName(void *absl_nonnull, HiddenFiles &,
+void RemoveHiddenName(void *absl_nonnull fs, Request &, HiddenFiles &, const HiddenFiles::HiddenName &hidden) __asm__(
+    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_7RequestERNS_11HiddenFilesER"
+    "KNS3_10HiddenNameE");
+void RemoveHiddenName(void *absl_nonnull, Request &, HiddenFiles &,
                       const HiddenFiles::HiddenName &hidden) {
   ChangedByDcfs();
   if (hidden.ino == kWaitingIno) {
@@ -269,11 +269,11 @@ void RemoveHiddenName(void *absl_nonnull, HiddenFiles &,
 // The hidden names of the child, a directory, went or moved to the parent; or
 // it has another name, or something failed.
 RawBool
-EmptyOfHiddenNames(void *absl_nonnull fs, HiddenFiles &, InodeId parent, const FileLosingName &directory) __asm__(
-    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_11HiddenFilesElRKNS_14FileLo"
-    "singNameE");
-RawBool EmptyOfHiddenNames(void *absl_nonnull, HiddenFiles &, InodeId parent,
-                           const FileLosingName &directory) {
+EmptyOfHiddenNames(void *absl_nonnull fs, Request &, HiddenFiles &, InodeId parent, const FileLosingName &directory) __asm__(
+    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_7RequestERNS_11HiddenFiles"
+    "ElRKNS_14FileLosingNameE");
+RawBool EmptyOfHiddenNames(void *absl_nonnull, Request &, HiddenFiles &,
+                           InodeId parent, const FileLosingName &directory) {
   Check(g_removal.is_dir && parent == g_removal.parent &&
             directory.id == g_removal.child,
         "emptied-another");

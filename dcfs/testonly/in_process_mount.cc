@@ -150,7 +150,8 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
                  .backing_stack_depth = {},
                  .proc_dir = proc},
                 ctx.dirty.moved_at);
-  fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
+  fs.KeepForDeadConnections(fs.context().request, std::move(dead_connections),
+                            fusectl);
   ASSIGN_OR_RETURN(device,
                    BackingOpenat(DirFd::kCwd, kFuseDevice, O_RDWR | O_CLOEXEC));
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),

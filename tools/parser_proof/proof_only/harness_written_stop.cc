@@ -112,7 +112,7 @@ void Prove() {
   DirCacheFS &fs = world.fs();
   Stop stop = AnyStop(world);
 
-  (fs.*MemberOf(EndHoldsTag()))();
+  (fs.*MemberOf(EndHoldsTag()))(world.ctx().request);
 
   bool asks = stop.may_end && !stop.mount_gone;
   Check(g_written_stop.asked == (asks ? 1 : 0), "asked");

@@ -189,7 +189,8 @@ class DeadConnectionTest : public AtimeTest {
         ::absl_testing::IsOk());
     ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
     if (!connections.empty()) {
-      fs_->KeepForDeadConnections(std::move(connections), connections_);
+      fs_->KeepForDeadConnections(fs_->context().request,
+                                  std::move(connections), connections_);
     }
   }
 

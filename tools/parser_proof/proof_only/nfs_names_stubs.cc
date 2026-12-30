@@ -238,10 +238,10 @@ Raw<bool> HasName(Context &, Request &, InodeId dir, std::string_view) {
 // Two private members of DirCacheFS: `fs` is its `this`.
 //
 // The name is gone, or it waits: which one, no caller asks.
-void RemoveHiddenName(void *absl_nonnull fs, HiddenFiles &, const HiddenFiles::HiddenName &hidden) __asm__(
-    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_11HiddenFilesERKNS1_10HiddenNa"
-    "meE");
-void RemoveHiddenName(void *absl_nonnull, HiddenFiles &,
+void RemoveHiddenName(void *absl_nonnull fs, Request &, HiddenFiles &, const HiddenFiles::HiddenName &hidden) __asm__(
+    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_7RequestERNS_11HiddenFilesER"
+    "KNS3_10HiddenNameE");
+void RemoveHiddenName(void *absl_nonnull, Request &, HiddenFiles &,
                       const HiddenFiles::HiddenName &hidden) {
   CheckIsBefore();
   NfsDirectory &directory = DirectoryOf(hidden.name.directory);
@@ -276,9 +276,10 @@ bool AnyIsChangedByDcfs(InodeId directory) {
 // A hidden name that a program is to make moves, if there is one. It may be the
 // request's own object's, or of any other file.
 absl::Status
-GiveWay(void *absl_nonnull fs, HiddenFiles &, const NameInTheWay &name) __asm__(
-    "_ZN4dcfs10DirCacheFS7GiveWayERNS_11HiddenFilesERKNS0_12NameToChangeE");
-absl::Status GiveWay(void *absl_nonnull, HiddenFiles &,
+GiveWay(void *absl_nonnull fs, Request &, HiddenFiles &, const NameInTheWay &name) __asm__(
+    "_ZN4dcfs10DirCacheFS7GiveWayERNS_7RequestERNS_11HiddenFilesERKNS0_12Nam"
+    "eToChangeE");
+absl::Status GiveWay(void *absl_nonnull, Request &, HiddenFiles &,
                      const NameInTheWay &name) {
   CheckIsBefore();
   if (!DirectoryOf(name.directory).quiet &&

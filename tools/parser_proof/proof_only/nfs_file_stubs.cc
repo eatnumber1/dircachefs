@@ -47,17 +47,17 @@ void HiddenFiles::Forgotten(int64_t id) {
 //
 // The stop's: if the mount is gone it closes the files that are open yet, and
 // then removes what it has of hidden names.
-void LeaveHiddenNames(void *absl_nonnull fs) __asm__(
-    "_ZN4dcfs10DirCacheFS16LeaveHiddenNamesEv");
-void LeaveHiddenNames(void *absl_nonnull) {
+void LeaveHiddenNames(void *absl_nonnull fs, Request &) __asm__(
+    "_ZN4dcfs10DirCacheFS16LeaveHiddenNamesERNS_7RequestE");
+void LeaveHiddenNames(void *absl_nonnull, Request &) {
   ++g_nfs_file.stops;
   g_nfs_file.open_at_the_stop = g_open.kernel.open;
 }
 
 // Each name of the file is gone, or it waits.
-void RemoveHiddenNames(void *absl_nonnull fs, uint64_t ino) __asm__(
-    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesEm");
-void RemoveHiddenNames(void *absl_nonnull, uint64_t ino) {
+void RemoveHiddenNames(void *absl_nonnull fs, Request &, uint64_t ino) __asm__(
+    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesERNS_7RequestEm");
+void RemoveHiddenNames(void *absl_nonnull, Request &, uint64_t ino) {
   Check(ino == kFileIno, "names-of-another");
   Check(g_open.transactions == 0, "names-in-a-transaction");
   Check(Any(!g_open.exists, g_open.links_there != 0, g_nfs_file.row_given_back),

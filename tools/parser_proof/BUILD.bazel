@@ -3218,11 +3218,13 @@ call_proof(
         (
             "a_failed_record_told",
             "answer",
-            "  LogPhase3Failure(kOp, recorded);\n  mutation.End();\n" +
-            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  LogPhase3Failure(kOp, recorded);\n" +
+            "  mutation.End();\n" +
+            "  SettleRemoval(ctx_.request, removal, recorded.ok());\n" +
             "  NoteRemoved(child.id, was_held);\n",
-            "  RETURN_IF_ERROR(recorded);\n  mutation.End();\n" +
-            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  RETURN_IF_ERROR(recorded);\n" +
+            "  mutation.End();\n" +
+            "  SettleRemoval(ctx_.request, removal, recorded.ok());\n" +
             "  NoteRemoved(child.id, was_held);\n",
         ),
         (
@@ -3254,13 +3256,17 @@ call_proof(
         (
             "another_errno_than_the_callers",
             "another-errno",
-            "  RETURN_IF_ERROR(PrepareNames({{parent, name}}));\n" +
+            "  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{parent, " +
+            "name}}));\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
-            "req.Caller(opts_.proc_dir));\n\n" +
+            "req.Caller(opts_.proc_dir));\n" +
+            "\n" +
             "  // The child's id is needed",
-            "  RETURN_IF_ERROR(PrepareNames({{parent, name}}));\n" +
+            "  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{parent, " +
+            "name}}));\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
-            "req.Caller(opts_.proc_dir), ErrnoToStatus(EIO, \"\"));\n\n" +
+            "req.Caller(opts_.proc_dir), ErrnoToStatus(EIO, \"\"));\n" +
+            "\n" +
             "  // The child's id is needed",
         ),
         (
@@ -3287,9 +3293,8 @@ call_proof(
         (
             "removed_as_root",
             "unlink-caller",
-            "UnlinkAt(ctx_, ctx_.request, caller, parent, name, flags));",
-            "UnlinkAt(ctx_, ctx_.request, Credentials{}, parent, name, " +
-            "flags));",
+            "UnlinkAt(ctx_, request, caller, parent, name, flags));",
+            "UnlinkAt(ctx_, request, Credentials{}, parent, name, flags));",
         ),
         (
             "dropped_after_the_reply",
@@ -3449,10 +3454,10 @@ cc_library(
 
 # The symbols that nfs_removal_stubs.cc defines.
 NFS_REMOVAL_MEMBERS = [
-    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_11HiddenFilesERKNS1_10Hidde" +
-    "nNameE",
-    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_11HiddenFilesElRKNS_14Fil" +
-    "eLosingNameE",
+    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_7RequestERNS_11HiddenFilesER" +
+    "KNS3_10HiddenNameE",
+    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_7RequestERNS_11HiddenFiles" +
+    "ElRKNS_14FileLosingNameE",
 ]
 
 NFS_REMOVAL_STUBS = NFS_REMOVAL_MEMBERS + [
@@ -3504,13 +3509,13 @@ NFS_REMOVE_FILE_PLANTS = [
     (
         "not_held",
         "not-kept-for-the-kernel",
-        "  HoldByHiddenName(hidden_files, *file, held);\n",
+        "  HoldByHiddenName(request, hidden_files, *file, held);\n",
         "  held.reset();\n",
     ),
     (
         "the_waiting_left",
         "still-waits",
-        "      RemoveHiddenName(hidden_files, hidden);\n" +
+        "      RemoveHiddenName(request, hidden_files, hidden);\n" +
         "    }\n" +
         "    RETURN_IF_ERROR(GiveWay",
         "      VLOG(1) << hidden.ino;\n" +
@@ -3540,9 +3545,9 @@ NFS_REMOVE_FILE_PLANTS = [
     (
         "hidden_for_ever",
         "hidden-for-ever",
-        "  RemoveHiddenNames(row->backing_ino);\n" +
+        "  RemoveHiddenNames(request, row->backing_ino);\n" +
         "}",
-        "}",
+        "  static_cast<void>(request);\n}",
     ),
     (
         "kept_and_removed",
@@ -3598,7 +3603,7 @@ NFS_REMOVE_DIR_PLANTS = [
     (
         "parent_not_recorded",
         "parent-not-recorded",
-        "  ReadAttrs(parent, std::nullopt, kOp, reads);\n" +
+        "  ReadAttrs(ctx_.request, parent, std::nullopt, kOp, reads);\n" +
         "  bool was_held = held.has_value();\n",
         "  bool was_held = held.has_value();\n",
     ),
@@ -4183,10 +4188,10 @@ call_proof(
             "written_file_as_another",
             "hold-lost",
             "    if (absl::Status filled = FillReleasedAttrs(\n" +
-            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id), " +
-            "xattrs, &released);",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, ctx_.request, id, fd, " +
-            "false,\n" +
+            "            ctx_, request, id, fd, IsWrittenFile(id), xattrs, " +
+            "&released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, request, " +
+            "id, fd, false,\n" +
             "                                                xattrs, " +
             "&released);",
         ),
@@ -4194,10 +4199,10 @@ call_proof(
             "xattrs_always",
             "xattrs-not-wanted",
             "    if (absl::Status filled = FillReleasedAttrs(\n" +
-            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id), " +
-            "xattrs, &released);",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, ctx_.request, id, fd, " +
-            "IsWrittenFile(id),\n" +
+            "            ctx_, request, id, fd, IsWrittenFile(id), xattrs, " +
+            "&released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, request, " +
+            "id, fd, IsWrittenFile(id),\n" +
             "                                                xattrs || " +
             "!writes, &released);",
         ),
@@ -4205,10 +4210,10 @@ call_proof(
             "statx_kept_back",
             "released",
             "    if (absl::Status filled = FillReleasedAttrs(\n" +
-            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id), " +
-            "xattrs, &released);",
-            "    if (absl::Status filled = FillReleasedAttrs(ctx_, ctx_.request, id, fd, " +
-            "IsWrittenFile(id),\n" +
+            "            ctx_, request, id, fd, IsWrittenFile(id), xattrs, " +
+            "&released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, request, " +
+            "id, fd, IsWrittenFile(id),\n" +
             "                                                xattrs, " +
             "nullptr);",
         ),
@@ -4216,10 +4221,10 @@ call_proof(
             "a_writer_left",
             "current",
             "    if (absl::Status filled = FillReleasedAttrs(\n" +
-            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id),",
+            "            ctx_, request, id, fd, IsWrittenFile(id),",
             "    holds_.BeginWriting(id);\n" +
             "    if (absl::Status filled = FillReleasedAttrs(\n" +
-            "            ctx_, ctx_.request, id, fd, IsWrittenFile(id),",
+            "            ctx_, request, id, fd, IsWrittenFile(id),",
         ),
         (
             "unmarked_left",
@@ -9152,10 +9157,11 @@ call_proof(
         (
             "a_removed_ones_row_asked",
             "statement-of-a-removed-object",
+            "      ASSIGN_OR_RETURN(ReplyAttr before,\n" +
+            "                       RequireAttrOrRemoved(ctx_.request, " +
+            "id));\n",
             "      ASSIGN_OR_RETURN(ReplyAttr before, " +
-            "RequireAttrOrRemoved(id));\n",
-            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
-            "RequireAttrOrRemoved(id));\n" +
+            "RequireAttrOrRemoved(ctx_.request, id));\n" +
             "      RETURN_IF_ERROR(RequireAttr(id).status());\n",
         ),
         (
@@ -9269,11 +9275,12 @@ call_proof(
             "a_removed_ones_owner_read_for_nothing",
             "ids-read-for-nothing",
             "    if (name == kAclAccessXattr) {\n" +
-            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
-            "RequireAttrOrRemoved(id));\n",
+            "      ASSIGN_OR_RETURN(ReplyAttr before,\n" +
+            "                       RequireAttrOrRemoved(ctx_.request, " +
+            "id));\n",
             "    {\n" +
             "      ASSIGN_OR_RETURN(ReplyAttr before, " +
-            "RequireAttrOrRemoved(id));\n",
+            "RequireAttrOrRemoved(ctx_.request, id));\n",
         ),
         (
             "what_was_asked_recorded",
@@ -10841,7 +10848,8 @@ call_proof(
         (
             "the_kernel_answered_without_a_row",
             "answer-to-the-kernel",
-            "    RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());\n" +
+            "    RETURN_IF_ERROR(RequireAttrOrRemoved(ctx_.request, " +
+            "id).status());\n" +
             "    NoteXattrRemoved(id, name);\n",
             "    NoteXattrRemoved(id, name);\n",
         ),
@@ -11520,10 +11528,11 @@ call_proof(
         (
             "no_row_no_error",
             "answer",
-            "  ASSIGN_OR_RETURN(ReplyAttr row, RequireAttrOrRemoved(id));\n" +
+            "  ASSIGN_OR_RETURN(ReplyAttr row, " +
+            "RequireAttrOrRemoved(ctx_.request, id));\n" +
             "  // A stub has no xattrs",
-            "  ReplyAttr row = " +
-            "RequireAttrOrRemoved(id).value_or(ReplyAttr{});\n" +
+            "  ReplyAttr row = RequireAttrOrRemoved(ctx_.request, " +
+            "id).value_or(ReplyAttr{});\n" +
             "  // A stub has no xattrs",
         ),
         (
@@ -12114,12 +12123,12 @@ call_proof(
             "a_removed_one_read_twice",
             "reads",
             "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
-            "                      co_await CoStatFd(ctx_, ctx_.request, " +
+            "                      co_await CoStatFd(ctx_, request, " +
             "removed.fd));\n",
-            "  CO_RETURN_IF_ERROR(" +
-            "(co_await CoStatFd(ctx_, ctx_.request, removed.fd)).status());\n" +
+            "  CO_RETURN_IF_ERROR((co_await CoStatFd(ctx_, request, " +
+            "removed.fd)).status());\n" +
             "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
-            "                      co_await CoStatFd(ctx_, ctx_.request, " +
+            "                      co_await CoStatFd(ctx_, request, " +
             "removed.fd));\n",
         ),
         (
@@ -12254,10 +12263,10 @@ call_proof(
             "another_errno_than_a_removed_ones",
             "another-errno",
             "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
-            "                      co_await CoStatFd(ctx_, ctx_.request, " +
+            "                      co_await CoStatFd(ctx_, request, " +
             "removed.fd));\n",
             "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
-            "                      co_await CoStatFd(ctx_, ctx_.request, " +
+            "                      co_await CoStatFd(ctx_, request, " +
             "removed.fd),\n" +
             "                      absl::InternalError(\"\"));\n",
         ),
@@ -14320,7 +14329,8 @@ call_proof(
         (
             "a_stale_nodeid_answered",
             "answer",
-            "  RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());\n" +
+            "  RETURN_IF_ERROR(RequireAttrOrRemoved(ctx_.request, " +
+            "id).status());\n" +
             "  InlineIo io;\n",
             "  static_cast<void>(id);\n" +
             "  InlineIo io;\n",
@@ -16314,8 +16324,8 @@ cc_library(
 
 # The symbols that nfs_file_stubs.cc defines.
 NFS_FILE_MEMBERS = [
-    "_ZN4dcfs10DirCacheFS16LeaveHiddenNamesEv",
-    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesEm",
+    "_ZN4dcfs10DirCacheFS16LeaveHiddenNamesERNS_7RequestE",
+    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesERNS_7RequestEm",
 ]
 
 NFS_FILE_STUBS = NFS_FILE_MEMBERS + ["_ZN4dcfs11HiddenFiles9ForgottenEl"]
@@ -16436,7 +16446,7 @@ OPEN_STUBS = [
     "_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_str" +
     "ing_viewIcNS3_11char_traitsIcEEEEi",
     "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli",
-    "_ZN4dcfs10DirCacheFS20RequireAttrOrRemovedEl",
+    "_ZN4dcfs10DirCacheFS20RequireAttrOrRemovedERNS_7RequestEl",
     "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17In" +
     "terruptionPointEEE",
     "_ZN4dcfs11BeginWritesERNS_7ContextElRKNS_16SideEffectXattrsE",
@@ -16527,10 +16537,12 @@ call_proof(
         (
             "unread_row_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(id));\n" +
+            "  ASSIGN_OR_RETURN(ReplyAttr reply, " +
+            "RequireAttrOrRemoved(ctx_.request, id));\n" +
             "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
             "  // The kernel calls opendir()",
-            "  absl::StatusOr<ReplyAttr> row = RequireAttrOrRemoved(id);\n" +
+            "  absl::StatusOr<ReplyAttr> row = " +
+            "RequireAttrOrRemoved(ctx_.request, id);\n" +
             "  if (!row.ok()) return ErrnoToStatus(ENOENT, \"\");\n" +
             "  ReplyAttr reply = *row;\n" +
             "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
@@ -17545,8 +17557,8 @@ call_proof(
         (
             "xattrs_after_the_writes_ended",
             "xattrs-after-the-writes-ended",
-            "    HearWriteError(id, backing_file.fd, last);\n",
-            "    HearWriteError(id, backing_file.fd, last);\n" +
+            "    HearWriteError(ctx_.request, id, backing_file.fd, last);\n",
+            "    HearWriteError(ctx_.request, id, backing_file.fd, last);\n" +
             "    EndWriting(id, true);\n",
         ),
         (
@@ -17679,16 +17691,16 @@ call_proof(
             "removed-without-a-descriptor",
             "    held = std::move(backing_file.fd);\n" +
             "  } else {\n" +
-            "    HoldUntilForget(id, backing_file.fd);\n",
+            "    HoldUntilForget(ctx_.request, id, backing_file.fd);\n",
             "  } else {\n" +
-            "    HoldUntilForget(id, backing_file.fd);\n",
+            "    HoldUntilForget(ctx_.request, id, backing_file.fd);\n",
         ),
         (
             "written_file_not_held",
             "written-not-held",
             "    held = std::move(backing_file.fd);\n" +
             "  } else {\n" +
-            "    HoldUntilForget(id, backing_file.fd);\n",
+            "    HoldUntilForget(ctx_.request, id, backing_file.fd);\n",
             "    held = std::move(backing_file.fd);\n",
         ),
         (
@@ -17728,7 +17740,7 @@ call_proof(
             "  if (!last) {\n    // The revalidation model's",
             "  if (!last) {\n" +
             "    if (!writable) {\n" +
-            "      EndLastOpen(id, backing_file.fd, writes_end,\n" +
+            "      EndLastOpen(ctx_.request, id, backing_file.fd, writes_end,\n" +
             "                  ReleasedXattrsWanted(id), released);\n" +
             "    }\n" +
             "    // The revalidation model's",
@@ -17825,9 +17837,9 @@ call_proof(
         (
             "hidden_name_left",
             "names-of-a-closed-file",
-            "  RemoveHiddenNames(row->backing_ino);\n" +
+            "  RemoveHiddenNames(request, row->backing_ino);\n" +
             "}\n",
-            "}\n",
+            "  static_cast<void>(request);\n}\n",
         ),
         (
             "a_needed_files_name_lost",
@@ -17836,7 +17848,7 @@ call_proof(
             "held)});\n",
             "    removed_.Keep(id, RemovedFile{.row = *row, .fd = *std::move(" +
             "held)});\n" +
-            "    RemoveHiddenNames(row->backing_ino);\n",
+            "    RemoveHiddenNames(ctx_.request, row->backing_ino);\n",
         ),
     ],
     replaced = NFS_FILE_STUBS + OPEN_STUBS + RELEASE_FILE_STUBS +
@@ -18317,8 +18329,8 @@ cc_library(
 # The symbols that stop_stubs.cc defines.
 STOP_MEMBERS = [
     "_ZN4dcfs10DirCacheFS17ForgetEveryRecordEv",
-    "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesEv",
-    "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToEv",
+    "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesERNS_7RequestE",
+    "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToERNS_7RequestE",
 ]
 
 STOP_STUBS = STOP_MEMBERS + [
@@ -18365,8 +18377,8 @@ call_proof(
         (
             "kept_ones_hold_ended_in_the_cache",
             "store-not-owed-at-a-commit",
-            "    if (!NoProgramHasOpen(id, file)) continue;\n",
-            "    if (!NoProgramHasOpen(id, file)) {\n" +
+            "    if (!NoProgramHasOpen(request, id, file)) continue;\n",
+            "    if (!NoProgramHasOpen(request, id, file)) {\n" +
             "      EndHold(ctx_, id).IgnoreError();\n" +
             "      continue;\n" +
             "    }\n",
@@ -18399,13 +18411,13 @@ call_proof(
             "  for (InodeId id : counted) {\n" +
             "    if (ctx_.dead_held.contains(id)) continue;\n" +
             "    BackingFile &file = *open_files_.FileOf(id);\n" +
-            "    if (!NoProgramHasOpen(id, file)) continue;\n",
+            "    if (!NoProgramHasOpen(request, id, file)) continue;\n",
             "  if (counted.empty()) return;\n" +
             "  size_t unowned = 0;\n" +
             "  for (InodeId id : counted) {\n" +
             "    if (ctx_.dead_held.contains(id)) continue;\n" +
             "    BackingFile &file = *open_files_.FileOf(id);\n" +
-            "    if (!NoProgramHasOpen(id, file) ||\n" +
+            "    if (!NoProgramHasOpen(request, id, file) ||\n" +
             "        !ctx_.filesystem.inode_answers_from_memory) continue;\n",
         ),
         (
@@ -18440,19 +18452,21 @@ call_proof(
             "shared_descriptor_kept",
             "asked-beside-its-own-open-file",
             "  file.fd = *std::move(path_fd);\n" +
-            "  BackingCall(\"NoOpenFileLeft\");\n",
-            "  BackingCall(\"NoOpenFileLeft\");\n",
+            "  BackingCall(request, \"NoOpenFileLeft\");\n",
+            "  BackingCall(request, \"NoOpenFileLeft\");\n",
         ),
         (
             "reader_not_heard",
             "write-errors-not-heard-of-the-reader",
-            "  if (writes) HearWriteError(id, *reader, /*last=*/true);\n",
+            "  if (writes) HearWriteError(request, id, *reader, " +
+            "/*last=*/true);\n",
             "",
         ),
         (
             "gone_mounts_errors_not_heard",
             "write-errors-not-heard",
-            "    if (writes) HearWriteError(id, file.fd, /*last=*/true);\n" +
+            "    if (writes) HearWriteError(request, id, file.fd, " +
+            "/*last=*/true);\n" +
             "    return true;\n",
             "    return true;\n",
         ),
@@ -18472,19 +18486,19 @@ call_proof(
         (
             "written_not_held",
             "written-not-held",
-            "    HoldUntilForget(id, file.fd);\n" +
+            "    HoldUntilForget(request, id, file.fd);\n" +
             "    // Closes the shared descriptor, before the stop's statx",
             "    // Closes the shared descriptor, before the stop's statx",
         ),
         (
             "kept_ones_row_not_written",
             "kept-without-a-row",
-            "  EndHoldsNothingCanStoreTo();\n" +
-            "  RetryRefusedDeletes();\n" +
+            "  EndHoldsNothingCanStoreTo(ctx_.request);\n" +
+            "  RetryRefusedDeletes(ctx_.request);\n" +
             "  ForgetEveryRecord();\n" +
             "  KeepHolds();\n",
-            "  EndHoldsNothingCanStoreTo();\n" +
-            "  RetryRefusedDeletes();\n" +
+            "  EndHoldsNothingCanStoreTo(ctx_.request);\n" +
+            "  RetryRefusedDeletes(ctx_.request);\n" +
             "  ForgetEveryRecord();\n",
         ),
         (
@@ -18528,8 +18542,9 @@ call_proof(
         (
             "record_not_made",
             "records",
-            "    EndLastOpen(id, file.fd, /*writes=*/file.writable_refs > 0,\n",
-            "    EndLastOpen(id, file.fd, /*writes=*/true,\n",
+            "    EndLastOpen(request, id, file.fd, " +
+            "/*writes=*/file.writable_refs > 0,\n",
+            "    EndLastOpen(request, id, file.fd, /*writes=*/true,\n",
         ),
         (
             "written_files_left",
@@ -18561,8 +18576,8 @@ call_proof(
         (
             "kept_ones_hold_ended",
             "open-files",
-            "    if (!NoProgramHasOpen(id, file)) continue;\n",
-            "    if (!NoProgramHasOpen(id, file)) {\n" +
+            "    if (!NoProgramHasOpen(request, id, file)) continue;\n",
+            "    if (!NoProgramHasOpen(request, id, file)) {\n" +
             "      holds_.LetGo(id);\n" +
             "      continue;\n" +
             "    }\n",
@@ -18570,8 +18585,8 @@ call_proof(
         (
             "kept_open_counted_off",
             "counts",
-            "    if (!NoProgramHasOpen(id, file)) continue;\n",
-            "    if (!NoProgramHasOpen(id, file)) {\n" +
+            "    if (!NoProgramHasOpen(request, id, file)) continue;\n",
+            "    if (!NoProgramHasOpen(request, id, file)) {\n" +
             "      --file.refs;\n" +
             "      continue;\n" +
             "    }\n",
@@ -18580,29 +18595,33 @@ call_proof(
             "reader_comes_too_late",
             "heard-before-the-reader-is-there",
             "  absl::StatusOr<FileDescriptor> reader = OpenToAsk(*path_fd);\n" +
-            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n",
-            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n" +
+            "  if (writes) HearWriteError(request, id, file.fd, " +
+            "/*last=*/true);\n",
+            "  if (writes) HearWriteError(request, id, file.fd, " +
+            "/*last=*/true);\n" +
             "  absl::StatusOr<FileDescriptor> reader = OpenToAsk(*path_fd);\n",
         ),
         (
             "shared_descriptor_lost",
             "descriptors",
             "  file.fd = *std::move(path_fd);\n" +
-            "  BackingCall(\"NoOpenFileLeft\");\n",
+            "  BackingCall(request, \"NoOpenFileLeft\");\n",
             "  std::move(file.fd).Leak();\n" +
             "  file.fd = *std::move(path_fd);\n" +
-            "  BackingCall(\"NoOpenFileLeft\");\n",
+            "  BackingCall(request, \"NoOpenFileLeft\");\n",
         ),
         (
             "path_heard",
             "heard-of-a-path",
-            "  if (writes) HearWriteError(id, *reader, /*last=*/true);\n",
-            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n",
+            "  if (writes) HearWriteError(request, id, *reader, " +
+            "/*last=*/true);\n",
+            "  if (writes) HearWriteError(request, id, file.fd, " +
+            "/*last=*/true);\n",
         ),
         (
             "written_file_let_go",
             "written",
-            "    HoldUntilForget(id, file.fd);\n" +
+            "    HoldUntilForget(request, id, file.fd);\n" +
             "    // Closes the shared descriptor, before the stop's statx",
             "    written_.Take(id);\n" +
             "    // Closes the shared descriptor, before the stop's statx",
@@ -18618,20 +18637,26 @@ call_proof(
         (
             "failed_mark_keeps_the_opens",
             "not-ended",
-            "  if (writes) HearWriteError(id, *reader, /*last=*/true);\n" +
+            "  if (writes) HearWriteError(request, id, *reader, " +
+            "/*last=*/true);\n" +
             "  return true;\n",
-            "  if (writes) HearWriteError(id, *reader, /*last=*/true);\n" +
-            "  if (writes && !MarkSyncFailed(ctx_, id, EIO).ok()) return false;\n" +
+            "  if (writes) HearWriteError(request, id, *reader, " +
+            "/*last=*/true);\n" +
+            "  if (writes && !MarkSyncFailed(ctx_, id, EIO).ok()) return " +
+            "false;\n" +
             "  return true;\n",
         ),
         (
             "failed_mark_stops_the_question",
             "not-asked",
-            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n" +
+            "  if (writes) HearWriteError(request, id, file.fd, " +
+            "/*last=*/true);\n" +
             "  // What else of dcfs's own counts as an open file of it: the " +
             "shared\n",
-            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n" +
-            "  if (writes && !MarkSyncFailed(ctx_, id, EIO).ok()) return false;\n" +
+            "  if (writes) HearWriteError(request, id, file.fd, " +
+            "/*last=*/true);\n" +
+            "  if (writes && !MarkSyncFailed(ctx_, id, EIO).ok()) return " +
+            "false;\n" +
             "  // What else of dcfs's own counts as an open file of it: the " +
             "shared\n",
         ),
@@ -18640,14 +18665,14 @@ call_proof(
             "writes-end-late",
             "void DirCacheFS::Destroy() {\n",
             "void DirCacheFS::Destroy() {\n" +
-            "  EndHoldsNothingCanStoreTo();\n",
+            "  EndHoldsNothingCanStoreTo(ctx_.request);\n",
         ),
         (
             "ended_though_the_record_failed",
             "open-files-left",
             "    if (holds_.Holds(id)) continue;\n" +
-            "    HoldUntilForget(id, file.fd);\n",
-            "    HoldUntilForget(id, file.fd);\n",
+            "    HoldUntilForget(request, id, file.fd);\n",
+            "    HoldUntilForget(request, id, file.fd);\n",
         ),
         (
             "failure_not_said",
@@ -18668,17 +18693,18 @@ call_proof(
         (
             "reader_heard_too_early",
             "heard-of-the-reader-too-early",
-            "  BackingCall(\"NoOpenFileLeft\");\n" +
+            "  BackingCall(request, \"NoOpenFileLeft\");\n" +
             "  if (!SaysNoOpenFile(id, reader.ok()\n",
-            "  if (reader.ok()) HearWriteError(id, *reader, /*last=*/true);\n" +
+            "  if (reader.ok()) HearWriteError(request, id, *reader, " +
+            "/*last=*/true);\n" +
             "  if (!SaysNoOpenFile(id, reader.ok()\n",
         ),
         (
             "written_ones_hold_ended",
             "written-hold-lost",
-            "    HoldUntilForget(id, file.fd);\n" +
+            "    HoldUntilForget(request, id, file.fd);\n" +
             "    // Closes",
-            "    HoldUntilForget(id, file.fd);\n" +
+            "    HoldUntilForget(request, id, file.fd);\n" +
             "    EndHold(ctx_, id).IgnoreError();\n" +
             "    // Closes",
         ),
@@ -18712,15 +18738,15 @@ call_proof(
         (
             "hidden_names_left",
             "hidden-names-left",
-            "  LeaveHiddenNames();\n",
+            "  LeaveHiddenNames(ctx_.request);\n",
             "",
         ),
         (
             "a_written_files_descriptor_kept",
             "removed-while-open",
             "  written_.Clear();\n" +
-            "  LeaveHiddenNames();\n",
-            "  LeaveHiddenNames();\n" +
+            "  LeaveHiddenNames(ctx_.request);\n",
+            "  LeaveHiddenNames(ctx_.request);\n" +
             "  written_.Clear();\n",
         ),
     ],
@@ -19772,9 +19798,9 @@ call_proof(
         (
             "read_before_the_answer",
             "read-though-held",
-            "    BackingCall(\"NoOpenFileLeft\");\n" +
+            "    BackingCall(request, \"NoOpenFileLeft\");\n" +
             "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
-            "    StatFd(ctx_, ctx_.request, *held).status().IgnoreError();\n" +
+            "    StatFd(ctx_, request, *held).status().IgnoreError();\n" +
             "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
         ),
         (
@@ -20066,8 +20092,10 @@ call_proof(
                     "removed_while_open",
                     "removed-while-open",
                     "  ForgetRecord(id, ReinstatedHold::kNone);\n" +
-                    "  if (hidden.has_value()) RemoveHiddenNames(*hidden);\n",
-                    "  if (hidden.has_value()) RemoveHiddenNames(*hidden);\n" +
+                    "  if (hidden.has_value()) " +
+                    "RemoveHiddenNames(ctx_.request, *hidden);\n",
+                    "  if (hidden.has_value()) " +
+                    "RemoveHiddenNames(ctx_.request, *hidden);\n" +
                     "  ForgetRecord(id, ReinstatedHold::kNone);\n",
                 ),
             ],
@@ -26410,13 +26438,13 @@ call_proof(
         (
             "known_before_the_call",
             "asked-with-known-attributes",
-            "  BackingCall(\"FallocateFd\");\n",
+            "  BackingCall(ctx_.request, \"FallocateFd\");\n",
             "  if (mutation.has_value()) {\n" +
             "    AttrChangePhase3(*mutation, id, fd, read_back, " +
             "\"Fallocate\",\n" +
             "                     [] { return absl::OkStatus(); });\n" +
             "  }\n" +
-            "  BackingCall(\"FallocateFd\");\n",
+            "  BackingCall(ctx_.request, \"FallocateFd\");\n",
         ),
         (
             "attributes_read_before_the_call",
@@ -26426,7 +26454,7 @@ call_proof(
             "                                    static_cast<off_t>(request.offset),\n" +
             "                                    static_cast<off_t>(request.length));\n",
             "  std::vector<AttrsRead> early;\n" +
-            "  if (mutation.has_value()) ReadAttrs(id, fd, " +
+            "  if (mutation.has_value()) ReadAttrs(ctx_.request, id, fd, " +
             "\"Fallocate\", early);\n" +
             "  absl::Status status = FallocateFd(caller, fd, " +
             "static_cast<int>(request.mode),\n" +
@@ -26646,10 +26674,10 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  BackingCall(\"CopyFileRangeFd\");\n",
+            "  BackingCall(ctx_.request, \"CopyFileRangeFd\");\n",
             "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  BackingCall(\"CopyFileRangeFd\");\n",
+            "  BackingCall(ctx_.request, \"CopyFileRangeFd\");\n",
         ),
         (
             "opens_errno_lost",
@@ -27097,18 +27125,17 @@ call_proof(
         (
             "removed_file_by_its_row",
             "row-of-a-removed-file",
-            "    if (auto it = removed_.Find(id); it != " +
-            "removed_.end()) {\n" +
-            "      BackingCall(\"ReopenFd\");\n" +
+            "    if (auto it = removed_.Find(id); it != removed_.end()) {\n" +
+            "      BackingCall(ctx_.request, \"ReopenFd\");\n" +
             "      ASSIGN_OR_RETURN(\n" +
-            "          opened, ReopenFd(it->second.fd, O_RDONLY | " +
-            "O_NONBLOCK | O_NOCTTY));\n",
-            "    if (auto it = removed_.Find(id); it != removed_.end() " +
-            "&& flags != 0) {\n" +
-            "      BackingCall(\"ReopenFd\");\n" +
+            "          opened, ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK " +
+            "| O_NOCTTY));\n",
+            "    if (auto it = removed_.Find(id); it != removed_.end() && " +
+            "flags != 0) {\n" +
+            "      BackingCall(ctx_.request, \"ReopenFd\");\n" +
             "      ASSIGN_OR_RETURN(\n" +
-            "          opened, ReopenFd(it->second.fd, O_RDONLY | " +
-            "O_NONBLOCK | O_NOCTTY));\n",
+            "          opened, ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK " +
+            "| O_NOCTTY));\n",
         ),
     ],
     replaced = DATA_STUBS + IOCTL_STUBS,
@@ -27166,12 +27193,12 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  BackingCall(\"IoctlFd\");\n" +
+            "  BackingCall(ctx_.request, \"IoctlFd\");\n" +
             "  if (mutation.has_value()) " +
             "ctx_.events->MutationSyscallStarting(ctx_);\n",
             "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  BackingCall(\"IoctlFd\");\n" +
+            "  BackingCall(ctx_.request, \"IoctlFd\");\n" +
             "  if (mutation.has_value()) " +
             "ctx_.events->MutationSyscallStarting(ctx_);\n",
         ),
@@ -27262,7 +27289,7 @@ call_proof(
             "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
             "                 : IoctlFd(caller, fd, cmd, in, out_size);\n",
             "  std::vector<AttrsRead> early;\n" +
-            "  if (mutation.has_value()) ReadAttrs(id, fd, " +
+            "  if (mutation.has_value()) ReadAttrs(ctx_.request, id, fd, " +
             "\"Ioctl\", early);\n" +
             "  absl::StatusOr<std::string> out =\n" +
             "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
@@ -27313,18 +27340,19 @@ call_proof(
         (
             "capabilities_of_the_daemon",
             "capabilities-not-read",
-            "                     req.CallerWithItsCapabilities(opts_.proc_dir));\n" +
-            "    BackingCall(\"IoctlFd\");\n",
+            "                     req.CallerWithItsCapabilities(opts_.proc_di" +
+            "r));\n" +
+            "    BackingCall(ctx_.request, \"IoctlFd\");\n",
             "                     req.Caller(opts_.proc_dir));\n" +
-            "    BackingCall(\"IoctlFd\");\n",
+            "    BackingCall(ctx_.request, \"IoctlFd\");\n",
         ),
         (
             "a_capability_added",
             "other-capabilities",
-            "    BackingCall(\"IoctlFd\");\n" +
+            "    BackingCall(ctx_.request, \"IoctlFd\");\n" +
             "    ASSIGN_OR_RETURN(IoctlAnswer answer,\n",
             "    caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
-            "    BackingCall(\"IoctlFd\");\n" +
+            "    BackingCall(ctx_.request, \"IoctlFd\");\n" +
             "    ASSIGN_OR_RETURN(IoctlAnswer answer,\n",
         ),
         (
@@ -27392,9 +27420,9 @@ call_proof(
         (
             "a_capability_added",
             "other-capabilities",
-            "  BackingCall(\"StopFilesystemFd\");\n",
+            "  BackingCall(ctx_.request, \"StopFilesystemFd\");\n",
             "  caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
-            "  BackingCall(\"StopFilesystemFd\");\n",
+            "  BackingCall(ctx_.request, \"StopFilesystemFd\");\n",
         ),
         (
             "read_flag_not_sent",
@@ -27756,13 +27784,15 @@ RENAME_PLANTS = {
         (
             "recorded_before_the_syscall",
             "syscall-attributes-cached",
-            "  absl::Status renamed = RenameName(caller,",
+            "  absl::Status renamed = RenameName(ctx_.request, caller,",
             "  if (absl::StatusOr<struct statx> early =\n" +
-            "          ReadPhase3Attrs(ctx_, ctx_.request, src.id, std::nullopt);\n" +
+            "          ReadPhase3Attrs(ctx_, ctx_.request, src.id, " +
+            "std::nullopt);\n" +
             "      early.ok()) {\n" +
-            "    RecordPhase3Attrs(ctx_, mutation, src.id, *early)" +
-            ".IgnoreError();\n  }\n" +
-            "  absl::Status renamed = RenameName(caller,",
+            "    RecordPhase3Attrs(ctx_, mutation, src.id, " +
+            "*early).IgnoreError();\n" +
+            "  }\n" +
+            "  absl::Status renamed = RenameName(ctx_.request, caller,",
         ),
         (
             "the_new_directory_not_marked",
@@ -27829,7 +27859,8 @@ RENAME_PLANTS = {
         (
             "not_held_for_the_kernel",
             "not-kept-for-the-kernel",
-            "  if (plan->replaced) held_dst = HoldForRemoval(dst.id);\n",
+            "  if (plan->replaced) held_dst = HoldForRemoval(ctx_.request, " +
+            "dst.id);\n",
             "",
         ),
         (
@@ -28021,9 +28052,9 @@ RENAME_PLANTS = {
             "reply_with_the_mutation_in_flight",
             "reply-too-early",
             "  mutation.End();\n" +
-            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  SettleRemoval(ctx_.request, removal, recorded.ok());\n" +
             "  if (plan.replaced) {",
-            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  SettleRemoval(ctx_.request, removal, recorded.ok());\n" +
             "  if (plan.replaced) {",
         ),
         (
@@ -28664,12 +28695,13 @@ LINK_PLANTS = {
             "  RETURN_IF_ERROR(RequireAttr(src).status());\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
             "req.Caller(opts_.proc_dir));\n" +
-            "  RETURN_IF_ERROR(PrepareNames({{newparent, newname}}));",
-            "  if (!GetAttr(ctx_, src).ok()) return " +
-            "req.ReplyErrno(ENOENT);\n" +
+            "  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{newparent, " +
+            "newname}}));",
+            "  if (!GetAttr(ctx_, src).ok()) return req.ReplyErrno(ENOENT);\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
             "req.Caller(opts_.proc_dir));\n" +
-            "  RETURN_IF_ERROR(PrepareNames({{newparent, newname}}));",
+            "  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{newparent, " +
+            "newname}}));",
         ),
         (
             "a_refusal_told_as_another",
@@ -28834,9 +28866,10 @@ cc_library(
 
 # The symbols that nfs_names_stubs.cc defines.
 NFS_NAMES_MEMBERS = [
-    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_11HiddenFilesERKNS1_10Hidde" +
-    "nNameE",
-    "_ZN4dcfs10DirCacheFS7GiveWayERNS_11HiddenFilesERKNS0_12NameToChangeE",
+    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_7RequestERNS_11HiddenFilesER" +
+    "KNS3_10HiddenNameE",
+    "_ZN4dcfs10DirCacheFS7GiveWayERNS_7RequestERNS_11HiddenFilesERKNS0_12Nam" +
+    "eToChangeE",
 ]
 
 NFS_NAMES_STUBS = NFS_NAMES_MEMBERS + [
@@ -28855,9 +28888,9 @@ NFS_NAMES_STUBS = NFS_NAMES_MEMBERS + [
 
 # The symbols that nfs_rename_stubs.cc defines.
 NFS_RENAME_MEMBERS = [
-    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesEm",
-    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_11HiddenFilesElRKNS_14Fil" +
-    "eLosingNameE",
+    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesERNS_7RequestEm",
+    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_7RequestERNS_11HiddenFiles" +
+    "ElRKNS_14FileLosingNameE",
 ]
 
 NFS_RENAME_STUBS = NFS_RENAME_MEMBERS + [
@@ -28884,13 +28917,13 @@ NFS_LINK_PLANTS = {
         (
             "a_taken_name_left",
             "taken-name-lost",
-            "    RETURN_IF_ERROR(SettleNamesIn(ctx_, ctx_.request, directory));\n",
+            "    RETURN_IF_ERROR(SettleNamesIn(ctx_, request, directory));\n",
             "",
         ),
         (
             "the_waiting_left",
             "still-waits",
-            "      RemoveHiddenName(hidden_files, hidden);\n" +
+            "      RemoveHiddenName(request, hidden_files, hidden);\n" +
             "    }\n" +
             "    RETURN_IF_ERROR(GiveWay",
             "      VLOG(1) << hidden.ino;\n" +
@@ -28900,7 +28933,7 @@ NFS_LINK_PLANTS = {
         (
             "no_way_given",
             "hidden-name-in-the-way",
-            "    RETURN_IF_ERROR(GiveWay(hidden_files, name));\n",
+            "    RETURN_IF_ERROR(GiveWay(request, hidden_files, name));\n",
             "",
         ),
         (
@@ -29642,7 +29675,7 @@ NFS_RENAME_PLANTS = {
         (
             "not_held",
             "not-kept-for-the-kernel",
-            "  HoldByHiddenName(hidden_files, *dst, held_dst);\n",
+            "  HoldByHiddenName(request, hidden_files, *dst, held_dst);\n",
             "  held_dst.reset();\n",
         ),
         (
@@ -31749,7 +31782,8 @@ HIDDEN_CHANGES = {
             (
                 "a_taken_name_lost",
                 "taken-name-lost",
-                "  RETURN_IF_ERROR(SettleTakenName(ctx_, ctx_.request, hidden_files));\n",
+                "  RETURN_IF_ERROR(SettleTakenName(ctx_, request, " +
+                "hidden_files));\n",
                 "",
             ),
             (
@@ -31762,8 +31796,7 @@ HIDDEN_CHANGES = {
             (
                 "the_time_not_kept",
                 "time-not-kept",
-                "  RETURN_IF_ERROR(\n" +
-                "      KeepTimeOf(ctx_, ctx_.request, hidden_files, " +
+                "  RETURN_IF_ERROR(KeepTimeOf(ctx_, request, hidden_files, " +
                 "directory, before));\n",
                 "  static_cast<void>(before);\n",
             ),
@@ -31827,10 +31860,11 @@ HIDDEN_CHANGES = {
             (
                 "a_dead_mounts_file_lost",
                 "needed-file-lost",
-                "    if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(" +
-                "hidden_files, hidden);\n" +
+                "    if (!hidden_files.IsPrior(hidden)) {\n" +
+                "      RemoveHiddenName(request, hidden_files, hidden);\n" +
+                "    }\n" +
                 "  }\n",
-                "    RemoveHiddenName(hidden_files, hidden);\n" +
+                "    RemoveHiddenName(request, hidden_files, hidden);\n" +
                 "  }\n",
             ),
         ],
@@ -31883,9 +31917,10 @@ HIDDEN_CHANGES = {
             (
                 "a_dead_mounts_file_lost",
                 "needed-file-lost",
-                "      if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(" +
-                "hidden_files, hidden);\n",
-                "      RemoveHiddenName(hidden_files, hidden);\n",
+                "      if (!hidden_files.IsPrior(hidden)) {\n" +
+                "        RemoveHiddenName(request, hidden_files, hidden);\n" +
+                "      }\n",
+                "      RemoveHiddenName(request, hidden_files, hidden);\n",
             ),
             (
                 "time_not_given_back",
@@ -31931,19 +31966,17 @@ HIDDEN_CHANGES = {
             (
                 "moved_within_the_directory",
                 "moved-elsewhere",
-                "            : MoveHiddenTo(ctx_, ctx_.request, " +
-                "hidden_files, hidden, " +
-                "parent);\n",
-                "            : MoveHiddenTo(ctx_, ctx_.request, " +
-                "hidden_files, hidden, " +
-                "directory.id);\n",
+                "            : MoveHiddenTo(ctx_, request, hidden_files, " +
+                "hidden, parent);\n",
+                "            : MoveHiddenTo(ctx_, request, hidden_files, " +
+                "hidden, directory.id);\n",
             ),
             (
                 "the_other_time_not_kept",
                 "time-not-kept",
-                "  RETURN_IF_ERROR(KeepTimeOf(ctx_, ctx_.request, " +
-                "hidden_files, parent,\n" +
-                "                             directory.directory));\n",
+                "  RETURN_IF_ERROR(\n" +
+                "      KeepTimeOf(ctx_, request, hidden_files, parent, " +
+                "directory.directory));\n",
                 "",
             ),
             (

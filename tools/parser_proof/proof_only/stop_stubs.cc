@@ -133,7 +133,7 @@ void WarnUncached(Context &, InodeId, const absl::Status &status,
 
 // A written file that no open holds may end its hold: the row goes, and the
 // descriptor.
-void DirCacheFS::EndHoldsNothingCanStoreTo() {
+void DirCacheFS::EndHoldsNothingCanStoreTo(Request &) {
   Check(g_stop.steps == 0, "order");
   if (g_stop.steps++ > 0) return;
   g_stop.found = {
@@ -158,7 +158,9 @@ void DirCacheFS::EndHoldsNothingCanStoreTo() {
   }
 }
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): it is dcfs's.
-void DirCacheFS::RetryRefusedDeletes() { Check(g_stop.steps++ == 1, "order"); }
+void DirCacheFS::RetryRefusedDeletes(Request &) {
+  Check(g_stop.steps++ == 1, "order");
+}
 // The record goes. An object that a link named, and that has no row, gets one
 // with a written hold, unless that fails; one that has a row, or whose row
 // cannot be read, is a written file (RecordNamedRow).

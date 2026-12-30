@@ -220,9 +220,9 @@ Raw<bool> HasAsBefore(Context &, Request &, InodeId dir, std::string_view text,
 //
 // The hidden name of the file that was replaced goes, if it has one, once
 // nobody needs the file.
-void RemoveHiddenNames(void *absl_nonnull fs, uint64_t ino) __asm__(
-    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesEm");
-void RemoveHiddenNames(void *absl_nonnull, uint64_t ino) {
+void RemoveHiddenNames(void *absl_nonnull fs, Request &, uint64_t ino) __asm__(
+    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesERNS_7RequestEm");
+void RemoveHiddenNames(void *absl_nonnull, Request &, uint64_t ino) {
   const Object &file = g_names.objects[kDestination];
   Check(ino == uint64_t{kIds[kDestination]}, "removed-another");
   Check(!g_names.in_flight && g_names.transactions == 0, "removed-early");
@@ -239,11 +239,11 @@ void RemoveHiddenNames(void *absl_nonnull, uint64_t ino) {
 // The hidden names in the directory that is to be replaced went, or moved to
 // its parent; or it has another name, or something failed.
 Raw<bool>
-EmptyOfHiddenNames(void *absl_nonnull fs, HiddenFiles &, InodeId parent, const FileLosingName &directory) __asm__(
-    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_11HiddenFilesElRKNS_14FileLo"
-    "singNameE");
-Raw<bool> EmptyOfHiddenNames(void *absl_nonnull, HiddenFiles &, InodeId parent,
-                             const FileLosingName &directory) {
+EmptyOfHiddenNames(void *absl_nonnull fs, Request &, HiddenFiles &, InodeId parent, const FileLosingName &directory) __asm__(
+    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_7RequestERNS_11HiddenFiles"
+    "ElRKNS_14FileLosingNameE");
+Raw<bool> EmptyOfHiddenNames(void *absl_nonnull, Request &, HiddenFiles &,
+                             InodeId parent, const FileLosingName &directory) {
   CheckIsPhase2(true);
   CheckIsReplaced(directory.id);
   Check(g_names.objects[kDestination].is_dir && parent == NewDirectory(),
