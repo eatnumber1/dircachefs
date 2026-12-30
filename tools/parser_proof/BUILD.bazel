@@ -8645,6 +8645,7 @@ cc_library(
         "@fusewire//fusewire:caller",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:proc_dir",
+        "@ringwork//ringwork:co",
     ],
     alwayslink = True,
 )
@@ -8699,6 +8700,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "orEP5statx"),
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
+    "_ZN4dcfs8CoStatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     ("_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
@@ -9501,6 +9503,7 @@ cc_library(
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:proc_dir",
+        "@ringwork//ringwork:co",
     ],
     alwayslink = True,
 )
@@ -11439,6 +11442,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
+        "@ringwork//ringwork:co",
     ],
     alwayslink = True,
 )
@@ -11574,14 +11578,12 @@ call_proof(
         (
             "a_removed_one_read_twice",
             "reads",
-            "  BackingCall(\"StatFd\");\n" +
-            "  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, " +
-            "it->second.fd));\n" +
-            "  ReplyAttr reply",
-            "  RETURN_IF_ERROR(StatFd(ctx_, it->second.fd).status());\n" +
-            "  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, " +
-            "it->second.fd));\n" +
-            "  ReplyAttr reply",
+            "  CO_ASSIGN_OR_RETURN(struct statx stx, " +
+            "co_await CoStatFd(ctx_, removed.fd));\n",
+            "  CO_RETURN_IF_ERROR(" +
+            "(co_await CoStatFd(ctx_, removed.fd)).status());\n" +
+            "  CO_ASSIGN_OR_RETURN(struct statx stx, " +
+            "co_await CoStatFd(ctx_, removed.fd));\n",
         ),
         (
             "a_failed_record_not_noted",
@@ -11714,13 +11716,11 @@ call_proof(
         (
             "another_errno_than_a_removed_ones",
             "another-errno",
-            "  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, " +
-            "it->second.fd));\n" +
-            "  ReplyAttr reply",
-            "  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, " +
-            "it->second.fd),\n" +
-            "                   absl::InternalError(\"\"));\n" +
-            "  ReplyAttr reply",
+            "  CO_ASSIGN_OR_RETURN(struct statx stx, " +
+            "co_await CoStatFd(ctx_, removed.fd));\n",
+            "  CO_ASSIGN_OR_RETURN(struct statx stx, " +
+            "co_await CoStatFd(ctx_, removed.fd),\n" +
+            "                      absl::InternalError(\"\"));\n",
         ),
         (
             "another_errno_than_a_stubs",
@@ -11792,6 +11792,7 @@ call_proof(
         "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
         ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewI" +
          "cNS2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
+        "_ZN4dcfs8CoStatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
         "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
         "_ZN4dcfs7GetAttrERNS_7ContextEl",
         "_ZN4dcfs8StatNodeERNS_7ContextEl",
@@ -14276,6 +14277,41 @@ call_proof(
             "state-of-another",
             "  auto keeps = KeepsRequestState(ctx);\n  if (question.held == nullptr &&",
             "  if (question.held == nullptr &&",
+        ),
+    ],
+    replaced = READ_CALLS_REPLACED,
+    source = "proof_only/harness_read_calls.cc",
+    stubs = [
+        ":read_calls_stubs",
+        ":xattr_stubs",
+    ],
+    deps = READ_CALLS_DEPS,
+)
+
+call_proof(
+    name = "call_stat_fd",
+    src = "backing.cc",
+    defines = ["CALL=kStatFd"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_CALLS_NOT_INLINED,
+    plants = [
+        (
+            "the_state_of_another",
+            "state-of-another",
+            "  std::move(keeps).Invoke();\n",
+            "  std::move(keeps).Cancel();\n",
+        ),
+        (
+            "another_errno",
+            "another-errno",
+            "  if (!stx.ok()) co_return stx.status();\n",
+            "  if (!stx.ok()) co_return ErrnoToStatus(ENXIO, \"\");\n",
+        ),
+        (
+            "not_every_attribute",
+            "attributes-not-asked-for",
+            "statx(fd, \"\", AT_EMPTY_PATH, kAttrMask);",
+            "statx(fd, \"\", AT_EMPTY_PATH, STATX_SIZE);",
         ),
     ],
     replaced = READ_CALLS_REPLACED,

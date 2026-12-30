@@ -36,6 +36,7 @@
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/setattr_ghost.h"
@@ -364,6 +365,10 @@ absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
   if (g_request.asked && g_setattr.stat_then_fails) return TheError();
   if (g_request.succeeded) return ReadsAfter();
   return StatxNow();
+}
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+                                              const FileDescriptor &fd) {
+  co_return StatFd(ctx, fd);
 }
 
 absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {

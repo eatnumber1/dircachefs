@@ -82,6 +82,7 @@
 #include "dcfs/open_files.h"
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/removed_files.h"
 #include "dcfs/rename_plan.h"
 #include "dcfs/sorted_keys.h"
 #include "dcfs/time_convert.h"
@@ -759,11 +760,18 @@ absl::StatusOr<ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
     ASSIGN_OR_RETURN(CachedAttr attr, RequireAttr(id));
     return ReplyAttr{.attr = attr};
   }
-  BackingCall("StatFd");
-  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, it->second.fd));
-  ReplyAttr reply = WithStatxLogged(id, it->second.row, stx);
+  InlineIo io;
+  co::Request<absl::StatusOr<ReplyAttr>> request(
+      io, ReadRemovedAttr(id, it->second));
+  return AnswerAtOnce(request);
+}
+
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadRemovedAttr(
+    InodeId id, const RemovedFile &removed) {
+  CO_ASSIGN_OR_RETURN(struct statx stx, co_await CoStatFd(ctx_, removed.fd));
+  ReplyAttr reply = WithStatxLogged(id, removed.row, stx);
   reply.attr.valid = true;
-  return reply;
+  co_return reply;
 }
 
 absl::Status DirCacheFS::ReplyEntry(FuseRequest &req, EntryReply entry) {

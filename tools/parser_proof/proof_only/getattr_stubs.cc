@@ -30,6 +30,7 @@
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/getattr_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -184,6 +185,10 @@ RawStatx StatOfFd(Context &, const FileDescriptor &fd) {
   Check(g_getattr.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   Reads(kRequestInode, ReadBy::kRemovedFd);
   return Answers();
+}
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx,
+                                              const FileDescriptor &fd) {
+  co_return StatFd(ctx, fd);
 }
 
 RawStatx AttrsFromFd(Context &, InodeId id, const FileDescriptor &fd) __asm__(
