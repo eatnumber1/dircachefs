@@ -36,88 +36,122 @@ rule here"):
 1. **State of one request belongs to that request.** Its outermost coroutine
    owns a `Request` and passes it down. `Context` never holds anything that
    means "the request that runs now".
-2. **Shared state that changes is reachable only through its lock.** A
-   visitor gives access to it. A step that cannot pause uses `With`, whose
-   body is an ordinary function. A step that may pause uses a `co::Mutex`,
-   which a coroutine may hold over a wait.
-3. **Memory that must match the database has the database's lock.** There is
-   one connection that writes, and one *write lock* for it, the dirty state
-   (`Context::dirty`) and the fill guards (`Context::fills`). They are
-   reachable only through a `CacheWriter`, which only `Write` gives. The body
-   of a `Write` commits, then changes the memory, and only then is the lock
-   released. A body that fails before its commit changes no memory, but for
-   what is safe without the row: a clock that has advanced, or a flag that
-   says there may be a row (`DirtyState::any`).
-   - The sets that decide what a record says are such memory too:
-     `open_for_write`, `written`, `open_files`, `unmarked_holds`,
-     `dead_held` (`MayStoreUnseen`, `IsKept`).
-   - A short step without a pause may change the guards outside `Write` only
-     if no fill of the inode can be past its check at that moment. The end of
-     a mutation (`Mutation::End`, so its destructor can do it) is such a step:
-     from the mutation's start, which is inside `Write`,
+2. **Shared state that changes is reachable only through its lock.** Each
+   class of shared state has a mutex, and clang's annotations
+   (`ABSL_GUARDED_BY`, `ABSL_EXCLUSIVE_LOCKS_REQUIRED`) refuse a use without
+   it. State that no request holds over a pause has an `absl::Mutex`.
+3. **Memory that must match the database has the database's lock.** `Cache` is
+   the class of the connection that writes, the dirty state and the sets that
+   decide what a record says (`open_for_write`, `written`, `open_files`,
+   `unmarked_holds`, `dead_held`: `MayStoreUnseen`, `IsKept`). Its
+   `co::Mutex`, which a coroutine may hold over a pause, is the *write lock*,
+   and only a `WriteLock` takes it. A function that joins a write is a method
+   that requires the lock.
+   - The memory changes after the commit, before the lock is released. A
+     change that claims something needs the token that only a commit gives:
+     `co::Committed`, or `co::Synced` if it claims that something is on the
+     disk. What only makes dcfs more careful needs none, so that a failure can
+     be noted: a clock that advances, a flag that says there may be a row
+     (`DirtyState::any`), a failure, or that a row is no longer known to be
+     durable.
+   - The fill guards have a mutex of their own. The start of a mutation moves
+     them under the write lock, with no pause since its commit. A short step
+     may move them without the write lock only if no fill of the inode can be
+     past its check at that moment. The end of a mutation (`Mutation::End`, so
+     its destructor can do it) is such a step: from the mutation's start,
      `FillGuards::inflight` makes every fill's check of the inode fail, and
      the end makes the check of every earlier `Version` fail. That a step does
      the latter is not enough. The end of a writable open is in no `inflight`:
      a fill can pass `CanFill`, pause, and then find the file no longer in
      `open_for_write`, and so record as known what it read before the last
-     writes. So `EndWrites` and the removal from `open_for_write` are in one
-     `Write`. With several threads, the end of a mutation and the taking of a
-     `Version` need a short lock of the guards' own.
-4. **A result read before a pause is recorded only as a `Versioned<T>`**: the
-   value, with the `Version` from before it was read. A `Version` is a value of
-   the guards' counter (`FillGuards::seq`), which moves whenever a change of
-   any inode starts or ends. The function that reads the backing takes the
-   `Version` itself, before its first backing call, and returns the
-   `Versioned<T>`, so no author can take it too late. Recording accepts
-   nothing else, and checks the `Version` against the guards inside its
-   `Write`.
-   - Taking a `Version` needs no lock: an old one can only make the check
-     refuse. The caller still gets its answer from what was read.
+     writes. So `EndWrites` and the removal from `open_for_write` are under
+     one hold of the write lock.
+   - The write lock comes first. Under any other mutex, nothing takes
+     another one.
+4. **What was read before a pause is recorded only through its `CacheFill`.** A
+   `CacheFill` holds the `Version` at which it began: a value of the guards'
+   counter (`FillGuards::seq`), which moves whenever a change of any inode
+   starts or ends. A request takes the `Version` before it reads the cache, not
+   only before it reads the disk. The functions that read the backing take the
+   `CacheFill`, and recording is a method of `Cache` that takes it too, and
+   checks it under the write lock. Whatever makes something known takes a
+   `CacheFill` or a `Mutation`; what makes something unknown needs the write
+   lock alone.
+   - Taking a `Version` needs no write lock: an old one can only make the
+     check refuse. The caller still gets its answer from what was read.
    - The counter is one for all inodes, not one for each. So a listing's one
-     `Version`, taken before its first call, also serves for children that it
-     did not know when it began: the check asks for each child, as it is
-     recorded, whether that child has changed since. A result of several
-     reads has the `Version` from before the first.
-   - A sync point (`BeginSync`) has no value, only a `Version` and the dirty
-     table's clock. A mutation's phase 3 is checked by `Mutation::Owns`
-     instead, as its own start has moved the counter.
-5. **Every pause is visible.** A call that may pause returns `co::Co`, SQL
-   included.
-6. **`Write` never waits on the backing disk**, as every other writer would
-   wait with it, and never contains another `Write`, which would wait for
-   itself. Code that joins a transaction takes a `CacheWriter &`. A request
-   can be cancelled while it waits for the lock; once it has the lock, the
-   body runs to its end.
+     `CacheFill` also serves for children that it did not know when it began:
+     the check asks for each child, as it is recorded, whether that child has
+     changed since. A result of several reads has one `CacheFill`, from before
+     the first.
+   - A sync point (`BeginSync`) records nothing that it read, and keeps a
+     plain `Version` and the dirty table's clock. A mutation's phase 3 is
+     checked by `Mutation::Owns` instead, as its own start has moved the
+     counter.
+   - Every call that changes an object on the backing takes the `Mutation`
+     that names the object, or for a create its directory.
+5. **Every pause is visible.** A call that may pause returns `co::Co`. A
+   transaction is one such call, and as a whole it is the visible pause. Its
+   body is an ordinary function, which cannot `co_await`. But any SQL call in
+   it may wait: ringwork runs SQLite on a stack of its own, and the thread
+   goes on with other requests until SQLite has its answer. Only what the
+   write lock guards is safe over a SQL call. So the body
+   - holds no other mutex over a SQL call, such as the guards': another
+     request on the thread could want it, and the thread would stop for good;
+   - relies over a SQL call on no state that the write lock does not guard.
+6. **The write lock is never held over a call on the backing disk**, as every
+   other writer would wait with it, and never taken twice, which would wait
+   for itself. Clang refuses the first: each backing call requires the absence
+   of a capability, `may_wait_for_disk`, that a `WriteLock` takes, and a
+   function that reaches the disk is passed on only as a `DiskRef`.
+   `ProtocolEvents::BackingCall` refuses it when it runs. After the backing
+   syscall of a mutation, nothing of the request can be cancelled.
+7. **An answer from the cache is checked as a fill is.** Reads use other
+   connections, each in one read transaction, and need no write lock. But a
+   read shows the database as it was at its start, and the sets of point 3
+   may have changed since. So they have a second clock, and a mark for each
+   file whose sets are about to change: a write marks its files before its
+   commit, and after it changes the sets and ends the mark in one step, which
+   moves the clock. A request builds its whole answer, then asks in one step
+   whether any of its files is marked or has moved since its `Version`. If so,
+   it builds the answer once more under the write lock.
 
-Reads use other connections, each in one read transaction, and need no write
-lock.
+A write lock guards the cache, and not one thread that writes, as chosen on
+2026-12-27 (russ, 2026-12-30: "Write lock", to "Use one write lock instead of
+the writer thread you chose?"). A request writes by itself, with no switch of
+threads when nobody else is writing.
 
-Types do not refuse the use of a plain value that was copied out before a
-pause. A review looks for that, and a value that could corrupt the cache once
-it is old is returned as a `Versioned<T>`.
+Types do not refuse the use of a plain value that was copied out before a pause,
+nor to record a value through a later `CacheFill` than the one that read it, nor
+a mutex held over a SQL call in the body of a transaction. A review looks for
+all three until a check does (rows F4158, F4159, F4162).
 
 **What dcfs does not follow yet.** Nothing in dcfs pauses today: it has one
 thread, and `InlineIo` makes every call at once (`dcfs/inline_io.h`). So none
-of these is a bug now, and each has to go before a request really waits:
+of these is a bug now, and each has to go before a request really waits (the
+order is in the
+[design](https://claude.ai/artifact/Fq5EhtM5tEsCDP7aMmiAXZ), under "Steps"):
 
 - `Context::request` is the state of the request that runs now.
   `KeepsRequestState` puts it back after a wait.
 - `Context` is passed by reference, and nothing guards what is in it. There is
-  no `Write`, `CacheWriter`, `Request` or `Versioned<T>`. A fill takes its
-  `Version`, today a `FillSnapshot`, by hand (`BeginFill`), beside the values
-  and not with them, so one taken too late compiles. `BeginMutation` reads
-  `dirty.durable` before its transaction, and changes it and the guards after
-  the commit, with nothing but the lack of a pause to hold them together.
-- There is one connection, and every transaction is an ordinary function
-  (`sqlite3::Connection::Transaction`). In ringwork, `co::SqliteConnection`
-  can wait, but its `Run` hides where.
-- What a read compares with memory (`IsHeldUnmarked`, say) is not decided: a
-  read transaction shows the database as it was at its start, and the memory
-  may have changed since.
+  no `Cache`, `WriteLock`, `Request`, `DiskRef` or `CacheFill` (row F4162). A
+  fill takes its `Version`, today a `FillSnapshot`, by hand (`BeginFill`),
+  beside the values and not with them, so one taken too late compiles.
+  `BeginMutation` reads `dirty.durable` before its transaction, and changes it
+  and the guards after the commit, with nothing but the lack of a pause to hold
+  them together.
+- Some calls that make something known take neither a snapshot nor a
+  `Mutation`, and some that change the disk take no `Mutation` (row F4160).
+- A name created while another request reads on in an interrupted listing is
+  not noted (row F4161).
+- There is one connection, and nothing checks an answer from the cache as
+  point 7 says.
 - `formal/dcfs.tla` lets requests interleave at backing syscalls, and has each
-  transaction as one step. For writers that stays right, as the write lock
-  covers the transaction and its memory. A read that pauses inside its
-  transaction, or a pause between a read and its use, is not in the model.
+  transaction as one step. With the check of point 7 that may stay; a small
+  model of its own has to show it. What a request does after a read is then a
+  step too, which the model lacks, as it does a cancel at every pause (row
+  F4163).
 
 What the code follows already:
 
