@@ -184,14 +184,11 @@ int GuardAcquire(const uint8_t *absl_nonnull guard) {
 void GuardRelease(uint8_t *absl_nonnull guard) __asm__("__cxa_guard_release");
 void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
 
-// BackingListxattr, whose `list` is a char * by listxattr(2)'s own shape.
-absl::StatusOr<size_t>
-ListOfNames(std::string_view path, signed char *absl_nullable list, size_t size) __asm__(
-    "_ZN7bedrock16BackingListxattrENSt3__117basic_string_viewIcNS0_11ch"
-    "ar_traitsIcEEEEPcm");
-absl::StatusOr<size_t> ListOfNames(std::string_view path,
-                                   signed char *absl_nullable list,
-                                   size_t size) {
+namespace {
+
+// listxattr(2).
+absl::StatusOr<size_t> NamesOfIt(std::string_view path,
+                                 signed char *absl_nullable list, size_t size) {
   // A client's list is read as the client.
   Check(g_xattr.as_caller == g_xattr.has_caller, "list-as-another");
   Asks(g_xattr.lists, size);
@@ -218,6 +215,22 @@ absl::StatusOr<size_t> ListOfNames(std::string_view path,
     out[at++] = 0;
   }
   return length;
+}
+
+}  // namespace
+
+// BackingListxattr, whose `list` is a char * by listxattr(2)'s own shape. (One
+// that a coroutine makes without a wait is refused.)
+absl::StatusOr<size_t>
+ListOfNames(std::string_view path, signed char *absl_nullable list, size_t size) __asm__(
+    "_ZN7bedrock16BackingListxattrENSt3__117basic_string_viewIcNS0_11ch"
+    "ar_traitsIcEEEEPcm");
+absl::StatusOr<size_t> ListOfNames(std::string_view path,
+                                   signed char *absl_nullable list,
+                                   size_t size) {
+  Check(g_xattr.request == nullptr || g_xattr.has_caller,
+        "called-without-a-wait");
+  return NamesOfIt(path, list, size);
 }
 
 namespace {
@@ -281,6 +294,17 @@ co::Co<absl::StatusOr<size_t>> WaitForValue(std::string_view path,
                                             size_t size) {
   AnotherIsServed();
   co_return ValueOfIt(path, name, value, size);
+}
+
+co::Co<absl::StatusOr<size_t>>
+WaitForNames(std::string_view path, void *absl_nullable list, size_t size) __asm__(
+    "_ZN2co8syscalls9listxattrENSt3__117basic_string_viewIcNS1_11char_traitsI"
+    "cEEEEPvm");
+co::Co<absl::StatusOr<size_t>> WaitForNames(std::string_view path,
+                                            void *absl_nullable list,
+                                            size_t size) {
+  AnotherIsServed();
+  co_return NamesOfIt(path, static_cast<signed char *>(list), size);
 }
 
 // NOLINTEND(misc-use-internal-linkage)

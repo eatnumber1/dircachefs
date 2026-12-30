@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The read of all of an object's xattrs, which the cache records
 // (dcfs/backing.cc: ReadXattrs, as it is, with OwnXattrsOf, SplitXattrList and
-// the sizings), for crux-llvm, over the stubs of the calls (xattr_stubs.cc).
+// the sizings), for crux-llvm, over the stubs of the calls (xattr_stubs.cc). A
+// run is for the one with blocking calls or, by WAITING, for the coroutine,
+// over the stub of its open too (xattr_change_stubs.cc).
 //
 // Proved, for up to two xattrs whose names have 24 or 25 bytes and whose values
 // none or 24, the first and the last of them any (kLong says why no fewer), on
@@ -35,12 +37,23 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/inline_io.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/xattr_change_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
 namespace dcfs {
 namespace {
+
+// Whether the run is for the coroutine.
+#ifdef WAITING
+constexpr bool kWaiting = true;
+#else
+constexpr bool kWaiting = false;
+#endif
 
 // The prefix of a derived name, on a filesystem that has them.
 constexpr std::string_view kDerived = "s";
@@ -93,7 +106,9 @@ void AnObject(const Object &object, const Trouble &trouble) {
     const auto &[one, other] = g_xattr.xattrs;
     Assume(one.name.view() != other.name.view());
   }
+  // (The coroutine's first call is its open.)
   g_xattr.failing = trouble.failing;
+  if (kWaiting && trouble.failing >= 0) ++g_xattr.failing;
   g_xattr.error = AnErrnoOf(trouble.error);
   g_xattr.list_sizing = trouble.list;
   g_xattr.value_sizing = trouble.value;
@@ -126,14 +141,26 @@ void CheckAnswer(const Object &object, const Xattrs &answer) {
   Check(at == answer.size(), "name-made-up");
 }
 
+absl::StatusOr<Xattrs> ReadThem(Context &ctx) {
+  if constexpr (kWaiting) {
+    g_xattr_change = {};
+    InlineIo io;
+    co::Request<absl::StatusOr<Xattrs>> request(io,
+                                                ReadXattrs(ctx, kXattrInode));
+    return AnswerAtOnce(io, request);
+  } else {
+    FileDescriptor fd;
+    g_xattr.fd = -1;
+    return ReadXattrs(ctx, fd);
+  }
+}
+
 void ProveRead(const Object &object, const Trouble &trouble) {
   AnObject(object, trouble);
   XattrContext ctx;
   if (object.has_derived) ctx.get().filesystem.derived_xattrs = kDerived;
-  FileDescriptor fd;
-  g_xattr.fd = -1;
 
-  absl::StatusOr<Xattrs> read = ReadXattrs(ctx.get(), fd);
+  absl::StatusOr<Xattrs> read = ReadThem(ctx.get());
 
   if (read.ok()) {
     CheckAnswer(object, *read);

@@ -6210,8 +6210,11 @@ bool ListsTrustedXattrs(const Credentials &caller) {
 absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
     Context &ctx, InodeId id) {
   FillSnapshot snapshot = BeginFill(ctx);
+  InlineIo io;
+  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
+      request(io, ReadXattrs(ctx, id));
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
-      ReadXattrs(ctx, id);
+      AnswerAtOnce(io, request);
   if (!xattrs.ok()) {
     if (!IsXattrRace(xattrs.status())) {
       LOG(WARNING) << "listxattr: could not read the xattrs of inode " << id
@@ -6260,15 +6263,19 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   std::optional<std::vector<std::string>> names;
   if (auto it = removed_.Find(id); it != removed_.end()) {
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-    BackingCall("ListXattrsFdSized");
-    ASSIGN_OR_RETURN(XattrBytes read,
-                     ListXattrsFdSized(caller, it->second.fd, size));
+    InlineIo io;
+    co::Request<absl::StatusOr<XattrBytes>> request(
+        io, ListXattrsFdSized(ctx_, caller, it->second.fd, size));
+    ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, request));
     return ReplyXattr(req, size, read.length, read.bytes);
   }
   ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));
   // The backing's answer to the client's request, as `caller`.
   auto list_as_caller = [&](const Credentials &caller) -> absl::Status {
-    ASSIGN_OR_RETURN(XattrBytes read, ListXattrsSized(ctx_, caller, id, size));
+    InlineIo io;
+    co::Request<absl::StatusOr<XattrBytes>> request(
+        io, ListXattrsSized(ctx_, caller, id, size));
+    ASSIGN_OR_RETURN(XattrBytes read, AnswerAtOnce(io, request));
     return ReplyXattr(req, size, read.length, read.bytes);
   };
   if (!names.has_value()) {
