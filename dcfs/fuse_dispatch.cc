@@ -344,7 +344,8 @@ void Readdir(const Incoming &in, const ReaddirRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddir, .ino = in.ino(), .offset = off},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readdir(fr, in.node(), r.fh, r.size, off);
+          return fs.Readdir(fs.context().request, fr, in.node(), r.fh, r.size,
+                            off);
         });
 }
 
@@ -352,7 +353,8 @@ void Readdirplus(const Incoming &in, const ReaddirplusRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddirplus, .ino = in.ino(), .offset = off},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readdirplus(fr, in.node(), r.fh, r.size, off);
+          return fs.Readdirplus(fs.context().request, fr, in.node(), r.fh,
+                                r.size, off);
         });
 }
 
@@ -366,7 +368,7 @@ void Releasedir(const Incoming &in, const ReleasedirRequest &r) {
 void Fsyncdir(const Incoming &in, const FsyncdirRequest &r) {
   Serve(in, {.op = Op::kFsyncdir, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fsyncdir(fr, in.node(), r);
+          return fs.Fsyncdir(fs.context().request, fr, in.node(), r);
         });
 }
 

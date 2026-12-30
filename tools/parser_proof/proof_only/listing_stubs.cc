@@ -461,9 +461,10 @@ bool Searches(void *absl_nonnull, Request &, InodeId dir) {
   ChecksTheDirectory(dir);
   return true;
 }
-void Stamp(void *absl_nonnull, InodeId dir,
-           uint64_t) __asm__("_ZN4dcfs10DirCacheFS12StampListingElm");
-void Stamp(void *absl_nonnull, InodeId dir, uint64_t) {
+void Stamp(void *absl_nonnull, Request &, InodeId dir, uint64_t) __asm__(
+    "_ZN4dcfs10DirCacheFS12StampListingERNS_7Reques"
+    "tElm");
+void Stamp(void *absl_nonnull, Request &, InodeId dir, uint64_t) {
   ChecksTheDirectory(dir);
   ++g_listing.stamped;
 }
