@@ -277,10 +277,11 @@ Raw<Populated> AnyPopulation(Context &, Request &, InodeId dir) {
 // The lookup of a name. That of the client's may be removed at any moment, also
 // between its open and its statx, which then says ESTALE.
 Raw<LookupResult>
-AnyLookup(Context &, InodeId parent, std::string_view name) __asm__(
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEE");
-Raw<LookupResult> AnyLookup(Context &, InodeId parent, std::string_view name) {
+AnyLookup(Context &, Request &, InodeId parent, std::string_view name) __asm__(
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic"
+    "_string_viewIcNS4_11char_traitsIcEEEE");
+Raw<LookupResult> AnyLookup(Context &, Request &, InodeId parent,
+                            std::string_view name) {
   EarlierDirectory &directory = DirectoryOf(parent);
   Check(directory.whole, "asked-before-the-listing");
   Check(name == kClientsName, "a-programs-name-asked-for");

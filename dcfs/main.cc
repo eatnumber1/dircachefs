@@ -766,7 +766,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
 
   ctx.mountpoints.names.insert(options.mountpoints.begin(),
                                options.mountpoints.end());
-  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
+  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, ctx.request, source_fd));
   ASSIGN_OR_RETURN(struct stat source_root, BackingFstat(source_fd));
   if (root.source.kind == SourceIdentity::Kind::kNfs) {
     return RefuseNfs(held_source, source_fd);

@@ -248,8 +248,8 @@ void Prove() {
   g_release.fd = &fd;
   struct statx fetched = {};
   absl::Status answer =
-      FillReleasedAttrs(ctx.value, g_release.id, fd, g_release.written,
-                        Either("wants-xattrs"), &fetched);
+      FillReleasedAttrs(ctx.value, ctx.value.request, g_release.id, fd,
+                        g_release.written, Either("wants-xattrs"), &fetched);
 
   CheckLog(warned);
   Check(g_release.transactions == 0, "transaction-left-open");

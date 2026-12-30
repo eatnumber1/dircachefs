@@ -122,7 +122,7 @@ absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd);
 // Probes the source root `source_fd` (any fd on the source directory,
 // including O_PATH) for the identity Migrate() seeds a fresh cache with, and
 // sets ctx.filesystem, which the start uses before InitRoot.
-absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
+absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx, Request &request,
                                        const FileDescriptor &source_fd);
 
 // Looks for `object`, a row's, on SOURCE by its handle, through `source_fd`
@@ -484,7 +484,7 @@ void NoteHeldAttrsRead(Context &ctx, InodeId id, const struct statx &stx);
 // transaction (FillXattrs, a savepoint in it, under the same snapshot:
 // formal/dcfs_atime.tla, HeldFill's "in the same record"); a record of
 // them that fails fails the transaction, as any part of it does.
-absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
+absl::Status FillReleasedAttrs(Context &ctx, Request &request, InodeId id,
                                const FileDescriptor &fd, bool written,
                                bool xattrs,
                                struct statx *absl_nullable fetched = nullptr);
@@ -767,14 +767,15 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
 // its sizing and its read), which leaves the set as it is, for the next
 // last release to read again. formal/dcfs_atime.tla, ReleaseCap.
 std::optional<std::vector<std::pair<std::string, std::string>>>
-ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd);
+ReadReleasedXattrs(Context &ctx, Request &request, InodeId id,
+                   const FileDescriptor &fd);
 
 // Refreshes `id`'s cached xattr set from the backing filesystem (ReadXattrs
 // followed by FillXattrs, as a fill: see CanFill). Called when
 // the cached set is unknown (ListXattrs returned nullopt). ERANGE if the
 // backing changed between its sizing and its read, which records nothing and
 // leaves the set unknown.
-absl::Status RefreshXattrs(Context &ctx, InodeId id);
+absl::Status RefreshXattrs(Context &ctx, Request &request, InodeId id);
 
 // The names of `id`'s xattrs for `caller`'s listxattr(2) that offers a
 // buffer of `size` bytes (0: only the length), from one call on the backing
@@ -929,7 +930,8 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
 // unknown; EAGAIN if another request kept the population from being recorded
 // (not populated again). False if names are left to read: each one read has its
 // row.
-absl::StatusOr<bool> ListUntilComplete(Context &ctx, InodeId dir);
+absl::StatusOr<bool> ListUntilComplete(Context &ctx, Request &request,
+                                       InodeId dir);
 
 // The epoch of `dir` if the reading of its names, begun at that, waits for the
 // next request: each name that it has come to has its row.
@@ -948,7 +950,8 @@ absl::StatusOr<std::optional<int64_t>> ReadingWaits(Context &ctx, InodeId dir);
 // Every object it records is checked against the backing inode numbers
 // reserved for stubs (>= 2^63): one in that range fails the lookup (and
 // the listing that met it) with ENOTSUP, logged at ERROR.
-absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
+absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, Request &request,
+                                              InodeId parent,
                                               std::string_view name);
 
 // A name as the backing lists it.
@@ -970,7 +973,7 @@ absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
 // here on. No directory, or none of these names: nothing. If that fails, or its
 // attributes cannot be recorded, an error, and it is taken for one that is
 // below, so that nothing is recorded, until the next request.
-absl::Status LookAtSide(Context &ctx, InodeId id);
+absl::Status LookAtSide(Context &ctx, Request &request, InodeId id);
 
 // The directory containing directory `dir` (the root is its own parent).
 // From the cache when `dir`'s own dentry is cached present; otherwise
@@ -993,7 +996,8 @@ absl::StatusOr<InodeId> ParentOf(
 // cannot be told: nothing is recorded of it until the cache has a name for it
 // (Context::unnamed_rows), unless SOURCE is the whole filesystem. `proc` is for
 // OpenUnmapped.
-absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id);
+absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
+                            InodeId id);
 
 // The decode of a subvolume stub's nodeid (an NFS handle's LOOKUP(nodeid,
 // "."); formal/ident.tla, DotLookup; the plan's slice S5b): the btrfs handle
@@ -1016,7 +1020,8 @@ absl::StatusOr<FoundSubvolume> FindSubvolume(Context &ctx, Request &request,
 
 // The directory holding subvolume stub `id` (its ".."), found by
 // FindSubvolume and identified and recorded as ParentOf records one.
-absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id);
+absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, Request &request,
+                                        InodeId id);
 
 // Probes just `name` in `parent` on the backing filesystem (as
 // PopulateDirectory probes each child) and records it as present, absent
@@ -1025,8 +1030,8 @@ absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id);
 // kFound, kNegative or kRefused (with its stub, or 0 if nothing could be
 // recorded). Used for an unknown name in an otherwise complete listing
 // (audit F7).
-absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
-                                         std::string_view name);
+absl::StatusOr<LookupResult> ResolveName(Context &ctx, Request &request,
+                                         InodeId parent, std::string_view name);
 
 // What ResolveNames found.
 struct ResolvedNames {
@@ -1045,7 +1050,8 @@ struct ResolvedNames {
 // Stops at a name whose probe fails, and, once the listing has an entry
 // (`has_entry`, or a name found here), at an interrupt. What it has probed by
 // then is recorded. An error if the directory itself cannot be opened.
-absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
+absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, Request &request,
+                                           InodeId parent,
                                            std::span<const std::string> names,
                                            bool has_entry);
 
@@ -1069,8 +1075,8 @@ struct DirectoryReading {
 // `cursor` that it lacks go behind those it has: the listing that it is for
 // would pass over them, and is to come to them if it goes on in another open,
 // as nfsd's does.
-absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir,
-                                                int64_t cursor);
+absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, Request &request,
+                                                InodeId dir, int64_t cursor);
 
 // --- Create-family ops (step 4.2) ------------------------------------------
 //

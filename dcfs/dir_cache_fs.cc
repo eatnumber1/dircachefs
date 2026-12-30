@@ -1668,7 +1668,8 @@ absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
 void DirCacheFS::LookAtSides(const ProtocolRequest &request) {
   ctx_.mountpoints.unsettled.clear();
   for (Ino ino : {request.ino, request.newparent}) {
-    absl::Status looked = LookAtSide(ctx_, static_cast<InodeId>(ino));
+    absl::Status looked =
+        LookAtSide(ctx_, ctx_.request, static_cast<InodeId>(ino));
     if (looked.ok()) continue;
     // (A rename that must know asks again.)
     LOG_EVERY_N_SEC(WARNING, 60)
@@ -1914,7 +1915,8 @@ absl::StatusOr<bool> DirCacheFS::RefusesTheWalk(FuseRequest &req, InodeId dir,
   // The kernel detaches every mount on a name that it holds, or below, at any
   // error of a LOOKUP but these two (docs/design.md, "Who gets in").
   // Pinned: FuseRevalidateFactsTest.AFailedLookupDetachesWhatIsMountedOnTheName
-  absl::StatusOr<LookupResult> found = LookupOrPopulate(ctx_, dir, name);
+  absl::StatusOr<LookupResult> found =
+      LookupOrPopulate(ctx_, ctx_.request, dir, name);
   bool may_be_held =
       !found.ok() || (found->kind != LookupResult::Kind::kNegative &&
                       lookups_.Counted(found->id).has_value());
@@ -2008,7 +2010,7 @@ void DirCacheFS::RecordReleasedXattrs(InodeId id, const FileDescriptor &fd) {
   if (!ReleasedXattrsWanted(id)) return;
   FillSnapshot snapshot = BeginFill(ctx_);
   std::optional<std::vector<std::pair<std::string, std::string>>> xattrs =
-      ReadReleasedXattrs(ctx_, id, fd);
+      ReadReleasedXattrs(ctx_, ctx_.request, id, fd);
   if (!xattrs.has_value()) return;
   absl::Status recorded = FillXattrs(ctx_, snapshot, id, *xattrs).status();
   if (!recorded.ok()) {
@@ -2965,7 +2967,7 @@ absl::Status DirCacheFS::RecordObjectOfHandle(InodeId id) {
       !absl::IsNotFound(GetAttr(ctx_, id).status())) {
     return absl::OkStatus();
   }
-  return RecordByNumber(ctx_, opts_.proc_dir, id);
+  return RecordByNumber(ctx_, ctx_.request, opts_.proc_dir, id);
 }
 
 absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
@@ -2987,7 +2989,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     // Pinned: FuseHandlesTest.AForgottenDirectoryIsReconnectedToTheRoot
     if (IsSubvolumeStub(parent) &&
         absl::IsNotFound(GetSubvolume(ctx_, parent).status())) {
-      ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, parent));
+      ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, ctx_.request, parent));
       ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));
       return ReplyEntry(req, entry);
     }
@@ -3004,7 +3006,8 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
 
   ASSIGN_OR_RETURN(bool refused, RefusesTheWalk(req, parent, name));
   if (refused) return absl::OkStatus();
-  ASSIGN_OR_RETURN(LookupResult result, LookupOrPopulate(ctx_, parent, name));
+  ASSIGN_OR_RETURN(LookupResult result,
+                   LookupOrPopulate(ctx_, ctx_.request, parent, name));
   if (result.kind == LookupResult::Kind::kNegative) {
     return req.ReplyNegativeEntry(
         std::min(NegativeTimeoutIn(parent), EntryTimeoutFor(name)));
@@ -3389,7 +3392,8 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   // nothing (the invariant checker's no-phase-1-refusal).
   // Pinned: FuseDirectoryLockFactsTest.NoOtherChangeIsSentBeforeTheReply
   // Pinned: PassthroughRightsFactsTest.NoOtherChangeIsSentWhileRmdirWaits
-  ASSIGN_OR_RETURN(LookupResult child, LookupOrPopulate(ctx_, parent, name));
+  ASSIGN_OR_RETURN(LookupResult child,
+                   LookupOrPopulate(ctx_, ctx_.request, parent, name));
   // Model: UnlinkPhase1's ENOENT branch, if not found.
   ctx_.events->NameResolved(ctx_, parent, name,
                             child.kind != LookupResult::Kind::kNegative);
@@ -3567,7 +3571,7 @@ absl::StatusOr<bool> DirCacheFS::TakesDirectoryAcross(InodeId parent,
     // The request's own look at it failed: now it must be known.
     if (!mountpoints.unsettled.contains(dir)) continue;
     mountpoints.unsettled.erase(dir);
-    RETURN_IF_ERROR(LookAtSide(ctx_, dir));
+    RETURN_IF_ERROR(LookAtSide(ctx_, ctx_.request, dir));
   }
   return mountpoints.Below(parent) != mountpoints.Below(newparent);
 }
@@ -3647,7 +3651,7 @@ void DirCacheFS::RecordCrossing(const RenameCall &rename,
   InodeId found = 0;
   if (outer.has_value()) {
     absl::StatusOr<LookupResult> looked =
-        LookupOrPopulate(ctx_, *outer, outer_name);
+        LookupOrPopulate(ctx_, ctx_.request, *outer, outer_name);
     LogPhase3Failure(kOp, looked.status());
     if (looked.ok()) found = looked->id;
   }
@@ -3711,7 +3715,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // checker's no-phase-1-refusal; formal/ finding rename_stale_source is
   // what a change of the entries would do).
   // Pinned: FuseDirectoryLockFactsTest.NoOtherChangeIsSentBeforeTheReply
-  ASSIGN_OR_RETURN(LookupResult src, LookupOrPopulate(ctx_, parent, name));
+  ASSIGN_OR_RETURN(LookupResult src,
+                   LookupOrPopulate(ctx_, ctx_.request, parent, name));
   // Model: RenameResolveDst.
   ctx_.events->NameResolved(ctx_, parent, name,
                             src.kind != LookupResult::Kind::kNegative);
@@ -3729,7 +3734,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // handle, even when this name is not -- must learn its new link count
   // (or be deleted) in phase 3, and that needs its id.
   ASSIGN_OR_RETURN(LookupResult dst,
-                   LookupOrPopulate(ctx_, newparent, newname));
+                   LookupOrPopulate(ctx_, ctx_.request, newparent, newname));
   RET_CHECK_NE(dst.kind, LookupResult::Kind::kUnknown);
   if (dst.kind == LookupResult::Kind::kRefused) {
     return RefuseStub(req, dst.id, "rename", EXDEV);
@@ -3839,7 +3844,8 @@ absl::StatusOr<LookupResult> DirCacheFS::ReresolveName(InodeId parent,
                                                        std::string_view name) {
   // Model: RenameFailed2 before a rename's second re-resolve.
   ctx_.events->Reresolve(ctx_, parent, name);
-  absl::StatusOr<LookupResult> resolved = LookupOrPopulate(ctx_, parent, name);
+  absl::StatusOr<LookupResult> resolved =
+      LookupOrPopulate(ctx_, ctx_.request, parent, name);
   return resolved;
 }
 
@@ -4769,8 +4775,8 @@ void DirCacheFS::EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
     // its hold's row ends here too (FillReleasedAttrs records nothing for
     // an inode with no row). A written file's xattrs are recorded in the
     // same record.
-    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, IsWrittenFile(id),
-                                                xattrs, &released);
+    if (absl::Status filled = FillReleasedAttrs(
+            ctx_, ctx_.request, id, fd, IsWrittenFile(id), xattrs, &released);
         !filled.ok()) {
       // The record is the step that ends the hold (HeldFill), so a failed
       // one leaves the file held: no record makes its attributes current
@@ -5180,7 +5186,7 @@ absl::Status DirCacheFS::ResolveForListing(
   // end. (So unknown names that are gone are resolved up to one that is there.
   // They are of changes that were not recorded, so there are few.)
   absl::StatusOr<ResolvedNames> resolves =
-      ResolveNames(ctx_, dir, names, has_entry);
+      ResolveNames(ctx_, ctx_.request, dir, names, has_entry);
   if (!resolves.ok()) {
     // The directory's own failure: the backing's listing gives no name either.
     // One that is gone has no row any more: ENOENT, as getdents64 says of it
@@ -5245,7 +5251,7 @@ absl::StatusOr<ListingState> DirCacheFS::StateAfterReading(InodeId dir,
 }
 
 absl::Status DirCacheFS::ReadOn(InodeId dir, Resolved &resolved) {
-  ASSIGN_OR_RETURN(bool every_name, ListUntilComplete(ctx_, dir));
+  ASSIGN_OR_RETURN(bool every_name, ListUntilComplete(ctx_, ctx_.request, dir));
   resolved.has_read = true;
   resolved.waiting_since = std::nullopt;
   if (!every_name) {
@@ -5375,7 +5381,8 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListFrom(
   int64_t cursor = CursorFromOffset(off);
   if (!open.read_failed) return ListCached(dir, cursor, of, budget, entry_size);
   if (off == 0 || !open.reading.has_value()) {
-    ASSIGN_OR_RETURN(open.reading, ReadNamesAlone(ctx_, dir, cursor));
+    ASSIGN_OR_RETURN(open.reading,
+                     ReadNamesAlone(ctx_, ctx_.request, dir, cursor));
   }
   // Whose file cannot be read to tell whether the name is dcfs's own.
   auto may_be_hidden = [this](std::string_view name) {
@@ -5566,7 +5573,8 @@ bool IsDotOrDotDot(std::string_view name) {
 // cannot be read to tell.
 bool IsNotShown(Context &ctx, InodeId dir, std::string_view name) {
   if (!MayBeHiddenName(name)) return false;
-  absl::StatusOr<LookupResult> found = LookupOrPopulate(ctx, dir, name);
+  absl::StatusOr<LookupResult> found =
+      LookupOrPopulate(ctx, ctx.request, dir, name);
   return !found.ok() || found->kind == LookupResult::Kind::kNegative;
 }
 
@@ -5593,7 +5601,8 @@ namespace {
 // ReadNamesAlone, without the names that no listing shows.
 absl::StatusOr<DirectoryReading> ReadShownNames(Context &ctx, InodeId dir,
                                                 int64_t cursor) {
-  ASSIGN_OR_RETURN(DirectoryReading reading, ReadNamesAlone(ctx, dir, cursor));
+  ASSIGN_OR_RETURN(DirectoryReading reading,
+                   ReadNamesAlone(ctx, ctx.request, dir, cursor));
   for (const std::string &name : SortedKeys(reading.names)) {
     if (IsNotShown(ctx, dir, name)) reading.names.erase(name);
   }
@@ -5671,7 +5680,8 @@ absl::Status DirCacheFS::ReaddirBelow(FuseRequest &req, InodeId dir,
 
 absl::StatusOr<EntryReply> DirCacheFS::EntryBelow(InodeId dir,
                                                   std::string_view name) {
-  ASSIGN_OR_RETURN(LookupResult found, LookupOrPopulate(ctx_, dir, name));
+  ASSIGN_OR_RETURN(LookupResult found,
+                   LookupOrPopulate(ctx_, ctx_.request, dir, name));
   if (found.kind == LookupResult::Kind::kNegative) return EntryReply{};
   ASSIGN_OR_RETURN(EntryReply entry, EntryFor(found.id));
   entry.entry_timeout = NameTimeoutIn(dir, entry);

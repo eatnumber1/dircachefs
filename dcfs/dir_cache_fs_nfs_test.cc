@@ -1987,7 +1987,7 @@ TEST_F(NamesBelowTest, AWayThatLeadsBackIsAnError) {
   ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {&name, 1}), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, d_, "e", e_), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, e_, "d", d_), IsOk());
-  absl::Status looked = LookAtSide(ctx_, e_);
+  absl::Status looked = LookAtSide(ctx_, ctx_.request, e_);
   EXPECT_EQ(StatusToErrno(looked), EIO);
   EXPECT_THAT(looked, StatusIs(testing::_, HasSubstr("below itself")));
 }
@@ -2340,7 +2340,7 @@ TEST_F(NamesBelowTest, ADirectoryThatIsBeingChangedHasNoSideYet) {
     ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginMutation(ctx_, changed, [] {
                            return absl::OkStatus();
                          }));
-    EXPECT_THAT(LookAtSide(ctx_, e_),
+    EXPECT_THAT(LookAtSide(ctx_, ctx_.request, e_),
                 StatusIs(absl::StatusCode::kFailedPrecondition));
     mutation.End();
   }

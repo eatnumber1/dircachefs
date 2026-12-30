@@ -125,7 +125,7 @@ TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
   EXPECT_TRUE(populated.cached);
   absl::StatusOr<LookupResult> resolved = [&] {
     RefusalLog log(1);
-    return LookupOrPopulate(ctx_, kRootInode, "boundary");
+    return LookupOrPopulate(ctx_, ctx_.request, kRootInode, "boundary");
   }();
   ASSERT_OK_AND_ASSIGN(LookupResult listed, std::move(resolved));
   EXPECT_EQ(listed.kind, LookupResult::Kind::kRefused);
@@ -154,7 +154,7 @@ TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
 TEST_F(BoundaryTest, LookupOfABoundaryReturnsItsStubWithoutCachingNegative) {
   absl::StatusOr<LookupResult> first = [&] {
     RefusalLog log(1);
-    return LookupOrPopulate(ctx_, kRootInode, "boundary");
+    return LookupOrPopulate(ctx_, ctx_.request, kRootInode, "boundary");
   }();
   ASSERT_THAT(first, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
   EXPECT_EQ(first->id, StubId(Boundary()));
@@ -163,7 +163,7 @@ TEST_F(BoundaryTest, LookupOfABoundaryReturnsItsStubWithoutCachingNegative) {
   // and the same stub rather than ENOENT.
   absl::StatusOr<LookupResult> second = [&] {
     RefusalLog log(0);
-    return LookupOrPopulate(ctx_, kRootInode, "boundary");
+    return LookupOrPopulate(ctx_, ctx_.request, kRootInode, "boundary");
   }();
   ASSERT_THAT(second, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
   EXPECT_EQ(second->id, first->id);
@@ -189,7 +189,7 @@ TEST_F(BoundaryTest, BoundaryRefusalPersistsAcrossRestart) {
                        CachedLookup(ctx_, kRootInode, "boundary"));
   Context restarted{.db = db_, .mounts = mounts_, .rng = bitgen_};
   absl::StatusOr<LookupResult> after =
-      LookupOrPopulate(restarted, kRootInode, "boundary");
+      LookupOrPopulate(restarted, restarted.request, kRootInode, "boundary");
   ASSERT_THAT(after, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
   EXPECT_EQ(after->id, before.id);
 }

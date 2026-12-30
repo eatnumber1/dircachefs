@@ -218,7 +218,7 @@ class NfsSourceTest : public DcfsCthon04Test {
     ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
     FileDescriptor root = std::move(clones.serving);
     mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
-    ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
+    ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, ctx.request, root));
     EXPECT_EQ(identity.source.kind, SourceIdentity::Kind::kNfs);
     auto look_at =
         [&](const CachedObject &object) -> absl::StatusOr<ObjectNow> {

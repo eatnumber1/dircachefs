@@ -1024,11 +1024,12 @@ absl::StatusOr<bool> IsHiddenFile(Context &ctx, const FileDescriptor &dir_fd,
 // the openat and statx, before anything else): the read point a protocol
 // event must mark (see ResolveName).
 absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
-    Context &ctx, const FileDescriptor &dir_fd, const struct statx &dir_stx,
-    InodeId dir, std::string_view name, std::optional<RefusedBoundary> &refused,
+    Context &ctx, Request &request, const FileDescriptor &dir_fd,
+    const struct statx &dir_stx, InodeId dir, std::string_view name,
+    std::optional<RefusedBoundary> &refused,
     absl::FunctionRef<void(const NameProbe &)> on_read) {
   refused.reset();
-  RETURN_IF_ERROR(SettleNamesIn(ctx, ctx.request, dir));
+  RETURN_IF_ERROR(SettleNamesIn(ctx, request, dir));
   // Everything below reads through this one fd, so all of it describes the
   // same object even if `name` is replaced meanwhile.
   absl::StatusOr<FileDescriptor> child =
@@ -1047,7 +1048,7 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     on_read({.kind = NameProbe::Kind::kAbsent});
     return std::nullopt;
   }
-  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, ctx.request, *child));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, *child));
 
   if (IsBoundary(dir_stx, stx)) {
     refused = RefusedBoundary{
@@ -1140,9 +1141,9 @@ absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd) {
   return MountFlagsOf(vfs);
 }
 
-absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
+absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx, Request &request,
                                        const FileDescriptor &source_fd) {
-  ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, ctx.request, source_fd));
+  ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, request, source_fd));
   ctx.filesystem = probe.filesystem;
   return probe.identity;
 }
@@ -1885,7 +1886,8 @@ absl::Status AskForUnknownNamesOf(Context &ctx, Request &request, InodeId dir,
       RETURN_IF_ERROR(CheckInterrupted(
           ctx, request, InterruptionPoint("the next lost name")));
       cursor = unknown.cursor;
-      absl::Status asked = LookupOrPopulate(ctx, dir, unknown.name).status();
+      absl::Status asked =
+          LookupOrPopulate(ctx, request, dir, unknown.name).status();
       if (HasName(ctx, id)) return absl::OkStatus();
       if (!asked.ok()) {
         LOG_EVERY_N_SEC(WARNING, 60)
@@ -2375,7 +2377,7 @@ ReleaseRecord DecideReleaseRecord(Context &ctx, InodeId id,
 
 }  // namespace
 
-absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
+absl::Status FillReleasedAttrs(Context &ctx, Request &request, InodeId id,
                                const FileDescriptor &fd, bool written,
                                bool xattrs, struct statx *fetched) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
@@ -2390,7 +2392,7 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     // the --v=1 line, the INFO line about the first access after an idle
     // period, which stand for disk accesses).
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
-    absl::StatusOr<struct statx> stx = StatFd(ctx, ctx.request, fd);
+    absl::StatusOr<struct statx> stx = StatFd(ctx, request, fd);
     if (stx.ok()) {
       // Model: the last release's statx (FR_stat).
       ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(*stx));
@@ -2416,7 +2418,7 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     // `xattrs` false.)
     std::optional<std::vector<std::pair<std::string, std::string>>> set;
     if (xattrs && stx.ok()) {
-      set = ReadReleasedXattrs(ctx, id, fd);
+      set = ReadReleasedXattrs(ctx, request, id, fd);
     }
     ReleaseRecord record =
         DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? &*stx : nullptr);
@@ -2799,7 +2801,8 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
 }
 
 std::optional<std::vector<std::pair<std::string, std::string>>>
-ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd) {
+ReadReleasedXattrs(Context &ctx, Request &request, InodeId id,
+                   const FileDescriptor &fd) {
   if (ctx.dead_held.contains(id)) return std::nullopt;
   absl::StatusOr<bool> whole = XattrsRecordedWhole(ctx, id);
   if (!whole.ok()) {
@@ -2811,7 +2814,7 @@ ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd) {
   }
   if (*whole) return std::nullopt;
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> read =
-      ReadXattrs(ctx, ctx.request, fd);
+      ReadXattrs(ctx, request, fd);
   if (!read.ok()) {
     LOG(WARNING) << "Release: could not read the xattrs of written inode " << id
                  << ", leaving them as they are: " << read.status();
@@ -2820,13 +2823,13 @@ ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd) {
   return *std::move(read);
 }
 
-absl::Status RefreshXattrs(Context &ctx, InodeId id) {
+absl::Status RefreshXattrs(Context &ctx, Request &request, InodeId id) {
   const FillSnapshot snapshot = BeginFill(ctx);
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-      request(io, ReadXattrs(ctx, ctx.request, id));
+      run(io, ReadXattrs(ctx, request, id));
   ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
-                   AnswerAtOnce(io, request));
+                   AnswerAtOnce(io, run));
   ASSIGN_OR_RETURN(bool filled, FillXattrs(ctx, snapshot, id, xattrs));
   if (!filled) {
     VLOG(1) << "inode " << id
@@ -3457,7 +3460,8 @@ absl::Status ListParts(const DirectoryNames &names, size_t first, size_t last,
 }
 
 // Reads one part of `names`, as PartReading has it. Whether there may be more.
-absl::StatusOr<bool> ReadPart(Context &ctx, DirectoryNames &names) {
+absl::StatusOr<bool> ReadPart(Context &ctx, Request &request,
+                              DirectoryNames &names) {
   // uint64_t elements, not char: a FixedArray's destructor visits each one in
   // an unoptimized build.
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
@@ -3466,7 +3470,7 @@ absl::StatusOr<bool> ReadPart(Context &ctx, DirectoryNames &names) {
   do {
     before = names.bytes();
     RETURN_IF_ERROR(
-        ReadNames(ctx, ctx.request, std::span<uint64_t>(buf), names).status());
+        ReadNames(ctx, request, std::span<uint64_t>(buf), names).status());
   } while (part.ReadsOn(names.bytes() - before));
   return part.may_have_more();
 }
@@ -3659,7 +3663,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
   ASSIGN_OR_RETURN(bool suspect,
                    LooksForNamesOfClient(ctx, request, dir, names.fd()));
   Populated result;
-  ASSIGN_OR_RETURN(result.waits, ReadPart(ctx, names));
+  ASSIGN_OR_RETURN(result.waits, ReadPart(ctx, request, names));
   LearnAtimeFlag(ctx, request, dir, names.fd());
   VLOG(1) << "populating directory " << dir << ": " << names.bytes()
           << " bytes of names, more to read: " << result.waits;
@@ -3746,7 +3750,8 @@ bool IsUncached(const Context &ctx, InodeId parent, std::string_view name) {
 
 }  // namespace
 
-absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
+absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, Request &request,
+                                              InodeId parent,
                                               std::string_view name) {
   bool uncached = IsUncached(ctx, parent, name);
   Scope scope(*ctx.events, ctx, &ProtocolEvents::LookupBegin,
@@ -3780,7 +3785,7 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
     // Model: LookupStep (or the request's Arrive) going to the backing
     // filesystem; no syscall since the cache read.
     ctx.events->LookupDecided(ctx, parent, name, LookupOutcome::kResolve, 0);
-    ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
+    ASSIGN_OR_RETURN(result, ResolveName(ctx, request, parent, name));
     return WithStub(result, parent, name);
   }();
   // Model: the answer the request's reply carries.
@@ -3999,7 +4004,7 @@ absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, Request &request,
 // Whether directory `id` is at or below a mountpoint name, by its way to the
 // root as far as nothing is known of it. The directories on the way are then
 // noted. EIO if the way leads back to itself: a damaged cache.
-absl::StatusOr<bool> FindSide(Context &ctx, InodeId id) {
+absl::StatusOr<bool> FindSide(Context &ctx, Request &request, InodeId id) {
   MountpointNames &mountpoints = ctx.mountpoints;
   absl::btree_set<InodeId> way;
   std::optional<bool> below;
@@ -4014,7 +4019,7 @@ absl::StatusOr<bool> FindSide(Context &ctx, InodeId id) {
           EIO,
           absl::StrCat("Corrupt cache: directory ", at, " is below itself"));
     } else {
-      ASSIGN_OR_RETURN(at, ParentOf(ctx, ctx.request, at));
+      ASSIGN_OR_RETURN(at, ParentOf(ctx, request, at));
     }
   }
   (*below ? mountpoints.below : mountpoints.outside)
@@ -4118,16 +4123,16 @@ absl::StatusOr<FoundSubvolume> FindSubvolume(Context &ctx, Request &request,
 namespace {
 
 // LookAtSide of an inode that is not marked.
-absl::Status SettleSide(Context &ctx, InodeId id) {
+absl::Status SettleSide(Context &ctx, Request &request, InodeId id) {
   ASSIGN_OR_RETURN(std::optional<mode_t> mode, ModeIfNotKnownOutside(ctx, id));
   if (!mode.has_value() || !S_ISDIR(*mode)) return absl::OkStatus();
   if (ctx.mountpoints.Guarded()) {
-    ASSIGN_OR_RETURN(bool below, FindSide(ctx, id));
+    ASSIGN_OR_RETURN(bool below, FindSide(ctx, request, id));
     if (below) return absl::OkStatus();
   }
   // Its attributes, which now show it to be outside, with rule C's mark: before
   // any name in it is recorded.
-  RETURN_IF_ERROR(RefreshAttrs(ctx, ctx.request, id));
+  RETURN_IF_ERROR(RefreshAttrs(ctx, request, id));
   ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
   if (known) return absl::OkStatus();
   return FailedPreconditionErrorBuilder()
@@ -4158,21 +4163,21 @@ absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
   return names;
 }
 
-absl::Status LookAtSide(Context &ctx, InodeId id) {
+absl::Status LookAtSide(Context &ctx, Request &request, InodeId id) {
   MountpointNames &mountpoints = ctx.mountpoints;
   if (!mountpoints.MarksFirstRecords() || mountpoints.Below(id)) {
     return absl::OkStatus();
   }
-  absl::Status settled = SettleSide(ctx, id);
+  absl::Status settled = SettleSide(ctx, request, id);
   if (settled.ok()) return settled;
   mountpoints.unsettled.insert(id);
   return settled;
 }
 
-absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id) {
+absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
+                            InodeId id) {
   FillSnapshot snapshot = BeginFill(ctx);
-  ASSIGN_OR_RETURN(FoundByNumber found,
-                   FindByNumber(ctx, ctx.request, proc, id));
+  ASSIGN_OR_RETURN(FoundByNumber found, FindByNumber(ctx, request, proc, id));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, found.handle, found.stx,
                                                    found.backing_gen));
@@ -4197,12 +4202,13 @@ absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id) {
 
 // In ParentOf's order: the fill's snapshot and its event, then the backing
 // reads.
-absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id) {
+absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, Request &request,
+                                        InodeId id) {
   FillSnapshot snapshot = BeginFill(ctx);
   ctx.events->ParentLookupStarted(ctx, id);
-  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx, ctx.request, id));
+  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx, request, id));
   // The holder is on SOURCE's own st_dev (HolderBelowSource).
-  return ParentOf(ctx, ctx.request, snapshot, id, found.holder);
+  return ParentOf(ctx, request, snapshot, id, found.holder);
 }
 
 namespace {
@@ -4226,7 +4232,7 @@ absl::StatusOr<ProbedName> ProbeToResolve(Context &ctx, Request &request,
   ProbedName probed = {.name = name};
   BackingCall(ctx, request, "ProbeChild");
   ASSIGN_OR_RETURN(probed.child,
-                   ProbeChild(ctx, parent_fd, parent_stx, parent, name,
+                   ProbeChild(ctx, request, parent_fd, parent_stx, parent, name,
                               probed.refused, [&](const NameProbe &probe) {
                                 // Model: ResolveProbe.
                                 ctx.events->ResolveProbed(ctx, parent, name,
@@ -4384,25 +4390,26 @@ absl::StatusOr<OpenedToResolve> OpenToResolve(Context &ctx, Request &request,
 }
 
 // ProbeToResolve for a listing's next `name`, unless it is interrupted.
-absl::StatusOr<ProbedName> ProbeForListing(Context &ctx,
+absl::StatusOr<ProbedName> ProbeForListing(Context &ctx, Request &request,
                                            const OpenedToResolve &dir,
                                            InodeId parent,
                                            const std::string &name,
                                            bool has_entry) {
-  RETURN_IF_ERROR(ListingInterrupted(ctx, ctx.request, has_entry));
+  RETURN_IF_ERROR(ListingInterrupted(ctx, request, has_entry));
   // Model: RDPartFrom resolving a name.
   ctx.events->ListResolves(ctx, parent, name);
-  return ProbeToResolve(ctx, ctx.request, dir.fd, dir.stx, parent, name);
+  return ProbeToResolve(ctx, request, dir.fd, dir.stx, parent, name);
 }
 
 }  // namespace
 
-absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
+absl::StatusOr<LookupResult> ResolveName(Context &ctx, Request &request,
+                                         InodeId parent,
                                          std::string_view name) {
   ASSIGN_OR_RETURN(OpenedToResolve dir,
-                   OpenToResolve(ctx, ctx.request, parent, name, 1));
-  ASSIGN_OR_RETURN(ProbedName probed, ProbeToResolve(ctx, ctx.request, dir.fd,
-                                                     dir.stx, parent, name));
+                   OpenToResolve(ctx, request, parent, name, 1));
+  ASSIGN_OR_RETURN(ProbedName probed,
+                   ProbeToResolve(ctx, request, dir.fd, dir.stx, parent, name));
   ResolvedNames resolved = RecordAlone(ctx, dir.snapshot, parent, probed);
   RETURN_IF_ERROR(resolved.stopped);
   LOG_IF(INFO, resolved.changed && VLOG_IS_ON(1))
@@ -4411,20 +4418,21 @@ absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
   return resolved.results.front();
 }
 
-absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
+absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, Request &request,
+                                           InodeId parent,
                                            std::span<const std::string> names,
                                            bool has_entry) {
   // Before the directory is opened, and again before each name's probe.
-  absl::Status interrupted = ListingInterrupted(ctx, ctx.request, has_entry);
+  absl::Status interrupted = ListingInterrupted(ctx, request, has_entry);
   if (!interrupted.ok()) return ResolvedNames{.stopped = interrupted};
   ASSIGN_OR_RETURN(
       OpenedToResolve dir,
-      OpenToResolve(ctx, ctx.request, parent, names.front(), names.size()));
+      OpenToResolve(ctx, request, parent, names.front(), names.size()));
   std::vector<ProbedName> found;
   absl::Status stopped = absl::OkStatus();
   for (const std::string &name : names) {
     absl::StatusOr<ProbedName> probed =
-        ProbeForListing(ctx, dir, parent, name, has_entry);
+        ProbeForListing(ctx, request, dir, parent, name, has_entry);
     if (!probed.ok()) {
       stopped = std::move(probed).status();
       break;
@@ -4503,11 +4511,11 @@ absl::StatusOr<absl::btree_map<int64_t, std::string>> NamesPassedOver(
 
 }  // namespace
 
-absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir,
-                                                int64_t cursor) {
+absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, Request &request,
+                                                InodeId dir, int64_t cursor) {
   DirectoryReading reading;
   ctx.events->NamesReadAlone(ctx, dir);
-  absl::StatusOr<DirectoryToList> opened = OpenToList(ctx, ctx.request, dir);
+  absl::StatusOr<DirectoryToList> opened = OpenToList(ctx, request, dir);
   if (!opened.ok()) {
     if (!IsReadFailure(opened.status()) || !GetAttr(ctx, dir).ok()) {
       return std::move(opened).status();
@@ -4518,8 +4526,8 @@ absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir,
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   std::vector<std::string> names;
   // To its end, interrupted or not: an open directory asks for it once.
-  while (ReadMoreNames(ctx, ctx.request, *opened, std::span<uint64_t>(buf),
-                       reading, names)) {
+  while (ReadMoreNames(ctx, request, *opened, std::span<uint64_t>(buf), reading,
+                       names)) {
   }
   // A network file system's own: no answer about the directory.
   if (CarriedErrno(reading.end) == EINTR) return reading.end;
@@ -5553,7 +5561,7 @@ absl::StatusOr<bool> FindNamesOfClient(Context &ctx, Request &request,
                    ListUnknownRows(ctx, dir, 0, kEvery));
   for (const UnknownRow &row : unknown) {
     if (!MayHaveNameOfClient(ctx, row.name)) continue;
-    absl::Status found = LookupOrPopulate(ctx, dir, row.name).status();
+    absl::Status found = LookupOrPopulate(ctx, request, dir, row.name).status();
     // The client removed it during the probe: that says nothing of `dir`, which
     // may have another.
     if (SaysRemoved(found)) continue;
@@ -6492,9 +6500,10 @@ enum class RowProbe {
   kUnknown,  // its handle says ESTALE
 };
 
-absl::StatusOr<RowProbe> ProbeRecoveredRow(Context &ctx, InodeId id) {
+absl::StatusOr<RowProbe> ProbeRecoveredRow(Context &ctx, Request &request,
+                                           InodeId id) {
   ASSIGN_OR_RETURN(std::optional<uint64_t> nlink,
-                   BackingNlink(ctx, ctx.request, id));
+                   BackingNlink(ctx, request, id));
   if (nlink.has_value() && *nlink > 0) return RowProbe::kAlive;
   if (nlink.has_value()) {
     RETURN_IF_ERROR(ForgetStale(ctx, id));
@@ -6523,12 +6532,13 @@ void NoteProbed(Context &ctx, InodeId id, bool gone) {
 // already (the sweep, or a cascade from its directory's row). The root is not
 // probed: it never goes.
 absl::StatusOr<std::optional<RowProbe>> ProbeListedRow(Context &ctx,
+                                                       Request &request,
                                                        InodeId id) {
   if (id == kRootInode) return RowProbe::kAlive;
   absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
   if (absl::IsNotFound(row.status())) return std::nullopt;
   RETURN_IF_ERROR(row.status());
-  ASSIGN_OR_RETURN(RowProbe probe, ProbeRecoveredRow(ctx, id));
+  ASSIGN_OR_RETURN(RowProbe probe, ProbeRecoveredRow(ctx, request, id));
   if (probe != RowProbe::kUnknown) {
     NoteProbed(ctx, id, probe == RowProbe::kGone);
   }
@@ -6559,14 +6569,15 @@ absl::StatusOr<std::optional<RowProbe>> ProbeListedRow(Context &ctx,
 //
 // Returns the rows found alive (the root, which is not probed, included), for
 // the re-read.
-std::vector<InodeId> ProbeRecoveredRows(Context &ctx,
+std::vector<InodeId> ProbeRecoveredRows(Context &ctx, Request &request,
                                         std::span<const InodeId> dirty) {
   std::vector<InodeId> alive;
   int64_t gone = 0;
   int64_t unknown = 0;
   int64_t failed = 0;
   for (InodeId id : dirty) {
-    absl::StatusOr<std::optional<RowProbe>> probe = ProbeListedRow(ctx, id);
+    absl::StatusOr<std::optional<RowProbe>> probe =
+        ProbeListedRow(ctx, request, id);
     if (!probe.ok()) {
       ++failed;
       // The summary below counts them all; a few lines say why.
@@ -7169,20 +7180,20 @@ int64_t RereadFailed(InodeId id, std::string_view what,
 
 // The re-read of the attributes of `id` if they are unknown: how many parts
 // failed (logged), as RereadXattrs.
-int64_t RereadAttrs(Context &ctx, InodeId id) {
+int64_t RereadAttrs(Context &ctx, Request &request, InodeId id) {
   absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
   if (row.ok() && row->valid) return 0;
   // A removed file that was held: the start swept its row.
   if (absl::IsNotFound(row.status())) return 0;
-  return RereadFailed(id, "attributes", RefreshAttrs(ctx, ctx.request, id));
+  return RereadFailed(id, "attributes", RefreshAttrs(ctx, request, id));
 }
 
 // The re-read of the xattrs of `id` if the set is incomplete.
-int64_t RereadXattrs(Context &ctx, InodeId id) {
+int64_t RereadXattrs(Context &ctx, Request &request, InodeId id) {
   absl::StatusOr<std::optional<std::vector<std::string>>> xattrs =
       ListXattrs(ctx, id);
   if (xattrs.ok() && xattrs->has_value()) return 0;
-  return RereadFailed(id, "xattrs", RefreshXattrs(ctx, id));
+  return RereadFailed(id, "xattrs", RefreshXattrs(ctx, request, id));
 }
 
 // The most names whose rows a start records in one commit: what it holds of
@@ -7194,12 +7205,12 @@ constexpr size_t kNamesOfOneCommit = 1024;
 // ResolveNames for each of the unknown `names` of `dir`, whose names are read.
 // Counts those that failed (logged) in `failed`. One that fails keeps none of
 // the others back; an error if the directory did.
-absl::Status RereadEach(Context &ctx, InodeId dir,
+absl::Status RereadEach(Context &ctx, Request &request, InodeId dir,
                         std::span<const std::string> names, int64_t &failed) {
   while (!names.empty()) {
     ASSIGN_OR_RETURN(
         ResolvedNames resolved,
-        ResolveNames(ctx, dir,
+        ResolveNames(ctx, request, dir,
                      names.first(std::min(names.size(), kNamesOfOneCommit)),
                      /*has_entry=*/false));
     size_t done = resolved.results.size();
@@ -7217,12 +7228,12 @@ absl::Status RereadEach(Context &ctx, InodeId dir,
 // The re-read of the unknown `names` of `dir`: how many failed (logged), and 1
 // if the directory did. In a frame of its own (ProtocolEvents::RereadBegin): to
 // the model a readdir that resolves them on its way.
-int64_t RereadNamesOf(Context &ctx, InodeId dir,
+int64_t RereadNamesOf(Context &ctx, Request &request, InodeId dir,
                       std::span<const std::string> names) {
   int64_t failed = 0;
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
               &ProtocolEvents::RereadEnd, dir, Op::kReaddir);
-  absl::Status resolved = RereadEach(ctx, dir, names, failed);
+  absl::Status resolved = RereadEach(ctx, request, dir, names, failed);
   if (resolved.ok()) ctx.events->ListChecked(ctx, dir, true);
   int64_t directory_failed =
       RereadFailed(dir, "names", scope.Finish(std::move(resolved)));
@@ -7247,14 +7258,14 @@ absl::StatusOr<std::vector<std::string>> NextUnknownNames(Context &ctx,
 // `cursor`, which it moves behind them: the names of a part come behind those
 // that the cache had. Whether it was the last part. In a frame of its own, as
 // RereadNamesOf's.
-absl::StatusOr<bool> RereadPart(Context &ctx, InodeId dir, int64_t &cursor,
-                                int64_t &failed) {
-  ASSIGN_OR_RETURN(bool every_name, ListUntilComplete(ctx, dir));
+absl::StatusOr<bool> RereadPart(Context &ctx, Request &request, InodeId dir,
+                                int64_t &cursor, int64_t &failed) {
+  ASSIGN_OR_RETURN(bool every_name, ListUntilComplete(ctx, request, dir));
   while (true) {
     ASSIGN_OR_RETURN(std::vector<std::string> names,
                      NextUnknownNames(ctx, dir, cursor));
     if (names.empty()) break;
-    RETURN_IF_ERROR(RereadEach(ctx, dir, names, failed));
+    RETURN_IF_ERROR(RereadEach(ctx, request, dir, names, failed));
   }
   ctx.events->ListChecked(ctx, dir, true);
   return every_name;
@@ -7262,14 +7273,14 @@ absl::StatusOr<bool> RereadPart(Context &ctx, InodeId dir, int64_t &cursor,
 
 // The re-read of the listing of `dir` and of all its names: how many failed
 // (logged), and 1 if the directory did.
-int64_t RereadListing(Context &ctx, InodeId dir) {
+int64_t RereadListing(Context &ctx, Request &request, InodeId dir) {
   int64_t failed = 0;
   int64_t cursor = 0;
   absl::StatusOr<bool> every_name = false;
   while (every_name.ok() && !*every_name) {
     Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
                 &ProtocolEvents::RereadEnd, dir, Op::kReaddirplus);
-    every_name = scope.Finish(RereadPart(ctx, dir, cursor, failed));
+    every_name = scope.Finish(RereadPart(ctx, request, dir, cursor, failed));
   }
   return failed + RereadFailed(dir, "listing", every_name.status());
 }
@@ -7278,15 +7289,15 @@ int64_t RereadListing(Context &ctx, InodeId dir) {
 // which the trace has them as (a listing would read the directory). None if
 // `dir` IsNeverRecorded, or its side cannot be told. If the directory itself
 // cannot be opened, none is tried after the first.
-int64_t RereadNamesAlone(Context &ctx, InodeId dir,
+int64_t RereadNamesAlone(Context &ctx, Request &request, InodeId dir,
                          std::span<const std::string> names) {
-  int64_t failed = RereadFailed(dir, "side", LookAtSide(ctx, dir));
+  int64_t failed = RereadFailed(dir, "side", LookAtSide(ctx, request, dir));
   if (IsNeverRecorded(ctx, dir)) return failed;
   for (const std::string &name : names) {
-    absl::Status read = LookupOrPopulate(ctx, dir, name).status();
+    absl::Status read = LookupOrPopulate(ctx, request, dir, name).status();
     if (read.ok()) continue;
     absl::Status opened =
-        OpenNode(ctx, ctx.request, dir, O_PATH | O_DIRECTORY).status();
+        OpenNode(ctx, request, dir, O_PATH | O_DIRECTORY).status();
     if (!opened.ok()) return failed + RereadFailed(dir, "names", opened);
     failed += RereadFailed(dir, absl::StrCat("name ", EscapeBytes(name)), read);
   }
@@ -7296,7 +7307,7 @@ int64_t RereadNamesAlone(Context &ctx, InodeId dir,
 // The re-read of the names of recovered objects, which the recovery made
 // unknown: one probe each, which records the object's attributes, xattrs and
 // target too. Not those in a directory of `rows.listed`, which is listed again.
-int64_t RereadNames(Context &ctx, const RowsToRecover &rows) {
+int64_t RereadNames(Context &ctx, Request &request, const RowsToRecover &rows) {
   int64_t failed = 0;
   for (const auto &[dir, unknown] : rows.names) {
     if (absl::c_binary_search(rows.listed, dir)) continue;
@@ -7306,15 +7317,15 @@ int64_t RereadNames(Context &ctx, const RowsToRecover &rows) {
     // An error is one that the names meet as well, and that is logged for them.
     absl::StatusOr<bool> listed = ChildrenComplete(ctx, dir);
     bool alone = listed.ok() && !*listed;
-    failed += alone ? RereadNamesAlone(ctx, dir, unknown)
-                    : RereadNamesOf(ctx, dir, unknown);
+    failed += alone ? RereadNamesAlone(ctx, request, dir, unknown)
+                    : RereadNamesOf(ctx, request, dir, unknown);
   }
   return failed;
 }
 
 // The re-read of the unknown names of the changed directory `dir`, which is not
 // listed. None if it is no directory.
-int64_t RereadUnlisted(Context &ctx, InodeId dir) {
+int64_t RereadUnlisted(Context &ctx, Request &request, InodeId dir) {
   int64_t failed = 0;
   int64_t cursor = 0;
   while (true) {
@@ -7322,7 +7333,7 @@ int64_t RereadUnlisted(Context &ctx, InodeId dir) {
         NextUnknownNames(ctx, dir, cursor);
     if (!names.ok()) return failed + RereadFailed(dir, "names", names.status());
     if (names->empty()) return failed;
-    failed += RereadNamesAlone(ctx, dir, *names);
+    failed += RereadNamesAlone(ctx, request, dir, *names);
   }
 }
 
@@ -7335,22 +7346,25 @@ int64_t RereadUnlisted(Context &ctx, InodeId dir) {
 // (RereadNamesOf), each part of a listing one that probes the listed names too
 // (RereadListing) and a refresh a getattr (GetattrWhole); rows kept for a dead
 // connection stay unknown; best effort: a failed part stays unknown, no retry.
-void RereadRecovered(Context &ctx, const RowsToRecover &rows,
+void RereadRecovered(Context &ctx, Request &request, const RowsToRecover &rows,
                      std::span<const InodeId> alive) {
-  int64_t failed = RereadNames(ctx, rows);
+  int64_t failed = RereadNames(ctx, request, rows);
   for (InodeId id : alive) {
     bool listed = absl::c_binary_search(rows.listed, id);
-    if (listed) failed += RereadFailed(id, "side", LookAtSide(ctx, id));
+    if (listed) {
+      failed += RereadFailed(id, "side", LookAtSide(ctx, request, id));
+    }
     if (IsNeverRecorded(ctx, id)) continue;
-    failed += listed ? RereadListing(ctx, id) : RereadUnlisted(ctx, id);
+    failed += listed ? RereadListing(ctx, request, id)
+                     : RereadUnlisted(ctx, request, id);
   }
   for (InodeId id : alive) {
     if (ctx.dead_held.contains(id)) continue;
-    failed += RereadAttrs(ctx, id) + RereadXattrs(ctx, id);
+    failed += RereadAttrs(ctx, request, id) + RereadXattrs(ctx, request, id);
   }
   for (InodeId id : rows.accessed) {
     if (ctx.dead_held.contains(id)) continue;
-    failed += RereadAttrs(ctx, id);
+    failed += RereadAttrs(ctx, request, id);
   }
   LOG(INFO) << "recovery: re-read what it forgot of "
             << alive.size() + rows.accessed.size()
@@ -7405,15 +7419,15 @@ absl::StatusOr<std::optional<int64_t>> ReadingWaits(Context &ctx, InodeId dir) {
   return epoch == *begun ? begun : std::nullopt;
 }
 
-absl::StatusOr<bool> ListUntilComplete(Context &ctx, InodeId dir) {
+absl::StatusOr<bool> ListUntilComplete(Context &ctx, Request &request,
+                                       InodeId dir) {
   ASSIGN_OR_RETURN(bool complete, ChildrenComplete(ctx, dir));
   if (complete) return true;
   // Model: ReaddirStep (or the readdir's Arrive), going to the backing.
   ctx.events->ListChecked(ctx, dir, false);
   // Recorded or not, completeness is checked again: only that check may
   // vouch for the listing.
-  ASSIGN_OR_RETURN(Populated populated,
-                   PopulateDirectory(ctx, ctx.request, dir));
+  ASSIGN_OR_RETURN(Populated populated, PopulateDirectory(ctx, request, dir));
   if (populated.cached && populated.waits) return false;
   ASSIGN_OR_RETURN(complete, ChildrenComplete(ctx, dir));
   if (complete) return true;
@@ -7464,8 +7478,8 @@ absl::Status Startup(Context &ctx, Request &request, FileDescriptor source_fd,
   }
   OrderByPlace(ctx, rows.mutated);
   OrderByPlace(ctx, rows.accessed);
-  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, rows.mutated);
-  if (recovered) RereadRecovered(ctx, rows, alive);
+  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, request, rows.mutated);
+  if (recovered) RereadRecovered(ctx, request, rows, alive);
   ctx.rereading = false;
   // The kernel holds no nodeid yet, so no FORGET would take one out.
   ctx.keeps_atime.clear();

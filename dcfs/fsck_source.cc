@@ -1031,7 +1031,7 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   MountFds mounts;
   absl::BitGen no_row_is_made{std::seed_seq{0}};
   Context ctx{.db = db, .mounts = mounts, .rng = no_row_is_made};
-  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source));
+  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, ctx.request, source));
   if (root.source.kind == SourceIdentity::Kind::kNfs) {
     return UnimplementedErrorBuilder()
            << "the source is on NFS, which dcfs does not serve yet";

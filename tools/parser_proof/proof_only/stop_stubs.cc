@@ -92,10 +92,10 @@ absl::Status Unheard(Context &, Request &, const int &fd) {
 
 // What harness_release_record.cc proves of it.
 absl::Status
-RecordReleased(Context &ctx, InodeId id, const int &fd, bool written, bool, struct statx *absl_nullable fetched) __asm__(
-    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescriptorE"
-    "bbP5statx");
-absl::Status RecordReleased(Context &ctx, InodeId id, const int &fd,
+RecordReleased(Context &ctx, Request &, InodeId id, const int &fd, bool written, bool, struct statx *absl_nullable fetched) __asm__(
+    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextERNS_7RequestElRKN7bedrock14"
+    "FileDescriptorEbbP5statx");
+absl::Status RecordReleased(Context &ctx, Request &, InodeId id, const int &fd,
                             bool written, bool,
                             struct statx *absl_nullable fetched) {
   Check(id == g_open.id, "record-inode");

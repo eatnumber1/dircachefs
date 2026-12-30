@@ -255,7 +255,7 @@ TEST_F(EstaleParentTest, ARecoveredRowWithAnotherLinkStays) {
   OpenByHandleFailures() = {ESTALE};
   auto then = [&](Context &ctx) {
     ASSERT_OK_AND_ASSIGN(LookupResult m,
-                         LookupOrPopulate(ctx, kRootInode, "m"));
+                         LookupOrPopulate(ctx, ctx.request, kRootInode, "m"));
     EXPECT_EQ(m.kind, LookupResult::Kind::kFound);
     EXPECT_EQ(m.id, l);
   };
@@ -736,7 +736,7 @@ TEST_F(GoneRowsTest, ACutRemovalLeavesARowThatServesNothing) {
     auto then = [&](Context &ctx) {
       EXPECT_TRUE(SyncfsHook()) << "the start synced";
       SyncfsHook() = {};
-      EXPECT_THAT(LookupOrPopulate(ctx, d_, "f"),
+      EXPECT_THAT(LookupOrPopulate(ctx, ctx.request, d_, "f"),
                   IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
       EXPECT_EQ(StatusToErrno(StatNode(ctx, ctx.request, f_).status()), ESTALE);
     };
@@ -761,7 +761,7 @@ TEST_F(GoneRowsTest, ALiveFileNotReadAtTheStartKeepsItsHandle) {
       ASSERT_THAT(RefreshAttrs(ctx, ctx.request, f_), IsOk());
       ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx, f_));
       EXPECT_EQ(attr.st.st_mode & ALLPERMS, kChangedMode);
-      EXPECT_THAT(LookupOrPopulate(ctx, d_, "f"),
+      EXPECT_THAT(LookupOrPopulate(ctx, ctx.request, d_, "f"),
                   IsOkAndHolds(Field(&LookupResult::id, f_)));
     };
     ASSERT_THAT(Restart(boot, then), IsOk());
@@ -890,7 +890,7 @@ TEST_F(GoneRowsTest, ARemovalThatAPowerLossUndidKeepsTheRow) {
                         }),
                 IsOk());
     EXPECT_THAT(LinksRecorded(f_), IsOkAndHolds(1));
-    EXPECT_THAT(LookupOrPopulate(ctx_, d_, "f"),
+    EXPECT_THAT(LookupOrPopulate(ctx_, ctx_.request, d_, "f"),
                 IsOkAndHolds(Field(&LookupResult::id, f_)));
   }
 }
@@ -920,9 +920,9 @@ TEST_F(GoneRowsTest, ADirectoryNotReadKeepsItsRowAndWhatItHolds) {
   OpenByHandleFailures() = {ESTALE, ESTALE};  // e's probe, then g's.
   auto then = [&](Context &ctx) {
     EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-    EXPECT_THAT(LookupOrPopulate(ctx, d_, "e"),
+    EXPECT_THAT(LookupOrPopulate(ctx, ctx.request, d_, "e"),
                 IsOkAndHolds(Field(&LookupResult::id, e_)));
-    EXPECT_THAT(LookupOrPopulate(ctx, e_, "g"),
+    EXPECT_THAT(LookupOrPopulate(ctx, ctx.request, e_, "g"),
                 IsOkAndHolds(Field(&LookupResult::id, g_)));
   };
   ASSERT_THAT(Restart("another boot", then), IsOk());

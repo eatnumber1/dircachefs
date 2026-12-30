@@ -136,7 +136,8 @@ class ObjectByNumberOnXfsTest : public UnmappedMountTest {
     ASSERT_OK_AND_ASSIGN(db_,
                          sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, Root());
-    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                         ProbeRoot(ctx_, ctx_.request, source));
     ASSERT_THAT(Migrate(db_, root), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, Root());
     ctx_.mounts.SetNoAtime(std::move(no_atime), /*id_map=*/"");
@@ -159,7 +160,7 @@ class ObjectByNumberOnXfsTest : public UnmappedMountTest {
     UnmappedMountTest::TearDown();
   }
   absl::Status Record(const ProcDir &proc, uint64_t ino) {
-    return RecordByNumber(ctx_, proc,
+    return RecordByNumber(ctx_, ctx_.request, proc,
                           static_cast<InodeId>(kDerivedNodeidBase + ino));
   }
 

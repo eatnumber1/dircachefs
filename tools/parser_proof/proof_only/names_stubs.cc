@@ -627,13 +627,15 @@ struct RawLookup {
   uintptr_t status;
   LookupResult value;
 };
-RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) __asm__(
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEE");
+RawLookup
+AnyLookup(Context &, Request &, InodeId parent, std::string_view name) __asm__(
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic"
+    "_string_viewIcNS4_11char_traitsIcEEEE");
 // The name is what the backing filesystem has, or an error. What it reads
 // besides (the directory itself) it may record or not, before
 // an error too.
-RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
+RawLookup AnyLookup(Context &, Request &, InodeId parent,
+                    std::string_view name) {
   size_t at = NameOf(parent, name);
   Check(!g_names.in_flight && g_names.transactions == 0, "lookup-early");
   if (!g_names.asked || g_names.lookups_record) {
@@ -1049,7 +1051,7 @@ absl::Status RefreshAttrsFromFd(Context &, Request &, InodeId id,
 }
 
 // Asked only with names in mountpoints=, of which the harness has none.
-absl::Status LookAtSide(Context &, InodeId) {
+absl::Status LookAtSide(Context &, Request &, InodeId) {
   Check(false, "side-without-names");
   return AnyErrno();
 }

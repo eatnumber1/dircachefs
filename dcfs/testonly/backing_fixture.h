@@ -117,7 +117,8 @@ class BackingTest : public ::testing::Test {
     // CLASS(fd) is fdget, which refuses FMODE_PATH files: fs/file.c:1208;
     // Linux v7.3-rc7).
     ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
-    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root,
+                         ProbeRoot(ctx_, ctx_.request, owned));
     ASSERT_THAT(Migrate(db_, root), ::absl_testing::IsOk());
     // (Which moves the access times: no test here looks at them.)
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenSource());
@@ -179,7 +180,8 @@ class BackingTest : public ::testing::Test {
   }
 
   absl::StatusOr<InodeId> Id(std::string_view name, InodeId dir = kRootInode) {
-    absl::StatusOr<LookupResult> result = LookupOrPopulate(ctx_, dir, name);
+    absl::StatusOr<LookupResult> result =
+        LookupOrPopulate(ctx_, ctx_.request, dir, name);
     if (!result.ok()) return result.status();
     if (result->kind != LookupResult::Kind::kFound) {
       return absl::NotFoundError(absl::StrCat(name, " not found"));

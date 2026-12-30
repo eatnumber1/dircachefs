@@ -346,7 +346,7 @@ absl::Status RefreshAttrs(Context &ctx, Request &, InodeId id,
   return absl::OkStatus();
 }
 
-absl::Status RefreshXattrs(Context &ctx, InodeId id) {
+absl::Status RefreshXattrs(Context &ctx, Request &, InodeId id) {
   CheckMayAskTheBacking();
   CheckRereading(ctx);
   Check(!ShapeOf(id).dead_held, "read-again-though-held");
@@ -356,7 +356,7 @@ absl::Status RefreshXattrs(Context &ctx, InodeId id) {
   return absl::OkStatus();
 }
 
-absl::Status LookAtSide(Context &ctx, InodeId id) {
+absl::Status LookAtSide(Context &ctx, Request &, InodeId id) {
   CheckMayAskTheBacking();
   CheckRereading(ctx);
   if (id == kRootInode) return absl::OkStatus();  // outside every name
@@ -417,7 +417,8 @@ void SortPlaced(Placed *absl_nonnull first, Placed *absl_nonnull last,
 // NOLINTEND(misc-use-internal-linkage)
 
 // The directory cannot be opened, the name cannot be read, or it is recorded.
-absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
+absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, Request &,
+                                           InodeId parent,
                                            std::span<const std::string> names,
                                            bool) {
   CheckMayAskTheBacking();
@@ -461,10 +462,11 @@ struct RawLookup {
   LookupResult value = {};
 };
 RawLookup
-LookedUpAlone(Context &, InodeId parent, std::string_view name) __asm__(
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEE");
-RawLookup LookedUpAlone(Context &ctx, InodeId parent, std::string_view name) {
+LookedUpAlone(Context &, Request &, InodeId parent, std::string_view name) __asm__(
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic"
+    "_string_viewIcNS4_11char_traitsIcEEEE");
+RawLookup LookedUpAlone(Context &ctx, Request &, InodeId parent,
+                        std::string_view name) {
   CheckMayAskTheBacking();
   CheckRereading(ctx);
   if (parent != kRootInode) {
