@@ -2041,7 +2041,7 @@ TEST_F(ClockTest, AStepOfAFailingPointCostsTheSameWhateverTheDirtySetsSize) {
     clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
     int64_t most = 0;
     TakeVirtualMachineSteps(db_);
-    while (fs_->RunDueSyncPoint()) {
+    while (fs_->RunDueSyncPoint(fs_->context().request)) {
       most = std::max(most, TakeVirtualMachineSteps(db_));
     }
     dearest.push_back(most);

@@ -431,10 +431,10 @@ absl::StatusOr<EntryReply> KnownEntry(InodeId id,
 }  // namespace
 
 absl::StatusOr<EntryReply>
-EntryFor(void *absl_nonnull, InodeId id, std::optional<InterruptionPoint> point) __asm__(
-    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_"
-    "17InterruptionPointEEE");
-absl::StatusOr<EntryReply> EntryFor(void *absl_nonnull, InodeId id,
+EntryFor(void *absl_nonnull, Request &, InodeId id, std::optional<InterruptionPoint> point) __asm__(
+    "_ZN4dcfs10DirCacheFS8EntryForERNS_7RequestElNSt3__18optionalINS_17Inter"
+    "ruptionPointEEE");
+absl::StatusOr<EntryReply> EntryFor(void *absl_nonnull, Request &, InodeId id,
                                     std::optional<InterruptionPoint> point) {
   // (It reads the row.)
   if (AttrOf(id).valid) {
@@ -445,19 +445,19 @@ absl::StatusOr<EntryReply> EntryFor(void *absl_nonnull, InodeId id,
   return EntryOf(id);
 }
 absl::StatusOr<EntryReply>
-EntryForAttr(void *absl_nonnull, InodeId id, CachedAttr attr, std::optional<InterruptionPoint> point) __asm__(
-    "_ZN4dcfs10DirCacheFS12EntryForAttrElNS_10CachedAttrENSt3__18optionalINS_"
-    "17InterruptionPointEEE");
-absl::StatusOr<EntryReply> EntryForAttr(void *absl_nonnull, InodeId id,
-                                        CachedAttr attr,
+EntryForAttr(void *absl_nonnull, Request &, InodeId id, CachedAttr attr, std::optional<InterruptionPoint> point) __asm__(
+    "_ZN4dcfs10DirCacheFS12EntryForAttrERNS_7RequestElNS_10CachedAttrENSt3__"
+    "18optionalINS_17InterruptionPointEEE");
+absl::StatusOr<EntryReply> EntryForAttr(void *absl_nonnull, Request &,
+                                        InodeId id, CachedAttr attr,
                                         std::optional<InterruptionPoint>) {
   Check(attr.valid && attr.backing_ino == NumberOf(id), "another-row");
   return KnownEntry(id, {Failure::kOwn});
 }
 
-bool Searches(void *absl_nonnull, InodeId dir) __asm__(
-    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyEl");
-bool Searches(void *absl_nonnull, InodeId dir) {
+bool Searches(void *absl_nonnull, Request &, InodeId dir) __asm__(
+    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyERNS_7RequestEl");
+bool Searches(void *absl_nonnull, Request &, InodeId dir) {
   ChecksTheDirectory(dir);
   return true;
 }

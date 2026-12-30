@@ -8946,6 +8946,7 @@ cc_library(
         ":io_ghost",
         ":raw_answer",
         ":xattr_request_ghost",
+        "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
     ],
@@ -8985,7 +8986,7 @@ cc_library(
     alwayslink = True,
 )
 
-OWNER_NOW = "_ZN4dcfs10DirCacheFS8OwnerNowElRKNS_10CachedAttrE"
+OWNER_NOW = "_ZN4dcfs10DirCacheFS8OwnerNowERNS_7RequestElRKNS_10CachedAttrE"
 
 XATTR_REQUEST_NOT_INLINED = [
     OWNER_NOW,
@@ -9101,7 +9102,8 @@ call_proof(
         (
             "the_owner_of_the_row_asked",
             "cap-fsetid-over-another",
-            "  ASSIGN_OR_RETURN(StatFields now, OwnerNow(id, row));\n",
+            "  ASSIGN_OR_RETURN(StatFields now, OwnerNow(ctx_.request, id, " +
+            "row));\n",
             "  static_cast<void>(id);\n  StatFields now = row.st;\n",
         ),
         (
@@ -9346,11 +9348,11 @@ call_proof(
         (
             "a_failure_told_done",
             "answer",
-            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
-            "RefreshAttrsOf(id));\n" +
+            "    NoteBestEffort(\"refresh after a failed setxattr\",\n" +
+            "                   RefreshAttrsOf(ctx_.request, id));\n" +
             "    return stored.status();\n",
             "    NoteBestEffort(\"refresh after a failed setxattr\", " +
-            "RefreshAttrsOf(id));\n" +
+            "RefreshAttrsOf(ctx_.request, id));\n" +
             "    return req.ReplyErrno(0);\n",
         ),
         (
@@ -9391,11 +9393,11 @@ call_proof(
         (
             "another_error_told",
             "error",
-            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
-            "RefreshAttrsOf(id));\n" +
+            "    NoteBestEffort(\"refresh after a failed setxattr\",\n" +
+            "                   RefreshAttrsOf(ctx_.request, id));\n" +
             "    return stored.status();\n",
             "    NoteBestEffort(\"refresh after a failed setxattr\", " +
-            "RefreshAttrsOf(id));\n" +
+            "RefreshAttrsOf(ctx_.request, id));\n" +
             "    return absl::UnavailableError(\"\");\n",
         ),
         (
@@ -9947,7 +9949,7 @@ XATTR_PHASE_1_PLANTS = {
 ]
 
 # DirCacheFS::ReadAttr, a coroutine.
-READ_ATTR = "_ZN4dcfs10DirCacheFS8ReadAttrElNS_9ReplyAttrE"
+READ_ATTR = "_ZN4dcfs10DirCacheFS8ReadAttrERNS_7RequestElNS_9ReplyAttrE"
 
 # The symbols that read_attrs_stubs.cc defines.
 READ_ATTRS_STUBS = [
@@ -9965,7 +9967,8 @@ FILL_ATTRS_FROM_STATX = (
 
 SETATTR_OWN_NOT_INLINED = [
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
-    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE",
+    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERNS_7RequestERKNS_10Cached" +
+    "AttrE",
 ]
 
 # (A SETATTR runs OwnerNow as it is.)
@@ -10248,7 +10251,8 @@ SETATTR_DEPS = [
                 (
                     "never_kept",
                     "not-kept",
-                    "    entry.attr_timeout = ReplyTimeoutFor(id, reply);\n" +
+                    "    entry.attr_timeout = ReplyTimeoutFor(request, id, " +
+                    "reply);\n" +
                     "    entry.entry_timeout = kKernelCacheTimeout;\n" +
                     "    return entry;\n",
                     "    entry.attr_timeout = absl::ZeroDuration();\n" +
@@ -10273,9 +10277,9 @@ SETATTR_DEPS = [
                 (
                     "another_owner_kept",
                     "kept-though-it-may-change",
-                    "  if (OwnerMayShowOtherwise(reply.attr)) return " +
-                    "absl::ZeroDuration();\n",
-                    "",
+                    "  if (OwnerMayShowOtherwise(request, reply.attr)) " +
+                    "return absl::ZeroDuration();\n",
+                    "  static_cast<void>(request);\n",
                 ),
                 (
                     "a_removed_one_kept",
@@ -10320,12 +10324,13 @@ SETATTR_DEPS = [
                     "its_owner_read_for_nothing",
                     "owner-read-for-nothing",
                     "  if (row.valid) return row.st;\n" +
-                    "  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(id, " +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now,\n" +
+                    "                   FreshAttr(request, id, " +
                     "ReplyAttr{.attr = row}));\n",
                     "  CachedAttr unknown = row;\n" +
                     "  unknown.valid = false;\n" +
-                    "  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(id, " +
-                    "ReplyAttr{.attr = unknown}));\n",
+                    "  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(request, " +
+                    "id, ReplyAttr{.attr = unknown}));\n",
                 ),
                 (
                     "the_capability_kept",
@@ -10932,11 +10937,11 @@ call_proof(
         (
             "a_failure_told_done",
             "answer",
-            "    NoteBestEffort(\"refresh after a failed removexattr\", " +
-            "RefreshAttrsOf(id));\n" +
+            "    NoteBestEffort(\"refresh after a failed removexattr\",\n" +
+            "                   RefreshAttrsOf(ctx_.request, id));\n" +
             "    return absl::StatusBuilder(std::move(remove_status));\n",
             "    NoteBestEffort(\"refresh after a failed removexattr\", " +
-            "RefreshAttrsOf(id));\n" +
+            "RefreshAttrsOf(ctx_.request, id));\n" +
             "    return req.ReplyErrno(0);\n",
         ),
         (
@@ -11251,7 +11256,7 @@ call_proof(
             "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
             "  }\n",
             "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
             "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
             "  }\n",
         ),
@@ -11306,8 +11311,10 @@ call_proof(
         (
             "nobody_asked",
             "told-though-it-may-not-read",
-            "  if (IsUserXattr(name)) RETURN_IF_ERROR(AskToRead(req, id, " +
-            "row.attr));\n",
+            "  if (IsUserXattr(name)) {\n" +
+            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "row.attr));\n" +
+            "  }\n",
             "",
         ),
         (
@@ -11334,26 +11341,26 @@ call_proof(
         (
             "asked_as_root",
             "read-as-another",
-            "  return AccessAs(ctx_, ctx_.request, caller, id, mode, " +
+            "  return AccessAs(ctx_, request, caller, id, mode, " +
             "OpenFdOf(id));\n",
             "  caller.uid = 0;\n" +
-            "  return AccessAs(ctx_, ctx_.request, caller, id, mode, " +
+            "  return AccessAs(ctx_, request, caller, id, mode, " +
             "OpenFdOf(id));\n",
         ),
         (
             "asked_for_another_right",
             "asked-for-another-right",
-            "  return AskAsCaller(req, id, R_OK);\n",
-            "  return AskAsCaller(req, id, W_OK);\n",
+            "  return AskAsCaller(request, req, id, R_OK);\n",
+            "  return AskAsCaller(request, req, id, W_OK);\n",
         ),
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  return AccessAs(ctx_, ctx_.request, caller, id, mode, " +
+            "  return AccessAs(ctx_, request, caller, id, mode, " +
             "OpenFdOf(id));\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  return AccessAs(ctx_, ctx_.request, caller, id, mode, " +
+            "  return AccessAs(ctx_, request, caller, id, mode, " +
             "OpenFdOf(id));\n",
         ),
         (
@@ -11405,9 +11412,11 @@ call_proof(
         (
             "the_server_asked",
             "asked-for-nothing",
-            "  if (IsUserXattr(name)) RETURN_IF_ERROR(AskToRead(req, id, " +
-            "row.attr));\n",
-            "  RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n",
+            "  if (IsUserXattr(name)) {\n" +
+            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "row.attr));\n" +
+            "  }\n",
+            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));\n",
         ),
         (
             "as_any_other",
@@ -11449,9 +11458,11 @@ call_proof(
         (
             "the_server_asked",
             "asked-for-nothing",
-            "  if (IsUserXattr(name)) RETURN_IF_ERROR(AskToRead(req, id, " +
-            "row.attr));\n",
-            "  RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n",
+            "  if (IsUserXattr(name)) {\n" +
+            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "row.attr));\n" +
+            "  }\n",
+            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));\n",
         ),
         (
             "a_missing_stub_told_as_another_error",
@@ -11745,10 +11756,11 @@ call_proof(
             "a_failure_to_ask_passed_over",
             "answer",
             "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "row.attr));\n" +
             "  }\n",
             "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
-            "    AskToRead(req, id, row.attr).IgnoreError();\n" +
+            "    AskToRead(ctx_.request, req, id, row.attr).IgnoreError();\n" +
             "  }\n",
         ),
     ],
@@ -11832,7 +11844,8 @@ call_proof(
             "nobody_asked",
             "told-though-it-may-not-read",
             "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "row.attr));\n" +
             "  }\n",
             "  static_cast<void>(row);\n",
         ),
@@ -11840,9 +11853,10 @@ call_proof(
             "asked_for_any_names",
             "asked-for-nothing",
             "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "row.attr));\n" +
             "  }\n",
-            "  RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n",
+            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));\n",
         ),
         (
             "a_symlink_as_any_other",
@@ -11903,8 +11917,8 @@ cc_library(
 
 READ_REQUEST_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + [
     "_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE",
-    ("_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17" +
-     "InterruptionPointEEE"),
+    ("_ZN4dcfs10DirCacheFS9FreshAttrERNS_7RequestElNS_9ReplyAttrENSt3__18opt" +
+     "ionalINS_17InterruptionPointEEE"),
     READ_ATTR,
 ]
 
@@ -12009,8 +12023,9 @@ cc_library(
 )
 
 GETATTR_NOT_INLINED = [
-    "_ZN4dcfs10DirCacheFS9StubEntryEl",
-    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE",
+    "_ZN4dcfs10DirCacheFS9StubEntryERNS_7RequestEl",
+    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERNS_7RequestERKNS_10Cached" +
+    "AttrE",
 ]
 
 call_proof(
@@ -12143,9 +12158,11 @@ call_proof(
         (
             "an_error_replied_and_told",
             "replies",
-            "  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(id));\n" +
+            "  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "id));\n" +
             "  return req.ReplyAttr(entry.attr, entry.attr_timeout);\n",
-            "  absl::StatusOr<EntryReply> entry = EntryFor(id);\n" +
+            "  absl::StatusOr<EntryReply> entry = EntryFor(ctx_.request, " +
+            "id);\n" +
             "  if (!entry.ok()) {\n" +
             "    struct stat none = {};\n" +
             "    RETURN_IF_ERROR(req.ReplyAttr(none, " +
@@ -12198,9 +12215,9 @@ call_proof(
         (
             "an_open_file_read_by_handle",
             "read-by",
-            """BeginReadAttrs(ctx_, ctx_.request, id, held));
+            """BeginReadAttrs(ctx_, request, id, held));
 """,
-            """BeginReadAttrs(ctx_, ctx_.request, id, std::nullopt));
+            """BeginReadAttrs(ctx_, request, id, std::nullopt));
 """,
         ),
         (
@@ -12226,9 +12243,9 @@ call_proof(
         (
             "an_owner_that_may_differ_kept",
             "kept",
-            "  if (OwnerMayShowOtherwise(reply.attr)) return " +
+            "  if (OwnerMayShowOtherwise(request, reply.attr)) return " +
             "absl::ZeroDuration();\n",
-            "",
+            "  static_cast<void>(request);\n",
         ),
         (
             "a_removed_ones_kept",
@@ -12273,10 +12290,10 @@ call_proof(
         (
             "another_errno_than_a_stubs",
             "another-errno",
-            "  if (IsStub(id)) return StubEntry(id);\n" +
+            "  if (IsStub(id)) return StubEntry(request, id);\n" +
             "  ASSIGN_OR_RETURN(CachedAttr attr, RequireAttr(id));\n",
             "  if (IsStub(id)) {\n" +
-            "    absl::StatusOr<EntryReply> stub = StubEntry(id);\n" +
+            "    absl::StatusOr<EntryReply> stub = StubEntry(request, id);\n" +
             "    if (!stub.ok()) return absl::InternalError(\"\");\n" +
             "    return stub;\n" +
             "  }\n" +
@@ -12419,14 +12436,15 @@ TIMEOUT_COPY_REWRITE = [(
 LOOKUP_NOT_INLINED = [
     ("_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_stri" +
      "ng_viewIcNS3_11char_traitsIcEEEEi"),
-    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli",
+    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_7RequestERNS_11FuseRequestEli",
     "_ZN4dcfs10DirCacheFS11CountLookupEl",
     "_ZN4dcfs10DirCacheFS12NoteLifetimeElNS_12LifetimeStepEm",
-    "_ZN4dcfs10DirCacheFS14SubvolumeEntryEl",
+    "_ZN4dcfs10DirCacheFS14SubvolumeEntryERNS_7RequestEl",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
     "_ZN4dcfs10DirCacheFS17SettlePlaceholderEl",
-    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyEl",
-    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_17InterruptionPointEEE",
+    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyERNS_7RequestEl",
+    "_ZN4dcfs10DirCacheFS8EntryForERNS_7RequestElNSt3__18optionalINS_17Inter" +
+    "ruptionPointEEE",
     ("_ZNK4dcfs13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEE7Co" +
      "untedEl"),
 ]
@@ -12443,17 +12461,21 @@ call_proof(
         (
             "a_walk_not_asked_about",
             "not-asked",
-            "  if (req.caller_uid() == 0 || " +
-            "KernelSearchesRightly(dir)) return false;\n",
-            "  if (req.caller_uid() != 0 || " +
-            "KernelSearchesRightly(dir)) return false;\n",
+            "  if (req.caller_uid() == 0 || KernelSearchesRightly(request, " +
+            "dir)) {\n" +
+            "    return false;\n" +
+            "  }\n",
+            "  if (req.caller_uid() != 0 || KernelSearchesRightly(request, " +
+            "dir)) return false;\n",
         ),
         (
             "root_asked_about",
             "asked-for-root",
-            "  if (req.caller_uid() == 0 || " +
-            "KernelSearchesRightly(dir)) return false;\n",
-            "  if (KernelSearchesRightly(dir)) return false;\n",
+            "  if (req.caller_uid() == 0 || KernelSearchesRightly(request, " +
+            "dir)) {\n" +
+            "    return false;\n" +
+            "  }\n",
+            "  if (KernelSearchesRightly(request, dir)) return false;\n",
         ),
         (
             "an_interruption_as_no_memory",
@@ -12495,9 +12517,9 @@ call_proof(
         (
             "absent_told_for_ever",
             "name-kept",
-            "        std::min(NegativeTimeoutIn(parent), " +
+            "std::min(\n        NegativeTimeoutIn(ctx_.request, parent), " +
             "EntryTimeoutFor(name)));\n",
-            "        std::max(NegativeTimeoutIn(parent), " +
+            "std::max(\n        NegativeTimeoutIn(ctx_.request, parent), " +
             "EntryTimeoutFor(name)));\n",
         ),
         (
@@ -12505,8 +12527,8 @@ call_proof(
             "name-kept",
             "  entry.entry_timeout = std::min(entry.entry_timeout, " +
             "EntryTimeoutFor(name));\n" +
-            "  RETURN_IF_ERROR(ReplyEntry(req, entry));\n",
-            "  RETURN_IF_ERROR(ReplyEntry(req, entry));\n",
+            "  RETURN_IF_ERROR(ReplyEntry(ctx_.request, req, entry));\n",
+            "  RETURN_IF_ERROR(ReplyEntry(ctx_.request, req, entry));\n",
         ),
         (
             "a_name_that_may_move_kept",
@@ -12553,10 +12575,10 @@ call_proof(
             "no_row_for_a_handles_object",
             "not-recorded",
             "    RETURN_IF_ERROR(RecordObjectOfHandle(parent));\n" +
-            "    ASSIGN_OR_RETURN(EntryReply entry, " +
-            "EntryFor(parent));\n",
-            "    ASSIGN_OR_RETURN(EntryReply entry, " +
-            "EntryFor(parent));\n",
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "parent));\n",
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "parent));\n",
         ),
         (
             "a_subvolume_as_any_other",
@@ -12603,16 +12625,17 @@ call_proof(
             "entry-of-another",
             "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, " +
             "parent));\n" +
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));\n" +
-            "    return ReplyEntry(req, entry);\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "up));\n" +
+            "    return ReplyEntry(ctx_.request, req, entry);\n" +
             "  }\n" +
             "\n" +
             "  ASSIGN_OR_RETURN(bool refused,",
             "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, " +
             "parent));\n" +
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up == " +
-            "0 ? up : parent));\n" +
-            "    return ReplyEntry(req, entry);\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "up == 0 ? up : parent));\n" +
+            "    return ReplyEntry(ctx_.request, req, entry);\n" +
             "  }\n" +
             "\n" +
             "  ASSIGN_OR_RETURN(bool refused,",
@@ -12685,10 +12708,10 @@ call_proof(
         (
             "another_errno_than_of_a_stubs_parent",
             "another-errno",
-            "    ASSIGN_OR_RETURN(EntryReply entry, " +
-            "EntryFor(stub.parent));\n",
-            "    ASSIGN_OR_RETURN(EntryReply entry, " +
-            "EntryFor(stub.parent),\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "stub.parent));\n",
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "stub.parent),\n" +
             "                     ErrnoToStatus(ESTALE, \"\"));\n",
         ),
         (
@@ -12824,14 +12847,15 @@ cc_library(
 
 LISTING_NOT_INLINED = [
     "_ZN4dcfs10DirCacheFS11CountLookupEl",
-    ("_ZN4dcfs10DirCacheFS12EntryForAttrElNS_10CachedAttrENSt3__18optiona" +
-     "lINS_17InterruptionPointEEE"),
+    ("_ZN4dcfs10DirCacheFS12EntryForAttrERNS_7RequestElNS_10CachedAttrENSt3_" +
+     "_18optionalINS_17InterruptionPointEEE"),
     "_ZN4dcfs10DirCacheFS12NoteLifetimeElNS_12LifetimeStepEm",
     "_ZN4dcfs10DirCacheFS12StampListingElm",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
     "_ZN4dcfs10DirCacheFS17SettlePlaceholderEl",
-    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyEl",
-    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_17InterruptionPointEEE",
+    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyERNS_7RequestEl",
+    "_ZN4dcfs10DirCacheFS8EntryForERNS_7RequestElNSt3__18optionalINS_17Inter" +
+    "ruptionPointEEE",
 ]
 
 # (Beside what the strings need: crux knows no subtraction that ends at 0.)
@@ -13065,9 +13089,13 @@ LISTING_PLANTS = {
         (
             "known_attributes_not_given",
             "an-entry-left-out",
-            "      if (e.attr.has_value()) return EntryForAttr(e.child, *e.attr, point);",
+            "      if (e.attr.has_value()) {\n" +
+            "        return EntryForAttr(ctx_.request, e.child, *e.attr, " +
+            "point);\n" +
+            "      }",
             "      if (e.attr.has_value() && !open.read_failed) {\n" +
-            "        return EntryForAttr(e.child, *e.attr, point);\n" +
+            "        return EntryForAttr(ctx_.request, e.child, *e.attr, " +
+            "point);\n" +
             "      }",
         ),
     ],
@@ -14376,24 +14404,32 @@ call_proof(
         (
             "the_type_that_the_row_had",
             "errno",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
-            "  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);\n" +
-            "  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));\n",
-            "  RETURN_IF_ERROR(FreshAttr(id, reply).status());\n" +
-            "  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);\n" +
-            "  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));\n",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
+            "req.ReplyErrno(ENOTDIR);\n" +
+            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "reply.attr));\n",
+            "  RETURN_IF_ERROR(FreshAttr(ctx_.request, id, " +
+            "reply).status());\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
+            "req.ReplyErrno(ENOTDIR);\n" +
+            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "reply.attr));\n",
         ),
         (
             "the_owner_that_the_row_had",
             "decided-of-another",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
-            "  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);\n" +
-            "  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));\n",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
+            "req.ReplyErrno(ENOTDIR);\n" +
+            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "reply.attr));\n",
             "  CachedAttr old = reply.attr;\n" +
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
-            "  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
+            "req.ReplyErrno(ENOTDIR);\n" +
             "  old.valid = reply.attr.valid;\n" +
-            "  RETURN_IF_ERROR(AskToRead(req, id, old));\n",
+            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, old));\n",
         ),
         (
             "another_errno_than_enotdir",
@@ -14406,14 +14442,15 @@ call_proof(
         (
             "nobody_asked",
             "told-though-it-may-not-read",
-            "  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));\n" +
+            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
+            "reply.attr));\n" +
             "  uint64_t handle",
             "  uint64_t handle",
         ),
         (
             "attributes_not_read_again",
             "answer",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
             "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
             "req.ReplyErrno(ENOTDIR);\n",
             "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
@@ -16445,10 +16482,10 @@ OPEN_STUBS = [
     "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
     "_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_str" +
     "ing_viewIcNS3_11char_traitsIcEEEEi",
-    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli",
+    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_7RequestERNS_11FuseRequestEli",
     "_ZN4dcfs10DirCacheFS20RequireAttrOrRemovedERNS_7RequestEl",
-    "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17In" +
-    "terruptionPointEEE",
+    "_ZN4dcfs10DirCacheFS9FreshAttrERNS_7RequestElNS_9ReplyAttrENSt3__18opti" +
+    "onalINS_17InterruptionPointEEE",
     "_ZN4dcfs11BeginWritesERNS_7ContextElRKNS_16SideEffectXattrsE",
     "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
     "IcEEEE",
@@ -16507,8 +16544,8 @@ call_proof(
         (
             "server_asked_about_reading_alone",
             "asked-for-another-right",
-            "AskAsCaller(req, id, AccessModeOf(open_flags)));\n",
-            "AskAsCaller(req, id, AccessModeOf(open_flags & " +
+            "AskAsCaller(ctx_.request, req, id, AccessModeOf(open_flags)));\n",
+            "AskAsCaller(ctx_.request, req, id, AccessModeOf(open_flags & " +
             "O_CREAT)));\n",
         ),
         (
@@ -16526,10 +16563,11 @@ call_proof(
         (
             "refused_caller_told_another",
             "another-errno",
-            "  RETURN_IF_ERROR(AskAsCaller(req, id, " +
+            "  RETURN_IF_ERROR(AskAsCaller(ctx_.request, req, id, " +
             "AccessModeOf(open_flags)));\n" +
             "  if (constexpr",
-            "  if (!AskAsCaller(req, id, AccessModeOf(open_flags)).ok()) {\n" +
+            "  if (!AskAsCaller(ctx_.request, req, id, " +
+            "AccessModeOf(open_flags)).ok()) {\n" +
             "    return ErrnoToStatus(EACCES, \"\");\n" +
             "  }\n" +
             "  if (constexpr",
@@ -16539,21 +16577,22 @@ call_proof(
             "another-errno",
             "  ASSIGN_OR_RETURN(ReplyAttr reply, " +
             "RequireAttrOrRemoved(ctx_.request, id));\n" +
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
             "  // The kernel calls opendir()",
             "  absl::StatusOr<ReplyAttr> row = " +
             "RequireAttrOrRemoved(ctx_.request, id);\n" +
             "  if (!row.ok()) return ErrnoToStatus(ENOENT, \"\");\n" +
             "  ReplyAttr reply = *row;\n" +
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
             "  // The kernel calls opendir()",
         ),
         (
             "unread_attributes_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
             "  // The kernel calls opendir()",
-            "  absl::StatusOr<ReplyAttr> fresh = FreshAttr(id, reply);\n" +
+            "  absl::StatusOr<ReplyAttr> fresh = FreshAttr(ctx_.request, id, " +
+            "reply);\n" +
             "  if (!fresh.ok()) return ErrnoToStatus(EIO, \"\");\n" +
             "  reply = *fresh;\n" +
             "  // The kernel calls opendir()",
@@ -16843,10 +16882,11 @@ call_proof(
         (
             "a_refresh_that_an_interrupt_ends",
             "refresh-looks-for-an-interrupt",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
             "  // The kernel calls opendir()",
             "  ASSIGN_OR_RETURN(\n" +
-            "      reply, FreshAttr(id, reply, InterruptionPoint(\"a\")));\n" +
+            "      reply, FreshAttr(ctx_.request, id, reply, " +
+            "InterruptionPoint(\"a\")));\n" +
             "  // The kernel calls opendir()",
         ),
         (
@@ -17487,9 +17527,9 @@ call_proof(
         (
             "xattrs_read_twice",
             "xattrs-asked",
-            "      RecordReleasedXattrs(id, backing_file.fd);\n",
-            "      RecordReleasedXattrs(id, backing_file.fd);\n" +
-            "      RecordReleasedXattrs(id, backing_file.fd);\n",
+            "      RecordReleasedXattrs(ctx_.request, id, backing_file.fd);\n",
+            "      RecordReleasedXattrs(ctx_.request, id, backing_file.fd);\n" +
+            "      RecordReleasedXattrs(ctx_.request, id, backing_file.fd);\n",
         ),
         (
             "hold_written_at_each_release",
@@ -17575,10 +17615,10 @@ call_proof(
             "  FillSnapshot snapshot = BeginFill(ctx_);\n" +
             "  std::optional<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
-            "      ReadReleasedXattrs(ctx_, ctx_.request, id, fd);\n",
+            "      ReadReleasedXattrs(ctx_, request, id, fd);\n",
             "  std::optional<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
-            "      ReadReleasedXattrs(ctx_, ctx_.request, id, fd);\n" +
+            "      ReadReleasedXattrs(ctx_, request, id, fd);\n" +
             "  FillSnapshot snapshot = BeginFill(ctx_);\n",
         ),
         (
@@ -18807,10 +18847,10 @@ MAKE_STUBS = [
     "har_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusERKN7bed" +
     "rock14FileDescriptorEEEEPKNS_11FuseRequestEb",
     "_ZN4dcfs10DirCacheFS11RequireAttrEl",
-    "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ElRK5statxN4absl12lts_2026081712" +
-    "optional_refIS2_EE",
-    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_17InterruptionPoint" +
-    "EEE",
+    "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ERNS_7RequestElRK5statxN4absl12lt" +
+    "s_2026081712optional_refIS4_EE",
+    "_ZN4dcfs10DirCacheFS8EntryForERNS_7RequestElNSt3__18optionalINS_17Inter" +
+    "ruptionPointEEE",
     "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
     "_ZN4dcfs13RecordTmpfileERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
@@ -19094,9 +19134,12 @@ call_proof(
         (
             "hold_as_an_opens",
             "written-without-its-hold",
-            "  absl::StatusOr<EntryReply> entry = EntryFor(child.id);\n",
-            "  MarkHeld(ctx_, child.id, sqlite3::Durability::kNormal).IgnoreError();\n" +
-            "  absl::StatusOr<EntryReply> entry = EntryFor(child.id);\n",
+            "  absl::StatusOr<EntryReply> entry = EntryFor(ctx_.request, " +
+            "child.id);\n",
+            "  MarkHeld(ctx_, child.id, " +
+            "sqlite3::Durability::kNormal).IgnoreError();\n" +
+            "  absl::StatusOr<EntryReply> entry = EntryFor(ctx_.request, " +
+            "child.id);\n",
         ),
         (
             "undo_leaves_the_writer",
@@ -28489,7 +28532,8 @@ RENAME_PHASE_1_PLANTS = {
 
 # A function of dir_cache_fs.cc that clang would inline there.
 OWNER_MAY_SHOW_OTHERWISE = (
-    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE"
+    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERNS_7RequestERKNS_10Cached" +
+    "AttrE"
 )
 
 # The symbols that entry_stubs.cc defines, beside names_stubs.cc's.
@@ -28500,8 +28544,8 @@ ENTRY_STUBS = [
     "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic_s" +
     "tring_viewIcNS3_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
-    "_ZN4dcfs10DirCacheFS15MountpointEntryEl",
-    "_ZN4dcfs10DirCacheFS9StubEntryEl",
+    "_ZN4dcfs10DirCacheFS15MountpointEntryERNS_7RequestEl",
+    "_ZN4dcfs10DirCacheFS9StubEntryERNS_7RequestEl",
     READ_ATTR,
     "_ZN4dcfs11FuseRequest10ReplyEntryERKNS_10EntryReplyE",
     "_ZN4dcfs12FromTimespecERK8timespec",
@@ -28550,8 +28594,10 @@ LINK_PLANTS = {
         (
             "entry_of_the_directory",
             "entry-of-another",
-            "absl::StatusOr<EntryReply> entry = EntryAfterPhase2(src);",
-            "absl::StatusOr<EntryReply> entry = EntryAfterPhase2(newparent);",
+            "absl::StatusOr<EntryReply> entry = " +
+            "EntryAfterPhase2(ctx_.request, src);",
+            "absl::StatusOr<EntryReply> entry = " +
+            "EntryAfterPhase2(ctx_.request, newparent);",
         ),
         (
             "links_of_a_written_file_not_recorded",
@@ -28628,9 +28674,9 @@ LINK_PLANTS = {
         (
             "kept_though_another_owner",
             "kept-though-another-owner",
-            "  if (OwnerMayShowOtherwise(reply.attr)) " +
-            "return absl::ZeroDuration();\n",
-            "",
+            "  if (OwnerMayShowOtherwise(request, reply.attr)) return " +
+            "absl::ZeroDuration();\n",
+            "  static_cast<void>(request);\n",
         ),
         (
             "kept_though_not_read",
@@ -28676,8 +28722,8 @@ LINK_PLANTS = {
             "entry-of-nothing",
             "    return AnswerToFailedMake(&req, newparent, newname, " +
             "std::move(linked), src);",
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryAfterPhase2(src));\n" +
-            "    return ReplyEntry(req, entry);",
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryAfterPhase2(request, src));\n" +
+            "    return ReplyEntry(ctx_.request, req, entry);",
         ),
         (
             "failed_but_taken_as_made",
@@ -28706,10 +28752,11 @@ LINK_PLANTS = {
         (
             "a_refusal_told_as_another",
             "another-errno",
-            "  RETURN_IF_ERROR(AskAsCaller(req, newparent, W_OK | " +
-            "X_OK));\n" +
+            "  RETURN_IF_ERROR(AskAsCaller(ctx_.request, req, newparent, " +
+            "W_OK | X_OK));\n" +
             "  if (auto removed = removed_.Find(src);",
-            "  if (!AskAsCaller(req, newparent, W_OK | X_OK).ok()) {\n" +
+            "  if (!AskAsCaller(ctx_.request, req, newparent, W_OK | " +
+            "X_OK).ok()) {\n" +
             "    return req.ReplyErrno(EACCES);\n" +
             "  }\n" +
             "  if (auto removed = removed_.Find(src);",
@@ -29078,14 +29125,14 @@ MAKE_PLANTS = {
             "    return CreatedButNotCompleted(parent, name, " +
             "entry.status());\n" +
             "  }\n" +
-            "  return ReplyEntry(req, *entry);\n" +
+            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "// Unlink, Rmdir and Rename never call " +
             "fuse_lowlevel_notify_inval_entry():\n",
             "    return entry.status();\n" +
             "  }\n" +
-            "  return ReplyEntry(req, *entry);\n" +
+            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "// Unlink, Rmdir and Rename never call " +
@@ -29106,14 +29153,14 @@ MAKE_PLANTS = {
             "    return CreatedButNotCompleted(parent, name, " +
             "entry.status());\n" +
             "  }\n" +
-            "  return ReplyEntry(req, *entry);\n" +
+            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId " +
             "parent,\n",
             "    return entry.status();\n" +
             "  }\n" +
-            "  return ReplyEntry(req, *entry);\n" +
+            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId " +
@@ -29305,13 +29352,13 @@ MAKE_PLANTS = {
             "    return CreatedButNotCompleted(parent, name, " +
             "entry.status());\n" +
             "  }\n" +
-            "  return ReplyEntry(req, *entry);\n" +
+            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "namespace {\n",
             "    return entry.status();\n" +
             "  }\n" +
-            "  return ReplyEntry(req, *entry);\n" +
+            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "namespace {\n",
@@ -33652,6 +33699,7 @@ cc_library(
     deps = [
         ":dispatch_ghost",
         ":io_ghost",
+        "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
@@ -33683,7 +33731,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "questE",
     "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_11FuseRequestENSt3__14spanIKNS_9F" +
     "orgetOneELm18446744073709551615EEE",
-    "_ZN4dcfs10DirCacheFS11LookAtSidesERKNS_15ProtocolRequestE",
+    "_ZN4dcfs10DirCacheFS11LookAtSidesERNS_7RequestERKNS_15ProtocolRequestE",
     "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_11FuseRequestElmml",
     "_ZN4dcfs10DirCacheFS11RemovexattrERNS_11FuseRequestElNSt3__117basic_str" +
     "ing_viewIcNS3_11char_traitsIcEEEE",
@@ -33691,11 +33739,11 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "angeRequestE",
     "_ZN4dcfs10DirCacheFS14TakeFailedMakeERKNS_11FuseRequestERKNS_15Protocol" +
     "RequestE",
-    "_ZN4dcfs10DirCacheFS15RunDueSyncPointEv",
+    "_ZN4dcfs10DirCacheFS15RunDueSyncPointERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS13HasReinstatedEv",
-    "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_11FuseRequestERKNS_15Protocol" +
-    "RequestENSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEN4absl12lts_" +
-    "2026081711FunctionRefIFNSC_6StatusEvEEE",
+    "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_7RequestERNS_11FuseRequestERK" +
+    "NS_15ProtocolRequestENSt3__117basic_string_viewIcNS8_11char_traitsIcEEE" +
+    "EN4absl12lts_2026081711FunctionRefIFNSE_6StatusEvEEE",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
     "_ZN4dcfs10DirCacheFS17ReconcileUnmarkedEv",
     "_ZN4dcfs10DirCacheFS33FollowOverflowIdsOfIdmappedSourceEv",
@@ -33896,7 +33944,7 @@ DISPATCH_PLANTS = {
         (
             "no_look_at_the_sides",
             "not-one-look",
-            "      fs.LookAtSides(request);\n",
+            "      fs.LookAtSides(fs.context().request, request);\n",
             "",
         ),
         (
@@ -34422,8 +34470,8 @@ call_proof(
         (
             "a_held_one_read_by_handle",
             "other-descriptor",
-            "BeginReadAttrs(ctx_, ctx_.request, id, held));\n",
-            "BeginReadAttrs(ctx_, ctx_.request, id, std::nullopt));\n",
+            "BeginReadAttrs(ctx_, request, id, held));\n",
+            "BeginReadAttrs(ctx_, request, id, std::nullopt));\n",
         ),
         (
             "not_recorded",

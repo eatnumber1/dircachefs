@@ -226,9 +226,10 @@ RawTime AsATime(const struct timespec &time) {
 
 // What a boundary's stub answers is its own (DirCacheFS::StubEntry).
 using RawEntry = Raw<EntryReply>;
-RawEntry EntryOfStub(void *absl_nonnull,
-                     InodeId id) __asm__("_ZN4dcfs10DirCacheFS9StubEntryEl");
-RawEntry EntryOfStub(void *absl_nonnull, InodeId id) {
+RawEntry EntryOfStub(void *absl_nonnull, Request &, InodeId id) __asm__(
+    "_ZN4dcfs10DirCacheFS9StubEntryERNS"
+    "_7RequestEl");
+RawEntry EntryOfStub(void *absl_nonnull, Request &, InodeId id) {
   Check(IsStub(id), "a-stub-of-no-stub");
   EntryReply entry{};
   const GhostAttrs &now = g_getattr.now;
@@ -243,9 +244,11 @@ RawEntry EntryOfStub(void *absl_nonnull, InodeId id) {
   return {fails ? Inlined(Refusal()) : Inlined(absl::StatusCode::kOk), entry};
 }
 
-bool OwnerMayDiffer(const void *absl_nonnull, const CachedAttr &attr) __asm__(
-    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE");
-bool OwnerMayDiffer(const void *absl_nonnull, const CachedAttr &attr) {
+bool OwnerMayDiffer(const void *absl_nonnull, Request &, const CachedAttr &attr) __asm__(
+    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERNS_7RequestERKNS_10Cached"
+    "AttrE");
+bool OwnerMayDiffer(const void *absl_nonnull, Request &,
+                    const CachedAttr &attr) {
   const GhostAttrs &told = g_getattr.reads > 0 ? g_getattr.now : g_getattr.row;
   Check(attr.st.st_uid == told.owner && attr.st.st_gid == told.group,
         "another-owner-judged");

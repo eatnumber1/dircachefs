@@ -843,7 +843,7 @@ class DirCacheFSTest : public ::testing::Test {
   // The rest of the sync point the last request found due, if any, as the
   // loop does it while no request waits (SessionLoop::Run).
   void EndSyncPoint() {
-    while (fs_->RunDueSyncPoint()) {
+    while (fs_->RunDueSyncPoint(fs_->context().request)) {
     }
   }
 

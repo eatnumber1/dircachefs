@@ -60,7 +60,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, Request &, InodeId id,
 // is held or not, is for harness_readlink.cc (ATTRIBUTES), and so is the wait:
 // here any read may fail, and one that does not may be recorded, but of an
 // object that is open, whose attributes are never recorded.
-co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &, InodeId id,
                                                        ReplyAttr /*current*/) {
   co_return [&]() -> absl::StatusOr<ReplyAttr> {
     struct statx stx{};
@@ -142,9 +142,10 @@ bool KernelMayWrite(const void *absl_nonnull, InodeId id) {
   return g_names.objects[at].written;
 }
 
-bool OwnerMayChange(const void *absl_nonnull, const CachedAttr &) __asm__(
-    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE");
-bool OwnerMayChange(const void *absl_nonnull, const CachedAttr &) {
+bool OwnerMayChange(const void *absl_nonnull, Request &, const CachedAttr &) __asm__(
+    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERNS_7RequestERKNS_10Cached"
+    "AttrE");
+bool OwnerMayChange(const void *absl_nonnull, Request &, const CachedAttr &) {
   return g_names.owner_may_change;
 }
 
@@ -169,16 +170,19 @@ absl::StatusOr<absl::Time> TimeOf(const struct timespec &ts) {
 
 // The entry of a boundary's stub, or of a directory that dcfs is mounted over:
 // the harness has none of either.
-absl::StatusOr<EntryReply> StubEntry(const void *absl_nonnull, InodeId) __asm__(
-    "_ZN4dcfs10DirCacheFS9StubEntryEl");
-absl::StatusOr<EntryReply> StubEntry(const void *absl_nonnull, InodeId) {
+absl::StatusOr<EntryReply> StubEntry(
+    const void *absl_nonnull, Request &,
+    InodeId) __asm__("_ZN4dcfs10DirCacheFS9StubEntryERNS_7RequestEl");
+absl::StatusOr<EntryReply> StubEntry(const void *absl_nonnull, Request &,
+                                     InodeId) {
   Check(false, "entry-of-a-stub");
   return AnyErrno();
 }
 absl::StatusOr<EntryReply> MountpointEntry(
-    const void *absl_nonnull,
-    InodeId) __asm__("_ZN4dcfs10DirCacheFS15MountpointEntryEl");
-absl::StatusOr<EntryReply> MountpointEntry(const void *absl_nonnull, InodeId) {
+    const void *absl_nonnull, Request &,
+    InodeId) __asm__("_ZN4dcfs10DirCacheFS15MountpointEntryERNS_7RequestEl");
+absl::StatusOr<EntryReply> MountpointEntry(const void *absl_nonnull, Request &,
+                                           InodeId) {
   Check(false, "entry-of-a-mountpoint");
   return AnyErrno();
 }

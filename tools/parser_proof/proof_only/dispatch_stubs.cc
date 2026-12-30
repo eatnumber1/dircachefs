@@ -20,6 +20,7 @@
 #include "absl/time/time.h"
 #include "bedrock/clock_reading.h"
 #include "bedrock/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
@@ -291,7 +292,7 @@ absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
   return ErrnoToStatus(g_dispatch.not_followed, "");
 }
 absl::Status DirCacheFS::ServeMountpoint(
-    FuseRequest &req, const ProtocolRequest &, std::string_view,
+    Request &, FuseRequest &req, const ProtocolRequest &, std::string_view,
     absl::FunctionRef<absl::Status()> handler) {
   Check(g_dispatch.mountpoint, "served-as-a-mountpoint");
   ++g_dispatch.served_there;
@@ -305,7 +306,7 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &) {
   return AnyErrno();
 }
 void DirCacheFS::Destroy() { Check(false, "destroy"); }
-bool DirCacheFS::RunDueSyncPoint() {
+bool DirCacheFS::RunDueSyncPoint(Request &) {
   Check(false, "after-a-request");
   return false;
 }
@@ -322,7 +323,9 @@ void AppendNothing(std::string *absl_nonnull, const absl::AlphaNum &) __asm__(
     "11char_traitsIcEENS1_9allocatorIcEEEERKNS0_8AlphaNumE");
 void AppendNothing(std::string *absl_nonnull, const absl::AlphaNum &) {}
 
-void DirCacheFS::LookAtSides(const ProtocolRequest &) { ++g_dispatch.looks; }
+void DirCacheFS::LookAtSides(Request &, const ProtocolRequest &) {
+  ++g_dispatch.looks;
+}
 bool DirCacheFS::HasReinstated() { return g_dispatch.reinstated; }
 bool DirCacheFS::SettleReinstated() {
   ++g_dispatch.settled;

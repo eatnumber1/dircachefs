@@ -936,7 +936,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // wake-ups are the requests and the watch above), before the failure is
   // read: their late close commits.
   loop.SetEndCheck([&fs] {
-    fs.CheckDeadConnections();
+    fs.CheckDeadConnections(fs.context().request);
     return fs.CacheFailure();
   });
   ctx.request.interrupts = &loop;

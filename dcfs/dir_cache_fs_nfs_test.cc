@@ -266,7 +266,7 @@ class HiddenNamesOfALiveMountTest : public LeftHiddenNamesTest {
     InodeId other = static_cast<InodeId>(Lookup(e, "other").second.nodeid);
     ASSERT_EQ(Unlink(e, "other").error, 0);
     Forget(other, LookupsHeld(fs_->bookkeeping(), other));
-    fs_->CheckDeadConnections();
+    fs_->CheckDeadConnections(fs_->context().request);
     EXPECT_THAT(HiddenIn(Path("e")), IsOkAndHolds(IsEmpty()));
     EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
   }
@@ -280,7 +280,7 @@ TEST_F(HiddenNamesOfALiveMountTest, TheyGoWithTheConnection) {
   ASSERT_THAT(
       BackingUnlinkat(connections_, absl::StrCat(kConnection), AT_REMOVEDIR),
       IsOk());
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
 }
 

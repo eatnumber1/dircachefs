@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "absl/base/nullability.h"
+#include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -23,10 +24,9 @@ struct RawFields {
   StatFields value;
 };
 RawFields
-OwnerNow(const void *absl_nonnull, InodeId id, const CachedAttr &row) __asm__(
-    "_ZN4dcfs10DirCacheFS8OwnerNo"
-    "wElRKNS_10CachedAttrE");
-RawFields OwnerNow(const void *absl_nonnull, InodeId id,
+OwnerNow(const void *absl_nonnull, Request &, InodeId id, const CachedAttr &row) __asm__(
+    "_ZN4dcfs10DirCacheFS8OwnerNowERNS_7RequestElRKNS_10CachedAttrE");
+RawFields OwnerNow(const void *absl_nonnull, Request &, InodeId id,
                    const CachedAttr &row) {
   RawFields raw = {.status = Inlined(0), .value = row.st};
   if (row.valid) return raw;

@@ -157,7 +157,7 @@ void Finish(Context &ctx, OneWaits &io, co::Request<Answer> &request) {
 void Serve(Context &ctx, DirCacheFS &fs, bool) {
   OneWaits io;
   co::Request<absl::StatusOr<ReplyAttr>> request(
-      io, (fs.*MemberOf(ReadAttrTag()))(kLink, {}));
+      io, (fs.*MemberOf(ReadAttrTag()))(ctx.request, kLink, {}));
   Finish(ctx, io, request);
   const std::optional<absl::StatusOr<ReplyAttr>> &result = request.result();
   if (!result.has_value()) return;

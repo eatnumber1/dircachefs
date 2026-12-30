@@ -328,9 +328,11 @@ absl::Status OpenTransaction(sqlite3::Connection &,
 }
 
 // What the server says of the caller's rights (DirCacheFS::AskAsCaller).
-absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId, int) __asm__(
-    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli");
-absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId, int rights) {
+absl::Status
+AskServer(void *absl_nonnull, Request &, FuseRequest &, InodeId, int) __asm__(
+    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_7RequestERNS_11FuseRequestEli");
+absl::Status AskServer(void *absl_nonnull, Request &, FuseRequest &, InodeId,
+                       int rights) {
   g_open.asked_rights = rights;
   if (!OpenFails("ask")) return absl::OkStatus();
   MayForget();
@@ -374,10 +376,10 @@ RawAttr RowOf(void *absl_nonnull, Request &, InodeId) {
   return AnyAttr("no-row");
 }
 RawAttr
-FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &, std::optional<InterruptionPoint>) __asm__(
-    "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17"
-    "InterruptionPointEEE");
-RawAttr FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &,
+FreshOf(void *absl_nonnull, Request &, InodeId, const ReplyAttr &, std::optional<InterruptionPoint>) __asm__(
+    "_ZN4dcfs10DirCacheFS9FreshAttrERNS_7RequestElNS_9ReplyAttrENSt3__18opti"
+    "onalINS_17InterruptionPointEEE");
+RawAttr FreshOf(void *absl_nonnull, Request &, InodeId, const ReplyAttr &,
                 std::optional<InterruptionPoint> point) {
   Check(!point.has_value(), "refresh-looks-for-an-interrupt");
   RawAttr raw = AnyAttr("not-read");

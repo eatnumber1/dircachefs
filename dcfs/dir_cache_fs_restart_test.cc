@@ -293,7 +293,7 @@ TEST_F(DeadConnectionTest, AReleaseOfAKeptFileKeepsItsHeldRow) {
 TEST_F(DeadConnectionTest, NothingIsClosedWhileTheConnectionLives) {
   MakeOldFile();
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
 }
@@ -309,8 +309,8 @@ TEST_F(DeadConnectionTest, TheLateCloseComesWhenTheConnectionGoes) {
   {
     // Once: the check after it tracks nothing.
     AllLogCapture log;
-    fs_->CheckDeadConnections();
-    fs_->CheckDeadConnections();
+    fs_->CheckDeadConnections(fs_->context().request);
+    fs_->CheckDeadConnections(fs_->context().request);
     EXPECT_EQ(log.Count(absl::LogSeverity::kInfo,
                         "every dead connection of this cache is gone"),
               1)
@@ -337,8 +337,8 @@ TEST_F(DeadConnectionTest, AFailedLateCloseAtTheGoingIsMadeAgain) {
               IsOk());
   {
     AllLogCapture log;
-    fs_->CheckDeadConnections();
-    fs_->CheckDeadConnections();
+    fs_->CheckDeadConnections(fs_->context().request);
+    fs_->CheckDeadConnections(fs_->context().request);
     EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
                         absl::StrCat("the late close of inode ", f)),
               1)
@@ -347,7 +347,7 @@ TEST_F(DeadConnectionTest, AFailedLateCloseAtTheGoingIsMadeAgain) {
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
   EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
@@ -364,11 +364,11 @@ TEST_F(DeadConnectionTest, NothingIsClosedUntilTheLastConnectionGoes) {
   ASSERT_OK_AND_ASSIGN(DeadConnection second, MakeConnection(kOtherConnection));
   StopAndStart("boot", {first, second});
   EndConnection(kConnection);
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EndConnection(kOtherConnection);
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
@@ -381,7 +381,7 @@ TEST_F(DeadConnectionTest, ThisRunsOwnNumberEndsTheDeadConnection) {
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
   ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
   fs_->NoteOwnConnection(kConnection);
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(ElementsAre(kConnection)));
@@ -399,7 +399,7 @@ TEST_F(DeadConnectionTest, AGoneConnectionWhoseRowStaysStillCloses) {
                        "held_mounts BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
   AllLogCapture log;
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_forget"), IsOk());
   EXPECT_EQ(
       log.Count(absl::LogSeverity::kWarning,
@@ -426,7 +426,7 @@ TEST_F(DeadConnectionTest, AStartThatKeepsNoFileTracksNoConnection) {
   EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
   EndConnection(kConnection);
   AllLogCapture log;
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, "is gone"), 0) << log.Dump();
 }
 
@@ -489,7 +489,7 @@ TEST_F(DeadConnectionTest, AStartThatCannotWatchStillLooks) {
       << log.Dump();
   EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
   EndConnection(kConnection);
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
@@ -504,7 +504,7 @@ TEST_F(DeadConnectionTest, AFileThisRunHoldsAtTheGoingEndsAtItsRelease) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   EndConnection(kConnection);
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_THAT(ctx_.dead_held, IsEmpty());
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
@@ -2142,7 +2142,7 @@ TEST_F(DeadConnectionTest, AKeptFileThisRunWroteKeepsItsWrittenHoldAtTheGoing) {
   OpenAndRelease(f, O_RDWR);
   ASSERT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
   EndConnection(kConnection);
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   EXPECT_TRUE(ctx_.dead_held.empty());
   EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
   Forget(f, 1);
@@ -2478,7 +2478,7 @@ TEST_F(DeadConnectionTest, AKeptFilesRowDrivesNoSyncPoint) {
   EXPECT_EQ(syncs.count, 1) << "the kept row alone";
 
   EndConnection(kConnection);
-  fs_->CheckDeadConnections();
+  fs_->CheckDeadConnections(fs_->context().request);
   // From now on: what the dead mount last stored is as young.
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   ASSERT_NO_FATAL_FAILURE(an_expiry_later());

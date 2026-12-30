@@ -107,19 +107,19 @@ Raw<CachedAttr> OwnRow(Context &, InodeId id) {
   return {Inlined(0), row};
 }
 Raw<EntryReply>
-EntryOfCreate(void *absl_nonnull, InodeId id, const struct statx &, absl::optional_ref<const struct statx>) __asm__(
-    "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ElRK5statxN4absl12lts_20260817"
-    "12optional_refIS2_EE");
-Raw<EntryReply> EntryOfCreate(void *absl_nonnull, InodeId id,
+EntryOfCreate(void *absl_nonnull, Request &, InodeId id, const struct statx &, absl::optional_ref<const struct statx>) __asm__(
+    "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ERNS_7RequestElRK5statxN4absl12lt"
+    "s_2026081712optional_refIS4_EE");
+Raw<EntryReply> EntryOfCreate(void *absl_nonnull, Request &, InodeId id,
                               const struct statx &,
                               absl::optional_ref<const struct statx>) {
   return Answer("entry", Entry(id));
 }
 Raw<EntryReply>
-EntryOfTmpfile(void *absl_nonnull, InodeId id, std::optional<InterruptionPoint>) __asm__(
-    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_17Interruption"
-    "PointEEE");
-Raw<EntryReply> EntryOfTmpfile(void *absl_nonnull, InodeId id,
+EntryOfTmpfile(void *absl_nonnull, Request &, InodeId id, std::optional<InterruptionPoint>) __asm__(
+    "_ZN4dcfs10DirCacheFS8EntryForERNS_7RequestElNSt3__18optionalINS_17Inter"
+    "ruptionPointEEE");
+Raw<EntryReply> EntryOfTmpfile(void *absl_nonnull, Request &, InodeId id,
                                std::optional<InterruptionPoint>) {
   return Answer("entry", Entry(id));
 }

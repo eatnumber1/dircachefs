@@ -78,10 +78,11 @@ absl::Status Replies() {
 // (Raw: an error has a value here too.)
 using RawReplyAttr = Raw<ReplyAttr>;
 RawReplyAttr
-Fresh(void *absl_nonnull, InodeId, const ReplyAttr &, std::optional<InterruptionPoint>) __asm__(
-    "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17"
-    "InterruptionPointEEE");
-RawReplyAttr Fresh(void *absl_nonnull, InodeId id, const ReplyAttr &current,
+Fresh(void *absl_nonnull, Request &, InodeId, const ReplyAttr &, std::optional<InterruptionPoint>) __asm__(
+    "_ZN4dcfs10DirCacheFS9FreshAttrERNS_7RequestElNS_9ReplyAttrENSt3__18opti"
+    "onalINS_17InterruptionPointEEE");
+RawReplyAttr Fresh(void *absl_nonnull, Request &, InodeId id,
+                   const ReplyAttr &current,
                    std::optional<InterruptionPoint> point) {
   Check(id == kRequestInode, "asked-of-another");
   Check(!point.has_value(), "looks-for-an-interrupt");
@@ -101,10 +102,11 @@ RawReplyAttr Fresh(void *absl_nonnull, InodeId id, const ReplyAttr &current,
 }
 
 // The same, where it may wait: READLINK's own proof has others meanwhile.
-co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &request,
+                                                       InodeId id,
                                                        ReplyAttr current) {
   Check(!current.attr.valid, "read-though-known");
-  co_return FreshAttr(id, current);
+  co_return FreshAttr(request, id, current);
 }
 
 // (That no time could be stamped is told nobody.)
