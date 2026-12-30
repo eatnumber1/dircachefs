@@ -1229,23 +1229,17 @@
 //test/qemu:nfs_removal_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_removal_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_removal_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
-//test/qemu:nfs_source_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:nfs_source_test_btrfs | module_lockd | the modules bundle has lockd
-//test/qemu:nfs_source_test_btrfs | module_nfsd | the modules bundle has nfsd
-//test/qemu:nfs_source_test_btrfs | module_nfsv3 | the modules bundle has nfsv3
-//test/qemu:nfs_source_test_btrfs | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:nfs_source_test_btrfs | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:nfs_source_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_source_test_btrfs | nfs_server | the modules bundle has nfsd
-//test/qemu:nfs_source_test_btrfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_source_test_ext4 | module_lockd | the modules bundle has lockd
-//test/qemu:nfs_source_test_ext4 | module_nfsd | the modules bundle has nfsd
-//test/qemu:nfs_source_test_ext4 | module_nfsv3 | the modules bundle has nfsv3
-//test/qemu:nfs_source_test_ext4 | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:nfs_source_test_ext4 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:nfs_source_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_source_test_ext4 | nfs_server | the modules bundle has nfsd
-//test/qemu:nfs_source_test_ext4 | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_source_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:nfs_source_test_btrfs_uml | module_lockd | the modules bundle has lockd
+//test/qemu:nfs_source_test_btrfs_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_source_test_btrfs_uml | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:nfs_source_test_btrfs_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_source_test_btrfs_uml | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_source_test_ext4_uml | module_lockd | the modules bundle has lockd
+//test/qemu:nfs_source_test_ext4_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_source_test_ext4_uml | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:nfs_source_test_ext4_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_source_test_ext4_uml | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_sync_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_sync_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_sync_test | module_sd_mod | the modules bundle has sd_mod

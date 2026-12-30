@@ -1316,8 +1316,11 @@ or unmodelled and the planned step that would address it, if there is one.
   hardware trial (21.1) was a manual run on one server. There is no soak
   test and no final hardware check: both were dropped (russ, 2026-12-27).
   No result here comes from production use.
-- Network behaviour is tested only by a loopback NFSv4 re-export (`nfs_test`,
-  large tier); the 21.1 trial exercised a real NFS client once, by hand.
+- Loopback tests include the NFSv4 re-export (`nfs_test_uml`) and the
+  NFSv3 and NFSv4.2 source checks (`nfs_source_test_<fs>_uml`). On ext4
+  and btrfs the latter reject a cache from another export with the same
+  fsid. Both UML boots must issue the same disk requests. These tests
+  have no QEMU run on the other kernel series.
 
 **Coverage and mutation.**
 
