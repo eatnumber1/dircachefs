@@ -47,6 +47,8 @@ struct CacheGhost {
   bool times_are_times = false;
   bool asked = false;
   bool answered = false;
+  // Whether the answer is without dcfs's own hidden names (SettleStat).
+  bool settled = false;
 
   // Whether the kernel may store to the inode unseen.
   bool unseen = false;

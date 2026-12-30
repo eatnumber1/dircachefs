@@ -33,6 +33,9 @@
 // - a removal of the capability that is the kernel's own (its caller lacks
 //   CAP_SETFCAP, or is in a chown of nobody new) is answered EOPNOTSUPP, or the
 //   error of the step that failed, and nothing is changed or forgotten;
+// - on NFS (ON_NFS), all this of an object whose attributes the server may
+//   still change (HiddenFiles::IsSuspect) too: the attributes are not recorded,
+//   and the xattrs are;
 // - of a removed object nothing is asked of the database, nor of a stub, which
 //   is refused;
 // - the owner of a removed object is read only to set the access ACL, and to
@@ -79,6 +82,10 @@
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
 
+#ifdef ON_NFS
+#include "tools/parser_proof/suspect_ghost.h"
+#endif
+
 namespace dcfs {
 namespace {
 
@@ -97,6 +104,9 @@ enum class Object {
   kOpen,
   kWritten,
   kDeadHeld,
+  // The server may still change its attributes (HiddenFiles::IsSuspect), which
+  // is on NFS alone. A change of its xattrs is seen.
+  kSuspect,
   // Its last name went behind dcfs, which has not seen that.
   kUnlinked,
   kRemoved,
@@ -110,6 +120,13 @@ enum class Object {
 constexpr bool kTellsOfRows = false;
 #else
 constexpr bool kTellsOfRows = true;
+#endif
+
+// The object that something else than this mount may change.
+#ifdef ON_NFS
+constexpr Object kOfAnother = Object::kSuspect;
+#else
+constexpr Object kOfAnother = Object::kDeadHeld;
 #endif
 
 struct Case {
@@ -171,7 +188,7 @@ class Kernel final : public KernelCache {
 // Whether somebody may store to it with no request.
 bool IsUnseen(Object object) {
   return object == Object::kOpen || object == Object::kWritten ||
-         object == Object::kDeadHeld;
+         object == Object::kDeadHeld || object == Object::kSuspect;
 }
 // Whether the database may have its attributes.
 bool MayBeKnown(Object object) {
@@ -350,6 +367,11 @@ void ProveRequest(const Case &c) {
   if (c.object == Object::kDeadHeld) {
     ctx.get().dead_held.insert(kRequestInode);
   }
+#ifdef ON_NFS
+  g_suspect = {.id = kRequestInode, .is = c.object == Object::kSuspect};
+  HiddenFilesOfNothing hidden_files;
+  hidden_files.GiveTo(ctx.get());
+#endif
   Storage<DirCacheFS::Options> options;
   new (&options.value) DirCacheFS::Options();
   options.value.max_held_fds = 1;
@@ -386,7 +408,7 @@ void ProveRequest(const Case &c) {
 // Of the capability: a removal that is the kernel's own, each step that it has
 // failing too.
 void ProveTheKernelsOwn() {
-  for (Object object : {Object::kClosed, Object::kOpen, Object::kDeadHeld,
+  for (Object object : {Object::kClosed, Object::kOpen, kOfAnother,
                         Object::kRemoved, Object::kStub}) {
     ProveRequest({.object = object, .lacks_cap_setfcap = true});
     ProveRequest({.object = object, .in_a_chown = true});
@@ -405,7 +427,7 @@ void ProveTheKernelsOwn() {
 void Prove() {
   if (kRemove && kName == Name::kCapability) ProveTheKernelsOwn();
   for (Object object :
-       {Object::kClosed, Object::kOpen, Object::kWritten, Object::kDeadHeld,
+       {Object::kClosed, Object::kOpen, Object::kWritten, kOfAnother,
         Object::kUnlinked, Object::kRemoved, Object::kStub}) {
     ProveRequest({.object = object});
   }

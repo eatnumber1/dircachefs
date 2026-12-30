@@ -14,6 +14,10 @@
 //   before the statx, and CanFill is asked in the transaction that records;
 // - an error leaves the row as it was, and OK means recorded where that is
 //   allowed;
+// - on NFS (ON_NFS), the same of what is left of the statx without dcfs's own
+//   hidden names (SettleStat), which is all that is recorded and given, and of
+//   a file that the server may still change (HiddenFiles::IsSuspect). An error
+//   may leave the row unknown, as SettleStat may have changed the object;
 // - the caller gets the statx's answer whenever there is one, though recording
 //   it fail; and the protocol's event says what was recorded.
 //
@@ -42,23 +46,11 @@
 #include "tools/parser_proof/cache_ghost.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/suspect_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 
 namespace dcfs {
 namespace {
-
-// A T that is never constructed, for a reference that nothing looks behind, or
-// never destroyed, for one whose destructor is no part of the proof.
-template <typename T>
-union Storage {
-  Storage() : none() {}
-  Storage(const Storage &) = delete;
-  Storage &operator=(const Storage &) = delete;
-  Storage(Storage &&) = delete;
-  Storage &operator=(Storage &&) = delete;
-  ~Storage() {}
-  char none;
-  T value;
-};
 
 class Events : public ProtocolEvents {
  public:
@@ -70,6 +62,31 @@ class Events : public ProtocolEvents {
   }
   int filled = 0;
 };
+
+// Of a read that filled the cache `filled` times, and found the row `before`.
+void CheckAnswer(const absl::Status &answer, const AttrRow &before, bool on_nfs,
+                 int filled) {
+  if (answer.ok()) {
+    Check(g_cache.answered, "answer-no-statx");
+    Check(g_cache.settled == on_nfs, "hidden-names-told");
+    Check(filled == 1, "answer-event");
+    Check(g_cache.row.recorded ==
+              (g_cache.fill_allowed && g_cache.times_are_times),
+          "answer-recorded");
+    bool current = g_cache.times_are_times && !g_cache.unseen &&
+                   g_cache.stx.stx_nlink != 0;
+    // (What SettleStat made unknown stays so where nothing is recorded.)
+    Check(g_cache.fill_allowed ? g_cache.row.known == current
+                               : g_cache.row.known == before.known ||
+                                     (g_cache.settled && !g_cache.row.known),
+          "answer-known");
+  } else {
+    bool as_before =
+        g_cache.row.known == before.known || (on_nfs && !g_cache.row.known);
+    Check(as_before && !g_cache.row.recorded, "error-changes-nothing");
+    Check(filled == 0, "error-event");
+  }
+}
 
 void Prove() {
   g_cache.id = static_cast<InodeId>(Any64("id"));
@@ -108,8 +125,14 @@ void Prove() {
   ctx.value.files_unseen = Either("files-unseen");
   // The first call was made: its time is not asked for again.
   ctx.value.request.first_backing_call = "first";
+  g_suspect.id = g_cache.id;
+#ifdef ON_NFS
+  g_suspect.is = Either("suspect");
+  HiddenFilesOfNothing hidden_files;
+  hidden_files.GiveTo(ctx.value);
+#endif
   g_cache.unseen = writable_id == g_cache.id || open_id == g_cache.id ||
-                   dead_id == g_cache.id ||
+                   dead_id == g_cache.id || g_suspect.is ||
                    (ctx.value.files_unseen && S_ISREG(g_cache.stx.stx_mode));
 
   FileDescriptor fd;
@@ -119,22 +142,10 @@ void Prove() {
 
   Check(g_cache.transactions == 0, "transaction-left-open");
   Check(g_cache.asked, "no-statx");
-  if (g_cache.answered) Check(IsTheStatx(fetched), "fetched");
-  if (answer.ok()) {
-    Check(g_cache.answered, "answer-no-statx");
-    Check(events.filled == 1, "answer-event");
-    Check(g_cache.row.recorded ==
-              (g_cache.fill_allowed && g_cache.times_are_times),
-          "answer-recorded");
-    bool current = g_cache.times_are_times && !g_cache.unseen &&
-                   g_cache.stx.stx_nlink != 0;
-    Check(g_cache.row.known == (g_cache.fill_allowed ? current : before.known),
-          "answer-known");
-  } else {
-    Check(g_cache.row.known == before.known && !g_cache.row.recorded,
-          "error-changes-nothing");
-    Check(events.filled == 0, "error-event");
-  }
+  bool on_nfs = ctx.value.hidden_files.has_value();
+  bool is_told = on_nfs ? g_cache.settled : g_cache.answered;
+  if (is_told) Check(IsTheStatx(fetched), "fetched");
+  CheckAnswer(answer, before, on_nfs, events.filled);
 #ifdef VACUITY_ACCEPT
   // The rarest OK: recorded, and taken for current.
   if (answer.ok() && g_cache.row.recorded && g_cache.row.known) {

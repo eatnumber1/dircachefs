@@ -17,6 +17,8 @@
 //   what the backing filesystem has now, of a file with a link left, whose
 //   times are times;
 
+// - on NFS (ON_NFS), the attributes of a file that the server may still change
+//   (HiddenFiles::IsSuspect) are not known;
 // - no dirty row goes or changes its reason, and none is made where nothing
 //   changed since the open, nor after a reboot, when nothing is read either;
 // - a dirty row made here ends the clean shutdown in the same commit.
@@ -39,23 +41,11 @@
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/start_ghost.h"
+#include "tools/parser_proof/suspect_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 
 namespace dcfs {
 namespace {
-
-// A T that is never constructed, for a reference that nothing looks behind, or
-// never destroyed, for one whose destructor is no part of the proof.
-template <typename T>
-union Storage {
-  Storage() : none() {}
-  Storage(const Storage &) = delete;
-  Storage &operator=(const Storage &) = delete;
-  Storage(Storage &&) = delete;
-  Storage &operator=(Storage &&) = delete;
-  ~Storage() {}
-  char none;
-  T value;
-};
 
 void AnyRow(StartRow &row) {
   row.known = Either("known");
@@ -97,6 +87,7 @@ void CheckClosed(const StartDatabase &before, const StartRow &row,
                  const StartObject &object) {
   Check(!row.held, "hold-left");
   if (row.there && row.known) {
+    Check(!g_suspect.is, "known-though-suspect");
     Check(row.fresh && object.links != 0 && object.times_are_times,
           "known-but-not-current");
   }
@@ -104,7 +95,7 @@ void CheckClosed(const StartDatabase &before, const StartRow &row,
   bool unchanged = before.rows[0].copied && object.as_copied;
   if (unchanged && !g_start.failed && !Rebooted() &&
       !(row.dirty && row.mutation) && object.fill_allowed &&
-      object.links != 0 && object.times_are_times) {
+      object.links != 0 && object.times_are_times && !g_suspect.is) {
     Check(row.known, "not-recorded");
     Check(row.dirty == before.rows[0].dirty, "marked-though-unchanged");
     Check(g_start.db.clean == before.clean, "clean-lost");
@@ -133,6 +124,13 @@ void Prove() {
   Storage<Context> ctx;
   new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
+
+  g_suspect.id = id;
+#ifdef ON_NFS
+  g_suspect.is = Either("suspect");
+  HiddenFilesOfNothing hidden_files;
+  hidden_files.GiveTo(ctx.value);
+#endif
 
   absl::Status answer = LateClose(ctx.value, id, rebooted);
 
