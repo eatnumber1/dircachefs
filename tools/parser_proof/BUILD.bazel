@@ -13787,23 +13787,23 @@ call_proof(
             "a_stale_nodeid_answered",
             "answer",
             "  RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());\n" +
-            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));\n",
+            "  InlineIo io;\n",
             "  static_cast<void>(id);\n" +
-            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));\n",
+            "  InlineIo io;\n",
         ),
         (
             "another_errno_than_the_calls",
             "another-errno",
-            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));\n",
-            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_),\n" +
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(request));\n",
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(request),\n" +
             "                   ErrnoToStatus(ENXIO, \"\"));\n",
         ),
         (
             "nothing_told_for_a_failure",
             "answer",
-            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));\n",
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(request));\n",
             "  struct statvfs none = {};\n" +
-            "  struct statvfs st = StatFilesystem(ctx_).value_or(none);\n",
+            "  struct statvfs st = AnswerAtOnce(request).value_or(none);\n",
         ),
         (
             "a_missing_stub_told_as_another_error",
@@ -14089,7 +14089,6 @@ READ_CALLS_REPLACED = XATTR_STUBS + READ_CALLS_NOT_INLINED + [
      "char_traitsIcEEEEij"),
     ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
      "1char_traitsIcEEEEij"),
-    "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     "_ZN7bedrock16BackingFdatasyncERKNS_14FileDescriptorE",
     ("_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcN" +
      "S1_11char_traitsIcEEEEPcm"),
@@ -14314,38 +14313,6 @@ call_proof(
             "another-errno",
             "buf(size == 0 ? PATH_MAX : size + 1);",
             "buf(size == 0 ? PATH_MAX : size);",
-        ),
-    ],
-    replaced = READ_CALLS_REPLACED,
-    source = "proof_only/harness_read_calls.cc",
-    stubs = [
-        ":read_calls_stubs",
-        ":xattr_stubs",
-    ],
-    deps = READ_CALLS_DEPS,
-)
-
-call_proof(
-    name = "call_stat_filesystem",
-    src = "backing.cc",
-    defines = ["CALL=kStatFilesystem"],
-    last = [":exact_memory_stubs"],
-    not_inlined = READ_CALLS_NOT_INLINED,
-    plants = [
-        (
-            "another_size",
-            "another-size",
-            "  return BackingFstatvfs(*mount_fd);\n",
-            "  absl::StatusOr<struct statvfs> size = BackingFstatvfs(*mount_fd);\n" +
-            "  if (size.ok()) size->f_blocks = size->f_bfree;\n" +
-            "  return size;\n",
-        ),
-        (
-            "a_failure_told_as_nothing",
-            "another-errno",
-            "  return BackingFstatvfs(*mount_fd);\n",
-            "  struct statvfs none = {};\n" +
-            "  return BackingFstatvfs(*mount_fd).value_or(none);\n",
         ),
     ],
     replaced = READ_CALLS_REPLACED,
@@ -32630,6 +32597,21 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "statfs_wait_stubs",
+    srcs = ["proof_only/statfs_wait_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":readlink_ghost",
+        "//dcfs:mount_fds",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
 READLINK_DEPS = [
     ":cleared",
     ":readlink_ghost",
@@ -32639,6 +32621,7 @@ READLINK_DEPS = [
     "//dcfs:protocol_events",
     "//dcfs:removed_files",
     "@bedrock//bedrock:sqlite",
+    "@bedrock//bedrock:status",
     "@absl//absl/base:nullability",
     "@absl//absl/random",
     "@absl//absl/time",
@@ -32833,6 +32816,83 @@ call_proof(
     stop_at_first = True,
     strategy = "split-dfs",
     stubs = READLINK_STUBS + [":attrs_wait_stubs"],
+    deps = READLINK_DEPS,
+)
+
+# The same of a STATFS (dcfs/backing.cc: StatFilesystem).
+call_proof(
+    name = "statfs_wait",
+    src = "backing.cc",
+    defines = ["FILESYSTEM"],
+    not_inlined = READLINK_NOT_INLINED,
+    plants = [
+        (
+            "called_before_the_wait",
+            "called-outside-the-wait",
+            "  co_return co_await co::syscalls::fstatvfs(*mount_fd);\n",
+            """  absl::StatusOr<struct statvfs> size = bedrock::syscalls::fstatvfs(*mount_fd);
+  static_cast<void>(co_await co::syscalls::fstatvfs(*mount_fd));
+  co_return size;
+""",
+        ),
+        (
+            "another_size",
+            "answer",
+            "  co_return co_await co::syscalls::fstatvfs(*mount_fd);\n",
+            """  absl::StatusOr<struct statvfs> size =
+      co_await co::syscalls::fstatvfs(*mount_fd);
+  if (size.ok()) size->f_blocks = size->f_bfree;
+  co_return size;
+""",
+        ),
+        (
+            "a_failure_told_as_nothing",
+            "answer",
+            "  co_return co_await co::syscalls::fstatvfs(*mount_fd);\n",
+            """  struct statvfs none = {};
+  co_return (co_await co::syscalls::fstatvfs(*mount_fd)).value_or(none);
+""",
+        ),
+        (
+            "another_errno",
+            "another-errno",
+            "  co_return co_await co::syscalls::fstatvfs(*mount_fd);\n",
+            """  CO_ASSIGN_OR_RETURN(struct statvfs size,
+                      co_await co::syscalls::fstatvfs(*mount_fd),
+                      ErrnoToStatus(ENXIO, ""));
+  co_return size;
+""",
+        ),
+        (
+            "noted_after_the_wait",
+            "state-of-another",
+            """  auto keeps = KeepsRequestState(ctx);
+  co_return co_await co::syscalls::fstatvfs(*mount_fd);
+""",
+            """  absl::StatusOr<struct statvfs> size;
+  {
+    auto keeps = KeepsRequestState(ctx);
+    size = co_await co::syscalls::fstatvfs(*mount_fd);
+  }
+  BackingCall(ctx, "fstatvfs");
+  co_return size;
+""",
+        ),
+        (
+            "the_state_of_another",
+            "state-of-another",
+            "  return absl::Cleanup([&ctx, state = ctx.request] { ctx.request = state; });\n",
+            "  return absl::Cleanup([&ctx] { static_cast<void>(ctx); });\n",
+        ),
+    ],
+    replaced = READLINK_REPLACED + [
+        "_ZN7bedrock8syscalls8fstatvfsERKNS_14FileDescriptorE",
+        "_ZNK4dcfs8MountFds3GetEv",
+    ],
+    source = "proof_only/harness_readlink.cc",
+    stop_at_first = True,
+    strategy = "split-dfs",
+    stubs = READLINK_STUBS + [":statfs_wait_stubs"],
     deps = READLINK_DEPS,
 )
 

@@ -14,16 +14,13 @@
 //   nodeid, it is read on the mount that moves no access time, or not at all;
 // - AskAttrs: every attribute that the cache stores, of the descriptor that
 // dcfs
-//   holds, or of what the handle reaches or of the root, on that mount too;
-// - StatFilesystem: what fstatvfs(3) says of the source's mount.
+//   holds, or of what the handle reaches or of the root, on that mount too.
 //
 // Not covered: how a nodeid is opened, and that a symlink's target or
 // attributes are told only if they are those of the row's object
 // (harness_open_node.cc); the read of a generation (ReadGeneration), as the row
 // here has none; a symlink that reports no size, as procfs's do; targets of
 // other lengths than these.
-
-#include <sys/statvfs.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -51,8 +48,7 @@ enum class Call : uint8_t {
   kSyncFd,
   kAskSymlink,
   kReadSymlinkFd,
-  kAskAttrs,
-  kStatFilesystem
+  kAskAttrs
 };
 constexpr Call kCall = Call::CALL;
 
@@ -146,14 +142,6 @@ void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
   if (answer.ok()) Check(answer->stx.stx_size == g_calls.size, "another-size");
 }
 
-void ProveStatFilesystem(Context &ctx) {
-  g_calls.blocks = Any64("blocks");
-  absl::StatusOr<struct statvfs> size = StatFilesystem(ctx);
-  // (The mount and the call.)
-  CheckTold(size.status(), /*calls=*/2);
-  if (size.ok()) Check(size->f_blocks == g_calls.blocks, "another-size");
-}
-
 void Prove() {
   XattrContext context;
   Given fd;
@@ -169,9 +157,6 @@ void Prove() {
       break;
     case Call::kAskAttrs:
       ProveAskAttrs(context.get(), fd.value);
-      break;
-    case Call::kStatFilesystem:
-      ProveStatFilesystem(context.get());
       break;
   }
 }

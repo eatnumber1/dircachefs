@@ -4494,6 +4494,9 @@ cc_library(
         "@fusewire//fusewire:interrupts",
         "@fusewire//fusewire:linux_uapi_fuse",
         "@fusewire//fusewire:proc_dir",
+        "@ringwork//ringwork:co",
+        "@ringwork//ringwork:status_macros",
+        "@ringwork//ringwork:syscalls",
     ],
 )
 
@@ -5187,7 +5190,8 @@ cc_test(
     ],
 )
 
-# The direct dependents of @bedrock//bedrock:backing_syscalls, for
+# The direct dependents of @bedrock//bedrock:backing_syscalls and of the same calls
+# for a coroutine, @ringwork//ringwork:syscalls, for
 # //tools:backing_syscalls_users_test (step 26.7): which targets may reach the
 # backing filesystem through syscalls is a golden list
 # (backing_syscalls_users.txt). The thin layer, :syscalls, holds the same calls
@@ -5224,7 +5228,10 @@ USERS_QUERY = (
 
 genquery(
     name = "backing_syscalls_users",
-    expression = USERS_QUERY.format(target = "@bedrock//bedrock:backing_syscalls"),
+    expression = USERS_QUERY.format(
+        target = "set(@bedrock//bedrock:backing_syscalls " +
+                 "@ringwork//ringwork:syscalls)",
+    ),
     opts = [
         "--output=label",
         "--noimplicit_deps",

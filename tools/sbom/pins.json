@@ -15,7 +15,7 @@
       "commit": "1f565860b99469238c963a619ab02c5e1e7f5d46",
       "osv": "no-records"
     },
-    "ringwork": {"version": "f47f72128f48c8084184592ca122f0889f3ca938", "repo": "https://github.com/eatnumber1/ringwork", "tag": "", "commit": "f47f72128f48c8084184592ca122f0889f3ca938", "osv": "no-records"},
+    "ringwork": {"version": "0782185e6b87e4b8d5659258b2d0c5538c27ed82", "repo": "https://github.com/eatnumber1/ringwork", "tag": "", "commit": "0782185e6b87e4b8d5659258b2d0c5538c27ed82", "osv": "no-records"},
     "liburing": {"version": "2.15", "repo": "https://github.com/axboe/liburing", "tag": "liburing-2.15", "commit": "d41bf9220ec39277ff235379e9089d9e0fd6c2a5", "osv": "no-records"},
     "abseil-cpp": {"version": "20260817.0", "repo": "https://github.com/abseil/abseil-cpp", "tag": "20260817.0", "commit": "2065f4ded0558c6f89fee67c8e5228feb4eb960e", "osv": "records"},
     "gloop": {"version": "20260708.rc1", "repo": "https://github.com/abseil/gloop", "tag": "20260708.rc1", "commit": "c7c43eea388b9ec2c79daf41517d1b07df95d0df", "osv": "no-records"},

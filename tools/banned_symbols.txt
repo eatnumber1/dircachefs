@@ -42,6 +42,8 @@ ban iconv_open | static glibc loads gconv modules at run time
 # Single-threaded by design: allow exactly one when the notifier thread
 # arrives. dcfs makes none today.
 ban pthread_create | single-threaded by design (one allowed when the notifier thread arrives)
+ban _ZN7bedrock6Thread5Start* | single-threaded by design (the Thread wrapper)
+ban _ZN7bedrock12BlockingPool6Create* | single-threaded by design (a pool of threads)
 
 # Production never reads the time except through Context::now (FileClockNow in
 # production, a SimulatedClock in the tests; step 26.10): the sync interval and
@@ -213,6 +215,8 @@ allow dcfs/_objs/umount_helper/* _ZN7bedrock8syscalls8realpath* | startup only: 
 allow bedrock+/bedrock/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
 allow fusewire+/fusewire/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
 allow ringwork+/ringwork/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
+allow ringwork+/ringwork/* __assert_fail via _ZNK4absl* | as in the dcfs/ row below
+allow bedrock+/bedrock/* __assert_fail via _ZNO4absl* | as in the dcfs/ row below
 allow dcfs/* __assert_fail via _ZN4absl* | an assert inside an Abseil header function compiled into the object (the fastbuild does not define NDEBUG)
 allow bedrock+/bedrock/* __assert_fail via _ZNK4absl* | as in the dcfs/ row below
 allow fusewire+/fusewire/* __assert_fail via _ZNK4absl* | as in the dcfs/ row below
@@ -249,6 +253,9 @@ allow sqlite3+/* time | the unix VFS's xCurrentTime and randomness seeding
 allow sqlite3+/* getcwd | unix VFS resolves a relative database name (startup, when the cache database is opened)
 allow sqlite3+/* nanosleep | the unix VFS's xSleep, which only a busy handler (none is set: step 15.6b removed busy_timeout) and the WAL's shared-memory recovery retry against another process's writer (one daemon owns the database) call
 allow sqlite3+/* dlopen | sqlite3_load_extension, never enabled by dcfs
+allow bedrock+/bedrock/_objs/thread/* pthread_create | the Thread wrapper itself, linked because ringwork's operations have a place for a pool's work; its callers are gated by the wrapper's own ban
+allow bedrock+/bedrock/_objs/blocking_pool/* _ZN7bedrock6Thread5Start* | the pool itself, linked for the same reason; whoever makes one is gated by the pool's own ban
+allow bedrock+/bedrock/_objs/blocking_pool/* _ZN7bedrock8syscalls7unshare* | on the threads of the pool, of which dcfs has none (the pool's own ban)
 allow sqlite3+/* pthread_create | SQLite's optional sorter worker threads, off by default (SQLITE_MAX_WORKER_THREADS)
 
 # Pulled in by the C runtime for the allowed uses above.

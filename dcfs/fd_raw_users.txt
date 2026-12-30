@@ -13,6 +13,9 @@ bedrock+//bedrock:syscalls_process
 # ringwork's ring, which gives the kernel the numbers of the files it works on
 ringwork+//ringwork:io
 
+# ringwork's system calls to wait for: a descriptor that one opens comes back from the wait as a number
+ringwork+//ringwork:syscalls
+
 # SQLite's unix VFS's system calls (bedrock/sqlite_files_at.h): SQLite takes and closes the number of each file it opens; numbers go only to SQLite
 bedrock+//bedrock:sqlite_files_at
 

@@ -509,13 +509,15 @@ GUEST_LIMITS = {
     "//test/qemu:startup_window_test": ("moderate", 146, 5.2, 27.2, "2026-12-19", "plain"),
     "//test/qemu:stop_proof_test_btrfs": ("moderate", 5, 6, 35.2, "2026-12-27", "tsan"),
     "//test/qemu:stop_proof_test_btrfs_6_12": ("short", 5, 7, 11.4, "2026-12-22", "asan"),
-    "//test/qemu:stop_proof_test_btrfs_latest": ("short", 5, 7, 12.8, "2026-12-22", "plain"),
+    "//test/qemu:stop_proof_test_btrfs_latest": ("moderate", 6, 7, 37.4, "2026-12-30", "plain"),
     "//test/qemu:stop_proof_test_ext4": ("moderate", 5, 6, 35.1, "2026-12-27", "tsan"),
     "//test/qemu:stop_proof_test_ext4_6_12": ("short", 5, 8, 13.8, "2026-12-22", "plain"),
     "//test/qemu:stop_proof_test_ext4_latest": ("moderate", 5, 7, 35.4, "2026-12-23", "asan"),
     "//test/qemu:stop_proof_test_xfs": ("moderate", 5, 6, 26.2, "2026-12-22", "coverage"),
     "//test/qemu:stop_proof_test_xfs_6_12": ("moderate", 5, 7, 29.5, "2026-12-23", "asan"),
-    "//test/qemu:stop_proof_test_xfs_latest": ("short", 5, 7, 11.7, "2026-12-22", "asan"),
+    # Killed at the short limit in the last of its nine tests, on a host where
+    # each test took about twice as long as btrfs's (2026-12-30).
+    "//test/qemu:stop_proof_test_xfs_latest": ("moderate", 6, 7, 52.9, "2026-12-30", "plain"),
     "//test/qemu:stress_long_test_btrfs": ("eternal", 12, 216.9, 522.5, "2026-12-19", "plain"),
     "//test/qemu:stress_long_test_ext4": ("eternal", 20, 313.25, 564.3, "2026-12-19", "plain"),
     "//test/qemu:stress_long_test_xfs": ("eternal", 12, 226.39999999999998, 513, "2026-12-19", "plain"),
