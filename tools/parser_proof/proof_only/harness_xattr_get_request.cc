@@ -28,11 +28,11 @@
 //   whether it is outside every mountpoint's name, and of a stub its row alone.
 //
 // Not covered: a name of none of the usual kinds, of which the source's root is
-// asked (ErrnoWithoutXattrHandler), and an ACL that the mount has no support
-// for (both: dir_cache_fs_test.cc); whom a server lets read, and what a mode
-// says of an ACL (nfs4_acl_test.cc); what is recorded of a read
-// (harness_xattr_refresh.cc); two failures; values of other lengths (kLong);
-// what is logged.
+// asked (dir_cache_fs_test.cc, and harness_read_calls.cc for what it answers),
+// and an ACL that the mount has no support for (dir_cache_fs_test.cc); whom a
+// server lets read, and what a mode says of an ACL (nfs4_acl_test.cc); what is
+// recorded of a read (harness_xattr_refresh.cc); two failures; values of other
+// lengths (kLong); what is logged.
 
 #include <sys/stat.h>
 

@@ -23,6 +23,8 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/context.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
@@ -79,6 +81,12 @@ void AnotherMayChangeIt() {
 bool XattrCallFails() {
   AnotherMayChangeIt();
   return g_xattr.calls++ == g_xattr.failing;
+}
+
+void AnotherIsServed() {
+  if (g_xattr.request == nullptr) return;
+  g_xattr.request->unique = Any64("unique-of-another");
+  g_xattr.request->backing_calls = Any64("calls-of-another");
 }
 
 int AnyError() {
@@ -212,44 +220,68 @@ absl::StatusOr<size_t> ListOfNames(std::string_view path,
   return length;
 }
 
-}  // namespace dcfs
+namespace {
 
-namespace bedrock {
-
-absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
-                                       std::string_view name,
-                                       void *absl_nullable value, size_t size) {
-  dcfs::Asks(dcfs::g_xattr.values, size);
-  bool fails = dcfs::ThisCallFails(path);
-  dcfs::g_xattr.read_as_caller = dcfs::g_xattr.as_caller;
-  for (size_t i = 0; i < dcfs::g_xattr.count; ++i) {
-    const dcfs::StoredXattr &xattr = dcfs::g_xattr.xattrs[i];
+// getxattr(2).
+absl::StatusOr<size_t> ValueOfIt(std::string_view path, std::string_view name,
+                                 void *absl_nullable value, size_t size) {
+  Asks(g_xattr.values, size);
+  bool fails = ThisCallFails(path);
+  g_xattr.read_as_caller = g_xattr.as_caller;
+  for (size_t i = 0; i < g_xattr.count; ++i) {
+    const StoredXattr &xattr = g_xattr.xattrs[i];
     if (name != xattr.name.view()) continue;
     if (fails) {
-      dcfs::g_xattr.failed = dcfs::FailedCall::kValue;
-      dcfs::g_xattr.failed_xattr = i;
-      return ErrnoToStatus(dcfs::g_xattr.error, "");
+      g_xattr.failed = FailedCall::kValue;
+      g_xattr.failed_xattr = i;
+      return ErrnoToStatus(g_xattr.error, "");
     }
     if (xattr.gone != 0) return ErrnoToStatus(ENODATA, "");
     size_t length = xattr.value.length;
     if (size == 0) {
-      return dcfs::Tells(dcfs::g_xattr.values,
-                         dcfs::Sized(length, i == dcfs::g_xattr.raced
-                                                 ? dcfs::g_xattr.value_sizing
-                                                 : dcfs::Sizing::kExact));
+      return Tells(g_xattr.values,
+                   Sized(length, i == g_xattr.raced ? g_xattr.value_sizing
+                                                    : Sizing::kExact));
     }
-    if (length > size) return dcfs::DoesNotFit();
-    dcfs::CopyBytes(xattr.value.view(),
-                    SpanOf(static_cast<signed char *>(value), size));
+    if (length > size) return DoesNotFit();
+    CopyBytes(xattr.value.view(),
+              SpanOf(static_cast<signed char *>(value), size));
     return length;
   }
-  dcfs::Check(false, "value-of-no-name");
+  Check(false, "value-of-no-name");
   return ErrnoToStatus(ENODATA, "");
+}
+
+}  // namespace
+
+}  // namespace dcfs
+
+namespace bedrock {
+
+// (One that a coroutine makes without a wait is refused.)
+absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
+                                       std::string_view name,
+                                       void *absl_nullable value, size_t size) {
+  dcfs::Check(dcfs::g_xattr.request == nullptr || dcfs::g_xattr.as_caller,
+              "called-without-a-wait");
+  return dcfs::ValueOfIt(path, name, value, size);
 }
 
 }  // namespace bedrock
 
 namespace dcfs {
+
+co::Co<absl::StatusOr<size_t>>
+WaitForValue(std::string_view path, std::string_view name, void *absl_nullable value, size_t size) __asm__(
+    "_ZN2co8syscalls8getxattrENSt3__117basic_string_viewIcNS1_11char_traitsIc"
+    "EEEES5_Pvm");
+co::Co<absl::StatusOr<size_t>> WaitForValue(std::string_view path,
+                                            std::string_view name,
+                                            void *absl_nullable value,
+                                            size_t size) {
+  AnotherIsServed();
+  co_return ValueOfIt(path, name, value, size);
+}
 
 // NOLINTEND(misc-use-internal-linkage)
 
@@ -262,6 +294,7 @@ absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
             caller.groups[0] == kCallersOtherGroup,
         "switch-caller");
   Check(!g_xattr.as_caller, "switch-in-a-switch");
+  AnotherIsServed();
   g_xattr.required = required;
   g_xattr.root = root;
   if (XattrCallFails()) {
