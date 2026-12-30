@@ -403,7 +403,7 @@ TEST_F(DirCacheFSTest, ReleaseDuringASyncPointKeepsTheDirtyRow) {
   ASSERT_EQ(Chmod(f, 0640).error, 0);
   observers_->Add(&hook);
   SyncPoint point({.mutation = ctx_.dirty.seq});
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
   observers_->Remove(&hook);
   ASSERT_TRUE(release.has_value()) << "the hook did not run";
   EXPECT_EQ(release->error, 0);
@@ -490,11 +490,11 @@ TEST_F(DirCacheFSTest, MkdirDuringASyncPointKeepsItsDirtyRows) {
   DuringSyncOf hook(kRootInode, [&] { mkdir = Mkdir(kRootInode, "new"); });
   observers_->Add(&hook);
   SyncPoint point({.mutation = ctx_.dirty.seq});
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
   observers_->Remove(&hook);
   ASSERT_TRUE(mkdir.has_value()) << "the hook did not run";
   ASSERT_EQ(mkdir->first.error, 0);
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
   EXPECT_EQ(point.cleared(), 0);
   EXPECT_THAT(Dirty(),
               UnorderedElementsAre(kRootInode, first_id, mkdir->second));

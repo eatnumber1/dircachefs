@@ -89,7 +89,7 @@ void Counted(Context &ctx, CountedBy how) {
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the classes are
 // dcfs's own, whose members these are.
-absl::StatusOr<bool> SyncPoint::Step(Context &ctx) {
+absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &) {
   ++g_periodic.steps;
   g_periodic.stepped_at = ++g_periodic.events;
   g_periodic.tried = Tried();

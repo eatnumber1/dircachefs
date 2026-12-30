@@ -36,10 +36,10 @@ static_assert(sizeof(RawTurn) ==
 // turn has not come. The names of the one it gives are durable, and the point
 // has not tried it. Left out: that it notes a directory it cannot find the name
 // of (NoteFailure).
-void Turn(RawTurn *absl_nonnull answer, const void *absl_nonnull, void *absl_nonnull, const DirtyRow &directory) __asm__(
-    "_ZN4dcfs9SyncPoint8TopDirtyERNS_7ContextERKNS_8DirtyRowE");
+void Turn(RawTurn *absl_nonnull answer, const void *absl_nonnull, void *absl_nonnull, void *absl_nonnull, const DirtyRow &directory) __asm__(
+    "_ZN4dcfs9SyncPoint8TopDirtyERNS_7ContextERNS_7RequestERKNS_8DirtyRowE");
 void Turn(RawTurn *absl_nonnull answer, const void *absl_nonnull,
-          void *absl_nonnull, const DirtyRow &directory) {
+          void *absl_nonnull, void *absl_nonnull, const DirtyRow &directory) {
   Check(!g_turn.asked, "a-second-turn");
   Check(directory.id == g_turn.looked_at, "turn-inode");
   g_turn.asked = true;

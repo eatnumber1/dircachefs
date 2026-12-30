@@ -114,7 +114,7 @@ struct Ran {
 
 void Step(Context &ctx, SyncPoint &point, Ran &ran) {
   if (ran.ended || ran.failed) return;
-  absl::StatusOr<bool> more = point.Step(ctx);
+  absl::StatusOr<bool> more = point.Step(ctx, ctx.request);
   ran.failed = !more.ok();
   if (more.ok()) ran.ended = !*more && !point.AwaitsProof();
 }
@@ -127,7 +127,7 @@ template <typename Part>
   // It begins, passes the row, and finds no other.
   constexpr int kLooks = 3;
   for (int i = 0; i < kLooks && !ran.failed; ++i) {
-    ran.failed = !(point.*Of(LookTag()))(ctx, /*most=*/1).ok();
+    ran.failed = !(point.*Of(LookTag()))(ctx, ctx.request, /*most=*/1).ok();
   }
   if (ran.failed || point.*Of(PartTag()) != commit) return;
   TimePasses();

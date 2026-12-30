@@ -20789,7 +20789,7 @@ call_proof(
             "cleared-though-it-may-have-stopped",
             "  // After the call, not before: the filesystem may stop " +
             "between the two.\n" +
-            "  RETURN_IF_ERROR(CheckStillRunning(ctx, ctx.request));\n",
+            "  RETURN_IF_ERROR(CheckStillRunning(ctx, request));\n",
             "",
         ),
         (
@@ -20881,7 +20881,7 @@ call_proof(
             "the_data_alone",
             "data-alone",
             "return FsyncFd(fd, /*datasync=*/false);\n" +
-            "                   }));\n" +
+            "      }));\n" +
             "  if (!synced) return false;",
             "return FsyncFd(fd, /*datasync=*/true);\n" +
             "                   }));\n" +
@@ -20896,15 +20896,15 @@ call_proof(
         (
             "a_statements_failure_passed_over",
             "stops",
-            "  RETURN_IF_ERROR(Sync(ctx, row).status());\n",
-            "  Sync(ctx, row).status().IgnoreError();\n",
+            "  RETURN_IF_ERROR(Sync(ctx, request, row).status());\n",
+            "  Sync(ctx, request, row).status().IgnoreError();\n",
         ),
         (
             "a_file_synced_and_not_told",
             "looked",
-            "  RETURN_IF_ERROR(Sync(ctx, row).status());\n" +
+            "  RETURN_IF_ERROR(Sync(ctx, request, row).status());\n" +
             "  return Looked::kSynced;",
-            "  RETURN_IF_ERROR(Sync(ctx, row).status());\n" +
+            "  RETURN_IF_ERROR(Sync(ctx, request, row).status());\n" +
             "  return Looked::kPassedOne;",
         ),
     ],
@@ -20949,7 +20949,7 @@ cc_library(
 
 # The symbol that sync_turn_stubs.cc defines.
 SYNC_TURN_STUBS = [
-    "_ZN4dcfs9SyncPoint8TopDirtyERNS_7ContextERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint8TopDirtyERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
 ]
 
 SYNC_DIRECTORY_PLANTS = [
@@ -20998,9 +20998,13 @@ SYNC_DIRECTORY_PLANTS = [
     (
         "a_passed_one_not_looked_at_again",
         "tried-though-passed",
-        "    return Pass(row);\n  }\n  RETURN_IF_ERROR(Sync(ctx, *turn)",
-        "    tried_.insert(row.id);\n    return Pass(row);\n  }\n" +
-        "  RETURN_IF_ERROR(Sync(ctx, *turn)",
+        "    return Pass(row);\n" +
+        "  }\n" +
+        "  RETURN_IF_ERROR(Sync(ctx, request, *turn)",
+        "    tried_.insert(row.id);\n" +
+        "    return Pass(row);\n" +
+        "  }\n" +
+        "  RETURN_IF_ERROR(Sync(ctx, request, *turn)",
     ),
     (
         "the_walk_goes_past_a_synced_one",
@@ -21011,15 +21015,18 @@ SYNC_DIRECTORY_PLANTS = [
     (
         "one_passed_that_the_walk_stays_at",
         "walk-stays",
-        "    return Pass(row);\n  }\n  RETURN_IF_ERROR(Sync(ctx, *turn)",
-        "    return Looked::kPassedOne;\n  }\n" +
-        "  RETURN_IF_ERROR(Sync(ctx, *turn)",
+        "    return Pass(row);\n" +
+        "  }\n" +
+        "  RETURN_IF_ERROR(Sync(ctx, request, *turn)",
+        "    return Looked::kPassedOne;\n" +
+        "  }\n" +
+        "  RETURN_IF_ERROR(Sync(ctx, request, *turn)",
     ),
     (
         "a_statements_failure_passed_over",
         "stops",
-        "  RETURN_IF_ERROR(Sync(ctx, *turn).status());\n",
-        "  Sync(ctx, *turn).IgnoreError();\n",
+        "  RETURN_IF_ERROR(Sync(ctx, request, *turn).status());\n",
+        "  Sync(ctx, request, *turn).IgnoreError();\n",
     ),
     (
         "one_opened_as_anything",
@@ -21042,8 +21049,8 @@ SYNC_DIRECTORY_ABOVE_PLANTS = [
     (
         "the_row_in_place_of_the_one_above",
         "open-inode",
-        "  RETURN_IF_ERROR(Sync(ctx, *turn).status());\n",
-        "  RETURN_IF_ERROR(Sync(ctx, row).status());\n",
+        "  RETURN_IF_ERROR(Sync(ctx, request, *turn).status());\n",
+        "  RETURN_IF_ERROR(Sync(ctx, request, row).status());\n",
     ),
     (
         "the_row_taken_for_tried_for_the_one_above",
@@ -21098,8 +21105,9 @@ cc_library(
 MEMBER_CALL_STUBS = [
     "_ZN4absl12lts_2026081719functional_internal12InvokeObjectIRNSt3__114__" +
     "bind_front_tIMN4dcfs9SyncPointEFNS0_8StatusOrINS6_6LookedEEERNS5_" +
-    "7ContextERKNS5_8DirtyRowEEJPS6_NS3_17reference_wrapperISA_EEEEES9_JSE_" +
-    "EEET0_NS1_7VoidPtrEDpNS1_8ForwardTIT1_E4typeE",
+    "7ContextERNS5_7RequestERKNS5_8DirtyRowEEJPS6_NS3_17reference_" +
+    "wrapperISA_EENSK_ISC_EEEEES9_JSG_EEET0_NS1_7VoidPtrEDpNS1_8ForwardTI" +
+    "T1_E4typeE",
 ]
 
 # The walks of a sync point (sync_table_stubs.cc).
@@ -21140,10 +21148,10 @@ SYNC_TABLE_STUBS = [
     "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs9CommitAllERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs9NextDirtyERNS_7ContextERKNS_12DirtyStretchENS_9DirtyKindE",
-    "_ZN4dcfs9SyncPoint11LookAtOtherERNS_7ContextERKNS_8DirtyRowE",
-    "_ZN4dcfs9SyncPoint11SyncWrittenERNS_7ContextERKNS_8DirtyRowE",
-    "_ZN4dcfs9SyncPoint15LookAtDirectoryERNS_7ContextERKNS_8DirtyRowE",
-    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint11LookAtOtherERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint11SyncWrittenERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint15LookAtDirectoryERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
 ]
 
 # The planted mistakes, by the first row that finds them.
@@ -21345,7 +21353,7 @@ SYNC_COMMIT_PLANTS = {
         (
             "nobody_asks_whether_the_commit_failed",
             "cleared-though-it-may-have-failed",
-            "      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx, ctx.request));\n",
+            "      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx, request));\n",
             "",
         ),
         (
@@ -21381,15 +21389,15 @@ SYNC_COMMIT_PLANTS = {
         (
             "a_snapshot_from_after_the_commit",
             "cleared-changed-since-the-commit",
-            "  RETURN_IF_ERROR(CommitAll(ctx, ctx.request));\n",
-            "  RETURN_IF_ERROR(CommitAll(ctx, ctx.request));\n" +
+            "  RETURN_IF_ERROR(CommitAll(ctx, request));\n",
+            "  RETURN_IF_ERROR(CommitAll(ctx, request));\n" +
             "  began_ = BeginObjectSync(ctx);\n",
         ),
         (
             "a_commits_failure_passed_over",
             "cleared-before-the-commit",
-            "  RETURN_IF_ERROR(CommitAll(ctx, ctx.request));\n",
-            "  CommitAll(ctx, ctx.request).IgnoreError();\n",
+            "  RETURN_IF_ERROR(CommitAll(ctx, request));\n",
+            "  CommitAll(ctx, request).IgnoreError();\n",
         ),
         (
             "a_proof_from_before_the_commit",
@@ -21469,8 +21477,9 @@ SYNC_COMMIT_PLANTS = {
         (
             "the_data_not_written",
             "cleared-though-its-data-is-not-out",
-            "  ASSIGN_OR_RETURN(bool written, WriteData(ctx, row));\n",
-            "  bool written = true;\n",
+            "  ASSIGN_OR_RETURN(bool written, WriteData(ctx, request, " +
+            "row));\n",
+            "  static_cast<void>(request);\n  bool written = true;\n",
         ),
         (
             "a_file_written_between_its_own_call_and_the_commit",
@@ -23595,7 +23604,7 @@ PERIODIC_SYNC_STUBS = LOG_STUBS + [
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN7bedrock7sqlite310Connection11MakeDurableEv",
     "_ZN4dcfs9OldEnoughERKNS_7ContextEN4absl12lts_202608174TimeE",
-    "_ZN4dcfs9SyncPoint4StepERNS_7ContextE",
+    "_ZN4dcfs9SyncPoint4StepERNS_7ContextERNS_7RequestE",
     "_ZNK7bedrock7sqlite310Connection14StorageFailureEv",
     "_ZNK7bedrock7sqlite310Connection21CommittedSinceDurableEv",
     "_ZNK4dcfs9SyncPoint4LeftERNS_7ContextE",
@@ -24092,10 +24101,10 @@ call_proof(
         (
             "a_step_left_out",
             "steps",
-            "    absl::StatusOr<bool> stepped = point.Step(ctx_);\n",
+            "    absl::StatusOr<bool> stepped = point.Step(ctx_, ctx_.request);\n",
             "    absl::StatusOr<bool> stepped =\n" +
             "        point_was_proved_ ? absl::StatusOr<bool>(false) : " +
-            "point.Step(ctx_);\n",
+            "point.Step(ctx_, ctx_.request);\n",
         ),
         (
             "told_of_a_point_that_goes_on",

@@ -176,7 +176,7 @@ void PeriodicSync::SayWhatMayBeGone(std::span<const InodeId> met) {
 bool PeriodicSync::StepSyncPoint(absl::Time now) {
   if (sync_point_.has_value()) {
     SyncPoint &point = *sync_point_;
-    absl::StatusOr<bool> stepped = point.Step(ctx_);
+    absl::StatusOr<bool> stepped = point.Step(ctx_, ctx_.request);
     if (stepped.ok() && *stepped) return true;
     EndSyncPoint(now, point, stepped.status());
     if (point.AwaitsProof()) unproved_ = std::move(point);

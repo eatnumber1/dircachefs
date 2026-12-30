@@ -26,11 +26,11 @@ namespace {
 // first, as each call that takes only a descriptor is; as its caller's, so that
 // a sweep of failures tells the callers apart.
 absl::StatusOr<struct statx> StatHeld(
-    Context &ctx, const FileDescriptor &held,
+    Context &ctx, Request &request, const FileDescriptor &held,
     absl::SourceLocation site = absl::SourceLocation::current()) {
-  ctx.NoteBackingCall(ctx.request, "StatFd");
+  ctx.NoteBackingCall(request, "StatFd");
   ctx.events->BackingCall(ctx, "StatFd", site);
-  return StatFd(ctx, ctx.request, held);
+  return StatFd(ctx, request, held);
 }
 
 }  // namespace
@@ -73,7 +73,8 @@ void PendingDeletes::Retry(
     auto unread = unread_.find(id);
     // (Of an open one the last release sees to the row.)
     if (!is_open(id)) {
-      absl::StatusOr<struct statx> stx = StatHeld(ctx_, unread->second);
+      absl::StatusOr<struct statx> stx =
+          StatHeld(ctx_, ctx_.request, unread->second);
       if (!stx.ok()) {
         LogPhase3Failure("the retry of a removal", stx.status());
         continue;
@@ -95,7 +96,8 @@ void PendingDeletes::RetryRefused(
     return;
   }
   if (refused.held.has_value()) {
-    absl::StatusOr<struct statx> stx = StatHeld(ctx_, *refused.held);
+    absl::StatusOr<struct statx> stx =
+        StatHeld(ctx_, ctx_.request, *refused.held);
     if (!stx.ok()) {
       LogPhase3Failure("the retry of a refused delete", stx.status());
       return;

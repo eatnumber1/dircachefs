@@ -48,7 +48,7 @@ template struct Exposed<CoveredTag, &SyncPoint::covered_>;
 template <typename T>
 struct AnswerOf;
 template <typename Answer>
-struct AnswerOf<Answer (SyncPoint::*)(Context &, const DirtyRow &)> {
+struct AnswerOf<Answer (SyncPoint::*)(Context &, Request &, const DirtyRow &)> {
   using Type = Answer;
 };
 using Answer = AnswerOf<decltype(Of(LookTag()))>::Type;
@@ -193,9 +193,10 @@ absl::Status ClearCovered(Context &, std::span<const InodeId> ids) {
 
 // A directory that is synced is not passed: the walk comes to it again.
 Answer
-LookDirectory(SyncPoint &point, void *absl_nonnull, const DirtyRow &row) __asm__(
-    "_ZN4dcfs9SyncPoint15LookAtDirectoryERNS_7ContextERKNS_8DirtyRowE");
-Answer LookDirectory(SyncPoint &point, void *absl_nonnull,
+LookDirectory(SyncPoint &point, void *absl_nonnull, void *absl_nonnull, const DirtyRow &row) __asm__(
+    "_ZN4dcfs9SyncPoint15LookAtDirectoryERNS_7ContextERNS_7RequestERKNS_"
+    "8DirtyRowE");
+Answer LookDirectory(SyncPoint &point, void *absl_nonnull, void *absl_nonnull,
                      const DirtyRow &row) {
   GhostRow &one = Find(row.id);
   Check(one.there && IsDirectory(one), "looked-at-what-is-no-directory");
@@ -216,9 +217,11 @@ Answer LookDirectory(SyncPoint &point, void *absl_nonnull,
 
 // One that is synced is passed too.
 Answer
-LookOther(SyncPoint &point, void *absl_nonnull, const DirtyRow &row) __asm__(
-    "_ZN4dcfs9SyncPoint11LookAtOtherERNS_7ContextERKNS_8DirtyRowE");
-Answer LookOther(SyncPoint &point, void *absl_nonnull, const DirtyRow &row) {
+LookOther(SyncPoint &point, void *absl_nonnull, void *absl_nonnull, const DirtyRow &row) __asm__(
+    "_ZN4dcfs9SyncPoint11LookAtOtherERNS_7ContextERNS_7RequestERKNS_"
+    "8DirtyRowE");
+Answer LookOther(SyncPoint &point, void *absl_nonnull, void *absl_nonnull,
+                 const DirtyRow &row) {
   GhostRow &one = Find(row.id);
   Check(one.there && !IsDirectory(one), "looked-at-a-directory");
   Check(row.needs != DirtyNeeds::kFailed, "looked-at-a-failed-one");
@@ -252,16 +255,19 @@ Answer LookOther(SyncPoint &point, void *absl_nonnull, const DirtyRow &row) {
 
 // What a point of one commit does, and this one never.
 Answer
-LookToWriteOut(SyncPoint &point, void *absl_nonnull, const DirtyRow &row) __asm__(
-    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERKNS_8DirtyRowE");
-Answer LookToWriteOut(SyncPoint &, void *absl_nonnull, const DirtyRow &) {
+LookToWriteOut(SyncPoint &point, void *absl_nonnull, void *absl_nonnull, const DirtyRow &row) __asm__(
+    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERNS_7RequestERKNS_8DirtyRowE");
+Answer LookToWriteOut(SyncPoint &, void *absl_nonnull, void *absl_nonnull,
+                      const DirtyRow &) {
   Check(false, "another-scheme");
   return Looked::kPassedOne;
 }
 Answer
-LookAtWritten(SyncPoint &point, void *absl_nonnull, const DirtyRow &row) __asm__(
-    "_ZN4dcfs9SyncPoint11SyncWrittenERNS_7ContextERKNS_8DirtyRowE");
-Answer LookAtWritten(SyncPoint &, void *absl_nonnull, const DirtyRow &) {
+LookAtWritten(SyncPoint &point, void *absl_nonnull, void *absl_nonnull, const DirtyRow &row) __asm__(
+    "_ZN4dcfs9SyncPoint11SyncWrittenERNS_7ContextERNS_7RequestERKNS_"
+    "8DirtyRowE");
+Answer LookAtWritten(SyncPoint &, void *absl_nonnull, void *absl_nonnull,
+                     const DirtyRow &) {
   Check(false, "another-scheme");
   return Looked::kPassedOne;
 }

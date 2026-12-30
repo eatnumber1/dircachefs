@@ -179,7 +179,7 @@ void ProveShape(Context &ctx, const Shape &shape) {
   DirtyRow row = {.id = asked.id, .mode = S_IFDIR, .seq = asked.seq};
 
   absl::StatusOr<std::optional<DirtyRow>> top =
-      (point.*Of(TopDirtyTag()))(ctx, row);
+      (point.*Of(TopDirtyTag()))(ctx, ctx.request, row);
 
   Check(top.ok() == !g_walk.statement_failed, "statement-failure");
   Check(point.*Of(AskedTag()) == g_walk.asked_backing, "asked-not-noted");

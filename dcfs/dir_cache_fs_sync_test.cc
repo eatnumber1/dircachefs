@@ -1130,13 +1130,14 @@ TEST_F(SyncPointTest, AnObjectGoneBetweenTwoStepsEndsNothing) {
   ASSERT_EQ(Chmod(kRootInode, 0755).error, 0);
   Watch();
   SyncPoint point = PointOfAll();
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
   ASSERT_THAT(TakeSynced(), ElementsAre(kRootInode));
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   Forget(f, 1);
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false));
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false)) << "it has ended";
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false))
+      << "it has ended";
   EXPECT_THAT(TakeSynced(), IsEmpty());
   // The unlink's row is newer than the point.
   EXPECT_THAT(Dirty(), ElementsAre(kRootInode));
@@ -1171,14 +1172,14 @@ TEST_F(SyncPointTest, AFileWaitsForTheDirectoryThatHoldsIt) {
   SyncPoint again = point;
   MadeDir("younger");
   Watch();
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
   EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(Dirty(), ::testing::IsSupersetOf({kRootInode, f}));
 
   // One that dcfs knows no name of waits for every directory.
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL"),
               IsOk());
-  EXPECT_THAT(again.Step(ctx_), IsOkAndHolds(false));
+  EXPECT_THAT(again.Step(ctx_, ctx_.request), IsOkAndHolds(false));
   EXPECT_THAT(TakeSynced(), IsEmpty());
   SyncAll();
   EXPECT_THAT(TakeSynced(), ::testing::Contains(f));
@@ -1207,7 +1208,7 @@ TEST_F(SyncPointTest, AFileWithNoKnownNameWaitsForADirectoryThatFailed) {
   ASSERT_NO_FATAL_FAILURE(change());
   Watch();
   SyncPoint point = PointOfAll();
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
   ASSERT_THAT(TakeSynced(), ElementsAre(kRootInode));
   ASSERT_THAT(MarkSyncFailed(ctx_, second, EIO), IsOk());
   ASSERT_THAT(EndPoint(ctx_, point), IsOk());
@@ -1344,9 +1345,9 @@ TEST_F(SyncPointTest, AStepLooksAtABoundedNumberOfRows) {
   }
   Watch();
   SyncPoint point = PointOfAll();
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
   ASSERT_THAT(TakeSynced(), ElementsAre(kRootInode));
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
   EXPECT_THAT(Dirty(), Not(IsEmpty()));
   ASSERT_THAT(EndPoint(ctx_, point), IsOk());
   EXPECT_THAT(TakeSynced(), IsEmpty());
@@ -1365,7 +1366,7 @@ TEST_F(SyncPointTest, AStepPassesManyRowsThatWait) {
   SyncPoint point = PointOfAll();
   MadeDir("younger");
   Watch();
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
   EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(Dirty(), SizeIs(kMany + 2));
 }
@@ -1385,9 +1386,9 @@ TEST_F(SyncPointTest, AFileWhoseDataFailedKeepsItsRow) {
   ASSERT_EQ(Chmod(g, 0600).error, 0);
   Watch();
   SyncPoint point = PointOfAll();
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
+  EXPECT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(false));
   EXPECT_THAT(point.object_failure(), StatusIs(absl::StatusCode::kUnknown));
   EXPECT_THAT(TakeSynced(), UnorderedElementsAre(f, g));
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
@@ -2256,7 +2257,7 @@ class BtrfsSyncPointTest : public SyncPointTest {
   // The point up to its commit, the commit included.
   void StepToTheCommit(SyncPoint &point) {
     while (!absl::c_linear_search(calls_.names, "BTRFS_IOC_WAIT_SYNC")) {
-      ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+      ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
     }
   }
   // A file written since the last point, by the name `name`.
@@ -2360,7 +2361,7 @@ TEST_F(BtrfsSyncPointTest, AFilePassedAtItsTurnKeepsItsRow) {
   absl::flat_hash_set<int64_t> holds = {f};
   ctx_.unmarked_holds = &holds;
   while (TakeCalls().empty()) {
-    ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+    ASSERT_THAT(point.Step(ctx_, ctx_.request), IsOkAndHolds(true));
   }
   ctx_.unmarked_holds = was;
   ASSERT_THAT(EndPoint(ctx_, point), IsOk());
