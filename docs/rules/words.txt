@@ -10,6 +10,8 @@ term Bazel file
 term blocking call
 term coroutine
 term coroutine library
+term dirty state
 term helper catalogue
 term promise type
+term write lock : lock
 state lifetime-bound
