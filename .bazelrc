@@ -13,7 +13,8 @@ startup --host_jvm_args=-Djava.net.preferIPv4Stack=true
 # Bound a Bazel server's memory (2026-12-19): 25 lane servers held 23 GB
 # resident and 45 GB of swap was in use, because with no -Xmx each server's
 # maximum heap was a quarter of the machine's memory (16.9 GB) and its idle
-# heap stayed committed for the 3 hours of --max_idle_secs. Measured on
+# heap stayed committed for Bazel's default --max_idle_secs (3 hours).
+# Measured on
 # Bazel 9.2.0 from a cold server: the peak live heap of `build`, `test` and
 # `coverage` of the small and medium tests, --nobuild over //..., was 318,
 # 359 and 343 MB, and of a real `bazel test //dcfs/... //tools/...` 450 MB.
@@ -28,7 +29,7 @@ startup --host_jvm_args=-Xmx3g
 # 1012 with G1, Java's default. Its price: it returns next to nothing of an
 # idle heap, where G1 could collect periodically: 2.4 and 2.9 GB resident
 # after three idle minutes against 2.3 and 2.2. The heap's maximum above and
-# the idle server's exit below bound that.
+# Bazel's default idle shutdown bound that.
 startup --host_jvm_args=-XX:+UseParallelGC
 startup --host_jvm_args=-XX:ParallelGCThreads=2
 # An idle server kept memory that it had no use for (2026-12-26, 19 lane
@@ -41,12 +42,6 @@ startup --host_jvm_args=-XX:ParallelGCThreads=2
 startup --host_jvm_args=-XX:MaxNewSize=256m
 startup --host_jvm_args=-XX:+UseCompactObjectHeaders
 startup --host_jvm_args=-XX:TrimNativeHeapInterval=10000
-# 45 minutes, not 15: in the 24 hours to 2026-12-24 09:00, 109 servers were
-# started again after idling out, 49 of them within 30 minutes of the last
-# one's end, each 4 CPU minutes or more of analysis on 8 cores that were the
-# bottleneck; the heap's bound above keeps the price at 1 to 3 GB a server,
-# with 24 GB available.
-startup --max_idle_secs=2700
 
 # Rewrite the download host that no longer resolves
 # (tools/bazel_downloader.cfg). 2026-10-21: libpfm (google_benchmark's
