@@ -2,7 +2,8 @@
 // The edge of dcfs for the proofs of its steps with hidden names
 // (harness_hidden_step.cc): an NFS server with three names, what dcfs keeps of
 // a hidden one (HiddenFiles), OpenNode, the switch to the caller, the close of
-// a descriptor and bedrock's wrappers of the syscalls.
+// a descriptor, the begin and end of a Mutation, and bedrock's wrappers of the
+// syscalls.
 //
 // The server may do a call and the client be told that it failed: a reply was
 // lost, and the client sent the call again. Until the client has asked for the
@@ -285,15 +286,51 @@ absl::Status MarkDirty(Context &, std::span<const InodeId> ids,
   return absl::OkStatus();
 }
 
-absl::Status MarkAttrsUnknown(Context &, InodeId id) {
-  Check(id == kDirectory, "mark-of-another");
-  if (Either("unknown")) {
+// Phase 1: all of it, or nothing. Each Begin below says what it marks, so the
+// body is not run. (That the marks are durable before it returns is for the
+// proofs of the sync point.)
+absl::StatusOr<Mutation> BeginMutation(Context &ctx, std::span<const InodeId>,
+                                       absl::FunctionRef<absl::Status()>,
+                                       DirtyNeeds, std::span<const InodeId>) {
+  Check(!g_hidden.mutation_held, "two-changes-at-once");
+  if (Either("phase-1")) {
     g_hidden.asking_failed = true;
+    g_hidden.begin_failed = true;
     return AnyDatabaseError();
   }
+  g_hidden.mutation_held = true;
+  g_hidden.directory_marked = true;
   g_hidden.directory_unknown = true;
-  return absl::OkStatus();
+  return Mutation(&ctx);
 }
+
+absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
+                                         const SideEffectXattrs &) {
+  Check(id == kDirectory, "mutation-of-another");
+  return BeginMutation(ctx, {}, [] { return absl::OkStatus(); },
+                       DirtyNeeds::kChanged, {});
+}
+
+absl::StatusOr<Mutation> BeginHiddenNameChange(
+    Context &ctx, std::span<const InodeId> directories, uint64_t ino) {
+  Check(directories.size() == 1 && directories.front() == kDirectory &&
+            ino == kFileIno,
+        "mutation-of-another");
+  return BeginMutation(ctx, {}, [] { return absl::OkStatus(); },
+                       DirtyNeeds::kChanged, {});
+}
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
+// dcfs's own, whose members these are.
+Mutation::Mutation(Mutation &&other) noexcept
+    : ctx_(other.ctx_), ids_(std::move(other.ids_)) {
+  other.ctx_ = nullptr;
+}
+Mutation::~Mutation() {
+  if (ctx_ != nullptr) End();
+}
+void Mutation::End() { g_hidden.mutation_held = false; }
+// NOLINTEND(readability-convert-member-functions-to-static)
 
 absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd) {
   absl::Status may = MayFail("handle");
@@ -481,6 +518,9 @@ absl::Status BackingRenameat2(DirFd olddirfd, std::string_view oldpath,
   } else {
     Check(to == &g_hidden.at_name, "rename-of-another");
     if (gives_back) dcfs::CheckMayGiveBack();
+    Check(!gives_back || !g_hidden.gives_back_in_a_request ||
+              g_hidden.mutation_held,
+          "renamed-without-a-mutation");
   }
   bool done = dcfs::IsDone() && *from != Holds::kNothing;
   if (hides) dcfs::NoteHiding(done);
@@ -583,6 +623,7 @@ absl::Status BackingUtimensat(DirFd fd, std::string_view path,
         "another-time");
   Check(g_hidden.directory_marked, "changed-though-unmarked");
   Check(g_hidden.directory_unknown, "changed-though-known");
+  Check(g_hidden.mutation_held, "changed-after-the-mutation");
   if (dcfs::Either("put-time-back")) return dcfs::AnyErrno();
   g_hidden.directory_time = dcfs::kTimeOfPrograms;
   g_hidden.time_was_put = true;
