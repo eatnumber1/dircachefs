@@ -6613,6 +6613,11 @@ qemu_cc_test(
     # 576 (xfs; ext4 and btrfs 512), UBSan between 640 and 704 (xfs).
     mem = 704,
     tags = fs_tags,
+    # Not under ThreadSanitizer, whose shadow is in the daemon's RSS: the
+    # test skips both of its claims there (kSanitizedMemory), and what is
+    # left only says that they would have measured something. Each guest
+    # also ran out of its 840 s (2026-12-31).
+    target_compatible_with = SHORT_OF_TSAN_COMPATIBLE,
     deps = [
         ":daemon_costs",
         ":dcfs_mount",
@@ -9556,6 +9561,7 @@ qemu_cc_test(
     deps = [
         ":backing_probes",
         ":dcfs_mount",
+        "@absl//absl/base:dynamic_annotations",
         "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

@@ -64,7 +64,8 @@ HANDLER_AT_ONCE_COMPATIBLE = select({
 # A test that takes so long under ThreadSanitizer that a limit twice its time
 # would be an hour, for every build (guest_limits.bzl has one limit for all),
 # or, as the exhaustive tests of the SQL, some 15 minutes in each target. Each
-# runs, in one thread, code that other tests of that build run.
+# runs, in one thread, code that other tests of that build run. memory_test is
+# one too: ThreadSanitizer's own memory leaves it no claim to check.
 SHORT_OF_TSAN_COMPATIBLE = select({
     own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],

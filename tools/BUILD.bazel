@@ -1236,7 +1236,9 @@ cc_binary(
 cc_test(
     name = "githooks_test",
     size = "small",
-    timeout = "short",
+    # Each case runs git and a hook. Under ThreadSanitizer the slowest of
+    # the 4 shards took 182.9 s (2026-12-31).
+    timeout = "long",
     srcs = [
         "commit_msg_hook_test.cc",
         "githooks_test.cc",

@@ -35,6 +35,7 @@
 #include <thread>
 #include <utility>
 
+#include "absl/base/dynamic_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -354,6 +355,9 @@ void RunScenario(std::string_view label, std::string_view dir,
   ASSERT_OK_AND_ASSIGN(
       void *addr, syscalls::mmap(nullptr, kMapBytes, PROT_READ | PROT_WRITE,
                                  MAP_SHARED, fd, 0));
+  // The storer and the loader race on these pages on purpose: the kernel
+  // copies the bytes, and no byte is read as a C++ object.
+  ABSL_ANNOTATE_BENIGN_RACE_SIZED(addr, kMapBytes, "mmap store vs load");
   absl::Cleanup unmap = [&] {
     EXPECT_THAT(syscalls::munmap(addr, kMapBytes), IsOk()) << label;
   };
