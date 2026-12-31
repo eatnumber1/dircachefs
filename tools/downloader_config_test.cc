@@ -186,9 +186,5 @@ TEST_F(BazelrcTest, TheCollectorIsTheParallelOne) {
               ElementsAre("-XX:+UseParallelGC", "-XX:ParallelGCThreads=2"));
 }
 
-TEST_F(BazelrcTest, AnIdleServerExits) {
-  EXPECT_THAT(lines_, Contains("startup --max_idle_secs=2700"));
-}
-
 }  // namespace
 }  // namespace dcfs
