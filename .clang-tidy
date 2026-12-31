@@ -162,6 +162,10 @@ CheckOptions:
   # the attribute scoped_lockable. A module adds its own types in its own
   # .clang-tidy: whatever changes the thread while it lives.
   misc-coroutine-hostile-raii.RAIITypesList: 'std::lock_guard;std::scoped_lock;std::unique_lock;std::shared_lock'
+  # What ringwork's coroutines await. A co::MutexLock is made to be held over a
+  # wait, but the check exempts no type of lock, only what is awaited. The matcher
+  # blocking_in_coroutine still refuses the locks of std and Abseil there.
+  misc-coroutine-hostile-raii.AllowedAwaitablesList: '::co::Co;::co::ShieldedCo;::co::CancellableCo;::co::CoGroup;::co::Blocking;::co::OnRing;::co::NextValue;::co::IsCancelled'
   # The complexity of what is written, not of what a macro expands to: an
   # EXPECT_EQ or a RETURN_IF_ERROR is one line to its reader.
   readability-function-cognitive-complexity.IgnoreMacros: true
