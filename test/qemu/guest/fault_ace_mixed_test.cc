@@ -249,7 +249,7 @@ absl::StatusOr<bool> HoldsADeletedFile(pid_t daemon) {
 class FaultAceMixedTest : public CrashSequenceTest {
  protected:
   FaultAceMixedTest() : CrashSequenceTest(DCFS_BACKING_FSTYPE) {
-    if (DCFS_DRAWN_SEQUENCES == 0) disks_ = Disks::kVirtio;
+    disks_ = Disks::kVirtio;
   }
 
   void ExpectSequenceHolds(const Sequence &sequence) {
