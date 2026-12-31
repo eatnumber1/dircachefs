@@ -364,9 +364,16 @@ absl::Status NoTransaction(Context &ctx, std::string_view invariant) {
   return absl::OkStatus();
 }
 
-// dirty-set: every inode with a mutation in flight has its dirty row.
+// dirty-set: every inode with a mutation in flight that had a phase 1 has its
+// dirty row.
 absl::Status InFlightAreDirty(Context &ctx) {
-  for (InodeId id : SortedKeys(ctx.fills.inflight)) {
+  const FillGuards &fills = ctx.fills;
+  for (InodeId id : SortedKeys(fills.inflight)) {
+    auto only = fills.guards_only.find(id);
+    if (only != fills.guards_only.end() &&
+        only->second == fills.inflight.at(id)) {
+      continue;
+    }
     ASSIGN_OR_RETURN(bool dirty, HasDirtyRow(ctx, id));
     if (!dirty) {
       return Violation(kDirtySet, "inode ", id,

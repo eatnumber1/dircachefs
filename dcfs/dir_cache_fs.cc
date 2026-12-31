@@ -2972,12 +2972,14 @@ absl::Status DirCacheFS::SetattrRemoved(Request &request, FuseRequest &req,
   // database or in the record (whose every read goes to the descriptor) but
   // the access time the record keeps, so there is nothing to mark unknown or
   // record, and a crash loses nothing that could be stale (the record is in
-  // memory only).
+  // memory only). The change still moves the fill guards of `id`.
   ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(request, id));
   RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, update,
                                         before.attr.st, caller));
   RETURN_IF_ERROR(SetCapabilitiesForChown(req, opts_.proc_dir, update,
                                           before.attr.st, caller));
+  InodeId ids[] = {id};
+  Mutation mutation = BeginGuardsOnly(ctx_, ids);
   BackingCall(request, "SetAttrFd");
   absl::Status set = SetAttrFd(caller, removed.fd, update,
                                InItsOwnNamespace(req, opts_.proc_dir));
@@ -4093,6 +4095,11 @@ absl::Status DirCacheFS::LinkRemoved(Request &request, FuseRequest &req,
   // newparent's attributes unknown, newparent dirty): if the link happens,
   // the name holds an object the cache has no row for.
   ASSIGN_OR_RETURN(Mutation mutation, BeginCreate(ctx_, newparent, newname));
+  // The linked object has no row, so BeginCreate does not name it: a
+  // Mutation of `src` that only moves the guards, held over the link. It ends
+  // before phase 3, whose fill of `src` begins after the link.
+  InodeId of_src[] = {src};
+  Mutation guards_of_src = BeginGuardsOnly(ctx_, of_src);
   // Phase 2. The backing filesystem's answer is the reply: vfs_link refuses
   // an inode with no link left (ENOENT) unless O_TMPFILE made it linkable
   // (an O_TMPFILE file without O_EXCL that was closed unnamed while the
@@ -4100,6 +4107,7 @@ absl::Status DirCacheFS::LinkRemoved(Request &request, FuseRequest &req,
   // link succeeds), and refuses a directory (EPERM).
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status linked = LinkFd(ctx_, request, caller, fd, newparent, newname);
+  guards_of_src.End();
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
@@ -4683,7 +4691,8 @@ absl::Status DirCacheFS::Write(Request &state, FuseRequest &req,
   // about to change. (A writable open already made `id` durably dirty, so
   // this commits without a WAL fsync unless a sync point has cleared that
   // meanwhile.) Phase 3 of the xattrs is the last writable Release(). A
-  // removed object has no row (see Setattr): no phases.
+  // removed object has no row (see Setattr): no phases. It still holds a
+  // Mutation that only moves the guards.
   std::optional<Mutation> mutation;
   if (!removed_.Contains(id)) {
     ASSIGN_OR_RETURN(
@@ -4692,6 +4701,9 @@ absl::Status DirCacheFS::Write(Request &state, FuseRequest &req,
             ctx_, id,
             SideEffectXattrs{.changed = kXattrsRemovedByWrite, .removed = {}}));
     mutation.emplace(std::move(begun));
+  } else {
+    InodeId ids[] = {id};
+    mutation.emplace(BeginGuardsOnly(ctx_, ids));
   }
 
   // Phase 2: through the write descriptor, which is there while a file without
@@ -6131,6 +6143,8 @@ absl::Status DirCacheFS::Setxattr(Request &request, FuseRequest &req,
           SetCapFsetidForAcl(request, req, id, before.attr, caller);
       RETURN_IF_ERROR(fsetid);
     }
+    InodeId ids[] = {id};
+    Mutation mutation = BeginGuardsOnly(ctx_, ids);
     BackingCall(request, "SetXattrFd");
     absl::Status set = SetXattrFd(caller, it->second.fd, name, value, flags);
     if (!set.ok()) return DropAfterChange(id, "Setxattr", std::move(set));
@@ -6491,6 +6505,8 @@ absl::Status DirCacheFS::Removexattr(Request &request, FuseRequest &req,
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+    InodeId ids[] = {id};
+    Mutation mutation = BeginGuardsOnly(ctx_, ids);
     BackingCall(request, "RemoveXattrFd");
     absl::Status gone = RemoveXattrFd(caller, it->second.fd, name);
     if (!gone.ok()) return DropAfterChange(id, "Removexattr", std::move(gone));
@@ -6689,8 +6705,10 @@ absl::Status DirCacheFS::Fallocate(Request &state, FuseRequest &req, InodeId id,
       for_this_call.has_value() ? *for_this_call : found.file.WriteFd();
 
   // Phase 1 (none for a removed object, which has no row: see Setattr).
+  // A removed object still holds a Mutation that only moves the guards.
   const bool removed = removed_.Contains(id);
   std::optional<Mutation> mutation;
+  std::optional<Mutation> of_removed;
   // The side-effect xattrs phase 1 forgot, which phase 3 reads back.
   std::vector<std::string_view> read_back;
   if (!removed) {
@@ -6701,6 +6719,9 @@ absl::Status DirCacheFS::Fallocate(Request &state, FuseRequest &req, InodeId id,
                                          .removed = kXattrsRemovedByWrite,
                                          .forgotten = &read_back}));
     mutation.emplace(std::move(begun));
+  } else {
+    InodeId ids[] = {id};
+    of_removed.emplace(BeginGuardsOnly(ctx_, ids));
   }
 
   // Phase 2.
@@ -6810,10 +6831,12 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
 
   // Phase 1, as a declined Write: the destination's attributes and the
   // xattrs a write removes (none for a removed object, which has no row:
-  // see Setattr). The destination is open for writing, so its attributes
-  // stay unknown until its last release anyway.
+  // see Setattr). A removed destination still holds a Mutation that only
+  // moves the guards. The destination is open for writing, so its
+  // attributes stay unknown until its last release anyway.
   const bool removed = removed_.Contains(out);
   std::optional<Mutation> mutation;
+  std::optional<Mutation> of_removed;
   // The side-effect xattrs phase 1 forgot, which phase 3 reads back.
   std::vector<std::string_view> read_back;
   if (!removed) {
@@ -6824,6 +6847,9 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
                                          .removed = kXattrsRemovedByWrite,
                                          .forgotten = &read_back}));
     mutation.emplace(std::move(begun));
+  } else {
+    InodeId ids[] = {out};
+    of_removed.emplace(BeginGuardsOnly(ctx_, ids));
   }
   // Phase 2. Whatever the backing filesystem says is replied (EINVAL for
   // overlapping ranges of one file, ...); the kernel falls back to copying the
@@ -6934,6 +6960,20 @@ constexpr ForwardedIoctl kForwardedIoctls[] = {
 
 }  // namespace
 
+namespace {
+
+// A Mutation of removed `id` that only moves the guards; none if it has a
+// row. Ioctl holds it over a set that changes the object.
+std::optional<Mutation> GuardsOfRemoved(Context &ctx,
+                                        const RemovedFiles &removed,
+                                        InodeId id) {
+  if (!removed.Contains(id)) return std::nullopt;
+  InodeId ids[] = {id};
+  return BeginGuardsOnly(ctx, ids);
+}
+
+}  // namespace
+
 absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
                                unsigned int cmd, uint64_t arg,
                                unsigned int flags, std::string_view in,
@@ -7036,11 +7076,13 @@ absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
                               : req.Caller(opts_.proc_dir));
   // A set changes the inode's flags and its ctime, and a FS_IOC_SETFLAGS maybe
   // xattrs: a mutation of its attributes and of those (none for a removed
-  // object, which has no row: see Setattr).
+  // object, which has no row: see Setattr). A removed object still holds a
+  // Mutation that only moves the guards.
   const bool removed = removed_.Contains(id);
   std::span<const std::string_view> side_effects =
       XattrsChangedByIoctl(ctx_.filesystem, cmd);
   std::optional<Mutation> mutation;
+  std::optional<Mutation> of_removed = GuardsOfRemoved(ctx_, removed_, id);
   if (!removed) {
     SideEffectXattrs xattrs = {.changed = side_effects, .removed = {}};
     ASSIGN_OR_RETURN(Mutation begun, BeginAttrChange(ctx_, id, xattrs));

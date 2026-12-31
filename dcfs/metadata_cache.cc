@@ -2250,8 +2250,9 @@ bool NoMutationSince(const Context &ctx, CacheFill snapshot, InodeId id) {
 }
 
 Mutation::Mutation(Mutation &&other) noexcept
-    : ctx_(other.ctx_), ids_(std::move(other.ids_)) {
+    : ctx_(other.ctx_), ids_(std::move(other.ids_)), phase1_(other.phase1_) {
   other.ids_.clear();
+  other.phase1_ = false;
 }
 
 Mutation::~Mutation() { End(); }
@@ -2282,19 +2283,25 @@ void Mutation::End() {
     for (const auto &entry : ids_) each(entry.first);
   };
   // Owns as the phase 3 the caller has just committed (if any) used it.
-  ctx_->events->MutationEnding(*ctx_, each_id,
-                               [&](InodeId id) { return Owns(id); });
+  if (phase1_) {
+    ctx_->events->MutationEnding(*ctx_, each_id,
+                                 [&](InodeId id) { return Owns(id); });
+  }
   FillGuards &fills = ctx_->fills;
   for (const auto &[id, seq] : ids_) {
     auto it = fills.inflight.find(id);
     if (it != fills.inflight.end() && --it->second <= 0) {
       fills.inflight.erase(it);
     }
+    if (!phase1_) {
+      auto only = fills.guards_only.find(id);
+      if (--only->second == 0) fills.guards_only.erase(only);
+    }
     Touch(fills, id);
   }
   // Model: the phase-3 action (commit, End, the refresh's snapshot) or a
   // failure's End.
-  ctx_->events->MutationEnded(*ctx_, each_id);
+  if (phase1_) ctx_->events->MutationEnded(*ctx_, each_id);
   ids_.clear();
 }
 
@@ -2471,10 +2478,18 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
   }
   Mutation mutation(&ctx);
   RegisterMutation(ctx, ids, mutation.ids_);
+  mutation.phase1_ = true;
   // Model: the BeginMutation branch of the mutation's first step (after
   // RegisterMutation, as the model's BeginMutation moves the guards in the
   // same step).
   ctx.events->MutationBegun(ctx, each_id, !known);
+  return mutation;
+}
+
+Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids) {
+  Mutation mutation(&ctx);
+  RegisterMutation(ctx, ids, mutation.ids_);
+  for (const auto &entry : mutation.ids_) ++ctx.fills.guards_only[entry.first];
   return mutation;
 }
 
