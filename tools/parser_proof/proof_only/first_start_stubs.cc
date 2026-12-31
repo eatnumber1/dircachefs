@@ -147,8 +147,8 @@ absl::Status SetSyncOwed(sqlite3::Connection &, bool owed) {
 }
 
 // The first things that a start records.
-absl::Status UpsertRoot(Context &, const FileHandle &, const struct statx &,
-                        uint64_t) {
+absl::Status UpsertRoot(Context &, CacheFill, const FileHandle &,
+                        const struct statx &, uint64_t) {
   Check(!g_durable.owed, "recorded-while-owed");
   if (Either("root")) return AnyErrno();
   g_durable.recorded = true;

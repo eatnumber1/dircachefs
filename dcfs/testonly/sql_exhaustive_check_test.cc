@@ -605,6 +605,9 @@ TEST(SqlPlants, UpsertInodeThatMatchesTheWrongRow) {
               Contains(HasSubstr("differ")));
 }
 
+// UpsertInode's flag for a removed record: its third argument.
+constexpr size_t kRemovedRecordArgument = 2;
+
 // The removed record is not looked at: the object it holds gets a second row
 // and nodeid.
 TEST(SqlPlants, UpsertInodeThatForgetsTheRemovedRecord) {
@@ -615,7 +618,7 @@ TEST(SqlPlants, UpsertInodeThatForgetsTheRemovedRecord) {
   entry.function = [right = std::move(entry.function)](
                        Context &ctx, std::span<const SqlCell> args) {
     std::vector<SqlCell> wrong(args.begin(), args.end());
-    wrong.back() = int64_t{0};
+    wrong.at(kRemovedRecordArgument) = int64_t{0};
     return right(ctx, wrong);
   };
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));

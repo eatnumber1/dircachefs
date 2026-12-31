@@ -6,7 +6,9 @@
 // that was given, with its handle and what its statx says; with NO_TIME, of
 // which a time is no time, its attributes are not known. With REUSED the object
 // has the number that inode 2 had, whose row and name are then gone. An error
-// is of a call that failed, and leaves all as it was.
+// is of a call that failed, and leaves all as it was. With OVERLAPPED the root
+// may have been mutated since the fill began: it is an internal error, and
+// leaves all as it was.
 #include <linux/stat.h>
 
 #include <cstdint>
@@ -31,6 +33,12 @@ constexpr bool kReused = false;
 constexpr bool kNoTime = true;
 #else
 constexpr bool kNoTime = false;
+#endif
+
+#ifdef OVERLAPPED
+constexpr bool kOverlapped = true;
+#else
+constexpr bool kOverlapped = false;
 #endif
 
 constexpr WorldRow kBefore = kWorldRows.front();
@@ -115,11 +123,17 @@ void Prove() {
   CrucibleAssume(g_os.fail_at >= kFirstLateCall ? 1 : 0,
                  "one of the late calls", 0);
 #endif
+  CacheFill snapshot = BeginFill(World());
+  // As after a prune of FillGuards::touched: every older fill is refused.
+  if (kOverlapped) World().fills.floor = snapshot.seq + 1;
   g_os.armed = true;
-  absl::Status recorded = UpsertRoot(World(), handle, stx, kNow.backing_gen);
+  absl::Status recorded =
+      UpsertRoot(World(), snapshot, handle, stx, kNow.backing_gen);
   g_os.armed = false;
   Check(!World().db.InTransaction(), "left-open");
-  if (!recorded.ok()) {
+  if (kOverlapped) {
+    Check(absl::IsInternal(recorded), "recorded-though-mutated");
+  } else if (!recorded.ok()) {
     Check(g_os.failed && !absl::IsNotFound(recorded),
           "an-error-with-no-failure");
   }

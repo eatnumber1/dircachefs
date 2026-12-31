@@ -264,9 +264,11 @@ bool MayBePunched(const Context &, InodeId) { return Either("punched"); }
 // first, and it is then one that a sync point may have cleaned. What the kernel
 // may store to has its hold by who opened it, or by ReinstateInode.
 absl::StatusOr<UpsertResult>
-UpsertRow(Context &, const void *absl_nonnull, const struct statx &stx, uint64_t, Born born) __asm__(
-    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4BornE");
-absl::StatusOr<UpsertResult> UpsertRow(Context &, const void *absl_nonnull,
+UpsertRow(Context &, CacheFill, const void *absl_nonnull, const struct statx &stx, uint64_t, Born born) __asm__(
+    "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_"
+    "10FileHandleERK5statxmNS_4BornE");
+absl::StatusOr<UpsertResult> UpsertRow(Context &, CacheFill,
+                                       const void *absl_nonnull,
                                        const struct statx &stx, uint64_t,
                                        Born born) {
   CheckMayRun();
