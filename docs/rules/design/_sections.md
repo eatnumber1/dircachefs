@@ -168,11 +168,13 @@ model that relies on it lists it as temporary
   io_uring"; russ, 2026-12-27: "Fusewire should become a fuse library for
   using fuse over io_uring." and "There should not even be library bindings
   generated that don't use coroutines + io_uring"). FUSE over io_uring
-  arrived in 6.14, but the minimum kernel becomes 6.18, a long-term one (russ,
-  2026-12-27, and again on 2026-12-30, on a call: "let's keep 6.[18] for
-  DCFS"; it replaces "Keep 6.12 as the minimum and make io_uring optional." of
-  2026-12-10; row F1431). Today's dcfs still
-  runs on 6.12. The kernel offers the ring only while the `fuse` module's
+  arrived in 6.14; the minimum supported and tested kernel is 6.18, a
+  long-term one (russ, 2026-12-27, and again on 2026-12-30, on a call: "let's
+  keep 6.[18] for DCFS"; it replaces "Keep 6.12 as the minimum and make
+  io_uring optional." of 2026-12-10; row F1431, documented D1 2026-12-31).
+  D2 drops product branches for kernels before 6.18 and refuses to start
+  without the ring; today's shipped dcfs still runs on 6.12 until then. The
+  kernel offers the ring only while the `fuse` module's
   parameter `enable_uring` is on, and it is off by default
   (`fs/fuse/dev_uring.c:15-17`; `fs/fuse/inode.c:1522-1523`; Linux v6.18).
   dcfs has no option for it (russ, 2026-12-27: "NO NEW KNOBS") and never

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """PUSH and NOT_ON: the kernel variants of this repository's guest tests.
 
-dcfs supports Linux 6.12 and later, and a guest test runs on the default
+dcfs supports Linux 6.18 and later, and a guest test runs on the default
 kernel (6.18). bedrock's qemu_test and qemu_cc_test declare, beside every such
 test, a variant of its QEMU target on each other series kernel
 (@bedrock//test/qemu:kernel_variants.bzl says how, with the tags CI selects
-them by): `NAME_6_12` on the 6.12 minimum and `NAME_latest` on the newest.
+them by): `NAME_latest` on the newest. Two legacy guests retain 6.12.
 The two tables below say which variants run on every push and which do not
 exist; the rest run nightly.
 
@@ -23,9 +23,13 @@ which the same check enforces. A variant's timeout class is its own row of
 GUEST_LIMITS if it has one, else its base's.
 """
 
-def _both(reason):
-    # The one reason that holds on both kernels.
-    return {"6_12": reason, "latest": reason}
+LEGACY_6_12 = {
+    "//test/qemu:fault_shutdown_test_ext4": "ext4 can stop without a read-only mark",
+    "//test/qemu:source_id_map_test": "statmount can omit an idmapped mount's maps",
+}
+
+def _latest(reason):
+    return {"latest": reason}
 
 # The push set, beside every variant of a kernel facts test (kernel_facts.bzl):
 # label of the base test -> kernel -> why this test is on that kernel in every
@@ -34,60 +38,60 @@ def _both(reason):
 # NFS): each reason names the part of the kernel its test depends on, which
 # fs/fuse and the file systems changed between them.
 PUSH = {
-    "//test/qemu:autofs_mount_test": _both(
+    label: {"6_12": reason}
+    for label, reason in LEGACY_6_12.items()
+} | {
+    "//test/qemu:autofs_mount_test": _latest(
         "autofs and mount: mounting dcfs behind a direct autofs mount " +
         "(autofs_oz_mode, autofs_d_manage and detached mount on \"/\")",
     ),
-    "//test/qemu:kernel_cache_test": _both(
+    "//test/qemu:kernel_cache_test": _latest(
         "caching and revalidation: the kernel's attribute and dentry " +
         "caches, which dcfs's timeouts never end",
     ),
-    "//test/qemu:removed_test_ext4": _both(
+    "//test/qemu:removed_test_ext4": _latest(
         "forget: what the kernel asks of dcfs for an object removed " +
         "while something refers to it",
     ),
-    "//test/qemu:handle_open_test": _both(
+    "//test/qemu:handle_open_test": _latest(
         "forget: open_by_handle_at after a removal, a rename or the " +
         "reuse of an inode number, which the kernel's eviction of the " +
         "inode decides",
     ),
-    "//test/qemu:rename_observer_test": _both(
+    "//test/qemu:rename_observer_test": _latest(
         "rename: what a concurrent observer sees of RENAME_EXCHANGE and " +
         "of a rename in one directory, through the kernel's dentry cache",
     ),
-    "//test/qemu:per_open_flags_test_ext4": _both(
+    "//test/qemu:per_open_flags_test_ext4": _latest(
         "passthrough: the flags of the backing file that the kernel's " +
         "passthrough open uses",
     ),
-    "//test/qemu:passthrough_test_ext4": _both(
+    "//test/qemu:passthrough_test_ext4": _latest(
         "passthrough and mappings: the kernel's passthrough of a file's " +
         "reads and writes to its backing file",
     ),
-    "//test/qemu:stacked_backing_test": _both(
+    "//test/qemu:stacked_backing_test": _latest(
         "passthrough: the stack depth of a backing that the kernel " +
         "accepts (an overlayfs under dcfs)",
     ),
-    "//test/qemu:mount_flags_mirror_test": _both(
+    "//test/qemu:mount_flags_mirror_test": _latest(
         "INIT and mount: the mount's flags (nosuid, nodev, noexec) that " +
         "dcfs takes from its clone of the backing mount",
     ),
-    "//test/qemu:writeback_follow_test": _both(
+    "//test/qemu:writeback_follow_test": _latest(
         "writeback: the kernel's flusher sysctls, whose writes raise the " +
         "notification the sync points follow",
     ),
     "//test/qemu:syscall_traces_test": {
-        "6_12": "sync: ext4's syncfs of a stopped filesystem succeeds " +
-                "before Linux 6.13 (150c174a6053), so the sync point " +
-                "fsyncs the source's root",
         "latest": "sync: ext4's syncfs of a stopped filesystem fails from " +
                   "Linux 6.13 (150c174a6053), so the sync point has no " +
                   "fsync of the source's root",
     },
-    "//test/qemu:crash_test_ext4": _both(
+    "//test/qemu:crash_test_ext4": _latest(
         "crash recovery: what ext4 keeps of a crash, and what dcfs " +
         "recovers from it",
     ),
-    "//test/qemu:crashed_daemon_test": _both(
+    "//test/qemu:crashed_daemon_test": _latest(
         "crash recovery: the umount helper's wait for the flock of a " +
         "daemon that was killed",
     ),
@@ -100,98 +104,58 @@ PUSH = {
     # NFS, which the kernels change on both sides, the client under dcfs and the
     # server over it. Three of the four variants that a landing found red
     # between 2026-12-25 and 2026-12-26 were NFS tests.
-    "//test/qemu:names_below_nfs_test": _both(
+    "//test/qemu:names_below_nfs_test": _latest(
         "NFS server: the handles that nfsd's own threads decode below " +
         "a name of mountpoints",
     ),
-    "//test/qemu:nfs_acl_test": _both(
+    "//test/qemu:nfs_acl_test": _latest(
         "NFS client: whom the client and its server let into a file " +
         "with an ACL",
     ),
-    "//test/qemu:nfs_automount_test": _both(
+    "//test/qemu:nfs_automount_test": _latest(
         "NFS client: the directory where the client mounts another " +
         "export of its server",
     ),
     "//test/qemu:nfs_backing_test": {
         "latest": "NFS client: the handles, birth times and statfs of " +
-                  "a mount, on which dcfs's design for it rests (6.12: " +
-                  "NOT_ON)",
+                  "a mount, on which dcfs's design for it rests",
     },
-    "//test/qemu:nfs_listing_test": _both(
+    "//test/qemu:nfs_listing_test": _latest(
         "NFS client: what the client asks its server for in a cold " +
         "listing",
     ),
-    "//test/qemu:nfs_recall_test": _both(
+    "//test/qemu:nfs_recall_test": _latest(
         "NFS client: the return of delegations that the server's " +
         "shrinker recalls",
     ),
-    "//test/qemu:nfs_late_request_test": _both(
+    "//test/qemu:nfs_late_request_test": _latest(
         "NFS client: a call whose program was killed, which the server " +
         "does later",
     ),
-    "//test/qemu:nfs_removal_test": _both(
+    "//test/qemu:nfs_removal_test": _latest(
         "NFS client: what the client keeps of an object after its " +
         "removal",
     ),
-    "//test/qemu:nfs_sync_test": _both(
+    "//test/qemu:nfs_sync_test": _latest(
         "NFS client: what a sync says of a COMMIT that the server " +
         "refuses",
     ),
-    "//test/qemu:pynfs_rpc_timeout_call_thread_test": _both(
+    "//test/qemu:pynfs_rpc_timeout_call_thread_test": _latest(
         "NFS server: the pynfs client's CALL thread, which the " +
         "locking tests of nfsd need",
     ),
-    "//test/qemu:pynfs_rpc_timeout_test": _both(
+    "//test/qemu:pynfs_rpc_timeout_test": _latest(
         "NFS server: the pynfs client's RPC timeouts, which the " +
         "locking tests of nfsd need",
     ),
-    "//test/qemu:spinup_ratchet_nfs_test": _both(
+    "//test/qemu:spinup_ratchet_nfs_test": _latest(
         "NFS client: which operations on a warm cache reach the " +
         "server's disk",
     ),
 }
 
-_DROP_CACHES = (
-    "drop_caches does not evict btrfs metadata before 3649833a58b6 " +
-    "(v6.16-rc1), so a cold read after it never reaches the device " +
-    "(need drop_caches_evicts_btrfs_metadata, test_needs.txt)"
-)
-
-# The variants that do not exist: label of the base test -> kernel -> the
-# kernel and the change behind it (a commit or a source line), or the
-# failure that keeps the test off the kernel until it is fixed.
+# Variants whose kernel cannot run the test or meet its expectations.
 NOT_ON = {
-    "//test/qemu:avoided_spinups_btrfs_test": {"6_12": _DROP_CACHES},
-    "//test/qemu:casefold_tune_oops_test": {
-        "6_12": "EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (need " +
-                "kernel_min_6_18, test_needs.txt)",
-    },
-    "//test/qemu:deployment_systemd_test": {"6_12": _DROP_CACHES},
-    "//test/qemu:fault_recover_btrfs_unpinned_test": {
-        "6_12": _DROP_CACHES,
-    },
-    "//test/qemu:fault_recover_test_btrfs": {"6_12": _DROP_CACHES},
-    "//test/qemu:fuse_request_timeout_test": {
-        "6_12": "the fs.fuse request timeouts do not exist before " +
-                "Linux 6.15 (need kernel_min_6_18, test_needs.txt)",
-    },
-    "//test/qemu:idle_short_test_btrfs": {"6_12": _DROP_CACHES},
-    "//test/qemu:lifecycle_test": {
-        "6_12": "the fuse enable_uring parameter does not exist before " +
-                "24fe962c86f5 (v6.14-rc1), so the io-uring case fails " +
-                "(need fuse_io_uring, test_needs.txt)",
-    },
-    "//test/qemu:nfs_backing_test": {
-        "6_12": "the NFS client reports no btime before 4b5427414749 " +
-                "(v6.17-rc1): `statx %W` of the mount prints 0, where the " +
-                "test wants the server's; the expectation by kernel is " +
-                "four lines of shell, which the shell list that only " +
-                "shrinks allows with russ's approval",
-    },
-    "//test/qemu:rename_diff_test_btrfs": {"6_12": _DROP_CACHES},
-    "//test/qemu:spinup_ratchet_btrfs_lazytime_test": {"6_12": _DROP_CACHES},
-    "//test/qemu:spinup_ratchet_btrfs_noatime_test": {"6_12": _DROP_CACHES},
-    "//test/qemu:spinup_ratchet_btrfs_relatime_test": {"6_12": _DROP_CACHES},
     "//test/qemu:sync_point_cost_test": {
         "latest": "btrfs keeps large data folios from 9bce95edb1b4 " +
                   "(v7.2-rc1), so the client-writeback guard of the btrfs " +
@@ -200,5 +164,4 @@ NOT_ON = {
                   "one is not known): the measurement needs porting to " +
                   "7.3 (row F3051)",
     },
-    "//test/qemu:unbound_subvolume_idle_test": {"6_12": _DROP_CACHES},
 }

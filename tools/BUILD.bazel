@@ -13,7 +13,6 @@ load(
     "kernel_provides_label",
 )
 load("@bedrock//test/qemu:host_sh.bzl", "host_sh_test")
-load("@bedrock//test/qemu:kernel_variants.bzl", "VARIANT_KERNELS")
 load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
@@ -48,9 +47,14 @@ load(
 
 tree_files()
 
-# The kernel series that the tests here run on. bedrock has guests of others
-# too, for fusewire's oldest kernel; no test here has a variant on them.
-TESTED_SERIES = [DEFAULT_KERNEL] + VARIANT_KERNELS
+# Series used to check kernel facts and their pins.
+TESTED_SERIES = [
+    DEFAULT_KERNEL,
+    "latest",
+]
+
+# Two guests still run on 6.12 (F1431), and say what they need.
+NEEDS_SERIES = TESTED_SERIES + ["6_12"]
 
 # It holds the pin of Bazelisk.
 exports_files(
@@ -4576,7 +4580,7 @@ cc_test(
                 kernel_provides_label(name),
             )
             for name in kernel_names()
-            if name not in KERNEL_RELEASES or name in TESTED_SERIES
+            if name not in KERNEL_RELEASES or name in NEEDS_SERIES
         ]),
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "GUEST_MARGIN_TABLE": "$(rootpath //test/qemu:guest_margin_test_table)",

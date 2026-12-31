@@ -10,10 +10,14 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
   refuses to start as another user, as the root of a user namespace other than
   the host's, and as a root that lacks a capability (a container's default set
   lacks some); it names each one missing.
-- **Linux 6.12 or later.** The tests run on 6.12, 6.18 and the newest stable
-  release; the versions between are assumed to work. dcfs does not compare the
-  release at the start, but refuses a kernel that lacks a FUSE feature it cannot
-  do without (see [Limitations](limitations.md)).
+- **Linux 6.18 or later.** The tests run on 6.18, the minimum supported kernel,
+  and the newest stable release; the versions between are assumed to work. Two
+  legacy `6_12` guests (`source_id_map_test_6_12`,
+  `fault_shutdown_test_ext4_6_12`) and the `plant_attribute_a_mount_asked_in_turn`
+  attribute canary on Linux 6.12 stay until D2 of row F1431 drops the product
+  branches they guard. dcfs does not compare the release at the start, but
+  refuses a kernel that lacks a FUSE feature it cannot do without (see
+  [Limitations](limitations.md)).
   - `CONFIG_FUSE_PASSTHROUGH` lets the kernel read and write a file's data on
     the backing filesystem directly. Without it dcfs does that itself.
   - `CONFIG_PERF_EVENTS`, which distribution kernels have, is required: dcfs
@@ -56,7 +60,7 @@ stacked on dcfs.
 
 ## Installing
 
-The daemon is `bazel-bin/dcfs/dcfs`. It needs **Linux 6.12 or later** and
+The daemon is `bazel-bin/dcfs/dcfs`. It needs **Linux 6.18 or later** and
 **glibc 2.38 or later** (`kGlibcFloor` in `tools/shipped_glibc.h`), so it does
 not run on Alpine and other musl systems. Everything but glibc is linked in.
 `//dcfs:main_static` is for the tests only.

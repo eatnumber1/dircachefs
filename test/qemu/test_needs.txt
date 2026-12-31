@@ -207,12 +207,9 @@
 //test/qemu:avoided_spinups_btrfs_test_latest | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:avoided_spinups_btrfs_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:avoided_spinups_ext4_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
-//test/qemu:avoided_spinups_ext4_test_6_12 | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:avoided_spinups_ext4_test_latest | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:avoided_spinups_xfs_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:avoided_spinups_xfs_test | module_xfs | the modules bundle has xfs
-//test/qemu:avoided_spinups_xfs_test_6_12 | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
-//test/qemu:avoided_spinups_xfs_test_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:avoided_spinups_xfs_test_latest | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:avoided_spinups_xfs_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:bench_full_test | module_dm_delay | the modules bundle has dm_delay
@@ -323,7 +320,6 @@
 //test/qemu:data_error_fsync_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:data_error_fsync_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:dcfs_passthrough_write_requests_test | module_overlay | the modules bundle has overlay
-//test/qemu:dcfs_passthrough_write_requests_test_6_12 | module_overlay | the modules bundle has overlay
 //test/qemu:dcfs_passthrough_write_requests_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:deployment_systemd_test | drop_caches_evicts_btrfs_metadata | guest/deployment_systemd.cc:928 expects a cold listing of the btrfs pool to read sectors after the drop (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:deployment_systemd_test | module_btrfs | the modules bundle has btrfs
@@ -336,17 +332,13 @@
 //test/qemu:deployment_systemd_test | systemd_image | runner flag --systemd-image (the cloud image with the NFS userland, three boots)
 //test/qemu:deployment_test_btrfs | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:deployment_test_btrfs_6_12 | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_btrfs_latest | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_ext4 | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
-//test/qemu:deployment_test_ext4_6_12 | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_ext4_latest | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_xfs | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:deployment_test_xfs_6_12 | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_xfs_latest | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:destroy_open_file_test | module_overlay | the modules bundle has overlay
-//test/qemu:destroy_open_file_test_6_12 | module_overlay | the modules bundle has overlay
 //test/qemu:destroy_open_file_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:destroy_test | io_counters | guest/destroy_test.cc compares the disk's sectors-read counter for a verdict
 //test/qemu:dio_alignment_test | io_counters | guest/dio_alignment_test.cc:116 reads a block device's stat file for the sectors it read and wrote
@@ -494,79 +486,52 @@
 //test/qemu:file_data_error_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:file_data_error_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:file_data_error_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:file_data_error_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:file_data_error_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:file_data_error_test_btrfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:file_data_error_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:file_data_error_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:file_data_error_test_btrfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:file_data_error_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:file_data_error_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:file_data_error_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:file_data_error_test_ext4_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:file_data_error_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:file_data_error_test_ext4_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:file_data_error_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:file_data_error_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:file_data_error_test_xfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:file_data_error_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:file_data_error_test_xfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:file_data_error_test_xfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:file_data_error_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:file_data_error_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:file_data_error_test_xfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:forget_cases_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:forget_cases_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:forget_cases_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:forget_power_loss_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:forget_power_loss_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:forget_power_loss_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
-//test/qemu:forget_power_loss_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:forget_power_loss_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:forget_power_loss_test_btrfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:forget_power_loss_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:forget_power_loss_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:forget_power_loss_test_btrfs_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:forget_power_loss_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:forget_power_loss_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
-//test/qemu:forget_power_loss_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:forget_power_loss_test_ext4_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:forget_power_loss_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:forget_power_loss_test_ext4_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:forget_power_loss_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:forget_power_loss_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:forget_power_loss_test_xfs | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
-//test/qemu:forget_power_loss_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:forget_power_loss_test_xfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:forget_power_loss_test_xfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:forget_power_loss_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:forget_power_loss_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:forget_power_loss_test_xfs_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:frozen_sync_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:frozen_sync_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:frozen_sync_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:frozen_sync_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:frozen_sync_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:frozen_sync_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:fsck_source_fault_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:fsck_source_fault_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:fsck_source_fault_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:fsck_source_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:fsck_source_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:fsck_source_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:fsck_source_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:fsck_source_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:fsck_source_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:full_cache_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:full_cache_read_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:full_cache_read_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:full_cache_read_test | module_xfs | the modules bundle has xfs
 //test/qemu:full_cache_read_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:full_cache_read_test_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:full_cache_read_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:full_cache_read_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:full_cache_read_test_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:full_cache_read_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:full_cache_read_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:full_cache_read_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:full_cache_read_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -575,8 +540,6 @@
 //test/qemu:fuse_request_timeout_test | kernel_min_6_18 | the settings fs.fuse.default_request_timeout and max_request_timeout exist from Linux 6.15 (fs/fuse/sysctl.c)
 //test/qemu:generic_sync_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:generic_sync_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:generic_sync_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:generic_sync_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:generic_sync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:generic_sync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:handles_after_wipe_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -599,24 +562,16 @@
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_acl_xattr_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_acl_xattr_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_acl_xattr_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_acl_xattr_test_ext4 | ext4_acl | guest/kernel_facts_acl_xattr_test.cc sets system.posix_acl_access on an ext4 file
-//test/qemu:kernel_facts_acl_xattr_test_ext4_6_12 | ext4_acl | guest/kernel_facts_acl_xattr_test.cc sets system.posix_acl_access on an ext4 file
 //test/qemu:kernel_facts_acl_xattr_test_ext4_latest | ext4_acl | guest/kernel_facts_acl_xattr_test.cc sets system.posix_acl_access on an ext4 file
 //test/qemu:kernel_facts_acl_xattr_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_acl_xattr_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_acl_xattr_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_blocked_disk_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_blocked_disk_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_blocked_disk_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_blocked_disk_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_blocked_disk_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_blocked_disk_test_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_blocked_disk_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_blocked_disk_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_blocked_disk_test_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_blocked_disk_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_blocked_disk_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_blocked_disk_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_blocked_disk_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -624,33 +579,23 @@
 //test/qemu:kernel_facts_blocked_disk_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_btrfs_commit_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_commit_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
-//test/qemu:kernel_facts_btrfs_commit_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_commit_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_commit_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_dio_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_dio_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
-//test/qemu:kernel_facts_btrfs_dio_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_dio_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_dio_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_drop_caches_test | io_counters | guest/kernel_facts_btrfs_drop_caches_test.cc:80 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_btrfs_drop_caches_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_drop_caches_test_6_12 | io_counters | guest/kernel_facts_btrfs_drop_caches_test.cc:80 compares the cost cgroup's io.stat read count for a verdict
-//test/qemu:kernel_facts_btrfs_drop_caches_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_drop_caches_test_latest | io_counters | guest/kernel_facts_btrfs_drop_caches_test.cc:80 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_btrfs_drop_caches_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_fsync_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_fsync_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_btrfs_fsync_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_btrfs_fsync_test_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_fsync_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_btrfs_fsync_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_btrfs_fsync_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_fsync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_btrfs_fsync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_btrfs_property_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_property_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_property_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_reads_test | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_btrfs_subvol_reads_test.cc expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:kernel_facts_btrfs_subvol_reads_test | io_counters | guest/kernel_facts_btrfs_subvol_reads_test.cc compares the cost cgroup's io.stat read count for a verdict
@@ -659,58 +604,40 @@
 //test/qemu:kernel_facts_btrfs_subvol_reads_test_latest | io_counters | guest/kernel_facts_btrfs_subvol_reads_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_btrfs_subvol_reads_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_subvol_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_caller_syscall_test | ia32_emulation | guest/kernel_facts_caller_syscall_test.cc makes the calls of i386 programs
 //test/qemu:kernel_facts_caller_syscall_test | module_overlay | the modules bundle has overlay
-//test/qemu:kernel_facts_caller_syscall_test_6_12 | ia32_emulation | guest/kernel_facts_caller_syscall_test.cc makes the calls of i386 programs
-//test/qemu:kernel_facts_caller_syscall_test_6_12 | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_caller_syscall_test_latest | ia32_emulation | guest/kernel_facts_caller_syscall_test.cc makes the calls of i386 programs
 //test/qemu:kernel_facts_caller_syscall_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_capability_removal_test | module_overlay | the modules bundle has overlay
-//test/qemu:kernel_facts_capability_removal_test_6_12 | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_capability_removal_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_clock_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_clock_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clock_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clock_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_clock_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_clock_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_clone_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_clone_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_clone_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_clone_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_ext4_append_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_append_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_ext4_append_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_ext4_append_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_ext4_append_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_append_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_ext4_fsync_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_fsync_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_ext4_fsync_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_ext4_fsync_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_ext4_fsync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_fsync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_ext4_nojournal_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_nojournal_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_ext4_nojournal_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_ext4_nojournal_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_ext4_nojournal_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_nojournal_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_frozen_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_frozen_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_frozen_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_frozen_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_frozen_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_frozen_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_handle_bytes_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_handle_bytes_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_handle_bytes_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_handle_bytes_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_handle_bytes_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_handle_bytes_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_held_fd_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_held_fd_test.cc:86 expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:kernel_facts_held_fd_test_btrfs | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
@@ -719,54 +646,37 @@
 //test/qemu:kernel_facts_held_fd_test_btrfs_latest | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_held_fd_test_ext4 | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
-//test/qemu:kernel_facts_held_fd_test_ext4_6_12 | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_ext4_latest | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_xfs | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_held_fd_test_xfs_6_12 | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
-//test/qemu:kernel_facts_held_fd_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_held_fd_test_xfs_latest | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_lease_test_btrfs | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
 //test/qemu:kernel_facts_lease_test_btrfs | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_lease_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_lease_test_btrfs_6_12 | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
-//test/qemu:kernel_facts_lease_test_btrfs_6_12 | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
-//test/qemu:kernel_facts_lease_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_lease_test_btrfs_latest | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
 //test/qemu:kernel_facts_lease_test_btrfs_latest | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_lease_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_lease_test_ext4 | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
 //test/qemu:kernel_facts_lease_test_ext4 | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
-//test/qemu:kernel_facts_lease_test_ext4_6_12 | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
-//test/qemu:kernel_facts_lease_test_ext4_6_12 | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_lease_test_ext4_latest | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
 //test/qemu:kernel_facts_lease_test_ext4_latest | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_lease_test_xfs | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
 //test/qemu:kernel_facts_lease_test_xfs | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_lease_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_lease_test_xfs_6_12 | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
-//test/qemu:kernel_facts_lease_test_xfs_6_12 | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
-//test/qemu:kernel_facts_lease_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_lease_test_xfs_latest | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
 //test/qemu:kernel_facts_lease_test_xfs_latest | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_lease_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_listing_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_listing_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_listing_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_listing_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_listing_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_listing_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_mapping_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_mapping_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_mapping_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_mapping_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_mapping_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_mapping_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_mount_id_test | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
 //test/qemu:kernel_facts_mount_id_test | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
-//test/qemu:kernel_facts_mount_id_test_6_12 | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
-//test/qemu:kernel_facts_mount_id_test_6_12 | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
 //test/qemu:kernel_facts_mount_id_test_latest | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
 //test/qemu:kernel_facts_mount_id_test_latest | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
 //test/qemu:kernel_facts_name_calls_test | module_btrfs | the modules bundle has btrfs
@@ -774,11 +684,6 @@
 //test/qemu:kernel_facts_name_calls_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_name_calls_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_name_calls_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_name_calls_test_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_name_calls_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_name_calls_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_name_calls_test_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_name_calls_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_name_calls_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_name_calls_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_name_calls_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -793,15 +698,6 @@
 //test/qemu:kernel_facts_nfs_cpus_test | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_cpus_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_cpus_test | second_cpu | the test reads the count on the other CPU than the unlink
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_lockd | the modules bundle has lockd
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_nfsd | the modules bundle has nfsd
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_nfsv3 | the modules bundle has nfsv3
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | nfs_server | the modules bundle has nfsd
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_cpus_test_6_12 | second_cpu | the test reads the count on the other CPU than the unlink
 //test/qemu:kernel_facts_nfs_cpus_test_latest | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_cpus_test_latest | module_nfsd | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_cpus_test_latest | module_nfsv3 | the modules bundle has nfsv3
@@ -821,16 +717,6 @@
 //test/qemu:kernel_facts_nfs_listing_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_nfs_listing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_listing_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_lockd | the modules bundle has lockd
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_nfsd | the modules bundle has nfsd
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_nfsv3 | the modules bundle has nfsv3
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | nfs_server | the modules bundle has nfsd
-//test/qemu:kernel_facts_nfs_listing_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_listing_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_nfs_listing_test_latest | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_listing_test_latest | module_nfsd | the modules bundle has nfsd
@@ -851,16 +737,6 @@
 //test/qemu:kernel_facts_nfs_parent_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_nfs_parent_test | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_parent_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_lockd | the modules bundle has lockd
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_nfsd | the modules bundle has nfsd
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_nfsv3 | the modules bundle has nfsv3
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | nfs_server | the modules bundle has nfsd
-//test/qemu:kernel_facts_nfs_parent_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_parent_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_nfs_parent_test_latest | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_parent_test_latest | module_nfsd | the modules bundle has nfsd
@@ -880,15 +756,6 @@
 //test/qemu:kernel_facts_nfs_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_test | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
-//test/qemu:kernel_facts_nfs_test_6_12 | module_lockd | the modules bundle has lockd
-//test/qemu:kernel_facts_nfs_test_6_12 | module_nfsd | the modules bundle has nfsd
-//test/qemu:kernel_facts_nfs_test_6_12 | module_nfsv3 | the modules bundle has nfsv3
-//test/qemu:kernel_facts_nfs_test_6_12 | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:kernel_facts_nfs_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_nfs_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_test_6_12 | nfs_server | the modules bundle has nfsd
-//test/qemu:kernel_facts_nfs_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_nfs_test_latest | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_test_latest | module_nfsd | the modules bundle has nfsd
@@ -901,28 +768,19 @@
 //test/qemu:kernel_facts_passthrough_rights_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_passthrough_rights_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_passthrough_rights_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_passthrough_rights_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_passthrough_rights_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_passthrough_rights_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_passthrough_rights_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_passthrough_rights_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_passthrough_rights_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_passthrough_test_btrfs | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_passthrough_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_passthrough_test_btrfs_6_12 | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
-//test/qemu:kernel_facts_passthrough_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_passthrough_test_btrfs_latest | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_passthrough_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_passthrough_test_ext4 | ext4_security | guest/kernel_facts_files.h:SetFileCapability sets security.capability on an ext4 file
 //test/qemu:kernel_facts_passthrough_test_ext4 | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
-//test/qemu:kernel_facts_passthrough_test_ext4_6_12 | ext4_security | guest/kernel_facts_files.h:SetFileCapability sets security.capability on an ext4 file
-//test/qemu:kernel_facts_passthrough_test_ext4_6_12 | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_passthrough_test_ext4_latest | ext4_security | guest/kernel_facts_files.h:SetFileCapability sets security.capability on an ext4 file
 //test/qemu:kernel_facts_passthrough_test_ext4_latest | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_passthrough_test_xfs | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_passthrough_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_passthrough_test_xfs_6_12 | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
-//test/qemu:kernel_facts_passthrough_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_passthrough_test_xfs_latest | fuse_passthrough | guest/kernel_facts_passthrough_test.cc:ExpectNoWriteReachedDcfs expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_passthrough_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_relink_test | module_btrfs | the modules bundle has btrfs
@@ -930,11 +788,6 @@
 //test/qemu:kernel_facts_relink_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_relink_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_relink_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_relink_test_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_relink_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_relink_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_relink_test_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_relink_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_relink_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_relink_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_relink_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -945,11 +798,6 @@
 //test/qemu:kernel_facts_remount_test_btrfs | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_remount_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_remount_test_btrfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_remount_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_remount_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_remount_test_btrfs_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_remount_test_btrfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_remount_test_btrfs_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_remount_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_remount_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_remount_test_btrfs_latest | module_sd_mod | the modules bundle has sd_mod
@@ -959,10 +807,6 @@
 //test/qemu:kernel_facts_remount_test_ext4 | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_remount_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_remount_test_ext4 | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_remount_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_remount_test_ext4_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_remount_test_ext4_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_remount_test_ext4_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_remount_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_remount_test_ext4_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_remount_test_ext4_latest | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -972,43 +816,28 @@
 //test/qemu:kernel_facts_remount_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_remount_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_remount_test_xfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_remount_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_remount_test_xfs_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_remount_test_xfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_remount_test_xfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_remount_test_xfs_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_remount_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_remount_test_xfs_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_remount_test_xfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_remount_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_remount_test_xfs_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_shutdown_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_shutdown_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_shutdown_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_shutdown_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_shutdown_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_shutdown_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_special_fsync_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_special_fsync_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_special_fsync_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_special_fsync_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_special_fsync_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_special_fsync_test_btrfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_special_fsync_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_special_fsync_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_special_fsync_test_btrfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_special_fsync_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_special_fsync_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_special_fsync_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_special_fsync_test_ext4_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_special_fsync_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_special_fsync_test_ext4_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_special_fsync_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_special_fsync_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_special_fsync_test_xfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_special_fsync_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_special_fsync_test_xfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_special_fsync_test_xfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_special_fsync_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_special_fsync_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_special_fsync_test_xfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
@@ -1016,10 +845,6 @@
 //test/qemu:kernel_facts_super_options_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_super_options_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_super_options_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_super_options_test_6_12 | module_overlay | the modules bundle has overlay
-//test/qemu:kernel_facts_super_options_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_super_options_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_super_options_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_super_options_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_super_options_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_super_options_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -1030,12 +855,6 @@
 //test/qemu:kernel_facts_sync_calls_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_sync_calls_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_sync_calls_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_sync_calls_test_6_12 | fuse_passthrough | guest/kernel_facts_sync_calls_test.cc's Passthrough cases expect it granted
-//test/qemu:kernel_facts_sync_calls_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_sync_calls_test_6_12 | module_overlay | the modules bundle has overlay
-//test/qemu:kernel_facts_sync_calls_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:kernel_facts_sync_calls_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_sync_calls_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_sync_calls_test_latest | fuse_passthrough | guest/kernel_facts_sync_calls_test.cc's Passthrough cases expect it granted
 //test/qemu:kernel_facts_sync_calls_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_sync_calls_test_latest | module_overlay | the modules bundle has overlay
@@ -1046,10 +865,6 @@
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_btrfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
-//test/qemu:kernel_facts_test_btrfs_6_12 | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
-//test/qemu:kernel_facts_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_test_btrfs_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_test_btrfs_latest | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
@@ -1059,11 +874,6 @@
 //test/qemu:kernel_facts_test_ext4 | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
 //test/qemu:kernel_facts_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_ext4 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
-//test/qemu:kernel_facts_test_ext4_6_12 | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
-//test/qemu:kernel_facts_test_ext4_6_12 | ext4_acl | guest/kernel_facts_test.cc:1235 sets system.posix_acl_access on an ext4 file
-//test/qemu:kernel_facts_test_ext4_6_12 | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
-//test/qemu:kernel_facts_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_test_ext4_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_test_ext4_latest | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_ext4_latest | ext4_acl | guest/kernel_facts_test.cc:1235 sets system.posix_acl_access on an ext4 file
 //test/qemu:kernel_facts_test_ext4_latest | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
@@ -1073,38 +883,25 @@
 //test/qemu:kernel_facts_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_xfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
-//test/qemu:kernel_facts_test_xfs_6_12 | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
-//test/qemu:kernel_facts_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_test_xfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_test_xfs_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_test_xfs_latest | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_xfs_latest | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_trim_label_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_trim_label_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_trim_label_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_trim_label_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_trim_label_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_unkept_names_test | fscrypt | the disk is made with -O encrypt, and a directory of it gets an fscrypt policy (guest/unkept_names.cc Encrypt)
 //test/qemu:kernel_facts_unkept_names_test | unicode | the disk is made with -O casefold -E encoding=utf8, and a directory of it gets chattr +F (guest/unkept_names.cc FoldCase)
-//test/qemu:kernel_facts_unkept_names_test_6_12 | fscrypt | the disk is made with -O encrypt, and a directory of it gets an fscrypt policy (guest/unkept_names.cc Encrypt)
-//test/qemu:kernel_facts_unkept_names_test_6_12 | unicode | the disk is made with -O casefold -E encoding=utf8, and a directory of it gets chattr +F (guest/unkept_names.cc FoldCase)
 //test/qemu:kernel_facts_unkept_names_test_latest | fscrypt | the disk is made with -O encrypt, and a directory of it gets an fscrypt policy (guest/unkept_names.cc Encrypt)
 //test/qemu:kernel_facts_unkept_names_test_latest | unicode | the disk is made with -O casefold -E encoding=utf8, and a directory of it gets chattr +F (guest/unkept_names.cc FoldCase)
 //test/qemu:kernel_facts_xfs_acl_test | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_xfs_acl_test_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_acl_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_bulkstat_test | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_xfs_bulkstat_test_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_bulkstat_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_fsync_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_xfs_fsync_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_fsync_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_xfs_fsync_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_facts_xfs_fsync_test_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:kernel_facts_xfs_fsync_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_xfs_fsync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_xfs_fsync_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_fsync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
@@ -1112,7 +909,6 @@
 //test/qemu:link_count_race_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:link_count_race_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:listing_atime_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:listing_atime_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:listing_atime_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs
@@ -1157,7 +953,6 @@
 //test/qemu:nfs_acl_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_acl_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_acl_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_acl_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_acl_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_automount_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_automount_test | module_nfsv4 | the modules bundle has nfsv4
@@ -1189,7 +984,6 @@
 //test/qemu:nfs_late_request_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_late_request_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_late_request_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_late_request_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_late_request_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_listing_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_listing_test | module_nfsv4 | the modules bundle has nfsv4
@@ -1205,7 +999,6 @@
 //test/qemu:nfs_recall_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_recall_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_recall_test | shrinker_debug | guest/nfs_recall_test.cc reads nfsd's client shrinker count through /sys/kernel/debug/shrinker
-//test/qemu:nfs_recall_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_recall_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_removal_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_removal_test | module_nfsd | the modules bundle has nfsd
@@ -1214,7 +1007,6 @@
 //test/qemu:nfs_removal_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_removal_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_removal_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_removal_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_removal_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_source_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:nfs_source_test_btrfs_uml | module_lockd | the modules bundle has lockd
@@ -1289,14 +1081,6 @@
 //test/qemu:power_cut_pairs_test_btrfs | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:power_cut_pairs_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_btrfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_btrfs_6_12 | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
-//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_dm_log_writes | the modules bundle has dm_log_writes
-//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_dm_snapshot | the modules bundle has dm_snapshot
-//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_loop | the modules bundle has loop
-//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_btrfs_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_btrfs_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:power_cut_pairs_test_btrfs_latest | module_dm_log_writes | the modules bundle has dm_log_writes
@@ -1312,13 +1096,6 @@
 //test/qemu:power_cut_pairs_test_ext4 | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:power_cut_pairs_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_ext4 | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_ext4_6_12 | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
-//test/qemu:power_cut_pairs_test_ext4_6_12 | module_dm_log_writes | the modules bundle has dm_log_writes
-//test/qemu:power_cut_pairs_test_ext4_6_12 | module_dm_snapshot | the modules bundle has dm_snapshot
-//test/qemu:power_cut_pairs_test_ext4_6_12 | module_loop | the modules bundle has loop
-//test/qemu:power_cut_pairs_test_ext4_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:power_cut_pairs_test_ext4_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_ext4_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_ext4_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_ext4_latest | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:power_cut_pairs_test_ext4_latest | module_dm_snapshot | the modules bundle has dm_snapshot
@@ -1334,14 +1111,6 @@
 //test/qemu:power_cut_pairs_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:power_cut_pairs_test_xfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_xfs_6_12 | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
-//test/qemu:power_cut_pairs_test_xfs_6_12 | module_dm_log_writes | the modules bundle has dm_log_writes
-//test/qemu:power_cut_pairs_test_xfs_6_12 | module_dm_snapshot | the modules bundle has dm_snapshot
-//test/qemu:power_cut_pairs_test_xfs_6_12 | module_loop | the modules bundle has loop
-//test/qemu:power_cut_pairs_test_xfs_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:power_cut_pairs_test_xfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_xfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:power_cut_pairs_test_xfs_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_xfs_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_xfs_latest | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:power_cut_pairs_test_xfs_latest | module_dm_snapshot | the modules bundle has dm_snapshot
@@ -1374,10 +1143,6 @@
 //test/qemu:remount_ro_durable_nojournal_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:remount_ro_durable_nojournal_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:remount_ro_durable_nojournal_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:remount_ro_durable_nojournal_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:remount_ro_durable_nojournal_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:remount_ro_durable_nojournal_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:remount_ro_durable_nojournal_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:remount_ro_durable_nojournal_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:remount_ro_durable_nojournal_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:remount_ro_durable_nojournal_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -1533,7 +1298,6 @@
 //test/qemu:spinup_ratchet_nfs_test | nfs_server | the modules bundle has nfsd
 //test/qemu:spinup_ratchet_nfs_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:spinup_ratchet_nfs_test | shrinker_debug | guest/spinup_ratchet_nfs_test.cc scans the shrinkers through /sys/kernel/debug/shrinker
-//test/qemu:spinup_ratchet_nfs_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:spinup_ratchet_nfs_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | module_btrfs | the modules bundle has btrfs
@@ -1562,9 +1326,6 @@
 //test/qemu:sqlite_durability_short_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:sqlite_durability_short_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_short_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:sqlite_durability_short_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:sqlite_durability_short_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:sqlite_durability_short_test_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_short_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:sqlite_durability_short_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_short_test_latest | scsi | the modules bundle has virtio_scsi
@@ -1577,10 +1338,6 @@
 //test/qemu:sqlite_durability_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_btrfs | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_durability_test_btrfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:sqlite_durability_test_btrfs_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:sqlite_durability_test_btrfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:sqlite_durability_test_btrfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:sqlite_durability_test_btrfs_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_btrfs_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:sqlite_durability_test_btrfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_btrfs_latest | module_xfs | the modules bundle has xfs
@@ -1593,10 +1350,6 @@
 //test/qemu:sqlite_durability_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_ext4 | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_durability_test_ext4 | scsi | the modules bundle has virtio_scsi
-//test/qemu:sqlite_durability_test_ext4_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:sqlite_durability_test_ext4_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:sqlite_durability_test_ext4_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:sqlite_durability_test_ext4_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_ext4_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:sqlite_durability_test_ext4_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_ext4_latest | module_xfs | the modules bundle has xfs
@@ -1609,29 +1362,20 @@
 //test/qemu:sqlite_durability_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_durability_test_xfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:sqlite_durability_test_xfs_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:sqlite_durability_test_xfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:sqlite_durability_test_xfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:sqlite_durability_test_xfs_6_12 | scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_xfs_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:sqlite_durability_test_xfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_durability_test_xfs_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_guest_nightly_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:sqlite_guest_nightly_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:sqlite_guest_nightly_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:sqlite_guest_nightly_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:sqlite_guest_nightly_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_guest_nightly_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:stacked_backing_test | fuse_passthrough | guest/stacked_backing_test.cc:195 expects exactly one "too deep" line, which only a passthrough backing registration produces
 //test/qemu:stacked_backing_test | module_overlay | the modules bundle has overlay
-//test/qemu:stacked_backing_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:stacked_backing_test_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:stop_proof_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:stop_proof_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:stop_proof_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:stop_proof_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:stop_proof_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:stop_proof_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:stress_long_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_long_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -1663,24 +1407,16 @@
 //test/qemu:sync_open_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_open_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:sync_open_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:sync_open_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
-//test/qemu:sync_open_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:sync_open_test_btrfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:sync_open_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_open_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:sync_open_test_btrfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:sync_open_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:sync_open_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:sync_open_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:sync_open_test_ext4_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:sync_open_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:sync_open_test_ext4_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:sync_open_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:sync_open_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sync_open_test_xfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:sync_open_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:sync_open_test_xfs_6_12 | module_xfs | the modules bundle has xfs
-//test/qemu:sync_open_test_xfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:sync_open_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:sync_open_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:sync_open_test_xfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
@@ -1721,24 +1457,17 @@
 //test/qemu:unbound_subvolume_idle_test | io_counters | guest/unbound_subvolume_idle_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:unbound_subvolume_idle_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:update_from_release_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:update_from_release_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:update_from_release_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:wipe_fault_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:wipe_fault_test | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
-//test/qemu:wipe_fault_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:wipe_fault_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:wipe_fault_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:wipe_fault_test_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:wipe_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:wipe_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:wipe_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:wipe_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:wipe_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:wipe_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:write_error_nojournal_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:write_error_nojournal_test | virtio_disk_names | guest/fsync_facts.cc:87 reads a disk's kernel name in sysfs
-//test/qemu:write_error_nojournal_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:write_error_nojournal_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:87 reads a disk's kernel name in sysfs
 //test/qemu:write_error_nojournal_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:write_error_nojournal_test_latest | virtio_disk_names | guest/fsync_facts.cc:87 reads a disk's kernel name in sysfs
 //test/qemu:write_error_test | module_dm_flakey | the modules bundle has dm_flakey
@@ -1759,7 +1488,6 @@
 //test/qemu:write_test_xfs | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:writeback_follow_test | module_xfs | the modules bundle has xfs
-//test/qemu:writeback_follow_test_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:writeback_follow_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:xattr_errors_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:xattr_errors_test | module_sd_mod | the modules bundle has sd_mod

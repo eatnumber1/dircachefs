@@ -320,61 +320,12 @@ TEST(CiTestDriverShardTest, LongTestsAreSpreadOverTheShardsByTheirSeconds) {
 }
 
 // The nightly kernels-nightly job's deal (//test/qemu:kernel_variants.bzl): the
-// 350 (6.12) and 361 (7.3) kernel variants over two shards each. Only the
-// variants that take 20 s or more on CI, and the long manual ones whose time
-// is assumed, have a row of tools/ci_test_weights.h; the rest are fillers of
-// the default weight. The lists are what the deal gives each shard by those
-// weights (the serial seconds of the shards, by the rows: 9588 s and 9585 s
-// for 6.12, 9635 s and 9636 s for 7.3); dealt by position, 13 of the heavy
-// ones would be shard 0's and the stress_random tests all on one.
-// 6-12 shard 0: 12 heavy, 168 tests in all, 9588 s
-constexpr std::string_view kKernel612Shard0[] = {
-    "//dcfs:dir_cache_fs_test_6_12",
-    "//test/qemu:fault_ace_mixed_long_test_btrfs_6_12",
-    "//test/qemu:fault_ace_mixed_long_test_xfs_6_12",
-    "//test/qemu:fault_ace_mixed_test_ext4_6_12",
-    "//test/qemu:fault_ace_mixed_test_xfs_6_12",
-    "//test/qemu:fault_power_kill_test_ext4_6_12",
-    "//test/qemu:pjdfstest_rename2_test_ext4_6_12",
-    "//test/qemu:pjdfstest_rename_test_btrfs_6_12",
-    "//test/qemu:sqlite_durability_test_ext4_6_12",
-    "//test/qemu:sqlite_durability_test_xfs_6_12",
-    "//test/qemu:stress_random_test_btrfs_6_12",
-    "//test/qemu:stress_random_test_xfs_6_12",
-};
-// 6-12 shard 1: 27 heavy, 182 tests in all, 9585 s
-constexpr std::string_view kKernel612Shard1[] = {
-    "//test/qemu:cthon04_tlock1_ext4_nfs3_6_12",
-    "//test/qemu:cthon04_tlock1_ext4_nfs4_6_12",
-    "//test/qemu:deployment_systemd_test_6_12",
-    "//test/qemu:fault_ace_test_ext4_6_12",
-    "//test/qemu:fault_ace_mixed_long_test_ext4_6_12",
-    "//test/qemu:fault_ace_mixed_test_btrfs_6_12",
-    "//test/qemu:fault_power_kill_test_btrfs_6_12",
-    "//test/qemu:fault_power_kill_test_xfs_6_12",
-    "//test/qemu:idle_short_test_ext4_6_12",
-    "//test/qemu:idle_short_test_xfs_6_12",
-    "//test/qemu:pjdfstest_rename2_test_btrfs_6_12",
-    "//test/qemu:pjdfstest_rename2_test_xfs_6_12",
-    "//test/qemu:pjdfstest_rename_test_ext4_6_12",
-    "//test/qemu:pjdfstest_rename_test_xfs_6_12",
-    "//test/qemu:pjdfstest_rest_test_btrfs_6_12",
-    "//test/qemu:pjdfstest_rest_test_ext4_6_12",
-    "//test/qemu:pjdfstest_rest_test_xfs_6_12",
-    "//test/qemu:pressure_probe_test_6_12",
-    "//test/qemu:run_qemu_verdict_cc_test_6_12",
-    "//test/qemu:sqlite_durability_test_btrfs_6_12",
-    "//test/qemu:stress_long_test_btrfs_6_12",
-    "//test/qemu:stress_long_test_ext4_6_12",
-    "//test/qemu:stress_long_test_xfs_6_12",
-    "//test/qemu:stress_random_test_ext4_6_12",
-    "//test/qemu:sync_point_cost_test_6_12",
-    "//test/qemu:sysrq_hang_test_6_12",
-    "//test/qemu:sysrq_spin_test_6_12",
-};
-constexpr int kKernel612Fillers = 311;
-constexpr size_t kKernel612Shard0Size = 168;
-constexpr size_t kKernel612Shard1Size = 182;
+// 361 kernel variants of 7.3 over two shards. Only the variants that take 20 s
+// or more on CI, and the long manual ones whose time is assumed, have a row of
+// tools/ci_test_weights.h; the rest are fillers of the default weight. The
+// lists are what the deal gives each shard by those weights (the serial seconds
+// of the shards, by the rows: 9635 s and 9636 s); dealt by position, 13 of the
+// heavy ones would be shard 0's and the stress_random tests all on one.
 // 7-3 shard 0: 13 heavy, 173 tests in all, 9635 s
 constexpr std::string_view kKernel73Shard0[] = {
     "//dcfs:dir_cache_fs_test_latest",
@@ -462,9 +413,6 @@ void ExpectKernelDeal(std::string_view tag,
 }
 
 TEST(CiTestDriverShardTest, KernelVariantsAreDealtBySecondsOverTwoShards) {
-  ExpectKernelDeal("dcfs-kernel-6-12", kKernel612Shard0, kKernel612Shard1,
-                   kKernel612Fillers, kKernel612Shard0Size,
-                   kKernel612Shard1Size);
   ExpectKernelDeal("dcfs-kernel-7-3", kKernel73Shard0, kKernel73Shard1,
                    kKernel73Fillers, kKernel73Shard0Size, kKernel73Shard1Size);
 }

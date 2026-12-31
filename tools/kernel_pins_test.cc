@@ -484,7 +484,7 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
       suites[std::string(pair.first)].insert(std::string(test));
     }
   }
-  EXPECT_THAT(world.kernels.names, SizeIs(3));
+  EXPECT_THAT(world.kernels.names, ElementsAre("6_18", "latest"));
   EXPECT_THAT(pins, ::testing::Not(IsEmpty()));
   Rules rules = ReadGuestGraph(Slurp("TEST_GRAPH"));
   world.run_every_night = ManualTestsOfTheNight(rules, Slurp("CI_YML"), suites);

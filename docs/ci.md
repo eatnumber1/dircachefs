@@ -275,11 +275,10 @@ shard; neither is done until a `cold` run measures the shards.
   `ci_test_driver` leaves those two out.
 - **Failures** upload every test's `test.log`, `test.xml` and `test.outputs/`
   (the guest's serial console) as the `test-logs-<job>` artifact.
-- **Kernels.** Every test boots the project's own kernel (`@bedrock//test/env:kernel`,
-  series 6.18, built from kernel.org's release); the tests that need the minimum
-  supported kernel run on `@bedrock//test/env:kernel_6_12`
-  (`@bedrock//test/env:BUILD.bazel`, `docs/design.md`, "Test against the minimum
-  supported kernel").
+- **Kernels.** The default guest kernel is the project's Linux 6.18 build
+  (`@bedrock//test/env:kernel`). CI also runs the newest stable kernel.
+  The push set retains two Linux 6.12 guests for the older product paths in
+  F1431 D2.
 - **Host tools.** `.github/ci/prepare.sh` installs the packages of
   [Host requirements](contributing.md#host-requirements) explicitly and the
   pinned

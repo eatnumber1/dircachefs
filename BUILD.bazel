@@ -49,8 +49,8 @@ test_suite(
     tests = [
         # The models that take minutes.
         "//formal:daily_manual_tests",
-        # The guest tests on 6.12 and 7.3 that CI runs on every push: a fixed
-        # set, since a change of dcfs takes most variants out of the cache
+        # The guest tests on 7.3 that CI runs on every push, and two on 6.12: a
+        # fixed set, since a change of dcfs takes most variants out of the cache
         # (dir_cache_fs.cc: 596 of 841). The other variants run at night.
         "//test/qemu:kernel_push_tests",
     ],

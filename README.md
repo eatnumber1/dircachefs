@@ -66,7 +66,7 @@ These decide whether dcfs suits you.
 
 ## Requirements
 
-- Linux 6.12 or later, with `CONFIG_FUSE_PASSTHROUGH` and
+- Linux 6.18 or later, with `CONFIG_FUSE_PASSTHROUGH` and
   `CONFIG_PERF_EVENTS`.
 - glibc 2.38 or later on the host that runs dcfs.
 - Root with every capability. There is no unprivileged mode.

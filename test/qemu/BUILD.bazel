@@ -7,7 +7,6 @@ load("@bedrock//test/qemu:guest_daemon.bzl", "guest_daemon")
 load("@bedrock//test/qemu:guest_initramfs.bzl", "guest_initramfs")
 load("@bedrock//test/qemu:host_sh.bzl", "host_sh_test")
 load("@bedrock//test/qemu:host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
-load("@bedrock//test/qemu:kernel_facts.bzl", "SERIES")
 load("@bedrock//test/qemu:memory_test.bzl", "memory_test", "memory_test_builds")
 load("@bedrock//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("@bedrock//test/qemu:qemu_test.bzl", "MSAN_EXTRA_MEM")
@@ -2222,12 +2221,6 @@ cc_library(
     size = "small",
     srcs = [],
     disks = [("vdb", fstype, "320M")],
-    # btrfs only where drop_caches evicts its metadata (not 6.12): elsewhere
-    # nothing is dropped and the held descriptor proves nothing.
-    kernels = [
-        "6_18",
-        "latest",
-    ] if fstype == "btrfs" else SERIES,
     deps = [
         ":kernel_facts_held_fd_lib",
         "@googletest//:gtest_main",
@@ -10205,26 +10198,6 @@ kernel_facts_test(
         ("sdc", "ext4", "64M"),
     ],
     dmsetup = True,
-    expected_skips_by_kernel = {
-        "6_12": {
-            "Cases/SyncCallAfterAnUnmapTest.KeepsWhatItShould/DeclinedAnUnmapAloneReachesButKeepsNothing": (
-                "6.12: the unmap leaves the WRITEs queued, and nothing " +
-                "orders them before what follows it"
-            ),
-            "Cases/SyncCallAfterAnUnmapTest.KeepsWhatItShould/DeclinedTheIoctlKeepsBothOnceUnmapped": (
-                "6.12: the unmap leaves the WRITEs queued, and nothing " +
-                "orders them before what follows it"
-            ),
-            "Cases/SyncCallAfterAnUnmapTest.KeepsWhatItShould/DeclinedAReadOnlyRemountKeepsBoth": (
-                "6.12: the unmap leaves the WRITEs queued, and nothing " +
-                "orders them before what follows it"
-            ),
-            "Cases/SyncCallAfterAnUnmapTest.KeepsWhatItShould/DeclinedAnUnmountReachesButKeepsNothing": (
-                "6.12: the unmap leaves the WRITEs queued, and nothing " +
-                "orders them before what follows it"
-            ),
-        },
-    },
     modules = [
         "dm_flakey",
         "overlay",

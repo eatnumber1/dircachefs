@@ -84,7 +84,6 @@ struct OtherKernel {
   std::string_view tag;
 };
 constexpr auto kOtherKernels = std::to_array<OtherKernel>({
-    {.matrix_name = "6-12", .tag = "dcfs-kernel-6-12"},
     {.matrix_name = "7-3", .tag = "dcfs-kernel-7-3"},
 });
 

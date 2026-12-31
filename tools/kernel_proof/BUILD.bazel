@@ -53,7 +53,6 @@ cc_library(
 )
 
 KERNELS = {
-    "6_12": "6.12",
     "6_18": "6.18",
     "latest": "7.3",
 }
@@ -1414,7 +1413,7 @@ cc_library(
         series = series,
         tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
-    for series, release in KERNELS.items()
+    for series, release in (KERNELS | {"6_12": "6.12"}).items()
 ]
 
 [
