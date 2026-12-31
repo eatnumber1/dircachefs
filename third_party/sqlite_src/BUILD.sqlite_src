@@ -7,6 +7,7 @@
 
 load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 load("@dircachefs//third_party/sqlite_src:lists.bzl", "GENERATED_SRC", "SQLITE_SRC", "TESTFIXTURE_FLAGS", "TESTSRC")
+load("@dircachefs//third_party/sqlite_src:testfixture.bzl", "sqlite_testfixture")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 exports_files(
@@ -124,7 +125,7 @@ cc_library(
 # -DSQLITE_PRIVATE="" shows the test code the non-API symbols
 # (main.mk:1770-1801).
 guest_helper_binary(
-    name = "testfixture",
+    name = "testfixture_helper",
     testonly = 1,
     srcs = TESTSRC + [
         "sqlite3.c",
@@ -136,21 +137,23 @@ guest_helper_binary(
         # Upstream code: not held to this project's -Werror.
         "-w",
     ],
-    features = select({
-        "@bedrock//tools/build_settings:asan_build": [],
-        "@bedrock//tools/build_settings:ubsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
+    features = ["fully_static_link"],
     linkopts = [
         "-lpthread",
         "-lm",
     ],
     linkstatic = True,
-    visibility = ["//visibility:public"],
     deps = [
         ":headers",
         "@tcl",
     ],
+)
+
+sqlite_testfixture(
+    name = "testfixture",
+    testonly = 1,
+    binary = ":testfixture_helper",
+    visibility = ["//visibility:public"],
 )
 
 # Every test file and data file of the tree, for the guest's rootfs.
