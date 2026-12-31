@@ -196,15 +196,15 @@ constexpr Sequence kListed[] = {
                 Event::kLoseBackingWrites}},
 };
 
-// Drawn from the seed that run_qemu passes on from DCFS_SEED, or from 1.
+// Drawn from the runner's DCFS_SEED, or from 1.
 absl::StatusOr<std::vector<Sequence>> DrawSequences(size_t count) {
   ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
   uint32_t seed = 1;
   for (std::string_view word :
        absl::StrSplit(cmdline, absl::ByAnyChar(" \n"))) {
-    if (absl::ConsumePrefix(&word, "dcfs_seed=") &&
+    if (absl::ConsumePrefix(&word, "workload_seed=") &&
         !absl::SimpleAtoi(word, &seed)) {
-      return InvalidArgumentErrorBuilder() << "dcfs_seed=" << word;
+      return InvalidArgumentErrorBuilder() << "workload_seed=" << word;
     }
   }
   LOG(INFO) << count << " sequences of the seed " << seed;

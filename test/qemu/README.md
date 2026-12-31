@@ -365,7 +365,7 @@ with more keeps them). A trace test's guest hears it only with
 both modes. Bazel puts `--test_env` in the test action's key, so a quiet
 result is never served for a noisy run or the other way round.
 `DCFS_SEED=<n>` is the neighbouring knob for the seeded tests (the mixed-fault
-sample below): `dcfs_seed=<n>` on the command line; the noisy job passes the
+sample below): `workload_seed=<n>` on the command line; the noisy job passes the
 run number.
 
 What the noisy run does not bring to every test: dcfs's sync points follow
@@ -465,8 +465,8 @@ removed behind the running daemon.
 The fixed sequences and `fault_freeze_test_<fs>_uml` use two UML boots with
 `time_travel = "ext"`. Both must issue the same requests. The backing and
 cache under dm-flakey are vdb and vdc. The long sample keeps QEMU's SCSI
-disks because the weekly job sets the workload seed with `DCFS_SEED`.
-UML reserves `dcfs_seed` for kernel randomness and refuses that override.
+disks. The weekly job sets its workload seed with `DCFS_SEED`, which both
+runners pass as `workload_seed`. UML uses `dcfs_seed` for kernel randomness.
 
 ### Reading a first noisy run
 

@@ -1107,8 +1107,6 @@ cc_library(
         data = ["@bedrock//tools/base:testutil"],
         # Recovery is what it tests, so the checking build whatever the size.
         dcfs = "//dcfs:main_static_checked",
-        # The weekly sample takes DCFS_SEED. UML reserves dcfs_seed
-        # for the kernel and refuses the workload override.
         disks = [
             ("sdb", "ext4", "64M"),
             ("sdc", fstype, "320M"),
