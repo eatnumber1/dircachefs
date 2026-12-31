@@ -3375,9 +3375,13 @@ TEST_F(UnrecordableStampTest, AReadWithoutTheFineClockIsStampedOnTheSource) {
   constexpr absl::Duration kPastTheChange = absl::Hours(10'000);  // chosen
   clock_.AdvanceTime(-kPastTheChange);
   ctx_.fine_now = [] { return ClockReading::Failed(EPERM); };
+  CacheFill fill = BeginFill(ctx_);
+  ASSERT_TRUE(CanFill(ctx_, fill, d_));
   EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
   EXPECT_GT(BackingAtime(Path("d")), old_);
+  // Times read before the stamp may not be recorded after it.
+  EXPECT_FALSE(CanFill(ctx_, fill, d_));
 }
 
 // Neither the attributes that the rule needs can be read, nor the target again;

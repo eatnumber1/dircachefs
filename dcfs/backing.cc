@@ -5953,6 +5953,11 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
 
 absl::Status StampOnSource(Context &ctx, Request &request, InodeId id) {
   ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
+  // The read moves the source's access time, so a fill that read the times
+  // before may not record them. Guards only: the row is left as it is
+  // (DirCacheFS::StampAtime).
+  InodeId ids[] = {id};
+  Mutation mutation = BeginGuardsOnly(ctx, ids);
   if (S_ISLNK(attr.st.st_mode)) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW));
