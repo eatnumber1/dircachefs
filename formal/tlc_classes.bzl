@@ -25,6 +25,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "cachefs_wal_btrfs_nocow_test": "small",  # 58,103
     "cachefs_wal_ext4_test": "small",  # 58,103
     "cachefs_wal_xfs_test": "small",  # 58,103
+    "cached_answer_reach_fast_test": "small",
+    "cached_answer_reach_slow_test": "small",
     "crash_ext4_test": "default",  # 1,768,005 (2026-12-28)
     "crash_metaprefix_test": "default",  # 1,472,227 (2026-12-28)
     "ident_btime_drop_test": "default",  # 183,493
@@ -126,6 +128,16 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_borndirty_sync_keeps_durable_test": "small",  # 507
     "known_bug_borndirty_trusts_any_row_test": "small",  # 338
     "known_bug_borndirty_two_commits_test": "small",  # 171
+    "known_bug_cached_answer_clock_not_moved_test": "small",
+    "known_bug_cached_answer_fail_after_unmark_test": "small",
+    "known_bug_cached_answer_guards_clock_test": "small",
+    "known_bug_cached_answer_mark_after_commit_test": "small",
+    "known_bug_cached_answer_mark_ended_early_test": "small",
+    "known_bug_cached_answer_no_check_test": "small",
+    "known_bug_cached_answer_out_keeps_known_test": "small",
+    "known_bug_cached_answer_set_out_no_guard_test": "small",
+    "known_bug_cached_answer_sets_apart_test": "small",
+    "known_bug_cached_answer_version_after_read_test": "small",
     "known_bug_gone_rows_check_asks_no_handle_test": "small",
     "known_bug_gone_rows_check_no_sync_test": "small",
     "known_bug_gone_rows_check_passes_errors_test": "small",

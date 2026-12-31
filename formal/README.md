@@ -87,6 +87,10 @@ configuration, and the proposed fixes close all but 26.40b's: see
 (row F3259, not built yet), and when dcfs has to make it drop one: see
 [The kept listing model](#the-kept-listing-model).
 
+`cached_answer.tla` covers an answer from the cache that is checked by a
+clock and marks (row F4160, not built yet): see
+[The cached answer model](#the-cached-answer-model).
+
 This file assumes no TLA+ background.
 
 Contents:
@@ -124,7 +128,8 @@ Contents:
 31. [The handle walks model](#the-handle-walks-model)
 32. [The kernel cache model](#the-kernel-cache-model)
 33. [The kept listing model](#the-kept-listing-model)
-34. [The flight-recorder model](README-flight-recorder.md)
+34. [The cached answer model](#the-cached-answer-model)
+35. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -7717,3 +7722,57 @@ has it notice at once.
 
 Not modelled: the access time that a kept listing does not stamp. dcfs is not to
 let the kernel keep one while such a time is due.
+
+## The cached answer model
+
+`cached_answer.tla` (row F4160) covers a request that answers from the cache
+while a write changes rows and the sets in memory. **dcfs does not check such
+an answer yet.** A read shows the database as it was at its start. A look at
+the sets after the read is not enough: a hold can go between the two, and an
+old row would count as known. The guards' own clock cannot serve, or a change
+would refuse its own record.
+
+The model has two files, one request of both, two in/out writes at most, one
+plain change and one fill. An in/out writer marks its files, commits (only a
+successful commit changes `known`; the commit may fail), then changes the
+sets, ends the mark and moves the clock in one step. An "out" whose row is
+already unknown has no commit, only that memory step. A plain change marks
+the row unknown, writes the disk, then records if nothing else of the file
+began; it sets no mark of the second clock. A request takes a Version, reads
+the rows, and in one step looks at the sets and asks whether any file is
+marked or has moved. If so, it builds the answer again under the write lock.
+`seen` keeps only moments of this request: TakeVersion records the current
+answer, or none while a commit waits for its memory. A fill takes the
+guards' clock, reads the disk, and records what has not changed since. The
+default check has no fill. Two fill checks keep a fill beside in, out and
+plain, in seconds: one file with two writes, and two files with one write.
+
+| Property | Says |
+|---|---|
+| `AnswerIsAMoment` | an answer equals the rows and the sets as of one moment of the request; a commit whose memory has not followed is not such a moment |
+| `NothingStale` | once memory has followed, a known row that the set does not hide is the disk, also while the file is marked |
+| `AtMostTwoBuilds` | the request builds at most twice |
+| `ChangeRecords` | a change records what it wrote |
+| `RequestAnswers` | (liveness) with fairness the request answers |
+
+| Configuration | Test (tier) | Checks | States |
+|---|---|---|---|
+| `MC_cached_answer.cfg` | `cached_answer_test` (default) | every invariant | 85,789 |
+| `MC_cached_answer_live.cfg` | `cached_answer_live_test` (default) | every invariant and `RequestAnswers` | 85,789 |
+| `MC_cached_answer_reach_fast.cfg` | `cached_answer_reach_fast_test` (default) | the fast path happens (`FastUnreached` is violated) | 67 |
+| `MC_cached_answer_reach_slow.cfg` | `cached_answer_reach_slow_test` (default) | the second build happens (`SlowUnreached` is violated) | 213 |
+| `MC_cached_answer_fill.cfg` | `cached_answer_fill_test` (default) | one file, two writes, one plain, one fill; every invariant | 134,216 |
+| `MC_cached_answer_fill_two.cfg` | `cached_answer_fill_two_test` (default) | two files, one write, one plain, one fill; every invariant | 302,205 |
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/cached_answer_no_check` | the check left out | `AnswerIsAMoment` | the writer commits a new row; the request reads it and, with no check, gives the new row as known while memory has not followed |
+| `known_bugs/cached_answer_version_after_read` | the Version taken after the Read | `AnswerIsAMoment` | the request reads the rows before it takes the Version of its start; a whole write falls between; the check finds nothing moved |
+| `known_bugs/cached_answer_sets_apart` | the sets looked at apart from the check | `AnswerIsAMoment` | the check passes; a hold goes; the look at the sets counts the old row as known |
+| `known_bugs/cached_answer_mark_after_commit` | the mark set after the commit | `AnswerIsAMoment` | the commit is visible; a request reads the new rows and the old sets; nothing is marked yet |
+| `known_bugs/cached_answer_mark_ended_early` | the mark ended before the memory changed | `AnswerIsAMoment` | the mark is gone; a request takes a Version, reads the new rows and the old sets; the check finds nothing marked or moved |
+| `known_bugs/cached_answer_clock_not_moved` | the clock not moved at the end of the mark | `AnswerIsAMoment` | the request reads a held row; the hold goes; the check finds the same clock |
+| `known_bugs/cached_answer_fail_after_unmark` | the failed commit's change made after its mark ended | `AnswerIsAMoment` | the mark is gone while memory has not followed; a request takes a Version, reads the still-known row, and answers in that gap |
+| `known_bugs/cached_answer_out_keeps_known` | an "out" that leaves the set without marking the row unknown | `NothingStale` | a failed "in" left the row known; the disk changed while the file was held; "out" took the file out of the set and left the old row known |
+| `known_bugs/cached_answer_set_out_no_guard` | a set's removal that does not move the guards' clock | `NothingStale` | a fill reads the disk while the file is held; the disk changes; the hold ends; the fill records what it read as known |
+| `known_bugs/cached_answer_guards_clock` | the guards' own clock used for marks | `ChangeRecords` | a plain change writes the disk, marks the file and moves the guards' clock; the record finds the file moved and refuses |

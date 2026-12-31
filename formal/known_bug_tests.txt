@@ -391,6 +391,16 @@ gone_rows_count_outlives_boot | //dcfs:dir_cache_fs_stale_test GoneRowsTest.ARem
 gone_rows_link_not_counted |//dcfs:dir_cache_fs_test DirCacheFSTest.AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow
 gone_rows_no_count_off | //dcfs:dir_cache_fs_stale_test GoneRowsTest.ARemovalThatCannotReadTheObjectCountsItsLinkOff
 gone_rows_no_retry | //dcfs:dir_cache_fs_stale_test GoneRowsTest.ARefusedDeleteIsTriedAgainAtTheNextRemoval
+cached_answer_clock_not_moved | planned: F4160
+cached_answer_fail_after_unmark | planned: F4160
+cached_answer_guards_clock | planned: F4160
+cached_answer_mark_after_commit | planned: F4160
+cached_answer_mark_ended_early | planned: F4160
+cached_answer_no_check | planned: F4160
+cached_answer_out_keeps_known | planned: F4160
+cached_answer_set_out_no_guard | planned: F4160
+cached_answer_sets_apart | planned: F4160
+cached_answer_version_after_read | planned: F4160
 kept_listing_change_drops_at_once | planned: F3259
 kept_listing_change_keeps_part | planned: F3259
 kept_listing_ends_for_all | planned: F3259
