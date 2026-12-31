@@ -3271,6 +3271,91 @@ KEPT_LISTING_KNOWN_BUGS = {
     for bug, violation in KEPT_LISTING_KNOWN_BUGS.items()
 ]
 
+# The cached answer model (cached_answer.tla; README.md, "The cached answer
+# model"): an answer from the cache equals the rows and the sets as of one
+# moment of the request.
+tlc_test(
+    name = "cached_answer_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_cached_answer.cfg",
+    resources = "default",
+    spec = "cached_answer.tla",
+)
+
+tlc_test(
+    name = "cached_answer_live_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_cached_answer_live.cfg",
+    resources = "default",
+    spec = "cached_answer.tla",
+)
+
+# A fill beside in, out and plain. One file keeps the space in seconds.
+tlc_test(
+    name = "cached_answer_fill_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_cached_answer_fill.cfg",
+    resources = "default",
+    spec = "cached_answer.tla",
+)
+
+tlc_test(
+    name = "cached_answer_fill_two_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_cached_answer_fill_two.cfg",
+    resources = "default",
+    spec = "cached_answer.tla",
+)
+
+# The fast path and the second build both happen.
+[
+    tlc_test(
+        name = "cached_answer_reach_%s_test" % reach,
+        size = "small",
+        timeout = "short",
+        config = "MC_cached_answer_reach_%s.cfg" % reach,
+        expect_violation = "Invariant %s is violated" % witness,
+        resources = tlc_class("cached_answer_reach_%s_test" % reach),
+        spec = "cached_answer.tla",
+    )
+    for reach, witness in {
+        "fast": "FastUnreached",
+        "slow": "SlowUnreached",
+    }.items()
+]
+
+# Its known bugs: each rule left out.
+CACHED_ANSWER_KNOWN_BUGS = {
+    "cached_answer_clock_not_moved": "Invariant AnswerIsAMoment is violated",
+    "cached_answer_fail_after_unmark": "Invariant AnswerIsAMoment is violated",
+    "cached_answer_guards_clock": "Invariant ChangeRecords is violated",
+    "cached_answer_mark_after_commit": "Invariant AnswerIsAMoment is violated",
+    "cached_answer_mark_ended_early": "Invariant AnswerIsAMoment is violated",
+    "cached_answer_no_check": "Invariant AnswerIsAMoment is violated",
+    "cached_answer_out_keeps_known": "Invariant NothingStale is violated",
+    "cached_answer_set_out_no_guard": "Invariant NothingStale is violated",
+    "cached_answer_sets_apart": "Invariant AnswerIsAMoment is violated",
+    "cached_answer_version_after_read": "Invariant AnswerIsAMoment is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["cached_answer.tla"],
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
+        spec = "known_bugs/%s.tla" % bug,
+    )
+    for bug, violation in CACHED_ANSWER_KNOWN_BUGS.items()
+]
+
 # What it leaves out: a change behind dcfs amid a reply.
 tlc_test(
     name = "limitation_kept_listing_behind_in_flight_test",
