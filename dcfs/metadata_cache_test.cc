@@ -41,6 +41,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
@@ -3296,7 +3297,7 @@ TEST_F(MetadataCacheTest, XattrsRecordedWholeTellsTheRecordsUnknown) {
   EXPECT_THAT(XattrsRecordedWhole(ctx_, r.id), IsOkAndHolds(false))
       << "an incomplete set";
   WrittenFiles written;
-  written.Add(r.id);
+  written.Add(AnswerMark(ctx_.answers, r.id), r.id);
   ctx_.written = &written;
   std::vector<std::pair<std::string, std::string>> set = {
       {std::string(kCapabilityXattr), "c"}, {"user.a", "1"}};

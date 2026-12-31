@@ -50,6 +50,7 @@
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "bedrock/status.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_holds.h"
@@ -173,10 +174,12 @@ absl::Status Answer(const Case &c, bool files_unseen) {
   ctx.unnamed_rows = g_getattr.unnamed_rows;
   DirCacheFS &fs = asked.fs();
   if (c.what == What::kOpenForWriting) {
-    (fs.*MemberOf(HoldsTag())).BeginWriting(asked.id());
+    (fs.*MemberOf(HoldsTag()))
+        .BeginWriting(AnswerMark(ctx.answers, asked.id()), asked.id());
   }
   if (c.what == What::kHeld || c.what == What::kWritten) {
-    (fs.*MemberOf(WrittenTag())).Add(asked.id());
+    (fs.*MemberOf(WrittenTag()))
+        .Add(AnswerMark(ctx.answers, asked.id()), asked.id());
   }
   return fs.Getattr(state, asked.request(), asked.id());
 }

@@ -17,6 +17,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -134,10 +135,10 @@ void EndWrites(Context &, InodeId id) {
   g_names.failed = false;
 }
 std::optional<FileDescriptor> TakeWritten(
-    const void *absl_nonnull,
-    InodeId id) __asm__("_ZN4dcfs12WrittenFiles4TakeEl");
+    const void *absl_nonnull, const AnswerMark &,
+    InodeId id) __asm__("_ZN4dcfs12WrittenFiles4TakeERKNS_10AnswerMarkEl");
 std::optional<FileDescriptor> TakeWritten(const void *absl_nonnull,
-                                          InodeId id) {
+                                          const AnswerMark &, InodeId id) {
   Check(id == kIds[kDestination], "take-inode");
   return std::nullopt;
 }

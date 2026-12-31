@@ -7,6 +7,7 @@
 
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 
@@ -15,8 +16,8 @@ namespace dcfs {
 // Which files this run holds for their opens, and which are open for writing;
 // and the held_inodes row that tells the next start of each. (A file that was
 // written and may be mapped still is WrittenFiles'.) Context's open_for_write,
-// open_files and unmarked_holds point into it for as long as it lives. Not
-// thread-safe.
+// open_files and unmarked_holds point into it for as long as it lives. What
+// changes one of them takes a mark of its file (AnswerMark). Not thread-safe.
 class FileHolds {
  public:
   // `ctx` must outlive it.
@@ -29,22 +30,22 @@ class FileHolds {
   FileHolds &operator=(const FileHolds &) = delete;
 
   // The first writable open of `id` begins, or its last one ends.
-  void BeginWriting(InodeId id) { writing_.insert(id); }
-  void EndWriting(InodeId id);
+  void BeginWriting(const AnswerMark &mark, InodeId id);
+  void EndWriting(const AnswerMark &mark, InodeId id);
   bool IsWriting(InodeId id) const { return writing_.contains(id); }
   const absl::flat_hash_set<int64_t> &Writing() const { return writing_; }
 
   // Holds `id` for its opens, or no longer: in memory alone (Reconcile sees to
   // the row). Whether it was not held yet.
-  bool Hold(InodeId id) { return held_.insert(id).second; }
-  void LetGo(InodeId id);
+  bool Hold(const AnswerMark &mark, InodeId id);
+  void LetGo(const AnswerMark &mark, InodeId id);
   bool Holds(InodeId id) const { return held_.contains(id); }
 
   // Makes `id`'s held_inodes row what its holds want (the rule is at
   // ReconcileRow's definition): writes it, with no copy, or deletes it, or
   // nothing. Idempotent; called where the holds of `id` change. A hold for
   // reading whose row could not be written is unmarked until it is.
-  absl::Status Reconcile(InodeId id);
+  absl::Status Reconcile(const AnswerMark &mark, InodeId id);
   // The hold of an open for reading, before its reply: a new one's row
   // (HoldInode), or one it joins (Reconcile). If that cannot be written the
   // open goes on all the same, unmarked, once nothing on the disk says that
@@ -52,16 +53,16 @@ class FileHolds {
   // (CacheMark::Remove; formal/full_cache.tla), or at once if no read moves an
   // access time (ReadsMoveNoAtime). Fails, with what kept the row from being
   // written, only if the mark cannot be removed.
-  absl::Status HoldForReading(InodeId id, bool joins);
+  absl::Status HoldForReading(const AnswerMark &mark, InodeId id, bool joins);
 
   // `id`'s row, which it wants, could not be written.
-  void NoteUnmarked(InodeId id) { unmarked_.insert(id); }
+  void NoteUnmarked(const AnswerMark &mark, InodeId id);
   // A record of `id`'s attributes ended its hold's row with it: if it is held
   // no more, it is not unmarked either.
-  void MarkRecorded(InodeId id);
+  void MarkRecorded(const AnswerMark &mark, InodeId id);
   bool AnyUnmarked() const { return !unmarked_.empty(); }
   // Reconciles each unmarked hold, up to a bound. Stops at the first whose row
-  // still cannot be written, and returns why.
+  // still cannot be written, and returns why. Marks each itself.
   absl::Status WriteUnmarked();
 
  private:

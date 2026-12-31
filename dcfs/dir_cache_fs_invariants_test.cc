@@ -57,6 +57,7 @@
 #include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
@@ -394,6 +395,21 @@ TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
               Contains(HasSubstr("dirty-set: Context::dirty.atime is false "
                                  "but the dirty table has atime-only rows")));
   ctx_.dirty.atime = true;
+}
+
+// answer-marks: a mark that a request leaves behind has every later answer of
+// the file built twice.
+// No proof, and none was tried: what is looked at is what the checker, which
+// only tests run, says after a request of all of dcfs over a real database.
+TEST_F(DirCacheFSTest, AMarkLeftBehindIsAViolation) {
+  Start();
+  checker_->RecordViolations(true);
+  {
+    AnswerMark mark(ctx_.answers, kRootInode);
+    EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  }
+  EXPECT_THAT(checker_->violations(),
+              ElementsAre(HasSubstr("answer-marks: inode 1 is marked")));
 }
 
 // held-unknown (formal/dcfs.tla, HeldUnknown): a held file's attributes

@@ -938,6 +938,7 @@ exports_files(
 
 exports_files(
     [
+        "change_clock.cc",
         "metadata_cache.cc",
         "hidden_name_notes.cc",
         "migrate.cc",
@@ -1553,6 +1554,7 @@ cc_library(
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
         ":cache_mark",
+        ":change_clock",
         ":context",
         ":metadata_cache",
         ":sorted_keys",
@@ -1571,6 +1573,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["file_holds_test.cc"],
     deps = [
+        ":change_clock",
         ":context",
         ":file_holds",
         ":metadata_cache",
@@ -1578,6 +1581,8 @@ qemu_cc_test(
         ":mount_fds",
         ":sorted_keys",
         "//dcfs/testonly:seeded_bitgen",
+        "@absl//absl/base:log_severity",
+        "@absl//absl/log:scoped_mock_log",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -1595,6 +1600,7 @@ cc_library(
     hdrs = ["written_files.h"],
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
+        ":change_clock",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
@@ -1610,7 +1616,9 @@ qemu_cc_test(
     size = "small",
     srcs = ["written_files_test.cc"],
     deps = [
+        ":change_clock",
         ":written_files",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/log:check",
@@ -2641,6 +2649,7 @@ cc_library(
         ":backing",
         ":backing_filesystem",
         ":cache_mark",
+        ":change_clock",
         ":context",
         ":dead_connections",
         ":file_handle",
@@ -2725,6 +2734,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:fs_faults",
     "//dcfs/testonly:restore_faults",
     "//dcfs/testonly:schema_before_mark",
+    ":change_clock",
     ":sync_point",
     "@absl//absl/strings:str_format",
     "@bedrock//bedrock:clock_reading",
@@ -4216,6 +4226,23 @@ cc_test(
 )
 
 cc_library(
+    name = "change_clock",
+    srcs = ["change_clock.cc"],
+    hdrs = ["change_clock.h"],
+    visibility = [
+        "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:inlined_vector",
+        "@absl//absl/log",
+    ],
+)
+
+cc_library(
     name = "context",
     hdrs = ["context.h"],
     visibility = [
@@ -4226,6 +4253,7 @@ cc_library(
     ],
     deps = [
         ":backing_filesystem",
+        ":change_clock",
         ":dirty_ages",
         ":hidden_files",
         ":interrupted_readings",
@@ -4354,6 +4382,7 @@ qemu_cc_test(
     asan_mem = 1024,  # measured 664 MiB: ASan's quarantine fills
     deps = [
         ":backing_filesystem",
+        ":change_clock",
         ":context",
         ":file_handle",
         ":handle_identity",

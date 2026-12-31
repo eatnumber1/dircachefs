@@ -667,7 +667,13 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/fsck.cc` | `if (!missing.followed && missing.error.ok()) {` | false side of missing.error.ok() with !followed happens only on concurrent non-ENOENT readlinkat after ENOENT (F3266) |
 | `dcfs/fsck.cc` | `if (missing.missing_dir.empty()) return CannotOpen(shown, missing.error);` | true side happens only on concurrent non-ENOENT readlinkat or ELOOP after ENOENT (F3266) |
 | `dcfs/fsck.cc` | `ASSIGN_OR_RETURN(struct stat held, BackingFstat(locked));` | fstat(2) on an already-open InstanceLock descriptor fails only on kernel memory exhaustion; nothing injects fstat faults on it (F3266) |
-| `dcfs/metadata_cache.cc` | `if (it != inflight.end() && --it->second <= 0) inflight.erase(it);` | ChangeClock::End with no Begin: its one caller, Mutation::End, ends only the ids that RegisterMutation began, so the entry is there |
+| `dcfs/change_clock.cc` | `if (it != inflight.end() && --it->second <= 0) inflight.erase(it);` | ChangeClock::End with no Begin: its callers, Mutation::End and ~AnswerMark, end only the ids that they began, so the entry is there |
+| `dcfs/dir_cache_fs.cc` | `if (writer && !marked.ok()) holds_.NoteUnmarked(mark, id);` | KeepHolds: a writer's row that the stop could not write is proved (`//tools/parser_proof:stop_opens_proof_test`, whose planted mistake writers_failed_mark_unsaid is this line), and the coverage build skips the proofs |
+| `dcfs/dir_cache_fs.cc` | `written_.Add(mark, id);` | a FORGET whose file's row could not be read or deleted keeps the file written: proved (`//tools/parser_proof:forget_all_proof_test`, planted mistakes unread_file_let_go and undeleted_file_let_go) |
+| `dcfs/dir_cache_fs.cc` | `!held.ok()) {` | NoteRowBack: WrittenFiles::Hold refuses only an inode with no entry, one that holds a descriptor, one that has lost a name, or no room; the comment above it says how each is excluded |
+| `dcfs/dir_cache_fs.cc` | `if (writable && --file.writable_refs == 0) {` | GiveBackFailedOpen beside another writer: proved (`//tools/parser_proof:create_beside_others_proof_test`, planted mistakes write_descriptor_left and writes_not_ended are this line's) |
+| `dcfs/dir_cache_fs.cc` | `if (absl::Status ended = holds_.Reconcile(mark, id); !ended.ok()) {` | GiveBackFailedOpen: a hold's row that cannot be ended is proved (`//tools/parser_proof:create_first_proof_test`, planted mistake failed_ones_row_left); tests cover the same line of EndLastOpen |
+| `dcfs/dir_cache_fs.cc` | `holds_.Hold(mark, id);` | what the failure of the row above does; EndLastOpen's are proved too (`//tools/parser_proof:release_file_proof_test`, planted mistakes a_failed_ends_hold_let_go and a_failed_records_hold_let_go) |
 
 ## Known coverage artifacts
 

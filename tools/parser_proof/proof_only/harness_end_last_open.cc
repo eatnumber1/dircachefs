@@ -54,6 +54,7 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
@@ -66,9 +67,9 @@
 namespace dcfs {
 
 // The member itself, which is private.
-void EndLastOpen(DirCacheFS &fs, Request &, InodeId id, const FileDescriptor &fd, bool writes, bool xattrs, struct statx &released) __asm__(
-    "_ZN4dcfs10DirCacheFS11EndLastOpenERNS_7RequestElRKN7bedrock14FileDescri"
-    "ptorEbbR5statx");
+void EndLastOpen(DirCacheFS &fs, Request &, const AnswerMark &, InodeId id, const FileDescriptor &fd, bool writes, bool xattrs, struct statx &released) __asm__(
+    "_ZN4dcfs10DirCacheFS11EndLastOpenERNS_7RequestERKNS_10AnswerMarkElRKN7b"
+    "edrock14FileDescriptorEbbR5statx");
 
 namespace {
 
@@ -226,7 +227,8 @@ void Prove() {
   g_release.fd = &fd;
   struct statx released = {};
   if (end.read_before) released = g_release.stx;
-  EndLastOpen(fs.value, state, kId, fd, end.writes, end.xattrs, released);
+  AnswerMark mark(ctx.value.answers, kId);
+  EndLastOpen(fs.value, state, mark, kId, fd, end.writes, end.xattrs, released);
 
   Check(g_release.transactions == 0, "transaction-left-open");
   bool still_held = ctx.value.open_files->contains(kId);

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the proof of a last open's end (harness_end_last_open.cc) needs beside
 // release_stubs.cc: the statements of the hold's row.
-#include <cstdint>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -66,10 +65,6 @@ absl::Status MarkWrittenHeld(Context &, InodeId id) {
 }
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name.
-// The seed of a hash table's order, which no result of a table depends on.
-uint8_t TableSeed() __asm__(
-    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv");
-uint8_t TableSeed() { return 0; }
 // The rest of a line (log_stubs.cc).
 void *absl_nonnull
 LogChars(void *absl_nonnull message, const char *absl_nonnull const &) __asm__(

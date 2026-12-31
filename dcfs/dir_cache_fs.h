@@ -32,6 +32,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dead_connections.h"
 #include "dcfs/file_handle.h"
@@ -943,12 +944,14 @@ class DirCacheFS : private Bookkeeping {
   // through `fd` (FillReleasedAttrs; design.md, "Access times"), its xattrs
   // too if `xattrs`. `released` is what a writer's release read of the file,
   // and gets what is read here. What fails is logged, and leaves `id` in
-  // holds_.
-  void EndLastOpen(Request &request, InodeId id, const FileDescriptor &fd,
-                   bool writes, bool xattrs, struct statx &released);
+  // holds_. `mark` names `id` (as HoldUntilForget's).
+  void EndLastOpen(Request &request, const AnswerMark &mark, InodeId id,
+                   const FileDescriptor &fd, bool writes, bool xattrs,
+                   struct statx &released);
   // Gives written file `id`, whose shared descriptor `fd` is about to be
   // closed, the O_PATH one that written_ holds until its last FORGET.
-  void HoldUntilForget(Request &request, InodeId id, const FileDescriptor &fd);
+  void HoldUntilForget(Request &request, const AnswerMark &mark, InodeId id,
+                       const FileDescriptor &fd);
   // The descriptor to read `id`'s attributes from while the cache's
   // MayStoreUnseen holds: the shared one while it is open, else the O_PATH
   // one written_ holds from its last close. None otherwise, or past the
@@ -1200,7 +1203,7 @@ class DirCacheFS : private Bookkeeping {
   // and the xattrs a write removes as a side effect (kXattrsRemovedByWrite)
   // unknown, before the open is replied to. Phase 3 is Release() of the
   // last writable open.
-  absl::Status BeginWriting(InodeId id);
+  absl::Status BeginWriting(const AnswerMark &mark, InodeId id);
 
   // Drops the kernel's cached attributes of each of `ids`
   // (Context::kernel_cache; formal/README.md, "The gaps, and the fixes").
@@ -1295,7 +1298,7 @@ class DirCacheFS : private Bookkeeping {
   // holds_, with nothing in between, before anything about `id`
   // is recorded: a fill or sync point snapshot taken while the open was
   // outstanding then cannot record or clear anything about it.
-  void EndWriting(InodeId id, bool stored);
+  void EndWriting(const AnswerMark &mark, InodeId id, bool stored);
 
   // DESTROY with files still open for writing: each gets its held_inodes
   // row if it has none, with no copy (formal/dcfs_atime.tla,
@@ -1493,8 +1496,10 @@ class DirCacheFS : private Bookkeeping {
   // After phase 3's transaction, committed (`recorded`) or not: a retired
   // row's in-memory state (RetiredInMemory). A delete that the database
   // refused, and an object that could not be read, are kept in deletes_, and
-  // the ones kept before are tried again.
-  void SettleRemoval(Request &request, Removal &removal, bool recorded);
+  // the ones kept before are tried again. `mark` names the object, if one was
+  // removed, since before that transaction; it ends here.
+  void SettleRemoval(AnswerMark mark, Request &request, Removal &removal,
+                     bool recorded);
   // PendingDeletes::Retry: at the next removal and at the stop.
   void RetryRefusedDeletes(Request &request);
 
@@ -1504,7 +1509,7 @@ class DirCacheFS : private Bookkeeping {
   // In memory, once that deletion committed: `id` is no unnamed file and
   // no written file, and becomes a removed record if `held` and `row` and
   // the kernel still holds its nodeid.
-  void RetiredInMemory(Request &request, InodeId id,
+  void RetiredInMemory(const AnswerMark &mark, Request &request, InodeId id,
                        const std::optional<CachedAttr> &row,
                        std::optional<FileDescriptor> held);
 
@@ -1598,7 +1603,7 @@ class DirCacheFS : private Bookkeeping {
   // BackingFile `file` has no writable ref of this run left: no Release
   // will come for it, so its writes end as a last release's would, and
   // this run's writer state goes.
-  void EndFailedWriter(InodeId id, BackingFile &file);
+  void EndFailedWriter(const AnswerMark &mark, InodeId id, BackingFile &file);
 
   // The fsync(2), or fdatasync(2), of the open `found`: through the descriptor
   // that all opens of the file share. A failure is of what any of them wrote:
@@ -1698,7 +1703,8 @@ class DirCacheFS : private Bookkeeping {
 
   // The hold of that create's open: phase 1 of a writable one's writes
   // (BeginWriting), or a read-only one's hold, new (HoldInode) or joined.
-  absl::Status HoldCreatedOpen(InodeId id, bool writable, bool joins);
+  absl::Status HoldCreatedOpen(const AnswerMark &mark, InodeId id,
+                               bool writable, bool joins);
 
   // Whether a failing open may have written its hold's held_inodes row:
   // a CREATE may (a read-only one's HoldInode, after its reference was
@@ -1713,8 +1719,8 @@ class DirCacheFS : private Bookkeeping {
   // passthrough registration, and the hold if this open put it there
   // (`held_here`; a hold a failed record kept goes on), with its
   // held_inodes row if `row` says it may exist.
-  void GiveBackFailedOpen(InodeId id, bool writable, bool held_here,
-                          HoldRow row);
+  void GiveBackFailedOpen(const AnswerMark &mark, InodeId id, bool writable,
+                          bool held_here, HoldRow row);
 
   Context &ctx_;
   Options opts_;

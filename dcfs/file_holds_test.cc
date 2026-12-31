@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // FileHolds by itself, over a cache with no source: when a hold has its row,
-// and which holds are unmarked. What opens, releases and stops make of them,
+// and which holds are unmarked; and the log line of a change whose mark names
+// another file. What opens, releases and stops make of them,
 // and the cache's mark, are dir_cache_fs_open_test.cc's and
 // dir_cache_fs_restart_test.cc's.
 #include "dcfs/file_holds.h"
 
+#include <array>
 #include <memory>
 #include <optional>
 
+#include "absl/base/log_severity.h"
+#include "absl/log/scoped_mock_log.h"
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -28,7 +33,9 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::_;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsNull;
 using ::testing::Not;
 
@@ -66,42 +73,43 @@ class FileHoldsTest : public ::testing::Test {
   absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   FileHolds holds_{ctx_};
+  AnswerMark mark_{ctx_.answers, std::to_array({kFile, kOther})};
 };
 
 TEST_F(FileHoldsTest, AHoldHasItsRowForAsLongAsItLasts) {
-  EXPECT_TRUE(holds_.Hold(kFile));
-  EXPECT_FALSE(holds_.Hold(kFile));
+  EXPECT_TRUE(holds_.Hold(mark_, kFile));
+  EXPECT_FALSE(holds_.Hold(mark_, kFile));
   EXPECT_TRUE(holds_.Holds(kFile));
   EXPECT_THAT(SortedKeys(*ctx_.open_files), ElementsAre(kFile));
   EXPECT_THAT(IsHeld(ctx_, kFile), IsOkAndHolds(false));
-  ASSERT_THAT(holds_.Reconcile(kFile), IsOk());
+  ASSERT_THAT(holds_.Reconcile(mark_, kFile), IsOk());
   EXPECT_THAT(IsHeld(ctx_, kFile), IsOkAndHolds(true));
   EXPECT_THAT(IsHeld(ctx_, kOther), IsOkAndHolds(false));
 
-  holds_.LetGo(kFile);
+  holds_.LetGo(mark_, kFile);
   EXPECT_FALSE(holds_.Holds(kFile));
-  ASSERT_THAT(holds_.Reconcile(kFile), IsOk());
+  ASSERT_THAT(holds_.Reconcile(mark_, kFile), IsOk());
   EXPECT_THAT(IsHeld(ctx_, kFile), IsOkAndHolds(false));
 }
 
 TEST_F(FileHoldsTest, TheRowIsLeftAsItIsWhileTheFileIsOpenForWriting) {
-  holds_.Hold(kFile);
-  holds_.BeginWriting(kFile);
+  holds_.Hold(mark_, kFile);
+  holds_.BeginWriting(mark_, kFile);
   EXPECT_TRUE(holds_.IsWriting(kFile));
   EXPECT_THAT(SortedKeys(*ctx_.open_for_write), ElementsAre(kFile));
-  ASSERT_THAT(holds_.Reconcile(kFile), IsOk());
+  ASSERT_THAT(holds_.Reconcile(mark_, kFile), IsOk());
   EXPECT_THAT(IsHeld(ctx_, kFile), IsOkAndHolds(false));
 
-  holds_.EndWriting(kFile);
+  holds_.EndWriting(mark_, kFile);
   EXPECT_FALSE(holds_.IsWriting(kFile));
-  ASSERT_THAT(holds_.Reconcile(kFile), IsOk());
+  ASSERT_THAT(holds_.Reconcile(mark_, kFile), IsOk());
   EXPECT_THAT(IsHeld(ctx_, kFile), IsOkAndHolds(true));
 }
 
 TEST_F(FileHoldsTest, AHoldIsUnmarkedUntilItsRowIsWritten) {
   ASSERT_THAT(RefuseRowOf(kFile), IsOk());
-  holds_.Hold(kFile);
-  EXPECT_THAT(holds_.Reconcile(kFile), Not(IsOk()));
+  holds_.Hold(mark_, kFile);
+  EXPECT_THAT(holds_.Reconcile(mark_, kFile), Not(IsOk()));
   EXPECT_TRUE(holds_.AnyUnmarked());
   EXPECT_THAT(SortedKeys(*ctx_.unmarked_holds), ElementsAre(kFile));
   EXPECT_THAT(holds_.WriteUnmarked(), Not(IsOk()));
@@ -116,8 +124,8 @@ TEST_F(FileHoldsTest, AHoldIsUnmarkedUntilItsRowIsWritten) {
 TEST_F(FileHoldsTest, OneRowThatCannotBeWrittenKeepsNoOtherWaiting) {
   ASSERT_THAT(RefuseRowOf(kFile), IsOk());
   for (InodeId id : {kFile, kOther}) {
-    holds_.Hold(id);
-    holds_.NoteUnmarked(id);
+    holds_.Hold(mark_, id);
+    holds_.NoteUnmarked(mark_, id);
   }
   EXPECT_THAT(holds_.WriteUnmarked(), Not(IsOk()));
   EXPECT_THAT(IsHeld(ctx_, kOther), IsOkAndHolds(false));
@@ -128,33 +136,46 @@ TEST_F(FileHoldsTest, OneRowThatCannotBeWrittenKeepsNoOtherWaiting) {
 }
 
 TEST_F(FileHoldsTest, ARecordEndsTheUnmarkedHoldOfAFileThatIsHeldNoMore) {
-  holds_.Hold(kFile);
-  holds_.NoteUnmarked(kFile);
-  holds_.MarkRecorded(kFile);
+  holds_.Hold(mark_, kFile);
+  holds_.NoteUnmarked(mark_, kFile);
+  holds_.MarkRecorded(mark_, kFile);
   EXPECT_TRUE(holds_.AnyUnmarked());
-  holds_.LetGo(kFile);
-  holds_.MarkRecorded(kFile);
+  holds_.LetGo(mark_, kFile);
+  holds_.MarkRecorded(mark_, kFile);
   EXPECT_FALSE(holds_.AnyUnmarked());
 }
 
 // Its hold has ended, so its row is the next start's to end; and the mutation's
 // row that was kept for it is the next sync point's to clear.
 TEST_F(FileHoldsTest, AHoldThatEndedIsNotUnmarkedThoughItsRowStays) {
-  holds_.Hold(kFile);
-  ASSERT_THAT(holds_.Reconcile(kFile), IsOk());
+  holds_.Hold(mark_, kFile);
+  ASSERT_THAT(holds_.Reconcile(mark_, kFile), IsOk());
   ASSERT_THAT(db_.Exec(absl::StrCat("INSERT INTO dirty (inode, seq) VALUES (",
                                     kFile, ", 1)")),
               IsOk());
-  holds_.NoteUnmarked(kFile);
+  holds_.NoteUnmarked(mark_, kFile);
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER keep_held BEFORE DELETE ON "
                        "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
   ctx_.dirty.any = false;
-  holds_.LetGo(kFile);
-  EXPECT_THAT(holds_.Reconcile(kFile), Not(IsOk()));
+  holds_.LetGo(mark_, kFile);
+  EXPECT_THAT(holds_.Reconcile(mark_, kFile), Not(IsOk()));
   EXPECT_THAT(IsHeld(ctx_, kFile), IsOkAndHolds(true));
   EXPECT_FALSE(holds_.AnyUnmarked());
   EXPECT_TRUE(ctx_.dirty.any);
+}
+
+// Such a change is a broken invariant of dcfs: made all the same, and logged.
+// No proof, and none was tried: what is looked at is a line of the log.
+TEST_F(FileHoldsTest, AChangeThatItsMarkDoesNotNameIsLogged) {
+  AnswerMark other(ctx_.answers, kOther);
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log, Log(absl::LogSeverity::kError, _,
+                       HasSubstr("inode 20 changes with no mark of it")));
+  log.StartCapturingLogs();
+  holds_.Hold(mark_, kFile);
+  holds_.LetGo(other, kFile);
+  EXPECT_FALSE(holds_.Holds(kFile));
 }
 
 TEST(FileHoldsContextTest, TheContextPointsIntoItForAsLongAsItLives) {
@@ -178,9 +199,10 @@ TEST(FileHoldsContextTest, ItsEndLeavesTheContextToOneThatCameAfterIt) {
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
   auto first = std::make_unique<FileHolds>(ctx);
   FileHolds second(ctx);
-  second.BeginWriting(kFile);
-  second.Hold(kFile);
-  second.NoteUnmarked(kFile);
+  AnswerMark mark(ctx.answers, kFile);
+  second.BeginWriting(mark, kFile);
+  second.Hold(mark, kFile);
+  second.NoteUnmarked(mark, kFile);
   first.reset();
   ASSERT_EQ(ctx.open_for_write, &second.Writing());
   EXPECT_THAT(SortedKeys(*ctx.open_files), ElementsAre(kFile));

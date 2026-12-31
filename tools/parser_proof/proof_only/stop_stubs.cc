@@ -13,6 +13,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
@@ -149,7 +150,7 @@ void DirCacheFS::EndHoldsNothingCanStoreTo(Request &) {
       .hold_row = g_open.held};
   if (g_stop.found.open_files || !g_stop.found.written_holds) return;
   if (Either("ended")) {
-    Written(*this).Take(kId);
+    Written(*this).Take(AnswerMark(ctx_.answers, kId), kId);
     // What harness_written_stop.cc proves of it.
     g_open.store_row = !g_open.mutation_row;
     MayRecordAttrs();
@@ -173,7 +174,7 @@ void DirCacheFS::ForgetEveryRecord(Request &) {
   bool named = record->second.named ||
                RemovedObjects(*this).identities().Reinstated(kId);
   if (named && (g_open.exists || Either("row-unread"))) {
-    Written(*this).Add(kId);
+    Written(*this).Add(AnswerMark(ctx_.answers, kId), kId);
   } else if (named && !Either("not-given-back")) {
     RowComesBack(/*held=*/true);
     g_open.held_as_open = false;

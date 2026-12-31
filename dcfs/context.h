@@ -25,6 +25,7 @@
 #include "bedrock/proc_status.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/dirty_ages.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/interrupted_readings.h"
@@ -168,39 +169,6 @@ struct WritebackSettings {
   // and the disk, which sleeps no sooner than 60 s after its last I/O, is awake
   // (formal/writeback_clock.tla). For cost alone.
   static constexpr absl::Duration kAfterTheKernel = absl::Seconds(10);
-};
-
-// Which inodes are being changed, and which have changed since a given time,
-// by inode id. Not thread-safe. Its functions are in metadata_cache.cc.
-struct ChangeClock {
-  // A logical clock, advanced by every change.
-  uint64_t seq = 0;
-  // Times older than this are invalid for every inode (set when `touched` is
-  // pruned).
-  uint64_t floor = 0;
-  // Inode id -> number of changes begun and not ended. Entries are erased when
-  // they reach 0.
-  absl::flat_hash_map<int64_t, int> inflight;
-  // Inode id -> `seq` at its latest change (a Move, Begin or End). Pruned
-  // (cleared, raising `floor`) when it would grow past `max_touched` entries.
-  absl::flat_hash_map<int64_t, uint64_t> touched;
-  // Our choice, not a measurement: at most 2.2 MiB, for a table of 2^17 slots
-  // of 17 bytes (an entry and absl's control byte) holds this many.
-  static constexpr size_t kDefaultMaxTouched = size_t{1} << 16;
-  // The prune bound: memory for `touched` against how often a prune makes
-  // the fills running at that moment skip caching (and a sync point
-  // running then keep every dirty row). A setting rather than a constant:
-  // the bound trades memory against how often a prune happens.
-  size_t max_touched = kDefaultMaxTouched;
-
-  // `id` has changed.
-  void Move(int64_t id);
-  // A change of `id` that lasts until End(id).
-  void Begin(int64_t id);
-  void End(int64_t id);
-  // Whether `id` is not being changed and has not changed since `since`, a
-  // value of `seq`.
-  bool UnchangedSince(int64_t id, uint64_t since) const;
 };
 
 // The clock that keeps a cache fill (reading the backing filesystem, then
@@ -455,6 +423,13 @@ struct Context {
   // (ResolveName).
   bool rereading = false;
   FillGuards fills = {};
+  // Whether an answer built from the cache may be sent: its files' marks and
+  // moves (AnswerMark). Apart from `fills`: a change of the sets that moved
+  // those would refuse its own record.
+  // Small: an answer is built within one request, and a prune only has the
+  // answers being built then built again.
+  static constexpr size_t kMaxTouchedAnswers = 1024;
+  ChangeClock answers = {.max_touched = kMaxTouchedAnswers};
   // The directories of whose names requests have read a part
   // (PopulateDirectory). MarkUnknown tells it of each name that changes.
   InterruptedReadings interrupted_readings = InterruptedReadings();

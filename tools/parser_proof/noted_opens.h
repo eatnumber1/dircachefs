@@ -7,6 +7,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "dcfs/change_clock.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_holds.h"
 #include "dcfs/metadata_cache.h"
@@ -50,7 +51,8 @@ inline void NoteOpenForWriting(DirCacheFS &fs, InodeId id) {
   ((fs.*MemberOf(HoldsTag())).*MemberOf(OpenForWriteTag())).insert(id);
 }
 inline void NoteWritten(DirCacheFS &fs, InodeId id) {
-  (fs.*MemberOf(WrittenTag())).Add(id);
+  ChangeClock answers;
+  (fs.*MemberOf(WrittenTag())).Add(AnswerMark(answers, id), id);
 }
 
 // Whether what the file read as is noted, for its last FORGET to compare with.
