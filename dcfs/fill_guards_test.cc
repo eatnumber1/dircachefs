@@ -9,9 +9,9 @@
 // been looked at. That holds because a state is written down with what its
 // sequence numbers compare as, in place of the numbers (State::Key).
 //
-// It rests on two things read in the code (Touch, RegisterMutation,
-// Mutation::Owns, Mutation::End, CanFill; metadata_cache.cc), which no test
-// says:
+// It rests on two things read in the code (ChangeClock's functions,
+// RegisterMutation, Mutation::Owns, Mutation::End, CanFill;
+// metadata_cache.cc), which no test says:
 //
 //   - They compare ids for equality alone, and never go through a table in its
 //     own order. So which three ids it is does not matter, and one that is
