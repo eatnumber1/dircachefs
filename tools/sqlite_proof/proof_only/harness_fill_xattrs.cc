@@ -120,7 +120,7 @@ void Prove() {
   }
   RemovedIdentities removed;
   if (kWithheld) {
-    removed.NoteReinstated(kFile.id);
+    removed.NoteReinstated(AnswerMark(ctx.answers, kFile.id), kFile.id);
     ctx.removed = &removed;
   }
   CacheFill snapshot = BeginFill(ctx);
@@ -147,6 +147,15 @@ void Prove() {
 }
 
 }  // namespace
+
+// Room in the tables of the clock that the withheld run marks: the setup makes
+// it natively, for crux cannot follow a table's allocation.
+void EndOfSetup() {
+  if (!kWithheld) return;
+  World().answers.inflight.reserve(2);
+  World().answers.touched.reserve(2);
+}
+
 }  // namespace dcfs
 
 int main() {

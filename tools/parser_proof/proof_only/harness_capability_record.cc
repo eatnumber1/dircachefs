@@ -36,7 +36,10 @@ void Prove() {
   written.value.Add(AnswerMark(answers, written_id), written_id);
   Storage<RemovedIdentities> removed;
   std::construct_at(&removed.value);
-  removed.value.NoteReinstated(reinstated_id);
+  // A clock of its own: the proofs' table holds one entry.
+  ChangeClock of_removed;
+  removed.value.NoteReinstated(AnswerMark(of_removed, reinstated_id),
+                               reinstated_id);
   Storage<absl::flat_hash_set<int64_t>> open;
   std::construct_at(&open.value);
   open.value.insert(open_id);

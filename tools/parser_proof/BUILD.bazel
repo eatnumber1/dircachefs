@@ -3126,7 +3126,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
-    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE",
+    "_ZN4dcfs12RemovedFiles4KeepERKNS_10AnswerMarkElNS_11RemovedFileE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEEl",
@@ -4113,15 +4113,17 @@ call_proof(
             "    // Model: the last",
         ),
     ],
-    replaced = RELEASE_STUBS + NO_SQLITE_STUBS,
+    replaced = RELEASE_STUBS + NO_SQLITE_STUBS + SMALL_TABLE_STUB,
     source = "proof_only/harness_release_record.cc",
     stubs = [
         ":no_sqlite_stubs",
         "@bedrock//bedrock/proof:log_stubs",
         ":release_stubs",
+        ":small_table_stub",
     ],
     deps = RELEASE_DEPS + [
         ":log_ghost",
+        "//dcfs:change_clock",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
@@ -10498,8 +10500,10 @@ SETATTR_DEPS = [
                 (
                     "a_removed_ones_stamp_left",
                     "stamp-kept",
-                    "  if (SetsAtime(update)) removed.row.times = " +
-                    "std::nullopt;\n",
+                    "  if (SetsAtime(update)) {\n" +
+                    "    AnswerMark mark(ctx_.answers, id);\n" +
+                    "    removed.row.times = std::nullopt;\n" +
+                    "  }\n",
                     "",
                 ),
                 (
@@ -17443,7 +17447,7 @@ call_proof(
             "note_of_a_row_given_back_lost",
             "removed-one-with-a-row-unnoted",
             "  if (recorded && released.stx_mask != 0) {\n",
-            "  removed_.identities().TakeReinstated();\n" +
+            "  removed_.identities().TakeReinstated(mark);\n" +
             "  if (recorded && released.stx_mask != 0) {\n",
         ),
         (
@@ -17841,10 +17845,10 @@ call_proof(
         (
             "a_needed_files_name_lost",
             "names-of-a-closed-file",
-            "    removed_.Keep(id, RemovedFile{.row = *row, .fd = *std::move(" +
-            "held)});\n",
-            "    removed_.Keep(id, RemovedFile{.row = *row, .fd = *std::move(" +
-            "held)});\n" +
+            "    removed_.Keep(mark, id, RemovedFile{.row = *row, " +
+            ".fd = *std::move(held)});\n",
+            "    removed_.Keep(mark, id, RemovedFile{.row = *row, " +
+            ".fd = *std::move(held)});\n" +
             "    RemoveHiddenNames(request, row->backing_ino);\n",
         ),
     ],
@@ -19344,8 +19348,8 @@ FORGET_STUBS = [
     "_ZN4dcfs14EndWrittenHoldERNS_7ContextEl",
     "_ZN4dcfs15MarkUnseenStoreERNS_7ContextEl",
     "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_9CacheFillERK5statx",
-    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextERNS_7RequestEljRKN7bedrock14FileDescripto" +
-    "rENS_14ReinstatedHoldE",
+    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextERNS_7RequestERKNS_10AnswerMarkEljRKN7bedr" +
+    "ock14FileDescriptorENS_14ReinstatedHoldE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs8GetXattrERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char" +
     "_traitsIcEEEE",
@@ -19433,6 +19437,14 @@ call_proof(
             "marked-in-vain",
             "  AnswerMark mark(ctx_.answers, in_written);\n",
             "  AnswerMark mark(ctx_.answers, ids);\n",
+        ),
+        (
+            "a_removed_file_not_marked",
+            "not-marked",
+            "  AnswerMark mark(ctx_.answers, id);\n" +
+            "  // Named by a link of dcfs's, or by one",
+            "  AnswerMark mark(ctx_.answers, std::span<const InodeId>());\n" +
+            "  // Named by a link of dcfs's, or by one",
         ),
         (
             "another_inode_told",
@@ -19662,17 +19674,16 @@ call_proof(
         (
             "named_objects_hold_left",
             "named-objects-hold-left",
-            "    written_.Add(AnswerMark(ctx_.answers, id), id);\n" +
+            "    written_.Add(mark, id);\n" +
             "    LOG_IF(ERROR, !row.ok())",
             "    LOG_IF(ERROR, !row.ok())",
         ),
         (
             "named_objects_unread_row_let_go",
             "named-objects-hold-without-an-owner",
-            "    written_.Add(AnswerMark(ctx_.answers, id), id);\n" +
+            "    written_.Add(mark, id);\n" +
             "    LOG_IF(ERROR, !row.ok())",
-            "    if (row.ok()) written_.Add(AnswerMark(ctx_.answers, id), " +
-            "id);\n" +
+            "    if (row.ok()) written_.Add(mark, id);\n" +
             "    LOG_IF(ERROR, !row.ok())",
         ),
         (
@@ -19889,7 +19900,7 @@ call_proof(
         (
             "an_unread_row_not_asked_again",
             "not-asked-again",
-            "    identities.NoteReinstated(id);\n" +
+            "    identities.NoteReinstated(mark, id);\n" +
             "    all_read = false;\n",
             "    all_read = false;\n",
         ),
@@ -19903,16 +19914,17 @@ call_proof(
         (
             "record_left_beside_its_row",
             "record-left",
-            "      NoteRowBack(request, id, removed->second);\n" +
-            "      removed_.Erase(id);\n",
-            "      NoteRowBack(request, id, removed->second);\n",
+            "      NoteRowBack(mark, request, id, removed->second);\n" +
+            "      removed_.Erase(mark, id);\n",
+            "      NoteRowBack(mark, request, id, removed->second);\n",
         ),
         (
             "not_a_written_file_again",
             "not-a-written-file",
-            "      NoteRowBack(request, id, removed->second);\n" +
-            "      removed_.Erase(id);\n",
-            "      static_cast<void>(request);\n      removed_.Erase(id);\n",
+            "      NoteRowBack(mark, request, id, removed->second);\n" +
+            "      removed_.Erase(mark, id);\n",
+            "      static_cast<void>(request);\n" +
+            "      removed_.Erase(mark, id);\n",
         ),
         (
             "nothing_settled",
@@ -26184,6 +26196,7 @@ cc_library(
         ":data_ghost",
         ":io_ghost",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:file_holds",
@@ -27675,7 +27688,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
-    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE",
+    "_ZN4dcfs12RemovedFiles4KeepERKNS_10AnswerMarkElNS_11RemovedFileE",
     "_ZN4dcfs14PendingDeletes11NoteRefusedElNSt3__18optionalIN7bedrock14Fil" +
     "eDescriptorEEE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
@@ -34296,6 +34309,7 @@ DISPATCH_PLANTS = {
         deps = [
             ":data_world",
             ":dispatch_ghost",
+            "//dcfs:change_clock",
             "//dcfs:context",
             "//dcfs:dcfs_ioctl",
             "//dcfs:dir_cache_fs",

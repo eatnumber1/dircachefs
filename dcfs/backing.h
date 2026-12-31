@@ -31,6 +31,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/proc_status.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/interruption_point.h"
@@ -1202,13 +1203,11 @@ absl::Status LinkFd(Context &ctx, Request &request, const Credentials &caller,
 // RecordNewChild records a created object, with newparent's attributes
 // (its statx read before, with the mutation in flight; recorded if
 // `mutation` Owns newparent). The name and newparent's attributes are each
-// a Phase3Step. Returns the statx.
-absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
-                                            const Mutation &mutation,
-                                            InodeId id, uint32_t fuse_gen,
-                                            const FileDescriptor &fd,
-                                            InodeId newparent,
-                                            std::string_view newname);
+// a Phase3Step. Returns the statx. `mark` names `id`.
+absl::StatusOr<struct statx> RecordRelinked(
+    Context &ctx, Request &request, const Mutation &mutation,
+    const AnswerMark &mark, InodeId id, uint32_t fuse_gen,
+    const FileDescriptor &fd, InodeId newparent, std::string_view newname);
 
 // Row F1632: the last FORGET of a removed object that a LinkFd named again
 // but whose RecordRelinked failed (DirCacheFS::Removed::named). Its row
@@ -1218,8 +1217,9 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
 // with no dentry (the name stays unknown, as the failed link left it), so
 // that an NFS handle of the nodeid still reaches the object. Also at
 // DESTROY, while the kernel may still hold the nodeid: `hold` says which
-// (ReinstateInode).
-absl::Status RecordNamedRemoved(Context &ctx, Request &request, InodeId id,
+// (ReinstateInode). `mark` names `id`.
+absl::Status RecordNamedRemoved(Context &ctx, Request &request,
+                                const AnswerMark &mark, InodeId id,
                                 uint32_t fuse_gen, const FileDescriptor &fd,
                                 ReinstatedHold hold);
 

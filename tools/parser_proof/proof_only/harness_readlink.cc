@@ -286,7 +286,8 @@ void Prove() {
     // dcfs keeps a descriptor of a symlink that is removed.
     g_link.exists = true;
     g_link.is_link = true;
-    Removed(fs.value).Keep(kLink, {.row = {}, .fd = Numbered(kLinkFd)});
+    Removed(fs.value).Keep(AnswerMark(ctx.value.answers, kLink), kLink,
+                           {.row = {}, .fd = Numbered(kLinkFd)});
   }
   Serve(ctx.value, fs.value, removed);
 }

@@ -22,6 +22,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
@@ -849,7 +850,7 @@ absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name);
 // caller links the name in it). A row already there for `id` or for the
 // same backing identity is a constraint error. It takes no CacheFill: it
 // leaves the attributes unknown and only gives a held object its identity
-// back.
+// back. `mark` names `id` (RemovedIdentities::NoteReinstated).
 enum class ReinstatedHold {
   // The kernel holds the nodeid, so a mapping of the object may store to
   // it unseen until its last FORGET (row F3014): a written hold.
@@ -858,9 +859,10 @@ enum class ReinstatedHold {
   // the kernel sends none while one stands), so no hold.
   kNone,
 };
-absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
-                            const FileHandle &handle, const struct statx &stx,
-                            uint64_t backing_gen, ReinstatedHold hold);
+absl::Status ReinstateInode(Context &ctx, const AnswerMark &mark, InodeId id,
+                            uint32_t fuse_gen, const FileHandle &handle,
+                            const struct statx &stx, uint64_t backing_gen,
+                            ReinstatedHold hold);
 
 // --- Fills vs. concurrent mutations (audit-tristate F1) --------------------
 //
@@ -1286,8 +1288,12 @@ absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen);
 
 // Notes that the kernel, if it holds the nodeid `id`, whose row goes, has the
 // generation `fuse_gen` of it (Context::held_generations). InvalidateInode
-// does.
-void NoteHeldGeneration(Context &ctx, InodeId id, uint32_t fuse_gen);
+// does. `mark` names `id`.
+void NoteHeldGeneration(Context &ctx, const AnswerMark &mark, InodeId id,
+                        uint32_t fuse_gen);
+// The kernel has been told of `id` again, or has forgotten it: no generation
+// of it is kept. `mark` names `id`.
+void ForgetHeldGeneration(Context &ctx, const AnswerMark &mark, InodeId id);
 // Records that `id` is at `name` in SOURCE's root, if that name is a mountpoint
 // (Context::mountpoints). Callers pass only names of the root, and an object's
 // id.

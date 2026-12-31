@@ -141,7 +141,9 @@ End AnyEnd(Context &ctx) {
   g_release.unseen = g_release.dead || g_release.written ||
                      (ctx.files_unseen && S_ISREG(g_release.stx.stx_mode));
   Own(ctx.open_files).insert(kId);
-  if (reinstated) ctx.removed->NoteReinstated(kId);
+  if (reinstated) {
+    ctx.removed->NoteReinstated(AnswerMark(ctx.answers, kId), kId);
+  }
   if (end.unmarked) Own(ctx.unmarked_holds).insert(kId);
   if (g_release.dead) ctx.dead_held.insert(kId);
   if (end.writes && g_release.exists) {

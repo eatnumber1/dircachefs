@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -281,11 +282,26 @@ class RemovedIdentities {
   // RecordNamedRemoved), inside a transaction that may still roll back:
   // DirCacheFS::SettleReinstated reads whether the row is there, and lets
   // the record go if it is (a LINK that recorded lets it go itself).
-  void NoteReinstated(int64_t id) { reinstated_.push_back(id); }
-  std::vector<int64_t> TakeReinstated() {
+  void NoteReinstated(const AnswerMark &mark, int64_t id) {
+    mark.ExpectNames(id);
+    reinstated_.push_back(id);
+  }
+  // What TakeReinstated will return, for the mark that it takes.
+  std::span<const int64_t> ReinstatedIds() const { return reinstated_; }
+  std::vector<int64_t> TakeReinstated(const AnswerMark &mark) {
+    for (int64_t id : reinstated_) mark.ExpectNames(id);
     return std::exchange(reinstated_, {});
   }
   bool AnyReinstated() const { return !reinstated_.empty(); }
+  // Keeps the mark of a reinstatement whose transaction is part of a caller's
+  // until the settle, which comes after that commit.
+  void MarkUntilSettled(AnswerMark mark) { marks_.push_back(std::move(mark)); }
+  // Those marks, which end with what this returns.
+  std::vector<AnswerMark> TakeMarks() {
+    std::vector<AnswerMark> taken;
+    taken.swap(marks_);
+    return taken;
+  }
   // Whether `id` got its row back and the settle has not come yet: a
   // relinked object is a written file (ReinstateInode), not yet back in
   // DirCacheFS::written_ until then. A request reinstates a few at most.
@@ -296,6 +312,7 @@ class RemovedIdentities {
  private:
   absl::flat_hash_map<uint64_t, Holder> holders_;
   std::vector<int64_t> reinstated_;
+  std::vector<AnswerMark> marks_;
 };
 
 // What belongs to one request, and not to the cache. Whoever begins a request

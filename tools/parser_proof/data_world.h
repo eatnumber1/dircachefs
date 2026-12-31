@@ -17,6 +17,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_holds.h"
@@ -200,8 +201,9 @@ class World {
     g_data.owns = Either("owns");
     g_data.removed = Either("removed");
     if (g_data.removed) {
+      ChangeClock answers;
       (fs.*MemberOf(RemovedObjectsTag()))
-          .Keep(kDataFile,
+          .Keep(AnswerMark(answers, kDataFile), kDataFile,
                 {.row = {}, .fd = NewDescriptor(kRemovedFd, O_RDONLY)});
       return;
     }

@@ -9,6 +9,7 @@
 
 #include "absl/random/random.h"
 #include "bedrock/sqlite.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
@@ -36,6 +37,7 @@ class RemovedFilesTest : public ::testing::Test {
     removed.row.fuse_gen = fuse_gen;
     return removed;
   }
+  AnswerMark Mark(InodeId id) { return {ctx_.answers, id}; }
   // The nodeid that the identities give for `ino`; 0 for none.
   int64_t HolderOf(uint64_t ino) const {
     std::optional<RemovedIdentities::Holder> holder =
@@ -51,26 +53,26 @@ class RemovedFilesTest : public ::testing::Test {
 
 TEST_F(RemovedFilesTest, ARecordsObjectHasItsIdentityForAsLongAsItIsKept) {
   RemovedFiles removed(ctx_);
-  removed.Keep(kFile, Of(kIno));
+  removed.Keep(Mark(kFile), kFile, Of(kIno));
   EXPECT_TRUE(removed.Contains(kFile));
   EXPECT_EQ(removed.size(), 1);
   ASSERT_NE(removed.Find(kFile), removed.end());
   EXPECT_EQ(removed.Find(kFile)->second.row.backing_ino, kIno);
   EXPECT_EQ(HolderOf(kIno), kFile);
 
-  removed.Erase(kFile);
+  removed.Erase(Mark(kFile), kFile);
   EXPECT_FALSE(removed.Contains(kFile));
   EXPECT_EQ(removed.Find(kFile), removed.end());
   EXPECT_EQ(HolderOf(kIno), 0);
   // One that is not there.
-  removed.Erase(kFile);
+  removed.Erase(Mark(kFile), kFile);
   EXPECT_EQ(removed.size(), 0);
 }
 
 TEST_F(RemovedFilesTest, ARecordTakesThePlaceOfTheOneItsNodeidHad) {
   RemovedFiles removed(ctx_);
-  removed.Keep(kFile, Of(kIno));
-  removed.Keep(kFile, Of(kIno + 1));
+  removed.Keep(Mark(kFile), kFile, Of(kIno));
+  removed.Keep(Mark(kFile), kFile, Of(kIno + 1));
   EXPECT_EQ(removed.size(), 1);
   EXPECT_EQ(HolderOf(kIno), 0);
   EXPECT_EQ(HolderOf(kIno + 1), kFile);
@@ -78,24 +80,24 @@ TEST_F(RemovedFilesTest, ARecordTakesThePlaceOfTheOneItsNodeidHad) {
 
 TEST_F(RemovedFilesTest, TheLaterOfTwoRecordsOfOneObjectKeepsItsIdentity) {
   RemovedFiles removed(ctx_);
-  removed.Keep(kFile, Of(kIno));
-  removed.Keep(kOther, Of(kIno, /*fuse_gen=*/2));
-  removed.Erase(kFile);
+  removed.Keep(Mark(kFile), kFile, Of(kIno));
+  removed.Keep(Mark(kOther), kOther, Of(kIno, /*fuse_gen=*/2));
+  removed.Erase(Mark(kFile), kFile);
   EXPECT_EQ(HolderOf(kIno), kOther);
   // Once that has gone, no record has it.
-  removed.Keep(kFile, Of(kIno + 1));
-  removed.Keep(kOther, Of(kIno + 1));
-  removed.Erase(kOther);
+  removed.Keep(Mark(kFile), kFile, Of(kIno + 1));
+  removed.Keep(Mark(kOther), kOther, Of(kIno + 1));
+  removed.Erase(Mark(kOther), kOther);
   EXPECT_EQ(HolderOf(kIno + 1), 0);
   EXPECT_TRUE(removed.Contains(kFile));
-  removed.Erase(kFile);
+  removed.Erase(Mark(kFile), kFile);
   EXPECT_EQ(removed.size(), 0);
 }
 
 TEST_F(RemovedFilesTest, EachIsListedAndLetGoInOrder) {
   RemovedFiles removed(ctx_);
-  removed.Keep(kOther, Of(kIno + 1));
-  removed.Keep(kFile, Of(kIno));
+  removed.Keep(Mark(kOther), kOther, Of(kIno + 1));
+  removed.Keep(Mark(kFile), kFile, Of(kIno));
   EXPECT_THAT(removed.Ids(), ElementsAre(kFile, kOther));
   removed.EraseInOrder();
   EXPECT_THAT(removed.Ids(), IsEmpty());

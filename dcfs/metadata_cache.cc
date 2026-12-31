@@ -38,6 +38,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
@@ -1217,9 +1218,10 @@ absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx, uint64_t ino,
 
 }  // namespace
 
-absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
-                            const FileHandle &handle, const struct statx &stx,
-                            uint64_t backing_gen, ReinstatedHold hold) {
+absl::Status ReinstateInode(Context &ctx, const AnswerMark &mark, InodeId id,
+                            uint32_t fuse_gen, const FileHandle &handle,
+                            const struct statx &stx, uint64_t backing_gen,
+                            ReinstatedHold hold) {
   ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlReinstateInode));
   RETURN_IF_ERROR(insert->BindAll(id, static_cast<uint64_t>(stx.stx_ino),
                                   backing_gen, static_cast<int64_t>(fuse_gen)));
@@ -1254,7 +1256,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   // the caller's record of the probe's xattrs (RecordXattrs) leaves the
   // capability unrecorded, as it stays while the written hold stands. The
   // settle (DirCacheFS::SettleReinstated) takes the note.
-  if (ctx.removed != nullptr) ctx.removed->NoteReinstated(id);
+  if (ctx.removed != nullptr) ctx.removed->NoteReinstated(mark, id);
   return absl::OkStatus();
 }
 
@@ -1302,9 +1304,13 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
               ctx.removed->Holding(ino)) {
         // The kernel holds the nodeid (the record answers for it until its
         // last FORGET): a written hold (which notes the reinstatement).
-        RETURN_IF_ERROR(ReinstateInode(ctx, holder->id, holder->fuse_gen,
+        AnswerMark mark(ctx.answers, holder->id);
+        RETURN_IF_ERROR(ReinstateInode(ctx, mark, holder->id, holder->fuse_gen,
                                        handle, stx, backing_gen,
                                        ReinstatedHold::kWritten));
+        // Until then, over calls on the source too, the record answers for the
+        // nodeid from the object itself, as the unknown row does.
+        ctx.removed->MarkUntilSettled(std::move(mark));
         result = UpsertResult{
             .id = holder->id, .fuse_gen = holder->fuse_gen, .created = true};
         return absl::OkStatus();
@@ -1880,17 +1886,30 @@ absl::Status InvalidateInodeThen(Context &ctx, InodeId id,
 
 }  // namespace
 
-void NoteHeldGeneration(Context &ctx, InodeId id, uint32_t fuse_gen) {
+void NoteHeldGeneration(Context &ctx, const AnswerMark &mark, InodeId id,
+                        uint32_t fuse_gen) {
+  mark.ExpectNames(id);
   if (!ctx.filesystem.handle_format.has_value()) return;
   if (ctx.lookup_counts == nullptr || !ctx.lookup_counts->contains(id)) return;
   // The first one stays: the kernel has been told of none since.
   ctx.held_generations.try_emplace(id, fuse_gen);
 }
 
+void ForgetHeldGeneration(Context &ctx, const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  ctx.held_generations.erase(id);
+}
+
 absl::Status InvalidateInode(Context &ctx, InodeId id) {
+  // Over the delete, before which the generation is noted. Where the delete is
+  // part of a caller's transaction the mark ends before that commit, which
+  // does no harm: until then the row has the noted generation, and a kept
+  // generation that is the row's changes no answer.
+  std::optional<AnswerMark> mark;
   if (ctx.lookup_counts != nullptr && ctx.lookup_counts->contains(id)) {
+    mark.emplace(ctx.answers, id);
     absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
-    if (row.ok()) NoteHeldGeneration(ctx, id, row->fuse_gen);
+    if (row.ok()) NoteHeldGeneration(ctx, *mark, id, row->fuse_gen);
   }
   return InvalidateInodeThen(ctx, id, [] {});
 }

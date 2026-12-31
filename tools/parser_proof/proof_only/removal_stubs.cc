@@ -650,9 +650,10 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &, Request &, InodeId id, int) {
 
 // The record of a removed object, once its row is gone for good. (`void *`: the
 // stubs know no RemovedFiles.)
-void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
-    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE");
-void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) {
+void KeepRecord(void *absl_nonnull, const void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
+    "_ZN4dcfs12RemovedFiles4KeepERKNS_10AnswerMarkElNS_11RemovedFileE");
+void KeepRecord(void *absl_nonnull, const void *absl_nonnull, InodeId id,
+                void *absl_nonnull) {
   Check(id == g_removal.child && g_removal.held && g_removal.counted,
         "kept-not-held");
   Check(g_removal.transactions == 0 && !g_removal.db.child_row, "kept-early");

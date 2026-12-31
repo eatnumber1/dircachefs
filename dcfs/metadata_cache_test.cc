@@ -2136,8 +2136,8 @@ TEST_F(MetadataCacheTest, ReinstateInodeIgnoresAnUnreportedBirthTime) {
   // chosen: an id and an identity nothing else in this test holds;
   // ReinstateInode is an INSERT, so both must be free (schema.sql's
   // inodes: the id's primary key, the identity's UNIQUE).
-  ASSERT_THAT(ReinstateInode(ctx_, 777, 7, Handle("h777"),
-                             PoisonBtime(Stx(777, S_IFREG)), 0,
+  ASSERT_THAT(ReinstateInode(ctx_, AnswerMark(ctx_.answers, 777), 777, 7,
+                             Handle("h777"), PoisonBtime(Stx(777, S_IFREG)), 0,
                              ReinstatedHold::kWritten),
               IsOk());
   EXPECT_THAT(CountRows(db_,
@@ -4580,9 +4580,9 @@ TEST_F(MetadataCacheTest, ARelinkThatCannotMakeItsRowDirtyFails) {
               IsOk());
   constexpr InodeId kRelinked = 777;
   constexpr uint32_t kFuseGeneration = 7;
-  absl::Status status =
-      ReinstateInode(ctx_, kRelinked, kFuseGeneration, Handle("h777"),
-                     Stx(kRelinked, S_IFREG), 0, ReinstatedHold::kWritten);
+  absl::Status status = ReinstateInode(
+      ctx_, AnswerMark(ctx_.answers, kRelinked), kRelinked, kFuseGeneration,
+      Handle("h777"), Stx(kRelinked, S_IFREG), 0, ReinstatedHold::kWritten);
   EXPECT_THAT(status.ToString(), HasSubstr("refused"));
   EXPECT_THAT(CountRows(db_, absl::StrCat("dirty WHERE inode = ", kRelinked)),
               IsOkAndHolds(0));
@@ -4864,16 +4864,16 @@ TEST_F(ANodeidComesBackTest, AFailureNotYetRecordedStays) {
 // Only a nodeid that the kernel holds can be asked for once its row went, and
 // only one made of the inode number comes back.
 TEST_F(ANodeidComesBackTest, AGenerationIsKeptForWhatTheKernelHolds) {
-  NoteHeldGeneration(ctx_, id_, old_gen_);
+  NoteHeldGeneration(ctx_, AnswerMark(ctx_.answers, id_), id_, old_gen_);
   ctx_.filesystem.handle_format = HandleFormat::kExt4;
   absl::Cleanup restore = [this] {
     ctx_.filesystem.handle_format = std::nullopt;
     ctx_.lookup_counts = nullptr;
   };
-  NoteHeldGeneration(ctx_, id_, old_gen_);
+  NoteHeldGeneration(ctx_, AnswerMark(ctx_.answers, id_), id_, old_gen_);
   absl::flat_hash_map<int64_t, uint64_t> counts = {{id_ + 1, 1}};
   ctx_.lookup_counts = &counts;
-  NoteHeldGeneration(ctx_, id_, old_gen_);
+  NoteHeldGeneration(ctx_, AnswerMark(ctx_.answers, id_), id_, old_gen_);
   EXPECT_TRUE(ctx_.held_generations.empty());
   // One with no row has none to keep.
   EXPECT_THAT(InvalidateInode(ctx_, id_ + 1),
