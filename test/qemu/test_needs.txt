@@ -18,13 +18,15 @@
 #     need;
 #   - a need that the sources or the arguments of the test show and no row
 #     declares: kvm (an own source reads the accelerator, as the accelerator
-#     check defines it), kprobes (an own source opens a kprobe, names /sys/kernel/tracing or calls bpf(2), or the BPF cost
-#     attribution is in the test's initramfs), module_<name> for each module of the modules
+#     check defines it), kprobes (an own source opens a kprobe or calls bpf(2), or the BPF cost
+#     attribution is in the test's initramfs), tracefs (an own source names
+#     /sys/kernel/tracing, or the test links @bedrock//test/qemu:tracefs),
+#     module_<name> for each module of the modules
 #     bundle beyond the baseline, scsi (virtio_scsi in the bundle), nfs_server
 #     (nfsd in the bundle), virtio_devices (--flight-check), killable_machine
 #     (--power-cut), systemd_image (--systemd-image);
 #   - a row of kprobes, module_*, scsi, nfs_server,
-#     virtio_devices, killable_machine or systemd_image that nothing in the
+#     tracefs, virtio_devices, killable_machine or systemd_image that nothing in the
 #     test shows (they are derived both ways);
 #   - a guest test with no modules bundle (a guest test is an sh_test that
 #     runs run-qemu.sh with --modules, or a formal/trace.bzl
@@ -50,9 +52,8 @@
 # The needs:
 #   smp               two or more CPUs with real parallelism (hand-listed).
 #   kvm               reads the accelerator.
-#   kprobes           BPF kprobes (the flight probe, the cost attribution), and
-#                     tracefs (/sys/kernel/tracing), which the options of this
-#                     need register.
+#   kprobes           BPF kprobes (the flight probe, the cost attribution).
+#   tracefs           /sys/kernel/tracing and the kernel's tracepoints.
 #   virtio_devices    a QEMU-specific device beyond the virtio-blk disks every
 #                     guest test has (the virtio-serial flight channel).
 #   scsi              a virtio-scsi controller and its disks.
@@ -568,14 +569,14 @@
 //test/qemu:kernel_facts_blocked_disk_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_blocked_disk_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_blocked_disk_test_latest | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_btrfs_commit_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_commit_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:kernel_facts_btrfs_commit_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:kernel_facts_btrfs_commit_test_latest | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_dio_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:kernel_facts_btrfs_commit_test_latest | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_dio_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:kernel_facts_btrfs_dio_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:kernel_facts_btrfs_dio_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_dio_test_latest | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:kernel_facts_btrfs_drop_caches_test | io_counters | guest/kernel_facts_btrfs_drop_caches_test.cc:80 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_btrfs_drop_caches_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_drop_caches_test_latest | io_counters | guest/kernel_facts_btrfs_drop_caches_test.cc:80 compares the cost cgroup's io.stat read count for a verdict
@@ -738,7 +739,6 @@
 //test/qemu:kernel_facts_nfs_parent_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_nfs_parent_test_latest | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_parent_test_latest | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_nfs_test | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_test | module_nfsv3 | the modules bundle has nfsv3
@@ -747,7 +747,7 @@
 //test/qemu:kernel_facts_nfs_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_test | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:kernel_facts_nfs_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:kernel_facts_nfs_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:kernel_facts_nfs_test_latest | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_test_latest | module_nfsd | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_test_latest | module_nfsv3 | the modules bundle has nfsv3
@@ -756,6 +756,7 @@
 //test/qemu:kernel_facts_nfs_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_test_latest | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_test_latest | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_test_latest | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:kernel_facts_passthrough_rights_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_passthrough_rights_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_passthrough_rights_test | scsi | the modules bundle has virtio_scsi
@@ -937,29 +938,28 @@
 //test/qemu:names_test_ext4 | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:names_test_xfs | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:names_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:nfs_acl_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_acl_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_acl_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_acl_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:nfs_acl_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_acl_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_acl_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_acl_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:nfs_acl_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
+//test/qemu:nfs_acl_test_latest | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:nfs_automount_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_automount_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_automount_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:nfs_automount_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_automount_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_automount_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_backing_test | kprobes | arms tools/base/nfs_stock_trace.cc, which mounts tracefs: only a kernel with the options of kprobes has it
 //test/qemu:nfs_backing_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_backing_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:nfs_backing_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_backing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_backing_test_latest | kprobes | arms tools/base/nfs_stock_trace.cc, which mounts tracefs: only a kernel with the options of kprobes has it
-//test/qemu:nfs_directory_names_fix_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:nfs_backing_test | tracefs | arms tools/base/nfs_stock_trace.cc, which mounts tracefs
+//test/qemu:nfs_backing_test_latest | tracefs | arms tools/base/nfs_stock_trace.cc, which mounts tracefs
 //test/qemu:nfs_directory_names_fix_test | module_lockd | the modules bundle has lockd
 //test/qemu:nfs_directory_names_fix_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_directory_names_fix_test | module_nfsv3 | the modules bundle has nfsv3
@@ -968,21 +968,21 @@
 //test/qemu:nfs_directory_names_fix_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_directory_names_fix_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_directory_names_fix_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_late_request_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:nfs_directory_names_fix_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:nfs_late_request_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_late_request_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_late_request_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:nfs_late_request_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_late_request_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_late_request_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_late_request_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:nfs_late_request_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
+//test/qemu:nfs_late_request_test_latest | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:nfs_listing_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_listing_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_listing_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:nfs_listing_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_listing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_listing_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_recall_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_recall_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_recall_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_recall_test | module_sd_mod | the modules bundle has sd_mod
@@ -990,15 +990,16 @@
 //test/qemu:nfs_recall_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_recall_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_recall_test | shrinker_debug | guest/nfs_recall_test.cc reads nfsd's client shrinker count through /sys/kernel/debug/shrinker
-//test/qemu:nfs_recall_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
-//test/qemu:nfs_removal_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:nfs_recall_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
+//test/qemu:nfs_recall_test_latest | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:nfs_removal_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_removal_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_removal_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:nfs_removal_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_removal_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_removal_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_removal_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:nfs_removal_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
+//test/qemu:nfs_removal_test_latest | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:nfs_source_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:nfs_source_test_btrfs_uml | module_lockd | the modules bundle has lockd
 //test/qemu:nfs_source_test_btrfs_uml | module_nfsd | the modules bundle has nfsd
@@ -1064,7 +1065,6 @@
 //test/qemu:pjdfstest_rest_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rest_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_rest_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:power_cut_pairs_test_btrfs | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:power_cut_pairs_test_btrfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:power_cut_pairs_test_btrfs | module_dm_snapshot | the modules bundle has dm_snapshot
@@ -1072,7 +1072,7 @@
 //test/qemu:power_cut_pairs_test_btrfs | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:power_cut_pairs_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_btrfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_btrfs_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_btrfs | tracefs | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:power_cut_pairs_test_btrfs_latest | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:power_cut_pairs_test_btrfs_latest | module_dm_snapshot | the modules bundle has dm_snapshot
@@ -1080,21 +1080,21 @@
 //test/qemu:power_cut_pairs_test_btrfs_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:power_cut_pairs_test_btrfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_btrfs_latest | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_ext4 | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_btrfs_latest | tracefs | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_ext4 | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:power_cut_pairs_test_ext4 | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:power_cut_pairs_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:power_cut_pairs_test_ext4 | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:power_cut_pairs_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_ext4 | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_ext4_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_ext4 | tracefs | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_ext4_latest | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:power_cut_pairs_test_ext4_latest | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:power_cut_pairs_test_ext4_latest | module_loop | the modules bundle has loop
 //test/qemu:power_cut_pairs_test_ext4_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:power_cut_pairs_test_ext4_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_ext4_latest | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_xfs | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_ext4_latest | tracefs | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_xfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:power_cut_pairs_test_xfs | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:power_cut_pairs_test_xfs | module_loop | the modules bundle has loop
@@ -1102,7 +1102,7 @@
 //test/qemu:power_cut_pairs_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:power_cut_pairs_test_xfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_cut_pairs_test_xfs_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_xfs | tracefs | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_cut_pairs_test_xfs_latest | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:power_cut_pairs_test_xfs_latest | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:power_cut_pairs_test_xfs_latest | module_loop | the modules bundle has loop
@@ -1110,6 +1110,7 @@
 //test/qemu:power_cut_pairs_test_xfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:power_cut_pairs_test_xfs_latest | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_xfs_latest | tracefs | test/qemu/guest/tracefs.h:20 reads tracefs
 //test/qemu:power_test_btrfs | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:power_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:power_test_ext4 | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
@@ -1281,7 +1282,6 @@
 //test/qemu:spinup_ratchet_ext4_noatime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_ext4_relatime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_nfs_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
-//test/qemu:spinup_ratchet_nfs_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:spinup_ratchet_nfs_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:spinup_ratchet_nfs_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:spinup_ratchet_nfs_test | module_sd_mod | the modules bundle has sd_mod
@@ -1289,7 +1289,8 @@
 //test/qemu:spinup_ratchet_nfs_test | nfs_server | the modules bundle has nfsd
 //test/qemu:spinup_ratchet_nfs_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:spinup_ratchet_nfs_test | shrinker_debug | guest/spinup_ratchet_nfs_test.cc scans the shrinkers through /sys/kernel/debug/shrinker
-//test/qemu:spinup_ratchet_nfs_test_latest | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:spinup_ratchet_nfs_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
+//test/qemu:spinup_ratchet_nfs_test_latest | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:spinup_ratchet_tt_btrfs_noatime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
@@ -1414,6 +1415,7 @@
 //test/qemu:sync_point_cost_test | kprobes | opens a kprobe: test/qemu/guest/sync_point_cost_test.cc reads a kprobe
 //test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
+//test/qemu:sync_point_cost_test | tracefs | mounts tracefs: it links test/qemu/guest/tracefs.h
 //test/qemu:sync_point_cost_test | virtio_disk_names | guest/sync_point_cost_test.cc:496 names a disk by its kernel name in sysfs
 //test/qemu:sync_timer_test_uml | module_xfs | the modules bundle has xfs
 //test/qemu:syscall_traces_test | fuse_passthrough | guest/syscall_traces_test.cc expects a write trace with no read or write line, which holds only when the writes bypass dcfs
@@ -2647,7 +2649,7 @@
 //test/qemu:xfstests_smoke_sanitizers_test_ext4 | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO
 //test/qemu:xfstests_smoke_sanitizers_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:xfstests_smoke_sanitizers_test_ext4 | module_overlay | the modules bundle has overlay
-//tools/base:nfs_stock_trace_no_client_test | kprobes | mounts tracefs: tools/base/nfs_stock_trace_no_client_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //tools/base:nfs_stock_trace_no_client_test | no_nfs_client | tools/base/nfs_stock_trace_no_client_test.cc expects nfs4/nfs4_lookup_root to be missing from tracefs, which a kernel with the NFS client does not
-//tools/base:nfs_stock_trace_test | kprobes | mounts tracefs: tools/base/nfs_stock_trace_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//tools/base:nfs_stock_trace_no_client_test | tracefs | mounts tracefs: tools/base/nfs_stock_trace_no_client_test.cc reads /sys/kernel/tracing
 //tools/base:nfs_stock_trace_test | module_nfsv4 | the modules bundle has nfsv4
+//tools/base:nfs_stock_trace_test | tracefs | mounts tracefs: tools/base/nfs_stock_trace_test.cc reads /sys/kernel/tracing

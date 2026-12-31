@@ -72,6 +72,7 @@ const absl::btree_set<std::string> &NeedVocabulary() {
                                          "stable_timing",
                                          "systemd_image",
                                          "thp",
+                                         "tracefs",
                                          "unicode",
                                          "virtio_devices",
                                          "virtio_disk_names"};
@@ -87,8 +88,8 @@ bool IsDerivedBothWays(const std::string &need) {
   static const absl::NoDestructor<absl::btree_set<std::string>> kNeeds(
       absl::btree_set<std::string>{"io_counters", "killable_machine", Probes(),
                                    "nfs_server", "scsi", "second_cpu",
-                                   "systemd_image", "thp", "virtio_devices",
-                                   "virtio_disk_names"});
+                                   "systemd_image", "thp", "tracefs",
+                                   "virtio_devices", "virtio_disk_names"});
   return kNeeds->contains(need) || absl::StartsWith(need, "module_");
 }
 
