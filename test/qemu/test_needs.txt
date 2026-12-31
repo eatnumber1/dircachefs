@@ -346,20 +346,11 @@
 //test/qemu:dio_alignment_test | virtio_disk_names | guest/dio_alignment_test.cc:116 reads a disk's kernel name in sysfs
 //test/qemu:enospc_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:enospc_backing_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:fault_ace_mixed_long_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:fault_ace_mixed_long_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_ace_mixed_long_test_btrfs | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:fault_ace_mixed_long_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:fault_ace_mixed_long_test_btrfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:fault_ace_mixed_long_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_ace_mixed_long_test_ext4 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:fault_ace_mixed_long_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:fault_ace_mixed_long_test_ext4 | scsi | the modules bundle has virtio_scsi
-//test/qemu:fault_ace_mixed_long_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_ace_mixed_long_test_xfs | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:fault_ace_mixed_long_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:fault_ace_mixed_long_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:fault_ace_mixed_long_test_xfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_ace_mixed_long_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_ace_mixed_long_test_btrfs_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_long_test_ext4_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_long_test_xfs_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_long_test_xfs_uml | module_xfs | the modules bundle has xfs
 //test/qemu:fault_ace_mixed_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_ace_mixed_test_btrfs_uml | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_mixed_test_ext4_uml | module_dm_flakey | the modules bundle has dm_flakey

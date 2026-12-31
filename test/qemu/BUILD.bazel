@@ -1097,7 +1097,7 @@ cc_library(
 
 # guest/fault_ace_mixed_test.cc: sequences of a change and three crashes, cuts
 # and requests. The long one, which the noisy job runs, draws its sequences from
-# a seed (DCFS_SEED).
+# a seed (DCFS_SEED). Both run as UML guests with time travel.
 [
     qemu_cc_test(
         name = "fault_ace_mixed_%stest_%s" % (kind, fstype),
@@ -1107,10 +1107,6 @@ cc_library(
         # Recovery is what it tests, so the checking build whatever the size.
         dcfs = "//dcfs:main_static_checked",
         disks = [
-            ("sdb", "ext4", "64M"),
-            ("sdc", fstype, "320M"),
-            ("sdd", "ext4", "64M"),
-        ] if drawn else [
             ("vda", "ext4", "64M"),
             ("vdb", fstype, "320M"),
             ("vdc", "ext4", "64M"),
@@ -1122,11 +1118,11 @@ cc_library(
         ],
         modules = ["dm_flakey"],
         tags = tags,
-        time_travel = False if drawn else "ext",
-        time_travel_request_log = not drawn,
-        uml = not drawn,
-        uml_boots = 1 if drawn else 2,
-        uml_sanitizers = not drawn,
+        time_travel = "ext",
+        time_travel_request_log = True,
+        uml = True,
+        uml_boots = 2,
+        uml_sanitizers = True,
         deps = [
             ":crash_sequence_test",
             ":fault_disk",
