@@ -8,7 +8,6 @@ tree_files()
 
 # {series: the release that bedrock pins}.
 _KERNELS = {
-    "6_12": "6.12.122",
     "6_18": "6.18.68",
     "latest": "7.3.9",
 }

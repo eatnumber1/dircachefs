@@ -74,7 +74,7 @@ def qemu_test(
         # this guest boots.
         cov_objects = [] if no_dcfs else [fs.daemons[build]],
         sanitized = sanitized,
-        tables = fs_tables(fs),
+        tables = fs_tables(fs, name),
         tags = tags,
         time_travel = time_travel,
         uml_tags = ["manual"] if by_name else [],

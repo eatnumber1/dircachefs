@@ -232,7 +232,7 @@ TEST(OtherKernelsTest, TheJobIsNightlyLiteralInItsTagsAndSavesNothing) {
       {
           {.old_text = kOnNightly,
            .new_text = "github.event_name == 'schedule'"},
-          {.old_text = "--tag=dcfs-kernel-6-12 ",
+          {.old_text = "--tag=dcfs-kernel-7-3 ",
            .new_text = "--tag=dcfs-kernel-${{ matrix.kernel }} "},
           {.old_text = "--tag=dcfs-kernel-7-3 ",
            .new_text = "--tag=dcfs-kernel-6-12 "},
@@ -245,8 +245,7 @@ TEST(OtherKernelsTest, TheJobIsNightlyLiteralInItsTagsAndSavesNothing) {
           {.old_text = "timeout-minutes: ", .new_text = "timeout-minutes: 3"},
           {.old_text = "matrix.kernel == '7-3'",
            .new_text = "matrix.kernel == '6-12'"},
-          {.old_text = "kernel: ['6-12', '7-3']",
-           .new_text = "kernel: ['6-12']"},
+          {.old_text = "kernel: ['7-3']", .new_text = "kernel: ['6-12']"},
           {.old_text = kProfile, .new_text = kSaveBeforeProfile},
       });
   EXPECT_THAT(OtherKernelsProblems(CiEditedFrom(

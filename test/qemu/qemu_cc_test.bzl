@@ -50,6 +50,6 @@ def qemu_cc_test(
         data = data + ([own("@snapraid//:snapraid")] if snapraid else []),
         deps = deps + [own("@bedrock//bedrock/testonly:fd_census_listener")],
         programs = programs,
-        tables = fs_tables(fs),
+        tables = fs_tables(fs, name),
         **kwargs
     )

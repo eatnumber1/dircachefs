@@ -84,7 +84,6 @@ _SOURCES = [
 
 # And what a release has besides.
 _MORE_SOURCES = {
-    "6_12": [],
     "6_18": [
         "kernel/nscommon",
         "kernel/nstree",
@@ -152,7 +151,6 @@ _EDITS = [
 
 # And what a release needs besides.
 _MORE_EDITS = {
-    "6_12": [],
     "6_18": [],
     "latest": [
         GUARD_EDIT,

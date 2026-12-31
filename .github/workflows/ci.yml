@@ -19,11 +19,9 @@
 # Developed with nektos/act before publication: see docs/ci.md and
 # third_party/act/README.md (`bazel run //third_party/act -- -j presubmit`).
 #
-# Kernel matrix: not yet. The tests boot our own kernel
-# (@bedrock//test/env:kernel, series 6.18, built from kernel.org's release); testing
-# the minimum supported kernel (6.12, README.md) as well needs a second
-# kernel, and a Bazel flag selecting it in the qemu_test macros. See
-# "Kernel matrix" in @bedrock//third_party/linux/README.md.
+# Kernels: the tests boot our own kernel (@bedrock//test/env:kernel, series
+# 6.18, the minimum supported, built from kernel.org's release); the variants
+# on 7.3 have jobs of their own (kernels-push, kernels-nightly).
 #
 # Caches: the repository cache, the extracted LLVM, the kernels, the static
 # analyzer's and the Clang libraries' are actions/cache entries (10 GB per
@@ -282,7 +280,7 @@ on:
       kernels:
         description: >-
           Also run the `kernels-nightly` job, which the nightly schedule always
-          runs: every 6.12 and 7.3 kernel variant of the guest tests, and
+          runs: every 7.3 kernel variant of the guest tests, and
           `kernels-sanitizers-nightly`, the push set of them under ASan and
           UBSan.
         type: boolean
@@ -2070,7 +2068,7 @@ jobs:
           if-no-files-found: ignore
 
   kernels-push:
-    # The guest tests chosen to run on 6.12 and 7.3 at every push
+    # The guest tests chosen to run on 7.3 at every push, and two on 6.12
     # (test/qemu/kernel_variants.bzl, PUSH, with a reason each, and the kernel
     # facts variants): the first notice that a change breaks a kernel that
     # development does not run (russ, 2026-12-22); `kernels-nightly` runs the
@@ -2165,7 +2163,7 @@ jobs:
 
   kernels-nightly:
     # Every kernel variant of the guest tests (test/qemu/kernel_variants.bzl:
-    # a 6.12 and a 7.3 variant of each): development runs on 6.18 alone, and
+    # a 7.3 variant of each): development runs on 6.18 alone, and
     # CI finds what another kernel breaks (russ, 2026-12-22). All are manual
     # and tagged with their kernel; `kernels-push` runs a small set of them on
     # each push, and this job all of them every night, and on demand
@@ -2186,7 +2184,7 @@ jobs:
     # (local_test_jobs 4 on the runner's four vCPUs): about 40 minutes of
     # tests per leg if the long ones take their bounds, plus a cold start of
     # up to 45: 85 minutes; a single 3,600 s test makes it 105. Limit 180
-    # (about 2x), under the 360-minute job limit. Four legs, one at a time
+    # (about 2x), under the 360-minute job limit. Two legs, one at a time
     # (kRunnersOfANight, tools/ci_workflow/push_jobs.h).
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.kernels) }}
     runs-on: ubuntu-24.04
@@ -2195,7 +2193,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        kernel: ['6-12', '7-3']
+        kernel: ['7-3']
         shard: [0, 1]
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/kernels-nightly-${{ matrix.kernel }}-${{ matrix.shard }}.json.gz
@@ -2253,11 +2251,6 @@ jobs:
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
-      - name: Test (6.12, shard ${{ matrix.shard }} of 2)
-        if: ${{ matrix.kernel == '6-12' }}
-        run: |
-          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=dcfs-kernel-6-12 --include-manual --shard=${{ matrix.shard }}/2 --local_test_jobs=4
-          exec "$RUNNER_TEMP/run.sh"
       - name: Test (7.3, shard ${{ matrix.shard }} of 2)
         if: ${{ matrix.kernel == '7-3' }}
         run: |
@@ -2279,8 +2272,8 @@ jobs:
           if-no-files-found: ignore
 
   kernels-sanitizers-nightly:
-    # The push set of the 6.12 and 7.3 variants (dcfs-kernel-push) under ASan
-    # and UBSan, every night and on demand (workflow_dispatch with `kernels`).
+    # The push set of the kernel variants (dcfs-kernel-push) under ASan and
+    # UBSan, every night and on demand (workflow_dispatch with `kernels`).
     # The local gate and the per-push sanitizer jobs run 6.18 alone, and what
     # another kernel makes dcfs do is run under them only here:
     # shutdown_through_dcfs_test_btrfs_latest is the one test of a btrfs

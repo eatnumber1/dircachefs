@@ -50,7 +50,6 @@
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/sysmacros.h>
-#include <sys/utsname.h>
 #include <sys/wait.h>
 
 #include <cstddef>
@@ -67,7 +66,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "bedrock/backing_syscalls.h"
@@ -199,16 +197,6 @@ absl::Status RemountReadOnly(const std::string &source) {
   }
   return absl::InternalError(
       absl::StrCat(DescribeWaitStatus(run.wait_status), ": ", run.output));
-}
-
-// Whether the unmap's writeback ends with its WRITEs queued, not served, so
-// that what follows it may come before them or not: on 6.12
-// (fuse_writepage_locked, fs/fuse/file.c, v6.12; dcfs(8), "Limitations").
-// No event orders them, so the cases that unmap with the daemon serving have
-// no verdict there.
-absl::StatusOr<bool> UnmapLeavesWritesQueued() {
-  ASSIGN_OR_RETURN(struct utsname uts, syscalls::uname());
-  return absl::StartsWith(std::string_view(uts.release), "6.12.");
 }
 
 // Whether `call` takes the mapping down first.
@@ -588,22 +576,12 @@ INSTANTIATE_TEST_SUITE_P(
                              {.stores_kept = false, .write_kept = false}}),
     bedrock::CaseName());
 
-// With the files closed before the stores, the unmap alone is what waits for
-// the WRITEs, where it does: on 6.12 it does not, and the daemon serving them
-// while the call after the unmap runs, no event orders the two, so there is
-// no verdict to give there.
-constexpr std::string_view kUnmapDoesNotWait =
-    "6.12: the unmap leaves the WRITEs queued (fuse_writepage_locked), and "
-    "nothing orders them before what follows it";
-
 class SyncCallAfterAnUnmapTest : public SyncCallsFactsTest,
                                  public testing::WithParamInterface<SyncCall> {
 };
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(SyncCallAfterAnUnmapTest, KeepsWhatItShould) {
-  ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
-  if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
   Check(GetParam().through, GetParam().call, GetParam().daemon,
         GetParam().kept);
 }

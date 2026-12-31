@@ -99,12 +99,9 @@ tests dcfs under them, not against them.
   revalidation model shows which cached answers do not survive them
   ([reval](#the-formal-model)).
 - One daemon per cache database (an `flock`), run as root.
-- Linux 6.9 or later (`FS_IOC_GETFSUUID`, FUSE passthrough); the minimum
-  supported kernel is 6.12 LTS (`docs/design.md`, "Test against the minimum
-  supported kernel"). Development and the local gate run on the 6.18 build of
-  `@bedrock//third_party/linux`; every QEMU guest test also has a variant on
-  the 6.12 and one on the newest stable release, which only CI runs
-  ([Other kernels](#other-kernels)).
+- Linux 6.18 LTS or later with FUSE passthrough. Development and the local
+  gate use the 6.18 build of `@bedrock//third_party/linux`. CI also runs
+  guests on the newest stable release ([Other kernels](#other-kernels)).
 - The backing filesystem keeps its promises: `fsync` makes the file or the
   directory's names durable, `syncfs` all earlier changes, file handles reject
   stale inodes, inode numbers are unique. Nothing is assumed about the order in
@@ -243,8 +240,8 @@ QEMU, busybox, the mkfs tools and the firmware are Debian trixie packages of one
 snapshot (`@bedrock//third_party/debian/README.md`). The other guest kernels are
 built by Bazel from kernel.org's sources too (`@bedrock//test/env:kernel.bzl`,
 `KERNELS`): a User-Mode Linux 6.18 (`@bedrock//third_party/linux/README.md`,
-"User-Mode Linux"; the `_uml` targets, with time travel, below), the 6.12 LTS
-(the minimum supported series) and the newest stable release, which the variants
+"User-Mode Linux"; the `_uml` targets, with time travel, below) and the newest
+stable release, which the variants
 of the guest tests run on in CI ([Other kernels](#other-kernels)), and two 6.18
 variants for the tests that need what only they provide (no NFS client,
 `failslab`). Bazel fetches and verifies them (each `.deb` by its
@@ -257,25 +254,24 @@ is a host tool. No guest is built on Alpine or musl.
 Develop on 6.18: the local gate and every test you run while working use it
 alone (russ, 2026-12-22: "run only against 6.18 in normal development, and use
 CI to detect regressions against other kernel versions"). Each QEMU guest test
-has a variant on 6.12.122 (`NAME_6_12`) and one on 7.3.9 (`NAME_latest`),
+has a variant on 7.3.9 (`NAME_latest`),
 declared by `qemu_test` and `qemu_cc_test` (`test/qemu/kernel_variants.bzl`);
 all of them are `manual`, so no `tools/bazel test //...` runs one. CI runs them
 by tag, `ci_test_driver --tag=T --include-manual`: `dcfs-kernel-push`, the push
 set (the `PUSH` table, chosen by what differs between kernels, and every kernel
-facts variant), on every push to main, and `dcfs-kernel-6-12` and
-`dcfs-kernel-7-3`, every variant, nightly. The history gate runs the push set
-too, as part of `//:presubmit`, and Bazel's cache serves what the range does not
-reach. It runs no other variant, so a guest test outside the set that fails on
-another kernel alone is found by the night. A variant that does not exist is in
-`NOT_ON` with its reason (`kernel_not_on.txt`, which only shrinks), and one that
-is off by `kernel_series = "reason"` is in `kernel_series_off.txt`, which only
-shrinks too.
+facts variant), on every push to main, and `dcfs-kernel-7-3`, every latest
+variant, nightly. The push set retains two 6.12 guests until F1431 D2. The
+history gate runs the push set too, as part of `//:presubmit`, and Bazel's cache
+serves what the range does not reach. It runs no other variant, so a guest test
+outside the set that fails on another kernel alone is found by the night. A
+variant that does not exist is in `NOT_ON` with its reason (`kernel_not_on.txt`,
+which only shrinks), and one that is off by `kernel_series = "reason"` is in
+`kernel_series_off.txt`, which only shrinks too.
 
-If a change is about what another kernel does (a fix for 6.12's flusher, a
-kernel fact that moved), run the variants it is about, by name, with the
-kernel of each in the commit message (for example
-`tools/bazel test //test/qemu:handle_open_test_6_12`), never a whole kernel tag.
-Anything else is left to the push set and the night.
+If a change is about what another kernel does (a kernel fact that moved), run
+the variants it is about, by name, with the kernel of each in the commit message
+(for example `tools/bazel test //test/qemu:handle_open_test_latest`), never a
+whole kernel tag. Anything else is left to the push set and the night.
 
 **Filesystems under test.** Disks are made by Debian's `mke2fs`, `mkfs.xfs` and
 `mkfs.btrfs`, so every e2e test of the matrix macros runs on ext4, xfs and btrfs
@@ -821,7 +817,7 @@ journal I/O.
 
 **Kernel facts** (`test/qemu/guest/kernel_facts_*_test.cc`, `manual`, each on
 ext4, xfs or btrfs as its name says, and on every kernel series built here:
-`NAME` on the 6.18 default and `NAME_6_12`, `NAME_latest`; `kernel_facts.bzl`).
+`NAME` on the 6.18 default and `NAME_latest`; `kernel_facts.bzl`).
 Each pins a fact about the kernel that dcfs relies on, with its kernel citation
 ([how to cite the
 kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md)),
@@ -1306,14 +1302,12 @@ or unmodelled and the planned step that would address it, if there is one.
   code; the concurrent behaviours (coroutines, io_uring) exist only in the
   model and the forged-request harness. No race detector runs.
 - Every test runs on 6.18, the default kernel, in development and in the
-  local gate. Each QEMU guest test also has a variant on 6.12 (the minimum
-  supported kernel) and one on the newest stable release
+  local gate. QEMU guest tests also have a variant on the newest stable release
   (`test/qemu/kernel_variants.bzl`), of which the local gate runs the push set
   alone: CI runs that set on every push to main and every variant nightly
   ([Other kernels](#other-kernels)). Kernels between two
   tested ones are assumed to work (`docs/design.md`, "Kernels between two
-  tested kernels are assumed to work"). The trace tests, and the UML and
-  time-travel ones, have no variants.
+  tested kernels are assumed to work"). Trace tests have no variants.
 - Power loss is simulated (dm-flakey drops, QEMU kill), not real; the
   hardware trial (21.1) was a manual run on one server. There is no soak
   test and no final hardware check: both were dropped (russ, 2026-12-27).
@@ -1351,8 +1345,8 @@ or unmodelled and the planned step that would address it, if there is one.
   be made of events" above; step 26.43 ("Load-agnostic to zero", M2)
   owns the rest.
 - ASan and non-KVM runs differ from the default: some tests are
-  incompatible with sanitizers, and without KVM, in CI, the xfstests and the xfs and
-  btrfs pjdfstest runs are skipped.
+  incompatible with sanitizers, and without KVM, in CI, the xfstests and the
+  xfs and btrfs pjdfstest runs are skipped.
 
 **Differential testing.**
 

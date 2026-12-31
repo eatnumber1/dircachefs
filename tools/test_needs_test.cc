@@ -2686,11 +2686,21 @@ TEST_F(RealTreeTest, EveryKernelFactsTestHasAVariantOnEverySeriesItCanRunOn) {
   std::vector<dcfs::NeedRow> rows =
       ParseNeedRows(Slurp("TEST_NEEDS"), &problems);
   ASSERT_THAT(problems, IsEmpty());
-  EXPECT_THAT(
-      dcfs::NeedVariantProblems(rules_, rows, RealKernels(), "kernel_facts_"),
-      IsEmpty());
-  EXPECT_TRUE(rules_.contains("//test/qemu:kernel_facts_test_ext4_6_12"));
+  std::vector<dcfs::NeedKernel> kernels = RealKernels();
+  std::erase_if(kernels, [](const dcfs::NeedKernel &kernel) {
+    return kernel.label == "@bedrock//test/env:kernel_6_12";
+  });
+  EXPECT_THAT(dcfs::NeedVariantProblems(rules_, rows, kernels, "kernel_facts_"),
+              IsEmpty());
   EXPECT_TRUE(rules_.contains("//test/qemu:kernel_facts_test_ext4_latest"));
+  std::vector<std::string> labels;
+  for (const auto &[label, rule] : rules_) {
+    if (absl::EndsWith(label, "_6_12") && dcfs::IsGuestTest(rule)) {
+      labels.push_back(label);
+    }
+  }
+  EXPECT_THAT(labels, ElementsAre("//test/qemu:fault_shutdown_test_ext4_6_12",
+                                  "//test/qemu:source_id_map_test_6_12"));
 }
 
 // A rule of the real tree that is tagged for a series kernel has that series'

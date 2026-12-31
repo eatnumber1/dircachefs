@@ -6,18 +6,4 @@
 # on a kernel yet does not join it without a `Grows:` trailer.
 # shrink-only: lines
 
-//test/qemu:avoided_spinups_btrfs_test | 6_12
-//test/qemu:casefold_tune_oops_test | 6_12
-//test/qemu:deployment_systemd_test | 6_12
-//test/qemu:fault_recover_btrfs_unpinned_test | 6_12
-//test/qemu:fault_recover_test_btrfs | 6_12
-//test/qemu:fuse_request_timeout_test | 6_12
-//test/qemu:idle_short_test_btrfs | 6_12
-//test/qemu:lifecycle_test | 6_12
-//test/qemu:nfs_backing_test | 6_12
-//test/qemu:rename_diff_test_btrfs | 6_12
-//test/qemu:spinup_ratchet_btrfs_lazytime_test | 6_12
-//test/qemu:spinup_ratchet_btrfs_noatime_test | 6_12
-//test/qemu:spinup_ratchet_btrfs_relatime_test | 6_12
 //test/qemu:sync_point_cost_test | latest
-//test/qemu:unbound_subvolume_idle_test | 6_12

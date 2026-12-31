@@ -92,7 +92,7 @@ def manual_guest_tests_suite(name, visibility):
         native.package_name(),
         tags_of,
         NOT_ON,
-        VARIANT_KERNELS,
+        ["latest"],
         DEFAULT_KERNEL_TAG,
         OFF_TAG,
     )

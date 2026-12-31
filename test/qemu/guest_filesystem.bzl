@@ -7,6 +7,7 @@ test's size while the package loads, and a provider is read only in analysis.
 """
 
 load("@bedrock//test/qemu:guest_tables.bzl", "guest_tables")
+load("//test/qemu:kernel_variants.bzl", "LEGACY_6_12")
 load("//test/qemu:labels.bzl", "own")
 load(
     "//test/qemu:refusals.bzl",
@@ -66,11 +67,24 @@ def fs_image(fs, build):
         fail(refusal)
     return images[build]
 
-def fs_tables(fs):
+def fs_tables(fs, name):
     """The guest_tables of the tests of `fs`, for bedrock's macros."""
-    if fs.limits == None:
-        return TABLES
-    return guest_tables(limits = fs.limits)
+    tables = TABLES if fs.limits == None else guest_tables(limits = fs.limits)
+    label = "//%s:%s" % (native.package_name(), name)
+    if label in LEGACY_6_12:
+        return tables
+    not_on = dict(tables.not_on)
+    not_on[label] = dict(
+        not_on.get(label, {}),
+        **{"6_12": "Linux 6.18 is the minimum supported kernel"}
+    )
+    return guest_tables(
+        limits = tables.limits,
+        needs = tables.needs,
+        not_on = not_on,
+        push = tables.push,
+        unmeasured = tables.unmeasured,
+    )
 
 DCFS = guest_filesystem(
     name = "dcfs",
