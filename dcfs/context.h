@@ -189,6 +189,9 @@ struct FillGuards {
   // Inode id -> number of mutations between their phase 1 and their end.
   // Entries are erased when they reach 0.
   absl::flat_hash_map<int64_t, int> inflight;
+  // Of those, the ones with no phase 1 (BeginGuardsOnly), so with no dirty row
+  // of their own. For the invariant check alone.
+  absl::flat_hash_map<int64_t, int> guards_only;
   // Inode id -> `seq` at the latest phase 1 or end of a mutation of it.
   // Pruned (cleared, raising `floor`) when it would grow past
   // `max_touched` entries.

@@ -2796,6 +2796,129 @@ TEST_F(DirCacheFSTest, RemovedFileCopyAndIoctl) {
   EXPECT_EQ(Release(src, in_fh).error, 0);
 }
 
+// A fill of a removed object that began before a change of it through its
+// handler may not record after that change: the change has no row to mark,
+// but it still moves the fill guards of the id.
+enum class RemovedHandler {
+  kSetattr,
+  kSetxattr,
+  kRemovexattr,
+  kWrite,
+  kFallocate,
+  kCopyFileRange,
+  kIoctl,
+  kLink,
+};
+
+class RemovedHandlerFillTest
+    : public DirCacheFSTest,
+      public testing::WithParamInterface<bedrock::NamedInput<RemovedHandler>> {
+};
+
+// No proof: tried none, as a handler runs over the database and a real file
+// system, which crux-llvm does not run.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RemovedHandlerFillTest, AFillBegunBeforeTheChangeMayNotRecord) {
+  RemovedHandler handler = GetParam().input;
+  InodeId id = 0;
+  uint64_t fh = 0;
+  InodeId src = 0;
+  uint64_t src_fh = 0;
+  if (handler == RemovedHandler::kLink) {
+    Start();
+    Created tmp = Tmpfile(kRootInode, O_RDWR);
+    ASSERT_EQ(tmp.reply.error, 0);
+    ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+    id = tmp.id;
+  } else {
+    WriteFile(Path("f"), "data");
+    if (handler == RemovedHandler::kRemovexattr) {
+      uint8_t v[] = {'v'};
+      ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
+    }
+    if (handler == RemovedHandler::kCopyFileRange) {
+      WriteFile(Path("src"));
+      AppendToFile(Path("src"), "abc");
+    }
+    Start();
+    auto [lookup, entry] = Lookup(kRootInode, "f");
+    ASSERT_EQ(lookup.error, 0);
+    id = static_cast<InodeId>(entry.nodeid);
+    ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+    if (handler == RemovedHandler::kWrite ||
+        handler == RemovedHandler::kFallocate ||
+        handler == RemovedHandler::kCopyFileRange) {
+      auto [opened, opened_fh] = Open(id, O_RDWR);
+      ASSERT_EQ(opened.error, 0);
+      fh = opened_fh;
+    }
+    if (handler == RemovedHandler::kCopyFileRange) {
+      ASSERT_OK_AND_ASSIGN(src, Id("src"));
+      auto [opened, opened_fh] = Open(src, O_RDONLY);
+      ASSERT_EQ(opened.error, 0);
+      src_fh = opened_fh;
+    }
+  }
+
+  CacheFill fill = BeginFill(ctx_);
+  ASSERT_TRUE(CanFill(ctx_, fill, id));
+
+  switch (handler) {
+    case RemovedHandler::kSetattr:
+      EXPECT_EQ(Chmod(id, 0600).error, 0);
+      break;
+    case RemovedHandler::kSetxattr:
+      EXPECT_EQ(Setxattr(id, "user.k", "v").error, 0);
+      break;
+    case RemovedHandler::kRemovexattr:
+      EXPECT_EQ(Removexattr(id, "user.k").error, 0);
+      break;
+    case RemovedHandler::kWrite:
+      EXPECT_EQ(Write(id, fh, "x", 0).error, 0);
+      break;
+    case RemovedHandler::kFallocate:
+      EXPECT_EQ(Fallocate(id, fh, 0, 0, 8).error, 0);
+      break;
+    case RemovedHandler::kCopyFileRange:
+      EXPECT_EQ(CopyFileRange(src, src_fh, id, fh, 3), 3);
+      break;
+    case RemovedHandler::kIoctl: {
+      Reply get = Ioctl(id, FS_IOC_GETFLAGS, "", sizeof(int));
+      ASSERT_EQ(get.error, 0);
+      std::string set = get.payload.substr(sizeof(struct fuse_ioctl_out));
+      ASSERT_EQ(set.size(), sizeof(int));
+      EXPECT_EQ(Ioctl(id, FS_IOC_SETFLAGS, set, 0).error, 0);
+      break;
+    }
+    case RemovedHandler::kLink:
+      EXPECT_EQ(Link(id, kRootInode, "named").error, 0);
+      break;
+  }
+
+  EXPECT_FALSE(CanFill(ctx_, fill, id));
+  if (fh != 0) EXPECT_EQ(Release(id, fh).error, 0);
+  if (src_fh != 0) EXPECT_EQ(Release(src, src_fh).error, 0);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Handlers, RemovedHandlerFillTest,
+    testing::Values(
+        bedrock::NamedInput<RemovedHandler>{"Setattr",
+                                            RemovedHandler::kSetattr},
+        bedrock::NamedInput<RemovedHandler>{"Setxattr",
+                                            RemovedHandler::kSetxattr},
+        bedrock::NamedInput<RemovedHandler>{"Removexattr",
+                                            RemovedHandler::kRemovexattr},
+        bedrock::NamedInput<RemovedHandler>{"Write", RemovedHandler::kWrite},
+        bedrock::NamedInput<RemovedHandler>{"Fallocate",
+                                            RemovedHandler::kFallocate},
+        bedrock::NamedInput<RemovedHandler>{"CopyFileRange",
+                                            RemovedHandler::kCopyFileRange},
+        bedrock::NamedInput<RemovedHandler>{"Ioctl", RemovedHandler::kIoctl},
+        bedrock::NamedInput<RemovedHandler>{"Link", RemovedHandler::kLink}),
+    bedrock::CaseName());
+
 // A removexattr of a fifo: the kernel keeps user.* xattrs to regular files
 // and directories (fs/xattr.c:xattr_permission, Linux v7.3-rc7), so the
 // test uses trusted.*, which the daemon (root, CAP_SYS_ADMIN) may change on

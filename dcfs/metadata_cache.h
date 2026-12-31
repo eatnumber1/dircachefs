@@ -918,11 +918,15 @@ class Mutation {
       Context &ctx, std::span<const InodeId> ids,
       absl::FunctionRef<absl::Status()> body, DirtyNeeds needs,
       std::span<const InodeId> crossing);
+  friend Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids);
   explicit Mutation(Context *absl_nonnull ctx) : ctx_(ctx) {}
 
   Context *absl_nonnull ctx_;
   // Each (distinct) id with FillGuards::seq at this mutation's phase 1.
   std::vector<std::pair<InodeId, uint64_t>> ids_;
+  // True after BeginMutation announced MutationBegun. A guards-only
+  // Mutation leaves this false, so its End is no phase-1 event.
+  bool phase1_ = false;
 };
 
 // The end of the writes the kernel made through a writable open of `id`
@@ -984,6 +988,12 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        absl::FunctionRef<absl::Status()> body,
                                        DirtyNeeds needs = DirtyNeeds::kChanged,
                                        std::span<const InodeId> crossing = {});
+
+// A Mutation of `ids` that only moves the fill guards: no transaction and
+// no dirty row, so it cannot fail. Right when the object has no row, or
+// when the change leaves every row true. It sends no MutationBegun: that
+// event is a phase 1, which a trace and its validator take as one.
+Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids);
 
 // The phase 1 of each mutation kind, as DirCacheFS runs it: each is one
 // BeginMutation() naming exactly the inodes the mutation changes.

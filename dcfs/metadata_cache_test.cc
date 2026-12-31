@@ -913,6 +913,23 @@ TEST_F(MetadataCacheTest, MarkUnknownIsPhaseOne) {
   EXPECT_THAT(GetAttr(ctx_, g.id), IsOk());
 }
 
+// Two changes of a removed object at once: the end of one leaves the other in
+// flight, and still counted as one with no dirty row.
+// No proof: tried none, as a Mutation is of a Context with a database, which
+// crux-llvm does not run.
+TEST_F(MetadataCacheTest, OneOfTwoChangesWithNoRowEndsAlone) {
+  constexpr InodeId kRemoved = 30;
+  Mutation first = BeginGuardsOnly(ctx_, std::array{kRemoved});
+  Mutation second = BeginGuardsOnly(ctx_, std::array{kRemoved});
+  first.End();
+  EXPECT_FALSE(CanFill(ctx_, BeginFill(ctx_), kRemoved));
+  ASSERT_TRUE(ctx_.fills.guards_only.contains(kRemoved));
+  EXPECT_EQ(ctx_.fills.guards_only.at(kRemoved), 1);
+  second.End();
+  EXPECT_TRUE(CanFill(ctx_, BeginFill(ctx_), kRemoved));
+  EXPECT_FALSE(ctx_.fills.guards_only.contains(kRemoved));
+}
+
 TEST_F(MetadataCacheTest, IsDirComplete) {
   ASSERT_OK_AND_ASSIGN(UpsertResult d, Make(20, S_IFDIR));
   // No directories row yet: incomplete.

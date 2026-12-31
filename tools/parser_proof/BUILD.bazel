@@ -26472,10 +26472,12 @@ call_proof(
             "row-of-a-removed-file",
             "const bool removed = removed_.Contains(id);\n" +
             "  std::optional<Mutation> mutation;\n" +
+            "  std::optional<Mutation> of_removed;\n" +
             "  // The side",
             "const bool removed = !removed_.Contains(id) && " +
             "request.mode == 0;\n" +
             "  std::optional<Mutation> mutation;\n" +
+            "  std::optional<Mutation> of_removed;\n" +
             "  // The side",
         ),
         (
@@ -27151,10 +27153,12 @@ call_proof(
         (
             "no_phase_1",
             "asked-before-phase-1",
-            "  std::optional<Mutation> mutation;\n" +
+            "  std::optional<Mutation> of_removed = " +
+            "GuardsOfRemoved(ctx_, removed_, id);\n" +
             "  if (!removed) {\n" +
             "    SideEffectXattrs xattrs = {.changed = side_effects",
-            "  std::optional<Mutation> mutation;\n" +
+            "  std::optional<Mutation> of_removed = " +
+            "GuardsOfRemoved(ctx_, removed_, id);\n" +
             "  if (!removed && arg != 0) {\n" +
             "    SideEffectXattrs xattrs = {.changed = side_effects",
         ),
