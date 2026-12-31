@@ -19,6 +19,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
@@ -134,25 +135,29 @@ absl::Status Hold(InodeId id, bool writable) {
 
 // Proved with the open (harness_open_file.cc). It joins the hold of a file that
 // was open already, which is not covered.
-absl::Status HoldToRead(
-    const void *absl_nonnull, InodeId id,
-    bool joins) __asm__("_ZN4dcfs9FileHolds14HoldForReadingElb");
-absl::Status HoldToRead(const void *absl_nonnull, InodeId id, bool joins) {
+absl::Status
+HoldToRead(const void *absl_nonnull, const AnswerMark &, InodeId id, bool joins) __asm__(
+    "_ZN4dcfs9FileHolds14HoldForReadingERKNS_10AnswerMarkElb");
+absl::Status HoldToRead(const void *absl_nonnull, const AnswerMark &,
+                        InodeId id, bool joins) {
   Check(!joins, "joined");
   return Hold(id, false);
 }
 
-absl::Status BeginToWrite(const void *absl_nonnull, InodeId id) __asm__(
-    "_ZN4dcfs10DirCacheFS12BeginWritingEl");
-absl::Status BeginToWrite(const void *absl_nonnull, InodeId id) {
+absl::Status
+BeginToWrite(const void *absl_nonnull, const AnswerMark &, InodeId id) __asm__(
+    "_ZN4dcfs10DirCacheFS12BeginWritingERKNS_10AnswerMarkEl");
+absl::Status BeginToWrite(const void *absl_nonnull, const AnswerMark &,
+                          InodeId id) {
   return Hold(id, true);
 }
 
 // (`row`: a DirCacheFS::HoldRow, kMaybeWritten.)
-void GiveBackOpen(const void *absl_nonnull, InodeId id, bool writable, bool held_here, int row) __asm__(
-    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE");
-void GiveBackOpen(const void *absl_nonnull, InodeId id, bool writable,
-                  bool held_here, int row) {
+void GiveBackOpen(const void *absl_nonnull, const AnswerMark &, InodeId id, bool writable, bool held_here, int row) __asm__(
+    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenERKNS_10AnswerMarkElbbNS0_"
+    "7HoldRowE");
+void GiveBackOpen(const void *absl_nonnull, const AnswerMark &, InodeId id,
+                  bool writable, bool held_here, int row) {
   Check(id == kIds[kDestination] && Made().open, "give-back-inode");
   Check(writable == ((g_names.flags & O_ACCMODE) != O_RDONLY),
         "give-back-writable");

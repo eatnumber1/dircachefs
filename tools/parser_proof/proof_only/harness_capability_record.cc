@@ -14,6 +14,7 @@
 #include <memory>
 
 #include "absl/container/flat_hash_set.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/written_files.h"
@@ -31,7 +32,8 @@ void Prove() {
   int64_t open_id = static_cast<int64_t>(Any64("open-for-write"));
   Storage<WrittenFiles> written;
   std::construct_at(&written.value);
-  written.value.Add(written_id);
+  ChangeClock answers;
+  written.value.Add(AnswerMark(answers, written_id), written_id);
   Storage<RemovedIdentities> removed;
   std::construct_at(&removed.value);
   removed.value.NoteReinstated(reinstated_id);

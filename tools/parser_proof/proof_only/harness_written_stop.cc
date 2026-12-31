@@ -38,6 +38,7 @@
 #include <cstddef>
 #include <optional>
 
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/mounts_below.h"
@@ -74,7 +75,11 @@ Stop AnyStop(World &world) {
   if (stop.before.written) {
     stop.held_open = Either("held-since-a-close");
     if (stop.held_open) {
-      Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
+      Check(Written(fs)
+                .Hold(AnswerMark(world.ctx().answers, kId), kId,
+                      NewDescriptor(world.ctx()))
+                .ok(),
+            "no-room");
     }
     if (Either("released")) {
       stop.released = WrittenFiles::StoreFields::Of(AnyStatx());

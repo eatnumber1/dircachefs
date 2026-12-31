@@ -2887,6 +2887,7 @@ cc_library(
         ":raw_answer",
         ":removal_ghost",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
@@ -3137,7 +3138,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs12CountLinkOffERNS_7ContextEl",
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
     "_ZN4dcfs12RefreshAttrsERNS_7ContextERNS_7RequestElP5statx",
-    "_ZN4dcfs12WrittenFiles4TakeEl",
+    "_ZN4dcfs12WrittenFiles4TakeERKNS_10AnswerMarkEl",
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
@@ -3220,11 +3221,11 @@ call_proof(
             "answer",
             "  LogPhase3Failure(kOp, recorded);\n" +
             "  mutation.End();\n" +
-            "  SettleRemoval(request, removal, recorded.ok());\n" +
+            "  SettleRemoval(std::move(mark), request, removal, recorded.ok());\n" +
             "  NoteRemoved(request, child.id, was_held);\n",
             "  RETURN_IF_ERROR(recorded);\n" +
             "  mutation.End();\n" +
-            "  SettleRemoval(request, removal, recorded.ok());\n" +
+            "  SettleRemoval(std::move(mark), request, removal, recorded.ok());\n" +
             "  NoteRemoved(request, child.id, was_held);\n",
         ),
         (
@@ -4154,7 +4155,6 @@ cc_library(
 # The symbols that hold_stubs.cc defines beside those.
 HOLD_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
-    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
     "_ZN4dcfs15HasMutationMarkERNS_7ContextEl",
     "_ZN4dcfs15MarkWrittenHeldERNS_7ContextEl",
     "_ZN4dcfs6IsHeldERNS_7ContextEl",
@@ -4168,17 +4168,17 @@ call_proof(
         (
             "held_during_the_record",
             "failed-end-changed-rows",
-            "  holds_.LetGo(id);\n" +
+            "  holds_.LetGo(mark, id);\n" +
             "  if (writes) {",
             "  if (writes) {\n" +
-            "    holds_.LetGo(id);",
+            "    holds_.LetGo(mark, id);",
         ),
         (
             "failed_record_not_held",
             "hold-row",
             "      // next start (cache::RecoverDirty) if no release " +
             "records first.\n" +
-            "      holds_.Hold(id);\n",
+            "      holds_.Hold(mark, id);\n",
             "      // next start (cache::RecoverDirty) if no release " +
             "records first.\n",
         ),
@@ -4220,7 +4220,7 @@ call_proof(
             "current",
             "    if (absl::Status filled = FillReleasedAttrs(\n" +
             "            ctx_, request, id, fd, IsWrittenFile(id),",
-            "    holds_.BeginWriting(id);\n" +
+            "    holds_.BeginWriting(mark, id);\n" +
             "    if (absl::Status filled = FillReleasedAttrs(\n" +
             "            ctx_, request, id, fd, IsWrittenFile(id),",
         ),
@@ -4291,14 +4291,16 @@ call_proof(
             "file_holds.cc",
         ),
     ],
-    replaced = RELEASE_STUBS + HOLD_STUBS + NO_SQLITE_STUBS,
+    replaced = RELEASE_STUBS + HOLD_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS,
     source = "proof_only/harness_end_last_open.cc",
     stubs = [
         ":no_sqlite_stubs",
         ":hold_stubs",
+        ":small_table_stub",
         "@bedrock//bedrock/proof:log_stubs",
     ],
     deps = RELEASE_DEPS + [
+        "//dcfs:change_clock",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
         "//dcfs:written_files",
@@ -7204,6 +7206,7 @@ call_proof(
     deps = [
         ":cleared",
         ":xattr_context",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:written_files",
@@ -8868,6 +8871,7 @@ cc_library(
     name = "noted_opens",
     hdrs = ["noted_opens.h"],
     deps = [
+        "//dcfs:change_clock",
         "//dcfs:dir_cache_fs",
         "//dcfs:file_holds",
         "//dcfs:metadata_cache",
@@ -12329,6 +12333,7 @@ call_proof(
         ":log_ghost",
         ":xattr_read_request",
         ":xattr_request_ghost",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:file_holds",
@@ -16348,6 +16353,7 @@ cc_library(
         ":raw_answer",
         "//dcfs:backing",
         "//dcfs:cache_mark",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:file_holds",
@@ -16373,6 +16379,7 @@ OPEN_DEPS = [
     ":nfs_file_ghost",
     ":open_file_state",
     ":open_ghost",
+    "//dcfs:change_clock",
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "//dcfs:file_holds",
@@ -16527,11 +16534,13 @@ call_proof(
             "another-errno",
             "    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(state, " +
             "id));\n" +
+            "    AnswerMark mark(ctx_.answers, id);\n" +
             "    if (!writable) {",
-            "    absl::StatusOr<BackingFile> opened = MakeBackingFile(state, " +
-            "id);\n" +
+            "    absl::StatusOr<BackingFile> opened = " +
+            "MakeBackingFile(state, id);\n" +
             "    if (!opened.ok()) return ErrnoToStatus(ESTALE, \"\");\n" +
             "    BackingFile made = *std::move(opened);\n" +
+            "    AnswerMark mark(ctx_.answers, id);\n" +
             "    if (!writable) {",
         ),
         (
@@ -16696,7 +16705,8 @@ call_proof(
         (
             "refused_writers_hold_left",
             "open-files",
-            "        if (held_here) holds_.LetGo(id);\n",
+            "        if (held_here) holds_.LetGo(AnswerMark(ctx_.answers, " +
+            "id), id);\n",
             "",
         ),
         (
@@ -16708,8 +16718,8 @@ call_proof(
         (
             "failed_hold_ignored",
             "granted-without-a-hold",
-            "      RETURN_IF_ERROR(holds_.HoldForReading(id, /*joins=*/false));\n",
-            "      holds_.HoldForReading(id, /*joins=*/false).IgnoreError();\n",
+            "      RETURN_IF_ERROR(holds_.HoldForReading(mark, id, /*joins=*/false));\n",
+            "      holds_.HoldForReading(mark, id, /*joins=*/false).IgnoreError();\n",
         ),
         (
             "mark_left",
@@ -16739,9 +16749,9 @@ call_proof(
         (
             "hold_not_this_opens",
             "failed-opens-hold",
-            "      GiveBackFailedOpen(id, writable, held_here, " +
+            "      GiveBackFailedOpen(mark, id, writable, held_here, " +
             "HoldRow::kNotWritten);",
-            "      GiveBackFailedOpen(id, writable, held_here, " +
+            "      GiveBackFailedOpen(mark, id, writable, held_here, " +
             "HoldRow::kMaybeWritten);",
         ),
         (
@@ -16755,7 +16765,7 @@ call_proof(
         (
             "not_a_written_file",
             "not-a-written-file",
-            "  written_.Add(id);\n" +
+            "  written_.Add(mark, id);\n" +
             "  return absl::OkStatus();",
             "  return absl::OkStatus();",
         ),
@@ -16764,7 +16774,7 @@ call_proof(
             "failed-written-file",
             "  absl::Status begun =\n" +
             "      BeginWrites(\n",
-            "  if (!removed) written_.Add(id);\n" +
+            "  if (!removed) written_.Add(mark, id);\n" +
             "  absl::Status begun =\n" +
             "      BeginWrites(\n",
         ),
@@ -16784,19 +16794,23 @@ call_proof(
         (
             "failed_mark_ignored",
             "not-marked",
-            "    if (absl::Status status = BeginWriting(id); !status.ok()) " +
+            "    if (absl::Status status = BeginWriting(mark, id); " +
+            "!status.ok()) " +
             "{\n" +
             "      // The open is failing",
-            "    if (absl::Status status = BeginWriting(id); !status.ok() " +
+            "    if (absl::Status status = BeginWriting(mark, id); " +
+            "!status.ok() " +
             "&& shared) {\n" +
             "      // The open is failing",
         ),
         (
             "failed_writer_left",
             "open-for-write",
-            "EndFailedWriter(id, file);\n" +
+            "EndFailedWriter(mark, id, file);\n" +
+            "  }\n" +
             "  // Others'",
             "file.DropWriterState();\n" +
+            "  }\n" +
             "  // Others'",
         ),
         (
@@ -16866,10 +16880,15 @@ call_proof(
         (
             "missing_hold_told_as_another",
             "another-errno",
-            "    if (!writable) " +
-            "RETURN_IF_ERROR(holds_.HoldForReading(id, /*joins=*/true));\n",
-            "    if (!writable && !holds_.HoldForReading(id, " +
-            "/*joins=*/true).ok()) {\n" +
+            "    if (!writable) {\n" +
+            "      RETURN_IF_ERROR(holds_.HoldForReading(AnswerMark(ctx_.answers, id), id,\n" +
+            "                                            /*joins=*/true));\n" +
+            "    }\n",
+            "    if (!writable &&\n" +
+            "        !holds_\n" +
+            "             .HoldForReading(AnswerMark(ctx_.answers, id), " +
+            "id, /*joins=*/true)\n" +
+            "             .ok()) {\n" +
             "      return ErrnoToStatus(EIO, \"\");\n" +
             "    }\n",
         ),
@@ -16922,10 +16941,12 @@ call_proof(
         (
             "a_writers_hold_written_twice",
             "written-twice",
-            "    if (!writable) RETURN_IF_ERROR(holds_.HoldForReading(id, " +
-            "/*joins=*/true));\n",
-            "    RETURN_IF_ERROR(holds_.HoldForReading(id, " +
-            "/*joins=*/true));\n",
+            "    if (!writable) {\n" +
+            "      RETURN_IF_ERROR(holds_.HoldForReading(AnswerMark(ctx_.answers, id), id,\n" +
+            "                                            /*joins=*/true));\n" +
+            "    }\n",
+            "    RETURN_IF_ERROR(holds_.HoldForReading(AnswerMark(ctx_.answers, id), id,\n" +
+            "                                          /*joins=*/true));\n",
         ),
         (
             "not_counted",
@@ -16948,10 +16969,10 @@ call_proof(
         (
             "write_descriptor_left",
             "write-descriptor",
-            "  EndWriting(id, /*stored=*/true);\n" +
+            "  EndWriting(mark, id, /*stored=*/true);\n" +
             "  file.DropWriterState();\n" +
             "}",
-            "  EndWriting(id, /*stored=*/!file.capability_removed);\n" +
+            "  EndWriting(mark, id, /*stored=*/!file.capability_removed);\n" +
             "}",
         ),
         (
@@ -16964,8 +16985,10 @@ call_proof(
         (
             "missing_hold_not_written",
             "granted-without-a-hold",
-            "    if (!writable) RETURN_IF_ERROR(holds_.HoldForReading(id, " +
-            "/*joins=*/true));\n",
+            "    if (!writable) {\n" +
+            "      RETURN_IF_ERROR(holds_.HoldForReading(AnswerMark(ctx_.answers, id), id,\n" +
+            "                                            /*joins=*/true));\n" +
+            "    }\n",
             "",
         ),
         (
@@ -17285,14 +17308,14 @@ call_proof(
         (
             "a_failed_ends_hold_let_go",
             "hold-of-a-failure-ended",
-            "      holds_.Hold(id);\n" +
+            "      holds_.Hold(mark, id);\n" +
             "      LOG(WARNING) << \"Release: could not end",
             "      LOG(WARNING) << \"Release: could not end",
         ),
         (
             "a_failed_records_hold_let_go",
             "hold-of-a-failure-ended",
-            "      holds_.Hold(id);\n" +
+            "      holds_.Hold(mark, id);\n" +
             "      recorded = false;\n",
             "      recorded = false;\n",
         ),
@@ -17413,7 +17436,7 @@ call_proof(
             "written_file_forgotten_with_its_hold_left",
             "written-hold-of-no-written-file",
             "  if (recorded && released.stx_mask != 0) {\n",
-            "  if (writes) written_.Take(id);\n" +
+            "  if (writes) written_.Take(AnswerMark(ctx_.answers, id), id);\n" +
             "  if (recorded && released.stx_mask != 0) {\n",
         ),
         (
@@ -17458,9 +17481,9 @@ call_proof(
         (
             "hold_written_at_each_release",
             "written-for-nothing",
-            "  if (!last) {\n    // The revalidation",
-            "  if (!last) {\n    holds_.Reconcile(id).IgnoreError();\n" +
-            "    // The revalidation",
+            "  if (!last) {\n    mark.reset();\n",
+            "  if (!last) {\n    holds_.Reconcile(AnswerMark(ctx_.answers, id), id).IgnoreError();\n" +
+            "    mark.reset();\n",
         ),
         (
             "unrecorded_release_noted",
@@ -17514,7 +17537,7 @@ call_proof(
             "read-after-the-writes-ended",
             "    if (last) released = AttrsAtLastWriterEnd(state, id, " +
             "backing_file.fd);\n",
-            "    EndWriting(id, true);\n" +
+            "    EndWriting(AnswerMark(ctx_.answers, id), id, true);\n" +
             "    if (last) released = AttrsAtLastWriterEnd(state, id, " +
             "backing_file.fd);\n",
         ),
@@ -17523,7 +17546,7 @@ call_proof(
             "xattrs-after-the-writes-ended",
             "    HearWriteError(state, id, backing_file.fd, last);\n",
             "    HearWriteError(state, id, backing_file.fd, last);\n" +
-            "    EndWriting(id, true);\n",
+            "    EndWriting(AnswerMark(ctx_.answers, id), id, true);\n",
         ),
         (
             "unread_xattrs_taken_for_none",
@@ -17564,12 +17587,12 @@ call_proof(
         (
             "no_sync_point_for_a_store",
             "no-sync-point-for-what-was-written",
-            "    EndWriting(id, /*stored=*/!last ||\n" +
-            "                       !SameContent(backing_file.before_writes" +
-            ", released));\n",
-            "    EndWriting(id, /*stored=*/last &&\n" +
-            "                       !SameContent(backing_file.before_writes" +
-            ", released));\n",
+            "        *mark, id,\n" +
+            "        /*stored=*/!last || " +
+            "!SameContent(backing_file.before_writes, released));\n",
+            "        *mark, id,\n" +
+            "        /*stored=*/last && " +
+            "!SameContent(backing_file.before_writes, released));\n",
         ),
         (
             "size_not_compared",
@@ -17581,8 +17604,8 @@ call_proof(
         (
             "hold_not_ended",
             "open-files-left",
-            "HasNoName(id);\n  EndLastOpen(",
-            "HasNoName(id);\n  if (!writes_end) EndLastOpen(",
+            "ctx_.answers, id);\n  EndLastOpen(",
+            "ctx_.answers, id);\n  if (!writes_end) EndLastOpen(",
         ),
         (
             "unread_file_taken_for_unlinked",
@@ -17614,27 +17637,33 @@ call_proof(
             "earlier_refusal_dropped",
             "row-of-no-link",
             "  open_files_.Erase(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
             "  deletes_.Drop(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
         ),
         (
             "earlier_refusals_descriptor_closed",
             "earlier-refusal",
             "  open_files_.Erase(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
             "  deletes_.Forgotten(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
         ),
         (
             "unread_removal_dropped",
             "unread-removal",
             "  open_files_.Erase(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
             "  deletes_.Forgotten(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -17655,16 +17684,16 @@ call_proof(
             "removed-without-a-descriptor",
             "    held = std::move(backing_file.fd);\n" +
             "  } else {\n" +
-            "    HoldUntilForget(state, id, backing_file.fd);\n",
+            "    HoldUntilForget(state, marked, id, backing_file.fd);\n",
             "  } else {\n" +
-            "    HoldUntilForget(state, id, backing_file.fd);\n",
+            "    HoldUntilForget(state, marked, id, backing_file.fd);\n",
         ),
         (
             "written_file_not_held",
             "written-not-held",
             "    held = std::move(backing_file.fd);\n" +
             "  } else {\n" +
-            "    HoldUntilForget(state, id, backing_file.fd);\n",
+            "    HoldUntilForget(state, marked, id, backing_file.fd);\n",
             "    held = std::move(backing_file.fd);\n",
         ),
         (
@@ -17681,41 +17710,46 @@ call_proof(
             "  if (!written_.HasRoom()) {\n" +
             "    // At cap 0",
             "  if (!written_.HasRoom()) {\n" +
-            "    written_.Clear();\n" +
+            "    written_.Clear(AnswerMark(ctx_.answers, id));\n" +
             "    // At cap 0",
         ),
         (
             "entry_left_at_the_last",
             "registration-left",
             "  open_files_.Erase(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
         ),
         (
             "deleted_file_still_written",
             "deleted-yet-written",
-            "  written_.Take(id);\n" +
+            "  written_.Take(mark, id);\n" +
             "  // A row that was already gone",
+            "  (void)mark;\n" +
             "  // A row that was already gone",
         ),
         (
             "others_hold_ended",
             "hold-of-an-open-file",
-            "  if (!last) {\n    // The revalidation model's",
-            "  if (!last) {\n" +
+            "  if (!last) {\n    mark.reset();\n",
+            "  if (!last) {\n    mark.reset();\n" +
             "    if (!writable) {\n" +
-            "      EndLastOpen(state, id, backing_file.fd, writes_end,\n" +
+            "      EndLastOpen(state, AnswerMark(ctx_.answers, id), id,\n" +
+            "                  backing_file.fd, writes_end,\n" +
             "                  ReleasedXattrsWanted(id), released);\n" +
-            "    }\n" +
-            "    // The revalidation model's",
+            "    }\n",
         ),
         (
             "descriptor_never_closed",
             "descriptors",
             "  open_files_.Erase(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
             "  if (!delete_row) std::move(backing_file.fd).Leak();\n" +
             "  open_files_.Erase(id);\n" +
+            "  mark.reset();\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -17905,7 +17939,7 @@ call_proof(
             "written_file_let_go",
             "holds",
             "  if (CloseCanFail(found.open.writable)) {\n",
-            "  written_.Take(found.open.ino);\n" +
+            "  written_.Take(AnswerMark(ctx_.answers, found.open.ino), found.open.ino);\n" +
             "  if (CloseCanFail(found.open.writable)) {\n",
         ),
         (
@@ -17973,7 +18007,7 @@ call_proof(
             "hold_reconciled",
             "rows",
             "  if (CloseCanFail(found.open.writable)) {\n",
-            "  holds_.Reconcile(found.open.ino).IgnoreError();\n" +
+            "  holds_.Reconcile(AnswerMark(ctx_.answers, found.open.ino), found.open.ino).IgnoreError();\n" +
             "  if (CloseCanFail(found.open.writable)) {\n",
         ),
     ],
@@ -18279,6 +18313,7 @@ cc_library(
         ":open_ghost",
         ":stop_ghost",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
@@ -18449,7 +18484,7 @@ call_proof(
         (
             "written_not_held",
             "written-not-held",
-            "    HoldUntilForget(request, id, file.fd);\n" +
+            "    HoldUntilForget(request, mark, id, file.fd);\n" +
             "    // Closes the shared descriptor, before the stop's statx",
             "    // Closes the shared descriptor, before the stop's statx",
         ),
@@ -18467,13 +18502,14 @@ call_proof(
         (
             "writers_failed_mark_unsaid",
             "writers-hold-not-an-opens",
-            "    if (writer && !marked.ok()) holds_.NoteUnmarked(id);\n",
+            "    if (writer && !marked.ok()) holds_.NoteUnmarked(mark, id);\n",
             "",
         ),
         (
             "writes_not_ended",
             "writes-ended",
-            "      EndWriting(id, /*stored=*/true);\n" +
+            "      EndWriting(AnswerMark(ctx_.answers, id), id, " +
+            "/*stored=*/true);\n" +
             "    }\n" +
             "  }\n" +
             "  // The written files the kernel",
@@ -18484,11 +18520,13 @@ call_proof(
         (
             "no_sync_point",
             "no-sync-point-due",
-            "      EndWriting(id, /*stored=*/true);\n" +
+            "      EndWriting(AnswerMark(ctx_.answers, id), id, " +
+            "/*stored=*/true);\n" +
             "    }\n" +
             "  }\n" +
             "  // The written files the kernel",
-            "      EndWriting(id, /*stored=*/false);\n" +
+            "      EndWriting(AnswerMark(ctx_.answers, id), id, " +
+            "/*stored=*/false);\n" +
             "    }\n" +
             "  }\n" +
             "  // The written files the kernel",
@@ -18505,16 +18543,15 @@ call_proof(
         (
             "record_not_made",
             "records",
-            "    EndLastOpen(request, id, file.fd, " +
+            "    EndLastOpen(request, mark, id, file.fd, " +
             "/*writes=*/file.writable_refs > 0,\n",
-            "    EndLastOpen(request, id, file.fd, /*writes=*/true,\n",
+            "    EndLastOpen(request, mark, id, file.fd, /*writes=*/true,\n",
         ),
         (
             "written_files_left",
             "written-left",
-            "  EraseInOrder(pins_);\n" +
-            "  written_.Clear();\n",
-            "  EraseInOrder(pins_);\n",
+            "  written_.Clear(AnswerMark(ctx_.answers, written));\n",
+            "",
         ),
         (
             "lookups_left",
@@ -18541,7 +18578,7 @@ call_proof(
             "open-files",
             "    if (!NoProgramHasOpen(request, id, file)) continue;\n",
             "    if (!NoProgramHasOpen(request, id, file)) {\n" +
-            "      holds_.LetGo(id);\n" +
+            "      holds_.LetGo(AnswerMark(ctx_.answers, id), id);\n" +
             "      continue;\n" +
             "    }\n",
         ),
@@ -18584,9 +18621,9 @@ call_proof(
         (
             "written_file_let_go",
             "written",
-            "    HoldUntilForget(request, id, file.fd);\n" +
+            "    HoldUntilForget(request, mark, id, file.fd);\n" +
             "    // Closes the shared descriptor, before the stop's statx",
-            "    written_.Take(id);\n" +
+            "    written_.Take(AnswerMark(ctx_.answers, id), id);\n" +
             "    // Closes the shared descriptor, before the stop's statx",
         ),
         (
@@ -18634,8 +18671,8 @@ call_proof(
             "ended_though_the_record_failed",
             "open-files-left",
             "    if (holds_.Holds(id)) continue;\n" +
-            "    HoldUntilForget(request, id, file.fd);\n",
-            "    HoldUntilForget(request, id, file.fd);\n",
+            "    HoldUntilForget(request, mark, id, file.fd);\n",
+            "    HoldUntilForget(request, mark, id, file.fd);\n",
         ),
         (
             "failure_not_said",
@@ -18665,9 +18702,9 @@ call_proof(
         (
             "written_ones_hold_ended",
             "written-hold-lost",
-            "    HoldUntilForget(request, id, file.fd);\n" +
+            "    HoldUntilForget(request, mark, id, file.fd);\n" +
             "    // Closes",
-            "    HoldUntilForget(request, id, file.fd);\n" +
+            "    HoldUntilForget(request, mark, id, file.fd);\n" +
             "    EndHold(ctx_, id).IgnoreError();\n" +
             "    // Closes",
         ),
@@ -18707,10 +18744,10 @@ call_proof(
         (
             "a_written_files_descriptor_kept",
             "removed-while-open",
-            "  written_.Clear();\n" +
+            "  written_.Clear(AnswerMark(ctx_.answers, written));\n" +
             "  LeaveHiddenNames(request);\n",
             "  LeaveHiddenNames(request);\n" +
-            "  written_.Clear();\n",
+            "  written_.Clear(AnswerMark(ctx_.answers, written));\n",
         ),
     ],
     replaced = OPEN_STUBS + NO_SQLITE_STUBS + STOP_STUBS + NFS_FILE_STUBS +
@@ -18802,7 +18839,7 @@ call_proof(
             "  }\n" +
             "\n" +
             "  OpenReply opened",
-            "    written_.Take(child.id);\n" +
+            "    written_.Take(AnswerMark(ctx_.answers, child.id), child.id);\n" +
             "    return CreatedButNotCompleted(parent, name, entry.status());\n" +
             "  }\n" +
             "\n" +
@@ -18811,28 +18848,38 @@ call_proof(
         (
             "failed_hold_not_undone",
             "failed-create-counted",
-            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
-            "                       HoldRow::kMaybeWritten);\n" +
-            "    return CreatedButNotCompleted(parent, name, hold);\n",
-            "    return CreatedButNotCompleted(parent, name, hold);\n",
+            "    GiveBackFailedOpen(*begun, child.id, writable, " +
+            "counted->held_here,\n" +
+            "                       HoldRow::kMaybeWritten);\n",
+            "",
         ),
         (
             "failed_entry_not_undone",
             "failed-create-counted",
-            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
-            "                       HoldRow::kMaybeWritten);\n" +
-            "    return CreatedButNotCompleted(parent, name, entry.status());\n",
-            "    return CreatedButNotCompleted(parent, name, entry.status());\n",
+            "    GiveBackFailedOpen(AnswerMark(ctx_.answers, child.id), " +
+            "child.id, writable,\n" +
+            "                       counted->held_here, " +
+            "HoldRow::kMaybeWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());\n",
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());\n",
         ),
         (
             "hold_row_forgotten",
             "hold-row-of-nothing",
-            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
-            "                       HoldRow::kMaybeWritten);\n" +
-            "    return CreatedButNotCompleted(parent, name, entry.status());\n",
-            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
-            "                       HoldRow::kNotWritten);\n" +
-            "    return CreatedButNotCompleted(parent, name, entry.status());\n",
+            "    GiveBackFailedOpen(AnswerMark(ctx_.answers, child.id), " +
+            "child.id, writable,\n" +
+            "                       counted->held_here, " +
+            "HoldRow::kMaybeWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());\n",
+            "    GiveBackFailedOpen(AnswerMark(ctx_.answers, child.id), " +
+            "child.id, writable,\n" +
+            "                       counted->held_here, " +
+            "HoldRow::kNotWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());\n",
         ),
         (
             "writer_not_counted",
@@ -18846,7 +18893,7 @@ call_proof(
         (
             "writer_not_marked",
             "replied-before-the-mark",
-            "  if (writable) return BeginWriting(id);\n" +
+            "  if (writable) return BeginWriting(mark, id);\n" +
             "  // A read-only create",
             "  if (writable) return HoldInode(ctx_, id);\n" +
             "  // A read-only create",
@@ -18854,9 +18901,9 @@ call_proof(
         (
             "not_held",
             "replied-with-no-hold",
-            "    // of this open.\n" +
-            "    held_here = holds_.Hold(id);\n",
-            "    // of this open.\n",
+            "    held_here = holds_.Hold(AnswerMark(ctx_.answers, id), " +
+            "id);\n",
+            "",
         ),
         (
             "mark_left",
@@ -18885,14 +18932,14 @@ call_proof(
         (
             "failed_ones_hold_left",
             "failed-creates-hold",
-            "  holds_.LetGo(id);\n" +
+            "  holds_.LetGo(mark, id);\n" +
             "  if (row == HoldRow::kNotWritten) return;\n",
             "  if (row == HoldRow::kNotWritten) return;\n",
         ),
         (
             "failed_ones_row_left",
             "hold-row-of-nothing",
-            "    holds_.Hold(id);\n" +
+            "    holds_.Hold(mark, id);\n" +
             "    LOG(WARNING) << \"could not end the hold of inode",
             "    LOG(WARNING) << \"could not end the hold of inode",
         ),
@@ -18932,7 +18979,7 @@ call_proof(
             "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
             "new file or of\n",
-            "  written_.Take(child.id);\n" +
+            "  written_.Take(AnswerMark(ctx_.answers, child.id), child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
@@ -18995,8 +19042,8 @@ call_proof(
         (
             "missing_hold_not_written",
             "replied-with-no-hold",
-            "  return holds_.HoldForReading(id, joins);\n",
-            "  return joins ? absl::OkStatus() : holds_.HoldForReading(id, joins);\n",
+            "  return holds_.HoldForReading(mark, id, joins);\n",
+            "  return joins ? absl::OkStatus() : holds_.HoldForReading(mark, id, joins);\n",
         ),
         (
             "failure_ends_the_registration",
@@ -19018,7 +19065,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
             "  if (--file.refs > 0) {\n" +
-            "    holds_.LetGo(id);\n" +
+            "    holds_.LetGo(mark, id);\n" +
             "    return;\n" +
             "  }\n" +
             "  open_files_.Erase(id);\n" +
@@ -19027,14 +19074,22 @@ call_proof(
         (
             "write_descriptor_left",
             "write-descriptor",
-            "  if (writable && --file.writable_refs == 0) EndFailedWriter(id, file);\n",
-            "  if (writable && --file.writable_refs == 0) EndWriting(id, true);\n",
+            "  if (writable && --file.writable_refs == 0) {\n" +
+            "    EndFailedWriter(mark, id, file);\n" +
+            "  }\n",
+            "  if (writable && --file.writable_refs == 0) {\n" +
+            "    EndWriting(mark, id, true);\n" +
+            "  }\n",
         ),
         (
             "writes_not_ended",
             "open-for-write",
-            "  if (writable && --file.writable_refs == 0) EndFailedWriter(id, file);\n",
-            "  if (writable && --file.writable_refs == 0) file.DropWriterState();\n",
+            "  if (writable && --file.writable_refs == 0) {\n" +
+            "    EndFailedWriter(mark, id, file);\n" +
+            "  }\n",
+            "  if (writable && --file.writable_refs == 0) {\n" +
+            "    file.DropWriterState();\n" +
+            "  }\n",
         ),
     ],
     replaced = OPEN_STUBS + MAKE_STUBS + NO_SQLITE_STUBS,
@@ -19067,7 +19122,7 @@ call_proof(
         (
             "undo_leaves_the_writer",
             "failed-ones-hold",
-            "    EndWriting(child.id, /*stored=*/true);\n" +
+            "    EndWriting(mark, child.id, /*stored=*/true);\n" +
             "    open_files_.Erase(child.id);\n",
             "    open_files_.Erase(child.id);\n",
         ),
@@ -19075,34 +19130,34 @@ call_proof(
             "undo_leaves_the_open",
             "failed-ones-open",
             "    open_files_.Erase(child.id);\n" +
-            "    holds_.LetGo(child.id)",
-            "    holds_.LetGo(child.id)",
+            "    holds_.LetGo(mark, child.id)",
+            "    holds_.LetGo(mark, child.id)",
         ),
         (
             "undo_leaves_the_hold",
             "failed-ones-hold",
-            "holds_.LetGo(child.id);\n" +
+            "holds_.LetGo(mark, child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
-            "    written_.Take(child.id);\n",
+            "    written_.Take(mark, child.id);\n",
             "tmpfiles_.erase(child.id);\n" +
-            "    written_.Take(child.id);\n",
+            "    written_.Take(mark, child.id);\n",
         ),
         (
             "undo_leaves_the_unnamed",
             "failed-ones-unnamed-file",
-            "holds_.LetGo(child.id);\n" +
+            "holds_.LetGo(mark, child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
-            "    written_.Take(child.id);\n",
-            "holds_.LetGo(child.id);\n" +
-            "    written_.Take(child.id);\n",
+            "    written_.Take(mark, child.id);\n",
+            "holds_.LetGo(mark, child.id);\n" +
+            "    written_.Take(mark, child.id);\n",
         ),
         (
             "undo_leaves_the_written",
             "failed-ones-written-file",
-            "holds_.LetGo(child.id);\n" +
+            "holds_.LetGo(mark, child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
-            "    written_.Take(child.id);\n",
-            "holds_.LetGo(child.id);\n" +
+            "    written_.Take(mark, child.id);\n",
+            "holds_.LetGo(mark, child.id);\n" +
             "    tmpfiles_.erase(child.id);\n",
         ),
         (
@@ -19159,15 +19214,17 @@ call_proof(
         (
             "failed_mark_not_undone",
             "failed-ones-open",
-            "  if (absl::Status status = BeginWriting(child.id); !status.ok()) {\n" +
-            "    undo();\n",
-            "  if (absl::Status status = BeginWriting(child.id); !status.ok()) {\n",
+            "  if (absl::Status status = BeginWriting(*begun, child.id); " +
+            "!status.ok()) {\n" +
+            "    undo(*begun);\n",
+            "  if (absl::Status status = BeginWriting(*begun, child.id); " +
+            "!status.ok()) {\n",
         ),
         (
             "failed_entry_not_undone",
             "failed-ones-open",
             "  if (!entry.ok()) {\n" +
-            "    undo();\n",
+            "    undo(AnswerMark(ctx_.answers, child.id));\n",
             "  if (!entry.ok()) {\n",
         ),
         (
@@ -19182,7 +19239,8 @@ call_proof(
         (
             "not_marked",
             "replied-before-the-mark",
-            "  if (absl::Status status = BeginWriting(child.id); !status.ok()) {\n",
+            "  if (absl::Status status = BeginWriting(*begun, child.id); " +
+            "!status.ok()) {\n",
             "  if (absl::Status status = HoldInode(ctx_, child.id); " +
             "!status.ok()) {\n",
         ),
@@ -19216,16 +19274,16 @@ call_proof(
         (
             "not_held",
             "replied-with-no-hold",
-            "  holds_.Hold(child.id);\n" +
+            "  holds_.Hold(*begun, child.id);\n" +
             "  tmpfiles_.insert(child.id);\n",
             "  tmpfiles_.insert(child.id);\n",
         ),
         (
             "not_an_unnamed_one",
             "not-an-unnamed-file",
-            "  holds_.Hold(child.id);\n" +
+            "  holds_.Hold(*begun, child.id);\n" +
             "  tmpfiles_.insert(child.id);\n",
-            "  holds_.Hold(child.id);\n",
+            "  holds_.Hold(*begun, child.id);\n",
         ),
         (
             "written_file_let_go",
@@ -19233,7 +19291,7 @@ call_proof(
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
-            "  written_.Take(child.id);\n" +
+            "  written_.Take(AnswerMark(ctx_.answers, child.id), child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -19244,7 +19302,7 @@ call_proof(
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
-            "  holds_.EndWriting(child.id);\n" +
+            "  holds_.EndWriting(AnswerMark(ctx_.answers, child.id), child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -19370,6 +19428,12 @@ call_proof(
     last = [":log_ghost_stubs"],
     lines = True,
     plants = [
+        (
+            "a_file_of_no_set_marked",
+            "marked-in-vain",
+            "  AnswerMark mark(ctx_.answers, in_written);\n",
+            "  AnswerMark mark(ctx_.answers, ids);\n",
+        ),
         (
             "another_inode_told",
             "line-of-another-inode",
@@ -19503,7 +19567,7 @@ call_proof(
         (
             "lost_name_left",
             "lost-name-left",
-            "      written_.Take(id);  // Its LoseName, if any.\n",
+            "      written_.Take(mark, id);  // Its LoseName, if any.\n",
             "",
         ),
         (
@@ -19525,7 +19589,7 @@ call_proof(
             "unread_file_let_go",
             "hold-as-the-entry",
             "        // record's, below).\n" +
-            "        written_.Add(id);\n",
+            "        written_.Add(mark, id);\n",
             "        // record's, below).\n",
         ),
         (
@@ -19533,14 +19597,15 @@ call_proof(
             "hold-as-the-entry",
             "        LogPhase3Failure(\"FORGET reconciliation\", " +
             "deleted);\n" +
-            "        written_.Add(id);\n",
+            "        written_.Add(mark, id);\n",
             "        LogPhase3Failure(\"FORGET reconciliation\", " +
             "deleted);\n",
         ),
         (
             "unrecorded_file_let_go",
             "hold-as-the-entry",
-            "    for (const Forgotten &f : forgotten) written_.Add(f.id);\n",
+            "    for (const Forgotten &f : forgotten) " +
+            "written_.Add(mark, f.id);\n",
             "",
         ),
         (
@@ -19597,17 +19662,18 @@ call_proof(
         (
             "named_objects_hold_left",
             "named-objects-hold-left",
-            "    written_.Add(id);\n" +
-            "    LOG_IF(ERROR, !row.ok())\n",
-            "    LOG_IF(ERROR, !row.ok())\n",
+            "    written_.Add(AnswerMark(ctx_.answers, id), id);\n" +
+            "    LOG_IF(ERROR, !row.ok())",
+            "    LOG_IF(ERROR, !row.ok())",
         ),
         (
             "named_objects_unread_row_let_go",
             "named-objects-hold-without-an-owner",
-            "    written_.Add(id);\n" +
-            "    LOG_IF(ERROR, !row.ok())\n",
-            "    if (row.ok()) written_.Add(id);\n" +
-            "    LOG_IF(ERROR, !row.ok())\n",
+            "    written_.Add(AnswerMark(ctx_.answers, id), id);\n" +
+            "    LOG_IF(ERROR, !row.ok())",
+            "    if (row.ok()) written_.Add(AnswerMark(ctx_.answers, id), " +
+            "id);\n" +
+            "    LOG_IF(ERROR, !row.ok())",
         ),
         (
             "file_of_a_link_deleted",
@@ -19781,7 +19847,8 @@ call_proof(
         (
             "unrecorded_file_let_go",
             "hold-as-the-entry",
-            "    for (const Forgotten &f : forgotten) written_.Add(f.id);\n",
+            "    for (const Forgotten &f : forgotten) " +
+            "written_.Add(mark, f.id);\n",
             "",
         ),
     ],
@@ -27568,6 +27635,7 @@ cc_library(
         ":names_ghost",
         ":raw_answer",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
@@ -27587,6 +27655,7 @@ cc_library(
         ":io_ghost",
         ":names_ghost",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
@@ -28034,9 +28103,9 @@ RENAME_PLANTS = {
             "reply_with_the_mutation_in_flight",
             "reply-too-early",
             "  mutation.End();\n" +
-            "  SettleRemoval(request, removal, recorded.ok());\n" +
+            "  SettleRemoval(std::move(mark), request, removal, recorded.ok());\n" +
             "  if (plan.replaced) {",
-            "  SettleRemoval(request, removal, recorded.ok());\n" +
+            "  SettleRemoval(std::move(mark), request, removal, recorded.ok());\n" +
             "  if (plan.replaced) {",
         ),
         (
@@ -29043,10 +29112,10 @@ OPENING_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyImN4dcfs8OpenFileEEEJEE22find_or_prepare_insertI" +
     "mEENSt3__14pairIPNS1_13map_slot_typeImS5_EEbEERKT_",
-    "_ZN4dcfs10DirCacheFS12BeginWritingEl",
-    "_ZN4dcfs9FileHolds14HoldForReadingElb",
+    "_ZN4dcfs10DirCacheFS12BeginWritingERKNS_10AnswerMarkEl",
+    "_ZN4dcfs9FileHolds14HoldForReadingERKNS_10AnswerMarkElb",
     "_ZN4dcfs10DirCacheFS16CountCreatedOpenERNS_7RequestElib",
-    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
+    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenERKNS_10AnswerMarkElbbNS0_7HoldRowE",
     "_ZN4dcfs10OpenFileAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
     "escriptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEi",
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
@@ -29319,7 +29388,9 @@ MAKE_PLANTS = {
         (
             "not_held_but_another_error",
             "answer",
+            "    begun.reset();\n" +
             "    return CreatedButNotCompleted(parent, name, hold);\n",
+            "    begun.reset();\n" +
             "    return hold;\n",
         ),
         (
@@ -29347,28 +29418,33 @@ MAKE_PLANTS = {
         (
             "not_held",
             "handle-early",
-            "absl::Status hold = HoldCreatedOpen(child.id, writable, joins);",
-            "absl::Status hold = absl::OkStatus();",
+            "  if (absl::Status hold = HoldCreatedOpen(*begun, child.id, " +
+            "writable, joins);\n",
+            "  if (absl::Status hold = absl::OkStatus();\n",
         ),
         (
             "held_for_reads_alone",
             "hold-writable",
-            "absl::Status hold = HoldCreatedOpen(child.id, writable, joins);",
-            "absl::Status hold = HoldCreatedOpen(child.id, false, joins);",
+            "  if (absl::Status hold = HoldCreatedOpen(*begun, child.id, " +
+            "writable, joins);\n",
+            "  if (absl::Status hold = HoldCreatedOpen(*begun, child.id, " +
+            "false, joins);\n",
         ),
         (
             "not_given_back",
             "open-left",
-            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
-            "                       HoldRow::kMaybeWritten);\n" +
-            "    return CreatedButNotCompleted(parent, name, hold);",
-            "    return CreatedButNotCompleted(parent, name, hold);",
+            "    GiveBackFailedOpen(*begun, child.id, writable, " +
+            "counted->held_here,\n" +
+            "                       HoldRow::kMaybeWritten);\n",
+            "",
         ),
         (
             "not_given_back_without_an_entry",
             "open-left",
-            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
-            "                       HoldRow::kMaybeWritten);\n" +
+            "    GiveBackFailedOpen(AnswerMark(ctx_.answers, child.id), " +
+            "child.id, writable,\n" +
+            "                       counted->held_here, " +
+            "HoldRow::kMaybeWritten);\n" +
             "    return CreatedButNotCompleted(parent, name, " +
             "entry.status());",
             "    return CreatedButNotCompleted(parent, name, " +
@@ -32108,7 +32184,7 @@ TMPFILE_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_",
     "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
-    "_ZN4dcfs12WrittenFiles4TakeEl",
+    "_ZN4dcfs12WrittenFiles4TakeERKNS_10AnswerMarkEl",
     "_ZN4dcfs20PassthroughRegistrar8RegisterERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
     "_ZN4dcfs9BackingIdD1Ev",
@@ -32174,21 +32250,17 @@ call_proof(
         (
             "unmarked_told_as_another",
             "another-errno",
-            "!status.ok()) {\n" +
-            "    undo();\n" +
+            "    undo(*begun);\n" +
             "    return status;\n",
-            "!status.ok()) {\n" +
-            "    undo();\n" +
+            "    undo(*begun);\n" +
             "    return ErrnoToStatus(EIO, \"\");\n",
         ),
         (
             "no_entry_told_as_another",
             "another-errno",
-            "  if (!entry.ok()) {\n" +
-            "    undo();\n" +
+            "    undo(AnswerMark(ctx_.answers, child.id));\n" +
             "    return entry.status();\n",
-            "  if (!entry.ok()) {\n" +
-            "    undo();\n" +
+            "    undo(AnswerMark(ctx_.answers, child.id));\n" +
             "    return ErrnoToStatus(EIO, \"\");\n",
         ),
         (
@@ -32249,10 +32321,11 @@ call_proof(
         (
             "not_held",
             "handle-early",
-            "  if (absl::Status status = BeginWriting(child.id); " +
-            "!status.ok()) {\n    undo();",
-            "  if (absl::Status status = absl::OkStatus(); " +
-            "!status.ok()) {\n    undo();",
+            "  if (absl::Status status = BeginWriting(*begun, child.id); " +
+            "!status.ok()) {\n" +
+            "    undo(*begun);\n",
+            "  if (absl::Status status = absl::OkStatus(); !status.ok()) {\n" +
+            "    undo(*begun);\n",
         ),
         (
             "attributes_to_keep",
@@ -32272,12 +32345,13 @@ call_proof(
         (
             "passthrough_not_replied",
             "reply-backing",
-            "  OpenReply opened = OpenReplyOf(IdOf(made), /*writable=*/true);\n" +
+            "  OpenReply opened = OpenReplyOf(IdOf(made), " +
+            "/*writable=*/true);\n" +
             "  open_files_.Add(child.id, std::move(made));\n" +
-            "  holds_.Hold(child.id);\n  tmpfiles_",
+            "  std::optional<AnswerMark> begun(",
             "  OpenReply opened;\n" +
             "  open_files_.Add(child.id, std::move(made));\n" +
-            "  holds_.Hold(child.id);\n  tmpfiles_",
+            "  std::optional<AnswerMark> begun(",
         ),
         (
             "lookup_not_counted",
@@ -32301,18 +32375,19 @@ call_proof(
         (
             "row_left_when_not_held",
             "row-left",
-            "  if (absl::Status status = BeginWriting(child.id); " +
-            "!status.ok()) {\n    undo();",
-            "  if (absl::Status status = BeginWriting(child.id); " +
-            "!status.ok()) {",
+            "  if (absl::Status status = BeginWriting(*begun, child.id); " +
+            "!status.ok()) {\n" +
+            "    undo(*begun);\n",
+            "  if (absl::Status status = BeginWriting(*begun, child.id); " +
+            "!status.ok()) {\n",
         ),
         (
             "row_deleted_of_the_open_file",
             "row-deleted-of-an-open-file",
-            "    EndWriting(child.id, /*stored=*/true);\n",
+            "    EndWriting(mark, child.id, /*stored=*/true);\n",
             "    LogPhase3Failure(\"Tmpfile undo\", " +
             "ForgetRemoved(child.id));\n" +
-            "    EndWriting(child.id, /*stored=*/true);\n",
+            "    EndWriting(mark, child.id, /*stored=*/true);\n",
         ),
     ],
     replaced = MAKING_REPLACED + TMPFILE_STUBS,

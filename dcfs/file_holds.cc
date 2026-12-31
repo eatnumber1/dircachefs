@@ -8,6 +8,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/cache_mark.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sorted_keys.h"
@@ -26,15 +27,38 @@ FileHolds::~FileHolds() {
   if (ctx_.unmarked_holds == &unmarked_) ctx_.unmarked_holds = nullptr;
 }
 
-void FileHolds::EndWriting(InodeId id) { writing_.erase(id); }
+void FileHolds::BeginWriting(const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  writing_.insert(id);
+}
 
-void FileHolds::LetGo(InodeId id) { held_.erase(id); }
+void FileHolds::EndWriting(const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  writing_.erase(id);
+}
 
-void FileHolds::MarkRecorded(InodeId id) {
+bool FileHolds::Hold(const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  return held_.insert(id).second;
+}
+
+void FileHolds::LetGo(const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  held_.erase(id);
+}
+
+void FileHolds::NoteUnmarked(const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  unmarked_.insert(id);
+}
+
+void FileHolds::MarkRecorded(const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
   if (!Holds(id) && unmarked_.erase(id) == 1) NoteNoLongerKept(id);
 }
 
-absl::Status FileHolds::Reconcile(InodeId id) {
+absl::Status FileHolds::Reconcile(const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
   absl::Status reconciled = ReconcileRow(id);
   // A hold for reading whose row could not be written keeps its dirty row
   // through sync points until a reconcile writes it (Context::
@@ -65,8 +89,10 @@ bool FileHolds::NoteNoLongerKept(InodeId id) {
   return kept_one;
 }
 
-absl::Status FileHolds::HoldForReading(InodeId id, bool joins) {
-  absl::Status held = joins ? Reconcile(id) : HoldInode(ctx_, id);
+absl::Status FileHolds::HoldForReading(const AnswerMark &mark, InodeId id,
+                                       bool joins) {
+  mark.ExpectNames(id);
+  absl::Status held = joins ? Reconcile(mark, id) : HoldInode(ctx_, id);
   if (held.ok() || ctx_.mark == nullptr) return held;
   // The hold of a writer, or one that a last writer left without its row
   // (unmarked_), has the writer's dirty row, which stays with it: that
@@ -158,7 +184,8 @@ absl::Status FileHolds::WriteUnmarked() {
     InodeId id = to_reconcile_.back();
     to_reconcile_.pop_back();
     if (!unmarked_.contains(id)) continue;
-    if (absl::Status failed = Reconcile(id); !failed.ok()) {
+    AnswerMark mark(ctx_.answers, id);
+    if (absl::Status failed = Reconcile(mark, id); !failed.ok()) {
       return failed;
     }
     ++written;

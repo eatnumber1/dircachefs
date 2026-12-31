@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/check.h"
@@ -24,6 +25,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/dirents.h"
 #include "bedrock/fd.h"
+#include "dcfs/change_clock.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -84,6 +86,18 @@ size_t OpenDescriptors() {
   return names.size();
 }
 
+// The marks of the changes, which no answer looks at here.
+ChangeClock &Answers() {
+  static absl::NoDestructor<ChangeClock> clock;
+  return *clock;
+}
+AnswerMark MarkOf(int64_t id) { return {Answers(), id}; }
+AnswerMark MarkOfAll(const WrittenFiles &files) {
+  std::vector<int64_t> ids;
+  files.ForEach([&](int64_t id, bool /*holds*/) { ids.push_back(id); });
+  return {Answers(), ids};
+}
+
 // Hold of a fresh descriptor: the status, the inode of the file, and
 // whether the descriptor stayed open (the process holds one more).
 struct HoldResult {
@@ -95,7 +109,7 @@ struct HoldResult {
 HoldResult HoldNew(WrittenFiles &files, int64_t id) {
   Placeholder placeholder = OpenPlaceholder();
   size_t before = OpenDescriptors();
-  absl::Status held = files.Hold(id, std::move(placeholder.fd));
+  absl::Status held = files.Hold(MarkOf(id), id, std::move(placeholder.fd));
   // `before` counted the placeholder, which Hold took over.
   return HoldResult{.status = held,
                     .ino = placeholder.ino,
@@ -104,7 +118,7 @@ HoldResult HoldNew(WrittenFiles &files, int64_t id) {
 
 TEST(WrittenFilesTest, AnEntryStartsWithoutADescriptor) {
   WrittenFiles files(kCap);
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   EXPECT_TRUE(files.Contains(kFirst));
   EXPECT_FALSE(files.Holds(kFirst));
   EXPECT_EQ(files.entries(), 1);
@@ -115,13 +129,13 @@ TEST(WrittenFilesTest, AnEntryStartsWithoutADescriptor) {
 
 TEST(WrittenFilesTest, HoldGivesAnEntryItsDescriptorAndTakeReturnsThatOne) {
   WrittenFiles files(kCap);
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   HoldResult held = HoldNew(files, kFirst);
   ASSERT_THAT(held.status, IsOk());
   EXPECT_TRUE(held.stayed_open);
   EXPECT_TRUE(files.Holds(kFirst));
   EXPECT_EQ(files.held(), 1);
-  std::optional<FileDescriptor> taken = files.Take(kFirst);
+  std::optional<FileDescriptor> taken = files.Take(MarkOf(kFirst), kFirst);
   if (!taken.has_value()) FAIL() << "Take returned no descriptor";
   EXPECT_EQ(InodeOf(*taken), held.ino);
   EXPECT_FALSE(files.Contains(kFirst));
@@ -131,24 +145,25 @@ TEST(WrittenFilesTest, HoldGivesAnEntryItsDescriptorAndTakeReturnsThatOne) {
 
 TEST(WrittenFilesTest, TakeOfAnEntryWithoutADescriptorReturnsNone) {
   WrittenFiles files(kCap);
-  files.Add(kFirst);
-  EXPECT_FALSE(files.Take(kFirst).has_value());
+  files.Add(MarkOf(kFirst), kFirst);
+  EXPECT_FALSE(files.Take(MarkOf(kFirst), kFirst).has_value());
   EXPECT_FALSE(files.Contains(kFirst));
-  EXPECT_FALSE(files.Take(kFirst).has_value());  // Nor does a missing one.
+  EXPECT_FALSE(files.Take(MarkOf(kFirst), kFirst)
+                   .has_value());  // Nor does a missing one.
 }
 
 TEST(WrittenFilesTest, AddKeepsAnEntryThatHoldsADescriptor) {
   WrittenFiles files(kCap);
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   ASSERT_THAT(HoldNew(files, kFirst).status, IsOk());
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   EXPECT_TRUE(files.Holds(kFirst));
   EXPECT_EQ(files.held(), 1);
 }
 
 TEST(WrittenFilesTest, AFileThatLosesANameHoldsNoneUntilItsTake) {
   WrittenFiles files(kCap);
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   ASSERT_THAT(HoldNew(files, kFirst).status, IsOk());
   size_t open_before = OpenDescriptors();
   files.LoseName(kFirst);
@@ -160,25 +175,25 @@ TEST(WrittenFilesTest, AFileThatLosesANameHoldsNoneUntilItsTake) {
   files.LoseName(kSecond);
   EXPECT_FALSE(files.Contains(kSecond));
   for (int64_t id : {kFirst, kSecond}) {
-    files.Add(id);
+    files.Add(MarkOf(id), id);
     EXPECT_TRUE(files.LostAName(id));
     EXPECT_THAT(HoldNew(files, id).status,
                 StatusIs(absl::StatusCode::kFailedPrecondition,
                          HasSubstr("has lost a name")));
-    EXPECT_FALSE(files.Take(id).has_value());
+    EXPECT_FALSE(files.Take(MarkOf(id), id).has_value());
     EXPECT_FALSE(files.LostAName(id));
-    files.Add(id);
+    files.Add(MarkOf(id), id);
     EXPECT_THAT(HoldNew(files, id).status, IsOk());
   }
   files.LoseName(kThird);
-  files.Clear();
+  files.Clear(MarkOfAll(files));
   EXPECT_FALSE(files.LostAName(kThird));
 }
 
 TEST(WrittenFilesTest, HeldOfGivesTheHeldDescriptor) {
   WrittenFiles files(kCap);
-  files.Add(kFirst);
-  files.Add(kSecond);
+  files.Add(MarkOf(kFirst), kFirst);
+  files.Add(MarkOf(kSecond), kSecond);
   HoldResult held = HoldNew(files, kFirst);
   ASSERT_THAT(held.status, IsOk());
   absl::optional_ref<const FileDescriptor> fd = files.HeldOf(kFirst);
@@ -193,7 +208,7 @@ TEST(WrittenFilesTest, HeldOfGivesTheHeldDescriptor) {
 // inode with no entry. Each field counts, the mode for the set-id bits.
 TEST(WrittenFilesTest, ReleasedFieldsLastUntilTheNextAdd) {
   WrittenFiles files(kCap);
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   EXPECT_EQ(files.ReleasedOf(kFirst), std::nullopt);
   // chosen: fields that differ from each other and from zero.
   constexpr uint16_t kSetuidMode = 04755;
@@ -230,11 +245,11 @@ TEST(WrittenFilesTest, ReleasedFieldsLastUntilTheNextAdd) {
   EXPECT_TRUE(differs([](Fields &f) { ++f.ctime.tv_nsec; }));
   WrittenFiles::StoreFields later = fields;
   ++later.ctime.tv_nsec;
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   EXPECT_EQ(files.ReleasedOf(kFirst), std::nullopt);
   EXPECT_TRUE(files.Holds(kFirst));
   files.NoteReleased(kFirst, later);
-  files.Take(kFirst);
+  files.Take(MarkOf(kFirst), kFirst);
   EXPECT_EQ(files.ReleasedOf(kFirst), std::nullopt);
   files.NoteReleased(kNone, fields);
   EXPECT_EQ(files.ReleasedOf(kNone), std::nullopt);
@@ -253,22 +268,22 @@ TEST(WrittenFilesTest, HoldOfAnInodeWithNoEntryIsRefusedAndClosed) {
 
 TEST(WrittenFilesTest, HoldOfAnEntryThatHoldsOneIsRefusedAndClosed) {
   WrittenFiles files(kCap);
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   HoldResult first = HoldNew(files, kFirst);
   ASSERT_THAT(first.status, IsOk());
   HoldResult again = HoldNew(files, kFirst);
   EXPECT_THAT(again.status, StatusIs(absl::StatusCode::kFailedPrecondition,
                                      HasSubstr("holds a descriptor")));
   EXPECT_FALSE(again.stayed_open);
-  std::optional<FileDescriptor> taken = files.Take(kFirst);
+  std::optional<FileDescriptor> taken = files.Take(MarkOf(kFirst), kFirst);
   if (!taken.has_value()) FAIL() << "Take returned no descriptor";
   EXPECT_EQ(InodeOf(*taken), first.ino);  // Still the first's.
 }
 
 TEST(WrittenFilesTest, HoldAtTheCapIsRefusedAndClosedUntilOneIsTaken) {
   WrittenFiles files(1);
-  files.Add(kFirst);
-  files.Add(kSecond);
+  files.Add(MarkOf(kFirst), kFirst);
+  files.Add(MarkOf(kSecond), kSecond);
   ASSERT_THAT(HoldNew(files, kFirst).status, IsOk());
   EXPECT_FALSE(files.HasRoom());
   HoldResult refused = HoldNew(files, kSecond);
@@ -277,7 +292,7 @@ TEST(WrittenFilesTest, HoldAtTheCapIsRefusedAndClosedUntilOneIsTaken) {
   EXPECT_FALSE(refused.stayed_open);
   EXPECT_FALSE(files.Holds(kSecond));
   EXPECT_EQ(files.held(), 1);
-  EXPECT_TRUE(files.Take(kFirst).has_value());
+  EXPECT_TRUE(files.Take(MarkOf(kFirst), kFirst).has_value());
   EXPECT_TRUE(files.HasRoom());
   EXPECT_THAT(HoldNew(files, kSecond).status, IsOk());
   EXPECT_TRUE(files.Holds(kSecond));
@@ -285,7 +300,7 @@ TEST(WrittenFilesTest, HoldAtTheCapIsRefusedAndClosedUntilOneIsTaken) {
 
 TEST(WrittenFilesTest, ACapOfNoneHoldsNone) {
   WrittenFiles files(0);
-  files.Add(kFirst);
+  files.Add(MarkOf(kFirst), kFirst);
   EXPECT_FALSE(files.HasRoom());
   EXPECT_THAT(HoldNew(files, kFirst).status,
               StatusIs(absl::StatusCode::kFailedPrecondition));
@@ -296,13 +311,13 @@ TEST(WrittenFilesTest, ACapOfNoneHoldsNone) {
 TEST(WrittenFilesTest, ClearRemovesEveryEntryAndTheCount) {
   WrittenFiles files(kAll);
   for (int64_t id : {kFirst, kSecond, kThird}) {
-    files.Add(id);
+    files.Add(MarkOf(id), id);
     ASSERT_THAT(HoldNew(files, id).status, IsOk());
   }
-  files.Add(kNone);
+  files.Add(MarkOf(kNone), kNone);
   ASSERT_EQ(files.held(), kAll);
   size_t open_before = OpenDescriptors();
-  files.Clear();
+  files.Clear(MarkOfAll(files));
   EXPECT_EQ(files.entries(), 0);
   EXPECT_EQ(files.held(), 0);
   EXPECT_TRUE(files.HasRoom());
@@ -311,8 +326,8 @@ TEST(WrittenFilesTest, ClearRemovesEveryEntryAndTheCount) {
 
 TEST(WrittenFilesTest, ForEachVisitsEveryEntryWithWhetherItHolds) {
   WrittenFiles files(kAll);
-  files.Add(kFirst);
-  files.Add(kSecond);
+  files.Add(MarkOf(kFirst), kFirst);
+  files.Add(MarkOf(kSecond), kSecond);
   ASSERT_THAT(HoldNew(files, kSecond).status, IsOk());
   std::vector<std::pair<int64_t, bool>> seen;
   files.ForEach([&](int64_t id, bool holds) { seen.emplace_back(id, holds); });
@@ -350,7 +365,7 @@ void ApplyHold(int64_t id, size_t cap, WrittenFiles &files, Model &model) {
 // Takes `id`'s entry from `files` and the model: the descriptor that comes
 // back is the one that entry was given.
 void ApplyTake(int64_t id, WrittenFiles &files, Model &model) {
-  std::optional<FileDescriptor> taken = files.Take(id);
+  std::optional<FileDescriptor> taken = files.Take(MarkOf(id), id);
   model.lost_a_name.erase(id);
   auto entry = model.entries.find(id);
   // An entry with no inode is one that holds no descriptor: nothing to take.
@@ -369,7 +384,7 @@ void Apply(Operation operation, int64_t id, size_t cap, WrittenFiles &files,
            Model &model) {
   switch (operation) {
     case Operation::kAdd:
-      files.Add(id);
+      files.Add(MarkOf(id), id);
       model.entries.try_emplace(id);
       return;
     case Operation::kHold:
@@ -386,7 +401,7 @@ void Apply(Operation operation, int64_t id, size_t cap, WrittenFiles &files,
       }
       return;
     case Operation::kClear:
-      files.Clear();
+      files.Clear(MarkOfAll(files));
       model.entries.clear();
       model.lost_a_name.clear();
       return;

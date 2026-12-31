@@ -92,6 +92,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/open_files.h"
@@ -166,7 +167,11 @@ Released AnyOpen(World &world, Before &before) {
                open.others_hold < open.max_held && Either("held-since-a-close");
   if (open.lost_a_name) Written(fs).LoseName(kId);
   if (open.holds) {
-    Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
+    Check(Written(fs)
+              .Hold(AnswerMark(world.ctx().answers, kId), kId,
+                    NewDescriptor(world.ctx()))
+              .ok(),
+          "no-room");
   }
   AnyEarlierRemoval(world, open);
   open.known = Either("known-to-the-kernel");

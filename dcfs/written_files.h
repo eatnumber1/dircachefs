@@ -14,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/fd.h"
+#include "dcfs/change_clock.h"
 
 namespace dcfs {
 
@@ -22,7 +23,9 @@ namespace dcfs {
 // its last close, if any (design.md, "mmap after close"; at most `max_held`
 // hold one: review M-1). The entries and the count of those holding a
 // descriptor are one thing: only Add, Hold, LoseName, Take and Clear change
-// them, so that no caller can break it and no check counts them again. Not
+// them, so that no caller can break it and no check counts them again. A
+// change that an answer from the cache may show (whether a file has an entry,
+// and gets a descriptor) takes a mark of the file (AnswerMark). Not
 // thread-safe.
 class WrittenFiles {
  public:
@@ -76,7 +79,7 @@ class WrittenFiles {
 
   // A writable open of `id`: gives it an entry that holds no descriptor, if
   // it has none, and forgets what a release read of it (NoteReleased).
-  void Add(int64_t id) { entries_[id].released.reset(); }
+  void Add(const AnswerMark &mark, int64_t id);
   // Notes what `id`'s last release read, or the phase 3 of a later mutation
   // of it, if it has an entry.
   void NoteReleased(int64_t id, const StoreFields &fields);
@@ -86,7 +89,7 @@ class WrittenFiles {
   // (an entry that holds none and lost no name, room under the cap: Contains,
   // Holds, LostAName, HasRoom) gets a FailedPrecondition naming what is
   // missing; nothing changes and `fd` is closed.
-  absl::Status Hold(int64_t id, FileDescriptor fd);
+  absl::Status Hold(const AnswerMark &mark, int64_t id, FileDescriptor fd);
   // A name of `id`, with an entry or not, is about to go where that renames a
   // held file (BackingFilesystem::removal_renames_held_files): closes the
   // descriptor that its entry holds, if any, and Hold gives it none until its
@@ -97,9 +100,9 @@ class WrittenFiles {
   bool LostAName(int64_t id) const { return lost_a_name_.contains(id); }
   // `id` is forgotten, or gone: removes its entry and returns its descriptor,
   // if it held one.
-  std::optional<FileDescriptor> Take(int64_t id);
-  // Removes every entry, closing the descriptors.
-  void Clear();
+  std::optional<FileDescriptor> Take(const AnswerMark &mark, int64_t id);
+  // Removes every entry, closing the descriptors. `mark` names each.
+  void Clear(const AnswerMark &mark);
 
  private:
   struct Entry {

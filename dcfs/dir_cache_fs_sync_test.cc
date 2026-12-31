@@ -96,6 +96,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Contains;
+using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
@@ -424,6 +425,94 @@ TEST_F(FullCacheTest, WhereTheServerMovesTheAtimeTheMarkGoes) {
   EXPECT_TRUE(OnlyUnmarked(f_));
   EXPECT_EQ(Release(f_, fh).error, 0);
 }
+
+// A step that changes which files are held or written.
+struct HoldChange {
+  std::string name;
+  int flags;     // Of the open.
+  bool release;  // The step is the open's release, not the open.
+  // Whether the step's transaction is that of the change, and so has to find
+  // the file marked at its commit; and whether that commit fails.
+  bool commits;
+  bool fails;
+};
+
+class HoldChangeTest : public FullCacheTest,
+                       public testing::WithParamInterface<HoldChange> {
+ protected:
+  // What the commits of the step find.
+  struct Commits {
+    const Context *absl_nonnull ctx;
+    InodeId file;
+    bool fail;
+    std::vector<bool> marked;
+  };
+};
+
+// An answer from the cache asks whether a file was marked, or has moved, since
+// it was built: the mark is there at the commit, and gone after the request,
+// when the file has moved.
+// No proof, and none was tried: what is looked at is where a real database
+// commits. formal/cached_answer.tla has the rule itself.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(HoldChangeTest, MarksTheFileAtTheCommit) {
+  const HoldChange &change = GetParam();
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  auto open = [&] {
+    auto [reply, handle] = Open(f_, change.flags);
+    EXPECT_EQ(reply.error, 0);
+    return handle;
+  };
+  uint64_t fh = change.release ? open() : 0;
+  uint64_t before = ctx_.answers.seq;
+  Commits commits{.ctx = &ctx_, .file = f_, .fail = change.fails, .marked = {}};
+  sqlite3_commit_hook(
+      db_.Get(),
+      [](void *absl_nonnull at) {
+        auto &seen = *static_cast<Commits *>(at);
+        seen.marked.push_back(seen.ctx->answers.inflight.contains(seen.file));
+        return seen.fail ? 1 : 0;
+      },
+      &commits);
+  if (change.release) {
+    EXPECT_EQ(Release(f_, fh).error, 0);
+  } else {
+    fh = open();
+  }
+  sqlite3_commit_hook(db_.Get(), nullptr, nullptr);
+  if (change.commits) {
+    EXPECT_THAT(commits.marked, AllOf(Not(IsEmpty()), Each(true)));
+  }
+  EXPECT_TRUE(ctx_.answers.inflight.empty());
+  EXPECT_FALSE(ctx_.answers.UnchangedSince(f_, before));
+  if (!change.release) EXPECT_EQ(Release(f_, fh).error, 0);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, HoldChangeTest,
+    testing::Values(HoldChange{.name = "AnOpenForWriting",
+                               .flags = O_RDWR,
+                               .release = false,
+                               .commits = true,
+                               .fails = false},
+                    // The writer's own release commits only the file's xattrs.
+                    HoldChange{.name = "ItsRelease",
+                               .flags = O_RDWR,
+                               .release = true,
+                               .commits = false,
+                               .fails = false},
+                    HoldChange{.name = "AReleaseWhoseRecordFails",
+                               .flags = O_RDONLY,
+                               .release = true,
+                               .commits = true,
+                               .fails = true},
+                    HoldChange{.name = "AnOpenForReadingWithNoRow",
+                               .flags = O_RDONLY,
+                               .release = false,
+                               .commits = true,
+                               .fails = true}),
+    bedrock::CaseName());
 
 // The mark cannot be removed durably: the open fails as it did, and the next
 // one, when it can be, does not.

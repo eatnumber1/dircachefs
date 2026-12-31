@@ -12,6 +12,7 @@
 #include "absl/types/optional_ref.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "dcfs/change_clock.h"
 
 namespace dcfs {
 
@@ -33,6 +34,11 @@ bool operator==(const WrittenFiles::StoreFields &a,
          a.mtime.tv_sec == b.mtime.tv_sec &&
          a.mtime.tv_nsec == b.mtime.tv_nsec &&
          a.ctime.tv_sec == b.ctime.tv_sec && a.ctime.tv_nsec == b.ctime.tv_nsec;
+}
+
+void WrittenFiles::Add(const AnswerMark &mark, int64_t id) {
+  mark.ExpectNames(id);
+  entries_[id].released.reset();
 }
 
 void WrittenFiles::NoteReleased(int64_t id, const StoreFields &fields) {
@@ -63,7 +69,9 @@ void WrittenFiles::ForEach(absl::FunctionRef<void(int64_t, bool)> each) const {
   for (const auto &[id, entry] : entries_) each(id, entry.fd.has_value());
 }
 
-absl::Status WrittenFiles::Hold(int64_t id, FileDescriptor fd) {
+absl::Status WrittenFiles::Hold(const AnswerMark &mark, int64_t id,
+                                FileDescriptor fd) {
+  mark.ExpectNames(id);
   auto entry = entries_.find(id);
   if (entry == entries_.end()) {
     return FailedPreconditionErrorBuilder()
@@ -94,7 +102,9 @@ void WrittenFiles::LoseName(int64_t id) {
   --held_;
 }
 
-std::optional<FileDescriptor> WrittenFiles::Take(int64_t id) {
+std::optional<FileDescriptor> WrittenFiles::Take(const AnswerMark &mark,
+                                                 int64_t id) {
+  mark.ExpectNames(id);
   lost_a_name_.erase(id);
   auto node = entries_.extract(id);
   if (node.empty()) return std::nullopt;
@@ -102,7 +112,8 @@ std::optional<FileDescriptor> WrittenFiles::Take(int64_t id) {
   return std::move(node.mapped().fd);
 }
 
-void WrittenFiles::Clear() {
+void WrittenFiles::Clear(const AnswerMark &mark) {
+  ForEach([&](int64_t id, bool /*holds*/) { mark.ExpectNames(id); });
   entries_.clear();
   lost_a_name_.clear();
   held_ = 0;
