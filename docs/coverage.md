@@ -281,6 +281,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/disk_counters.cc` | `ASSIGN_OR_RETURN(FileDescriptor whole,` | every directory has a `..` |
 | `dcfs/dir_cache_fs.cc` | `if (absl::Status ended = holds_.Reconcile(id); !ended.ok()) {` | GiveBackFailedOpen's hold that cannot end: no test makes one, and create_first_proof_test (tools/parser_proof) proves that it stays (`hold-row-of-nothing`). The same line of a last release has tests |
 | `dcfs/dir_cache_fs.cc` | `holds_.Hold(id);` | the same |
+| `dcfs/metadata_cache.cc` | `if (--only->second == 0) fills.guards_only.erase(only);` | two changes with no row of one inode, of which one ends: no test makes them, and `//tools/sqlite_proof:guards_only_proof_test` proves that the other stays counted (its plant `erased_at_the_first_end`) |
 | `dcfs/dir_cache_fs.cc` | `if (writer && !marked.ok()) holds_.NoteUnmarked(id);` | KeepHolds's writer whose row cannot be written at a stop: no test makes one, and `//tools/parser_proof:stop_opens_proof_test` proves that it keeps the stop from being clean (its plant `writers_failed_mark_unsaid`) |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(struct stat source_root, BackingFstat(source_fd));` | ProbeRoot read the same descriptor's attributes just before |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(FileDescriptor mark_dir, syscalls::dup(cache_dir_fd));` | dup(2) of an open descriptor fails only for a full descriptor table, at the start, where the daemon holds a few |

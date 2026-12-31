@@ -1256,6 +1256,50 @@ _UPDATES_ATTR = """  return ctx.db.Transaction([&]() -> absl::Status {
     ]
 ]
 
+_END_ONE = "if (--only->second == 0) fills.guards_only.erase(only);"
+
+_END_TOUCH = """    Touch(fills, id);
+  }"""
+
+# Of the changes that have no row (BeginGuardsOnly).
+snapshot_proof(
+    name = "guards_only",
+    memory_mb = 4000,
+    plants = [
+        (plant, what, "//dcfs:metadata_cache.cc", old, new)
+        for plant, what, old, new in [
+            (
+                "erased_at_the_first_end",
+                "the-other-not-counted",
+                _END_ONE,
+                "fills.guards_only.erase(only);",
+            ),
+            (
+                "left_at_the_last_end",
+                "counted-after-the-end",
+                _END_ONE,
+                "--only->second;",
+            ),
+            (
+                "an_end_not_touched",
+                "a-fill-from-before-the-end",
+                _END_TOUCH,
+                _END_TOUCH.replace("Touch", "if (phase1_) Touch"),
+            ),
+        ]
+    ],
+    source = "proof_only/harness_guards_only.cc",
+    vacuity = ["accept"],
+)
+
+snapshot_proof(
+    name = "guards_only_two_ids",
+    defines = ["TWO_IDS"],
+    memory_mb = 4000,
+    source = "proof_only/harness_guards_only.cc",
+    vacuity = ["accept"],
+)
+
 _BODY = "RETURN_IF_ERROR(body());"
 
 _COMMITTED = "RETURN_IF_ERROR(committed);"

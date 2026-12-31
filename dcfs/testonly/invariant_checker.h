@@ -40,7 +40,7 @@
 //   dirty-set  every inode with a mutation in flight (FillGuards::inflight,
 //       between its phase 1 and its end) has its dirty row: phase 1 commits
 //       it before the syscall, and a sync point keeps it while the mutation
-//       is in flight.
+//       is in flight. A Mutation with no phase 1 (BeginGuardsOnly) has none.
 //
 //  At a listing's or a resolve's insert of a row (ChildRowRecorded, inside
 //  its transaction, which the queries see):
