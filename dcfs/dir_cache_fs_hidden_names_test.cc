@@ -1015,7 +1015,25 @@ TEST_F(DirCacheFSTest, ANameThatDoesNotComeBackIsNotToldToBeGone) {
   EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(1)));
 
   NameChanges().clear();
+  // The name goes back inside this lookup: what was read of the file and of
+  // the directory before may not be recorded after it.
+  CacheFill fill = BeginFill(ctx_);
+  ASSERT_TRUE(CanFill(ctx_, fill, old));
+  ASSERT_TRUE(CanFill(ctx_, fill, dir));
+  AtBackingCall back("renameat2", [&](int /*n*/) {
+    EXPECT_FALSE(CanFill(ctx_, fill, old));
+    EXPECT_FALSE(CanFill(ctx_, fill, dir));
+  });
+  observers_->Add(&back);
   EXPECT_EQ(Lookup(dir, "file").second.nodeid, static_cast<uint64_t>(old));
+  observers_->Remove(&back);
+  EXPECT_EQ(back.count(), 1);
+  EXPECT_FALSE(CanFill(ctx_, fill, old));
+  EXPECT_FALSE(CanFill(ctx_, fill, dir));
+  // The lookup itself read the name after that, and records it.
+  EXPECT_THAT(CachedLookup(ctx_, dir, "file"),
+              IsOkAndHolds(testing::Field(&LookupResult::kind,
+                                          LookupResult::Kind::kFound)));
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
   EXPECT_FALSE(hidden_->unreturned().has_value());
   // It goes with the next change of its directory.
@@ -1031,15 +1049,21 @@ TEST_F(DirCacheFSTest, ATimeIsPutBackOnceItsDirectoryIsMarked) {
   constexpr int64_t kLongAgo = 1'000'000'000;
   hidden_->KeepTime(BackingIno("."), kRootInode,
                     absl::FromUnixSeconds(kLongAgo));
+  std::optional<CacheFill> fill;
   AtBackingCall put("utimensat, statx", [&](int /*n*/) {
     EXPECT_THAT(HasMutationMark(ctx_, kRootInode), IsOkAndHolds(true));
     EXPECT_THAT(GetAttr(ctx_, kRootInode),
                 IsOkAndHolds(testing::Field(&CachedAttr::valid, false)));
+    EXPECT_FALSE(CanFill(ctx_, *fill, kRootInode));
   });
   observers_->Add(&put);
   // (Its attributes are read once they are not known.)
   ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  // Nor may what was read before the time was put back be recorded after it.
+  fill = BeginFill(ctx_);
+  ASSERT_TRUE(CanFill(ctx_, *fill, kRootInode));
   Getattr(kRootInode);
+  EXPECT_FALSE(CanFill(ctx_, *fill, kRootInode));
   observers_->Remove(&put);
   EXPECT_EQ(put.count(), 1);
 }

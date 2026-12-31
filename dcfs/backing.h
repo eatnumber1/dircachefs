@@ -1293,10 +1293,15 @@ absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx, Request &request,
 // Gives back a name that a rename took from its file and could not return
 // (rule 4), whichever directory it is in, or the one in `dir`. An error if the
 // server does not answer: what needs the directory fails too, and is told of no
-// name that it is not there.
+// name that it is not there. It holds a Mutation of the directory and the
+// file over the rename.
 absl::Status SettleTakenName(Context &ctx, Request &request,
                              HiddenFiles &hidden_files);
 absl::Status SettleNamesIn(Context &ctx, Request &request, InodeId dir);
+// SettleTakenName for the start, where nothing is served yet, so without a
+// Mutation: of the name that HiddenFiles::Resume was given.
+absl::Status SettleNameTakenBefore(Context &ctx, Request &request,
+                                   HiddenFiles &hidden_files);
 // Removes the hidden name `name` of the file `ino`, as dcfs itself. After an
 // error the name is still known.
 absl::Status RemoveHiddenAt(Context &ctx, Request &request,

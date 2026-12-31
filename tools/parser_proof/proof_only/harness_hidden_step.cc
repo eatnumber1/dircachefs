@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What dcfs does with the hidden names of removed files, on a server that
 // forgets a file with its last name (dcfs/backing.cc: HideAt, ReplaceAt,
-// SettleTakenName, RemoveHiddenAt and MoveHiddenTo, as they are, with what they
-// call there), and what it says of the attributes and of a name while there are
-// such names (SettleStat, ServerHasName, ServerHasAsBefore and UnlessDone), for
-// crux-llvm, over an NFS server of three names
-// (hidden_step_stubs.cc). They are formal/nfs_removal.tla's rules 1, 4 and 7.
+// SettleTakenName, SettleNameTakenBefore, RemoveHiddenAt and MoveHiddenTo, as
+// they are, with what they call there), and what it says of the attributes and
+// of a name while there are such names (SettleStat, ServerHasName,
+// ServerHasAsBefore and UnlessDone), for crux-llvm, over an NFS server of three
+// names (hidden_step_stubs.cc). They are formal/nfs_removal.tla's rules 1, 4
+// and 7.
 //
 // Proved, whatever fails, if the server does a call and the client is told that
 // it failed, and if the client answers from its memory until it is asked not
@@ -28,7 +29,11 @@
 //   until the name is a file's again.
 // - SettleTakenName: OK if the name is a file's again, the first one's unless
 //   the other has it, and it is noted no more. After an error the note stays.
-//   The directory's time is kept before the name is given back.
+//   The directory's time is kept before the name is given back. A Mutation of
+//   the directory and the file is held at the rename that gives it back, and
+//   has ended on return. If it cannot be begun, the note stays and the server
+//   is asked to change nothing.
+// - SettleNameTakenBefore, at the start: as SettleTakenName, with no Mutation.
 // - RemoveHiddenAt: OK if the hidden name is gone, and dcfs does not know it
 //   any more. After an error it knows it still. A name whose directory the
 //   server has no more is gone, but only where OpenNode or IsGoneOnServer says
@@ -41,16 +46,18 @@
 //   the hidden one, whose doubt has ended, also where IsGoneOnServer says
 //   that its directory is gone. After an error the doubt stays.
 //   Of a directory: it gets the time back that was kept, once, unless a change
-//   of dcfs's own is being made; its row is marked and unknown before that. If
-//   the server refuses it, the time stays as it is.
+//   of dcfs's own is being made; its row is marked dirty and unknown before
+//   that, a Mutation of it is held while the time is put, and that has ended on
+//   return. If the server refuses it, the time stays as it is.
 // - ServerHasName and ServerHasAsBefore: what the server has now. UnlessDone:
 //   OK exactly if the change was done, or the name is known to be gone, else
 //   the change's own error.
 // - The caller's renames are made as the caller, and dcfs's own calls as dcfs.
 // - Every descriptor is closed.
 //
-// Not covered: OpenNode, IsGoneOnServer, RunAsCaller, the wrappers and
-// HiddenFiles, whose own tests and proofs these are; another writer on the
+// Not covered: OpenNode, IsGoneOnServer, RunAsCaller, the wrappers, what a
+// Mutation marks and what it has CanFill refuse, and HiddenFiles, whose own
+// tests and proofs these are; another writer on the
 // server, which dcfs does not allow (docs/nfs-source.md); a rename between two
 // names of one file; names of any other text than these; that dcfs's events are
 // told; a name that an earlier run took, of whose file no number is known
@@ -102,6 +109,7 @@ enum class Step : uint8_t {
   kReplaceUntaken,
   kReplaceUnnoted,
   kSettle,
+  kSettleAtStart,
   kRemove,
   kMove,
   kStatFile,
@@ -253,18 +261,24 @@ absl::Status Settle(Context &ctx, HiddenFiles &hidden_files) {
   g_hidden.at_hidden = was_returned ? Holds::kNothing : Holds::kTheFile;
   Assume(!was_returned || g_hidden.doubted);
   g_hidden.may_be_old = true;
+  g_hidden.gives_back_in_a_request = kStep == Step::kSettle;
   hidden_files.Resume(
       {.name = {.directory = kDirectory, .name = std::string(kName)},
        .hidden_name = std::string(kHiddenName),
        .ino = kFileIno});
 
-  absl::Status settled = SettleTakenName(ctx, state, hidden_files);
+  absl::Status settled = kStep == Step::kSettle
+                             ? SettleTakenName(ctx, state, hidden_files)
+                             : SettleNameTakenBefore(ctx, state, hidden_files);
 
   Check(settled.ok() == !g_hidden.taken, "note");
   Check(g_hidden.at_name == Holds::kTheFile ||
             g_hidden.at_hidden == Holds::kTheFile,
         "file-lost");
   Check(!settled.ok() || g_hidden.at_name != Holds::kNothing, "answer");
+  Check(!g_hidden.begin_failed || (g_hidden.taken && g_hidden.calls == 0),
+        "changed-after-a-failed-begin");
+  Check(!g_hidden.mutation_held, "mutation-left");
   return settled;
 }
 
@@ -385,6 +399,7 @@ absl::Status StatDirectory(Context &ctx, HiddenFiles &hidden_files) {
   absl::StatusOr<struct statx> settled = SettleStat(ctx, state, *fd, stx);
 
   bool still_kept = hidden_files.KeptTime(kDirectoryIno).has_value();
+  Check(!g_hidden.mutation_held, "mutation-left");
   Check(!g_hidden.time_was_put || gives_back, "time-of-nothing");
   if (!settled.ok()) {
     Check(gives_back && g_hidden.asking_failed, "error-in-vain");
@@ -472,6 +487,7 @@ absl::Status Do(Context &ctx, HiddenFiles &hidden_files,
     case Step::kReplaceUnnoted:
       return Replace(ctx, hidden_files, caller);
     case Step::kSettle:
+    case Step::kSettleAtStart:
       return Settle(ctx, hidden_files);
     case Step::kRemove:
       return Remove(ctx, hidden_files);

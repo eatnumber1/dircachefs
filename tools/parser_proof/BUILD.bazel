@@ -31149,8 +31149,18 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "_ZN4dcfs14MakeHiddenNameERKNS_13HiddenNameKeyERKNS_14HiddenNameFileEm",
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
-    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
+    "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
+    "edsES5_",
+    "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
+    "_ZN4dcfs21BeginHiddenNameChangeERNS_7ContextENSt3__14spanIKlLm18446744" +
+    "073709551615EEEm",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
     "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615" +
     "EEENS_10DirtyNeedsE",
@@ -31175,6 +31185,14 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "_ZNK4dcfs11HiddenFiles9DoubtedOfEm",
     "_Znwm",
 ]
+
+# How SettleStat begins its change of the directory that gets its time back.
+BEGIN_TIME_CHANGE = (
+    "    ASSIGN_OR_RETURN(\n" +
+    "        Mutation mutation,\n" +
+    "        BeginAttrChange(ctx, " +
+    "hidden_files.DirectoryOfTime(stx.stx_ino)));\n"
+)
 
 # dcfs's steps with hidden names (harness_hidden_step.cc), and the mistakes that
 # are planted in each.
@@ -31501,9 +31519,30 @@ HIDDEN_STEPS = {
             (
                 "a_time_not_kept",
                 "time-not-kept",
-                "  RETURN_IF_ERROR(KeepTimeOf(ctx, request, hidden_files, " +
-                "directory, before));\n",
-                "  static_cast<void>(before);\n",
+                "  RETURN_IF_ERROR(KeepTimeOfTaken(ctx, request, " +
+                "hidden_files, *taken));\n",
+                "",
+            ),
+            (
+                "no_mutation_over_the_rename",
+                "renamed-without-a-mutation",
+                "  InodeId directories[] = {taken->name.directory};\n" +
+                "  ASSIGN_OR_RETURN(Mutation mutation,\n" +
+                "                   BeginHiddenNameChange(ctx, directories, " +
+                "taken->ino));\n",
+                "",
+            ),
+        ],
+    ),
+    "settle_at_start": (
+        "kSettleAtStart",
+        [
+            (
+                "a_time_not_kept",
+                "time-not-kept",
+                "  RETURN_IF_ERROR(KeepTimeOfTaken(ctx, request, " +
+                "hidden_files, *resumed));\n",
+                "",
             ),
         ],
     ),
@@ -31584,16 +31623,22 @@ HIDDEN_STEPS = {
             (
                 "a_change_without_a_mark",
                 "changed-though-unmarked",
-                "    RETURN_IF_ERROR(MarkDirty(ctx, directory));\n" +
-                "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));\n",
-                "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));\n",
+                BEGIN_TIME_CHANGE,
+                "",
             ),
             (
                 "the_row_still_known",
                 "changed-though-known",
-                "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));\n" +
-                "    ASSIGN",
-                "    ASSIGN",
+                BEGIN_TIME_CHANGE,
+                "    InodeId ids[] = " +
+                "{hidden_files.DirectoryOfTime(stx.stx_ino)};\n" +
+                "    RETURN_IF_ERROR(MarkDirty(ctx, ids));\n",
+            ),
+            (
+                "ended_before_the_time_is_put",
+                "changed-after-the-mutation",
+                BEGIN_TIME_CHANGE,
+                BEGIN_TIME_CHANGE + "    mutation.End();\n",
             ),
             (
                 "given_back_again",
@@ -32950,7 +32995,6 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs15HiddenNameNotes8BeginRunENSt3__117basic_string_viewIcNS1_11" +
     "char_traitsIcEEEE",
     "_ZN4dcfs15ListUnknownRowsERNS_7ContextElllNS_9ListingOfE",
-    "_ZN4dcfs15SettleTakenNameERNS_7ContextERNS_7RequestERNS_11HiddenFilesE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIc" +
     "NS4_11char_traitsIcEEEE",
@@ -32958,6 +33002,8 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MarkHiddenNameFoundERNS_7ContextElm",
+    "_ZN4dcfs21SettleNameTakenBeforeERNS_7ContextERNS_7RequestERNS_11Hidde" +
+    "nFilesE",
     "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
@@ -33087,7 +33133,7 @@ EARLIER_NAMES_PLANTS = {
         (
             "taken_name_left",
             "read-with-a-name-taken",
-            "  return SettleTakenName(ctx, request, hidden_files);\n" +
+            "  return SettleNameTakenBefore(ctx, request, hidden_files);\n" +
             "}\n" +
             "\n" +
             "// Every name in",

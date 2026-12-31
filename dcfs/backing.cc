@@ -4365,6 +4365,9 @@ absl::StatusOr<OpenedToResolve> OpenToResolve(Context &ctx, Request &request,
   LOG_IF(INFO, VLOG_IS_ON(1))
       << "resolving " << EscapeBytes(name) << " in directory " << parent
       << " (names: " << names << ")";
+  // Before the fill begins, as in OpenToList: a name that goes back changes the
+  // directory, so the fill would record nothing.
+  RETURN_IF_ERROR(SettleNamesIn(ctx, request, parent));
   OpenedToResolve dir;
   ASSIGN_OR_RETURN(dir.fd,
                    OpenNode(ctx, request, parent, O_RDONLY | O_DIRECTORY));
@@ -5322,15 +5325,42 @@ absl::StatusOr<bool> HideAt(Context &ctx, Request &request,
                         *hidden);
 }
 
+namespace {
+
+// Keeps the time of the directory of `taken` before its name goes back: a read
+// since it was taken may have given the directory its time back already.
+absl::Status KeepTimeOfTaken(Context &ctx, Request &request,
+                             HiddenFiles &hidden_files,
+                             const HiddenFiles::Unreturned &taken) {
+  InodeId directory = taken.name.directory;
+  ASSIGN_OR_RETURN(CachedAttr before, GetAttr(ctx, directory));
+  return KeepTimeOf(ctx, request, hidden_files, directory, before);
+}
+
+}  // namespace
+
 absl::Status SettleTakenName(Context &ctx, Request &request,
                              HiddenFiles &hidden_files) {
   std::optional<HiddenFiles::Unreturned> taken = hidden_files.unreturned();
   if (!taken.has_value()) return absl::OkStatus();
-  // A read since then may have given the directory its time back already.
-  InodeId directory = taken->name.directory;
-  ASSIGN_OR_RETURN(CachedAttr before, GetAttr(ctx, directory));
-  RETURN_IF_ERROR(KeepTimeOf(ctx, request, hidden_files, directory, before));
+  RETURN_IF_ERROR(KeepTimeOfTaken(ctx, request, hidden_files, *taken));
+  // This runs inside another request, which may be filling either: the
+  // rename changes the directory and the file, so CanFill refuses both.
+  InodeId directories[] = {taken->name.directory};
+  ASSIGN_OR_RETURN(Mutation mutation,
+                   BeginHiddenNameChange(ctx, directories, taken->ino));
   RETURN_IF_ERROR(ReturnName(ctx, request, hidden_files, *taken).status());
+  return hidden_files.GiveBack();
+}
+
+absl::Status SettleNameTakenBefore(Context &ctx, Request &request,
+                                   HiddenFiles &hidden_files) {
+  std::optional<HiddenFiles::Unreturned> resumed = hidden_files.unreturned();
+  RET_CHECK(resumed.has_value());
+  RETURN_IF_ERROR(KeepTimeOfTaken(ctx, request, hidden_files, *resumed));
+  // No Mutation, unlike SettleTakenName: this runs at the start, before
+  // anything is served, so no fill is under way that the rename could pass.
+  RETURN_IF_ERROR(ReturnName(ctx, request, hidden_files, *resumed).status());
   return hidden_files.GiveBack();
 }
 
@@ -5478,7 +5508,7 @@ absl::Status ReturnNameTakenBefore(Context &ctx, Request &request,
   // No file is known by its hidden name yet, so the number is of none.
   hidden_files.Resume({.name = {.directory = *dir, .name = taken->name},
                        .hidden_name = taken->hidden_name});
-  return SettleTakenName(ctx, request, hidden_files);
+  return SettleNameTakenBefore(ctx, request, hidden_files);
 }
 
 // Every name in the directory `opened`, from the server.
@@ -5777,9 +5807,11 @@ absl::StatusOr<struct statx> SettleStat(Context &ctx, Request &request,
       kept.has_value() && !hidden_files.Changing()) {
     // If this run is killed meanwhile, the server may do it later: the next
     // one knows by the mark, as for any change (NoteLateObjects).
-    InodeId directory[] = {hidden_files.DirectoryOfTime(stx.stx_ino)};
-    RETURN_IF_ERROR(MarkDirty(ctx, directory));
-    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));
+    // The Mutation marks the directory dirty and its attributes unknown, and
+    // has CanFill refuse what a fill that this runs inside of read before.
+    ASSIGN_OR_RETURN(
+        Mutation mutation,
+        BeginAttrChange(ctx, hidden_files.DirectoryOfTime(stx.stx_ino)));
     ASSIGN_OR_RETURN(stx, PutTimeBack(ctx, request, fd, stx, *kept));
     hidden_files.DropTimeOf(stx.stx_ino);
   }
