@@ -87,6 +87,7 @@
 #include "bedrock/termination_signals.h"
 #include "dcfs/as_caller.h"
 #include "dcfs/cache_mark.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
@@ -4805,12 +4806,10 @@ absl::Status LinkAt(Context &ctx, Request &request, const Credentials &caller,
   return LinkFd(ctx, request, caller, src_fd, newparent, newname);
 }
 
-absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
-                                            const Mutation &mutation,
-                                            InodeId id, uint32_t fuse_gen,
-                                            const FileDescriptor &fd,
-                                            InodeId newparent,
-                                            std::string_view newname) {
+absl::StatusOr<struct statx> RecordRelinked(
+    Context &ctx, Request &request, const Mutation &mutation,
+    const AnswerMark &mark, InodeId id, uint32_t fuse_gen,
+    const FileDescriptor &fd, InodeId newparent, std::string_view newname) {
   CacheFill snapshot = BeginFill(ctx);
   BackingCall(ctx, request, "statx");
   ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));
@@ -4824,8 +4823,8 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
   LogPhase3Failure("Link", parent_stx.status());
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     // The kernel holds the nodeid (the LINK names it): a written hold.
-    RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
-                                   record.backing_gen,
+    RETURN_IF_ERROR(ReinstateInode(ctx, mark, id, fuse_gen, record.handle,
+                                   record.stx, record.backing_gen,
                                    ReinstatedHold::kWritten));
     // (ReinstateInode marks the row dirty, as a created row is:
     // RecordNewChild; a power loss that keeps this transaction and loses
@@ -4847,7 +4846,8 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
   return record.stx;
 }
 
-absl::Status RecordNamedRemoved(Context &ctx, Request &request, InodeId id,
+absl::Status RecordNamedRemoved(Context &ctx, Request &request,
+                                const AnswerMark &mark, InodeId id,
                                 uint32_t fuse_gen, const FileDescriptor &fd,
                                 ReinstatedHold hold) {
   CacheFill snapshot = BeginFill(ctx);
@@ -4856,8 +4856,8 @@ absl::Status RecordNamedRemoved(Context &ctx, Request &request, InodeId id,
   BackingCall(ctx, request, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   return ctx.db.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
-                                   record.backing_gen, hold));
+    RETURN_IF_ERROR(ReinstateInode(ctx, mark, id, fuse_gen, record.handle,
+                                   record.stx, record.backing_gen, hold));
     // (Dirty as RecordRelinked's row: ReinstateInode.)
     return RecordXattrs(ctx, snapshot, id, record);
   });

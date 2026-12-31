@@ -44,6 +44,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/types/source_location.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
@@ -74,7 +75,9 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::Contains;
+using ::testing::Each;
 using ::testing::Field;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -603,6 +606,53 @@ TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheStop) {
   ASSERT_TRUE(HasRow(one));
   fs_->Destroy(request_);
   EXPECT_FALSE(HasRow(one));
+}
+
+// At each call on the source, whether `id` had its row or its removed record.
+class HeldAtEachCall final : public ProtocolEvents {
+ public:
+  HeldAtEachCall(const Bookkeeping &fs, InodeId id) : fs_(fs), id_(id) {}
+  void BackingCall(Context &ctx, std::string_view /*what*/,
+                   absl::SourceLocation /*site*/) override {
+    held.push_back(GetAttr(ctx, id_).ok() || fs_.IsRemoved(id_));
+  }
+  std::vector<bool> held;
+
+ private:
+  const Bookkeeping &fs_;
+  InodeId id_;
+};
+
+// Once the delete of a removal has committed, the record answers for the
+// nodeid that the kernel holds: it is kept before the refused deletes are
+// tried again, whose calls on the source would else find neither row nor
+// record.
+// No proof, and none was tried: what is looked at is the order of a commit of a
+// real database and of calls on a real source.
+TEST_F(GoneRowsTest, ARemovedFileHasItsRecordDuringTheRetries) {
+  WriteFile(Path("one"));
+  WriteFile(Path("two"));
+  Start();
+  // Both held by the kernel: the retry reads "one" through the descriptor
+  // held on it, and "two" gets a record.
+  auto [first, first_entry] = Lookup(kRootInode, "one");
+  ASSERT_EQ(first.error, 0);
+  auto one = static_cast<InodeId>(first_entry.nodeid);
+  auto [second, second_entry] = Lookup(kRootInode, "two");
+  ASSERT_EQ(second.error, 0);
+  auto two = static_cast<InodeId>(second_entry.nodeid);
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+  }
+  HeldAtEachCall seen(fs_->bookkeeping(), two);
+  observers_->Add(&seen);
+  EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+  observers_->Remove(&seen);
+  EXPECT_FALSE(HasRow(one)) << "not tried again";
+  EXPECT_FALSE(HasRow(two));
+  EXPECT_TRUE(fs_->bookkeeping().IsRemoved(two));
+  EXPECT_THAT(seen.held, AllOf(Not(IsEmpty()), Each(true)));
 }
 
 // So is the delete of a last release.

@@ -59,6 +59,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/lifetime.h"
 #include "dcfs/metadata_cache.h"
@@ -218,7 +219,9 @@ void Prove() {
   Storage<RemovedIdentities> removed;
   std::construct_at(&removed.value);
   int64_t reinstated_id = any_id();
-  removed.value.NoteReinstated(reinstated_id);
+  ChangeClock answers;
+  removed.value.NoteReinstated(AnswerMark(answers, reinstated_id),
+                               reinstated_id);
   Storage<Context> ctx;
   // In place: a move would read what the map of another leaves unset.
   new (Cleared(ctx.value))

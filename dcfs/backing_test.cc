@@ -66,6 +66,7 @@
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/as_caller.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
@@ -2564,8 +2565,9 @@ TEST_F(BackingTest, ANamedRemovedFilesXattrsAskTheFill) {
   ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginMutation(ctx_, ids, [] {
                          return absl::OkStatus();
                        }));
-  ASSERT_THAT(RecordNamedRemoved(ctx_, request_, kNamed, /*fuse_gen=*/1, fd,
-                                 ReinstatedHold::kNone),
+  ASSERT_THAT(RecordNamedRemoved(ctx_, request_,
+                                 AnswerMark(ctx_.answers, kNamed), kNamed,
+                                 /*fuse_gen=*/1, fd, ReinstatedHold::kNone),
               IsOk());
   EXPECT_TRUE(mutation.Owns(kNamed));
   EXPECT_THAT(ListXattrs(ctx_, kNamed), IsOkAndHolds(Eq(std::nullopt)));

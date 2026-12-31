@@ -7,6 +7,7 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "bedrock/fd.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 
@@ -37,7 +38,8 @@ struct RemovedFile {
 // The removed objects, by nodeid, and their identities (RemovedIdentities,
 // which Context::removed points to for as long as this lives), changed only
 // together, here: each record's object is a holder of the identities, each
-// holder a record's. Not thread-safe.
+// holder a record's. What changes a file's takes a mark of it (AnswerMark).
+// Not thread-safe.
 class RemovedFiles {
  public:
   using Table = absl::flat_hash_map<InodeId, RemovedFile>;
@@ -64,15 +66,18 @@ class RemovedFiles {
   bool Contains(InodeId id) const { return table_.contains(id); }
   size_t size() const { return table_.size(); }
   // Keeps `removed` as id's record, in place of any it had.
-  void Keep(InodeId id, RemovedFile removed);
+  void Keep(const AnswerMark &mark, InodeId id, RemovedFile removed);
   // Lets id's record go, if it has one: closes its descriptor.
-  void Erase(InodeId id);
+  void Erase(const AnswerMark &mark, InodeId id);
   // Lets every record go, closing their descriptors in nodeid order (a close
-  // may evict an unlinked file, which is I/O).
+  // may evict an unlinked file, which is I/O). For a destructor: no mark.
   void EraseInOrder();
   RemovedIdentities &identities() { return identities_; }
 
  private:
+  // Erase's work.
+  void Drop(InodeId id);
+
   Context &ctx_;
   Table table_;
   RemovedIdentities identities_;

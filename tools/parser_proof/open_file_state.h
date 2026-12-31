@@ -407,7 +407,8 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   bool writes = before.writable_refs > 0;
   before.removed = Either("removed");
   if (before.removed) {
-    RemovedObjects(fs).Keep(kId, {.row = {}, .fd = NewDescriptor(ctx, O_PATH)});
+    RemovedObjects(fs).Keep(AnswerMark(ctx.answers, kId), kId,
+                            {.row = {}, .fd = NewDescriptor(ctx, O_PATH)});
   }
   before.written = !before.removed && (writes || Either("written"));
   if (before.written) Written(fs).Add(AnswerMark(ctx.answers, kId), kId);
@@ -427,7 +428,8 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
       ctx.atime == AtimePolicy::kNever && ctx.filesystem.mount_flags_rule_atime;
   // (A removed object whose row came back: SettleReinstated could not read it.)
   if (before.removed && Either("row-given-back")) {
-    RemovedObjects(fs).identities().NoteReinstated(kId);
+    RemovedObjects(fs).identities().NoteReinstated(AnswerMark(ctx.answers, kId),
+                                                   kId);
   }
   AnyRowsWithTheInvariant(fs, before, without);
   before.exists = g_open.exists;

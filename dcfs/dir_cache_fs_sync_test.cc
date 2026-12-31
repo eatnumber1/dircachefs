@@ -514,6 +514,157 @@ INSTANTIATE_TEST_SUITE_P(
                                .fails = true}),
     bedrock::CaseName());
 
+// A step on a removed file, or on the removed record that answers for it.
+struct RemovedChange {
+  enum class Step {
+    // "f", unlinked while open: its last release makes the record.
+    kLastRelease,
+    // Then its last FORGET lets the record go.
+    kLastForget,
+    // An unnamed file, closed and so recorded, gets a name.
+    kLink,
+    // The same, the link's record having failed: then the last FORGET, or a
+    // LOOKUP of the name, gives the row back.
+    kForgetOfAnUnrecordedLink,
+    kLookupOfAnUnrecordedLink,
+  };
+  std::string name;
+  Step step;
+  // Whether one commit of the step puts the file's row in or takes it out.
+  bool writes_row;
+};
+
+class RemovedChangeTest : public DirCacheFSTest,
+                          public testing::WithParamInterface<RemovedChange> {
+ protected:
+  // What the commits of the step that put the file's row in, or take it out,
+  // find.
+  struct Commits {
+    const Context *absl_nonnull ctx;
+    InodeId file;
+    bool wrote;
+    std::vector<bool> marked;
+  };
+
+  // Up to the step: the file, and the handle of its open if the step releases
+  // it.
+  void SetUpFor(RemovedChange::Step step, InodeId &file, uint64_t &fh) {
+    using Step = RemovedChange::Step;
+    if (step == Step::kLastRelease || step == Step::kLastForget) {
+      auto [lookup, entry] = Lookup(kRootInode, "f");
+      ASSERT_EQ(lookup.error, 0);
+      file = static_cast<InodeId>(entry.nodeid);
+      auto [open, handle] = Open(file, O_RDONLY);
+      ASSERT_EQ(open.error, 0);
+      fh = handle;
+      ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+      if (step == Step::kLastForget) ASSERT_EQ(Release(file, fh).error, 0);
+      return;
+    }
+    Created unnamed = Tmpfile(kRootInode, O_RDWR);
+    ASSERT_EQ(unnamed.reply.error, 0);
+    file = unnamed.id;
+    ASSERT_EQ(Release(file, unnamed.fh).error, 0);
+    if (step == Step::kLink) return;
+    StatxFailure() = EIO;
+    ASSERT_EQ(LinkEntry(file, kRootInode, "t").first.error, 0);
+  }
+
+  void Do(RemovedChange::Step step, InodeId file, uint64_t fh) {
+    using Step = RemovedChange::Step;
+    switch (step) {
+      case Step::kLastRelease:
+        EXPECT_EQ(Release(file, fh).error, 0);
+        return;
+      case Step::kLastForget:
+      case Step::kForgetOfAnUnrecordedLink:
+        Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+        return;
+      case Step::kLink:
+        EXPECT_EQ(LinkEntry(file, kRootInode, "t").first.error, 0);
+        return;
+      case Step::kLookupOfAnUnrecordedLink:
+        EXPECT_EQ(Lookup(kRootInode, "t").first.error, 0);
+        return;
+    }
+  }
+};
+
+// An answer from the cache asks whether a file was marked, or has moved, since
+// it was built, of a removed record as of a row: the mark is there at the
+// commit that puts the row in or takes it out, and gone after the request,
+// when the file has moved.
+// No proof, and none was tried: what is looked at is where a real database
+// commits. formal/cached_answer.tla has the rule itself.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RemovedChangeTest, MarksTheFileAtTheCommit) {
+  WriteFile(Path("f"));
+  Start();
+  InodeId file = 0;
+  uint64_t fh = 0;
+  ASSERT_NO_FATAL_FAILURE(SetUpFor(GetParam().step, file, fh));
+  uint64_t before = ctx_.answers.seq;
+  Commits commits{.ctx = &ctx_, .file = file, .wrote = false, .marked = {}};
+  // A trigger of the test's own, as the checker of the invariants has the
+  // connection's update hook.
+  ASSERT_EQ(sqlite3_create_function(
+                db_.Get(), "note_row", 0, SQLITE_UTF8, &commits,
+                [](sqlite3_context *absl_nonnull sql, int,
+                   sqlite3_value *absl_nonnull *absl_nullable) {
+                  static_cast<Commits *>(sqlite3_user_data(sql))->wrote = true;
+                },
+                nullptr, nullptr),
+            SQLITE_OK);
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "CREATE TEMP TRIGGER row_put AFTER INSERT ON main.inodes "
+                  "WHEN NEW.id = ",
+                  file, " BEGIN SELECT note_row(); END")),
+              IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "CREATE TEMP TRIGGER row_taken AFTER DELETE ON main.inodes "
+                  "WHEN OLD.id = ",
+                  file, " BEGIN SELECT note_row(); END")),
+              IsOk());
+  sqlite3_commit_hook(
+      db_.Get(),
+      [](void *absl_nonnull at) {
+        auto &seen = *static_cast<Commits *>(at);
+        if (std::exchange(seen.wrote, false)) {
+          seen.marked.push_back(seen.ctx->answers.inflight.contains(seen.file));
+        }
+        return 0;
+      },
+      &commits);
+  Do(GetParam().step, file, fh);
+  sqlite3_commit_hook(db_.Get(), nullptr, nullptr);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER row_put"), IsOk());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER row_taken"), IsOk());
+  EXPECT_EQ(commits.marked, std::vector<bool>(GetParam().writes_row, true));
+  EXPECT_TRUE(ctx_.answers.inflight.empty());
+  EXPECT_FALSE(ctx_.answers.UnchangedSince(file, before));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RemovedChangeTest,
+    testing::Values(
+        RemovedChange{.name = "ARemovedFilesLastRelease",
+                      .step = RemovedChange::Step::kLastRelease,
+                      .writes_row = true},
+        RemovedChange{.name = "ItsLastForget",
+                      .step = RemovedChange::Step::kLastForget,
+                      .writes_row = false},
+        RemovedChange{.name = "ALinkThatBringsOneBack",
+                      .step = RemovedChange::Step::kLink,
+                      .writes_row = true},
+        RemovedChange{.name = "TheLastForgetAfterAnUnrecordedLink",
+                      .step = RemovedChange::Step::kForgetOfAnUnrecordedLink,
+                      .writes_row = true},
+        RemovedChange{.name = "ALookupAfterAnUnrecordedLink",
+                      .step = RemovedChange::Step::kLookupOfAnUnrecordedLink,
+                      .writes_row = true}),
+    bedrock::CaseName());
+
 // The mark cannot be removed durably: the open fails as it did, and the next
 // one, when it can be, does not.
 TEST_F(FullCacheTest, WithTheMarkNotDurablyGoneTheOpenFails) {

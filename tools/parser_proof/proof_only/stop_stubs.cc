@@ -179,7 +179,7 @@ void DirCacheFS::ForgetEveryRecord(Request &) {
     RowComesBack(/*held=*/true);
     g_open.held_as_open = false;
   }
-  RemovedObjects(*this).Erase(kId);
+  RemovedObjects(*this).Erase(AnswerMark(ctx_.answers, kId), kId);
 }
 
 }  // namespace dcfs

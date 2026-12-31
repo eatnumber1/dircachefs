@@ -69,6 +69,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
@@ -593,8 +594,10 @@ void ProveMethod() {
     g_dispatch.unnamed = Either("unnamed");
     if (g_dispatch.unnamed) expected.told.op = Op::kLinkTmpfile;
     if (Either("removed")) {
+      ChangeClock answers;
       (run.fs().*MemberOf(RemovedObjectsTag()))
-          .Keep(expected.call.node, {.row = {}, .fd = FileDescriptor()});
+          .Keep(AnswerMark(answers, expected.call.node), expected.call.node,
+                {.row = {}, .fd = FileDescriptor()});
       expected.told.op = Op::kLinkTmpfile;
     }
   }

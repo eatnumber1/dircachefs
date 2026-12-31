@@ -1748,6 +1748,9 @@ class DirCacheFS : private Bookkeeping {
   DaemonLifetimes lookups_;
   // Counts an entry reply of `id`, which tells the kernel its generation too.
   void CountLookup(InodeId id);
+  // The kernel is told of `id` again, or has forgotten it
+  // (Context::held_generations).
+  void DropHeldGeneration(InodeId id);
   // Whether the kernel holds the object of `entry`, and not one that had its
   // inode number before it.
   bool KernelHolds(const EntryReply &entry) const;
@@ -1763,14 +1766,15 @@ class DirCacheFS : private Bookkeeping {
   // (RecordNamedRemoved, with `hold`) unless it has one: then it is a written
   // file from here on (written_), whose hold the caller's ReconcileWritten
   // ends at a last FORGET. A failure is logged at ERROR.
-  void RecordNamedRow(Request &request, InodeId id, const RemovedFile &removed,
-                      ReinstatedHold hold);
+  void RecordNamedRow(const AnswerMark &mark, Request &request, InodeId id,
+                      const RemovedFile &removed, ReinstatedHold hold);
   // Removed object `id` has its row back (a link, a resolve's settle),
   // before its record goes: a written file again (written_), holding an
   // O_PATH descriptor of the record's object if there is room, so that
   // its last FORGET reconciles it. (Its written hold came with the row:
   // ReinstateInode.)
-  void NoteRowBack(Request &request, InodeId id, const RemovedFile &removed);
+  void NoteRowBack(const AnswerMark &mark, Request &request, InodeId id,
+                   const RemovedFile &removed);
 
   // The unnamed files Tmpfile made that no link has named yet (see
   // IsUnnamedTmpfile).

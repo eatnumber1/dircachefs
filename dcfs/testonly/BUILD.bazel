@@ -1607,6 +1607,7 @@ cc_test(
     srcs = ["matching_rows_test.cc"],
     deps = [
         ":seeded_bitgen",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:file_handle",
         "//dcfs:metadata_cache",

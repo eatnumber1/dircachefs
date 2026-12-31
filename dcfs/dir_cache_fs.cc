@@ -360,7 +360,7 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts, absl::Time started)
 DirCacheFS::~DirCacheFS() {
   // The descriptors the tables hold, closed in key order (EraseInOrder). A
   // Destroy that ran has emptied removed_ and pins_ already.
-  removed_.EraseInOrder();
+  removed_.EraseInOrder();  // No mark: no answer outlives a destructor.
   EraseInOrder(pins_);
   open_files_.Clear();
   if (ctx_.written == &written_) ctx_.written = nullptr;
@@ -467,7 +467,11 @@ void DirCacheFS::Destroy(Request &request) {
   // now. No effects: the table holds no written file or record yet
   // (dir_cache_fs.h, lookups_).
   StepLifetime(lookups_, DaemonLifetimes::Destroyed{});
-  ctx_.held_generations.clear();
+  std::vector<InodeId> generations = SortedKeys(ctx_.held_generations);
+  AnswerMark of_generations(ctx_.answers, generations);
+  for (InodeId id : generations) {
+    ForgetHeldGeneration(ctx_, of_generations, id);
+  }
   EraseInOrder(pins_);
   std::vector<InodeId> written;
   written_.ForEach([&](InodeId id, bool /*holds*/) { written.push_back(id); });
@@ -1206,10 +1210,10 @@ void DirCacheFS::RetiredInMemory(const AnswerMark &mark, Request &request,
   // answer from.
   if (!row.has_value()) return;
   if (held.has_value() && lookups_.Counted(id).has_value()) {
-    removed_.Keep(id, RemovedFile{.row = *row, .fd = *std::move(held)});
+    removed_.Keep(mark, id, RemovedFile{.row = *row, .fd = *std::move(held)});
     return;
   }
-  NoteHeldGeneration(ctx_, id, row->fuse_gen);
+  NoteHeldGeneration(ctx_, mark, id, row->fuse_gen);
   // The NFS client gives a file that is open a name of its own instead of
   // removing it.
   held.reset();
@@ -1358,21 +1362,24 @@ absl::Status DirCacheFS::RecordRemoval(const Mutation &mutation,
 
 void DirCacheFS::SettleRemoval(AnswerMark mark, Request &request,
                                Removal &removal, bool recorded) {
-  // `mark` lasts over the calls on the source in here: those before
-  // RetiredInMemory find no row of a retired object to answer from, and at
-  // those after it the sets are as they stay.
+  // `mark` lasts over the calls on the source in here. The deletion of a
+  // retired object has committed: its record is kept first, so that at each
+  // of them the nodeid has its row or its record, and the sets are as they
+  // stay.
+  if (removal.fate == Removal::Fate::kRetire && recorded && removal.retired) {
+    RetiredInMemory(mark, request, removal.id, removal.retired_row,
+                    std::move(removal.held));
+    RetryRefusedDeletes(request);
+    return;
+  }
+  // Before this one is noted, so that it waits for the next removal.
   RetryRefusedDeletes(request);
   if (removal.fate == Removal::Fate::kNothing && removal.held.has_value()) {
     deletes_.NoteUnread(removal.id, *std::move(removal.held));
     return;
   }
   if (removal.fate != Removal::Fate::kRetire) return;
-  if (!recorded || !removal.retired) {
-    deletes_.NoteRefused(removal.id, std::move(removal.held));
-    return;
-  }
-  RetiredInMemory(mark, request, removal.id, removal.retired_row,
-                  std::move(removal.held));
+  deletes_.NoteRefused(removal.id, std::move(removal.held));
 }
 
 void DirCacheFS::RetryRefusedDeletes(Request &request) {
@@ -1651,7 +1658,12 @@ bool DirCacheFS::KernelHolds(const EntryReply &entry) const {
 
 void DirCacheFS::CountLookup(InodeId id) {
   StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = id});
-  ctx_.held_generations.erase(id);
+  DropHeldGeneration(id);
+}
+
+void DirCacheFS::DropHeldGeneration(InodeId id) {
+  if (!ctx_.held_generations.contains(id)) return;
+  ForgetHeldGeneration(ctx_, AnswerMark(ctx_.answers, id), id);
 }
 
 std::optional<std::string> DirCacheFS::MountpointOf(
@@ -3002,12 +3014,16 @@ absl::Status DirCacheFS::SetattrRemoved(Request &request, FuseRequest &req,
     LogIfFailed(after, "whether a failed set took the time: taken for yes");
     if (SetsAtime(update) &&
         !SameCtime(after.value_or(ReplyAttr{}).attr.times, before.attr.times)) {
+      AnswerMark mark(ctx_.answers, id);
       removed.row.times = std::nullopt;
     }
     return DropAfterChange(id, "Setattr", std::move(set));
   }
   // The program's own time, or now: the source's is it.
-  if (SetsAtime(update)) removed.row.times = std::nullopt;
+  if (SetsAtime(update)) {
+    AnswerMark mark(ctx_.answers, id);
+    removed.row.times = std::nullopt;
+  }
   absl::StatusOr<ReplyAttr> fresh = RequireAttrOrRemoved(request, id);
   absl::StatusOr<struct stat> st =
       fresh.ok() ? StatOf(*fresh) : absl::StatusOr<struct stat>(fresh.status());
@@ -3289,7 +3305,7 @@ void DirCacheFS::Forget(Request &request, FuseRequest &req, InodeId id,
     const InodeId ids[] = {id};
     ReconcileWritten(request, ids);
     bad_time_warned_.erase(id);
-    ctx_.held_generations.erase(id);
+    DropHeldGeneration(id);
     ctx_.keeps_atime.erase(id);
     ctx_.interrupted_readings.Drop(id);
     ctx_.owner_is_mapped.erase(id);
@@ -3318,7 +3334,7 @@ void DirCacheFS::ForgetMulti(Request &request, FuseRequest &req,
   ReconcileWritten(request, dropped);
   for (InodeId id : dropped) {
     bad_time_warned_.erase(id);
-    ctx_.held_generations.erase(id);
+    DropHeldGeneration(id);
     ctx_.keeps_atime.erase(id);
     ctx_.interrupted_readings.Drop(id);
     ctx_.owner_is_mapped.erase(id);
@@ -3994,15 +4010,22 @@ bool DirCacheFS::SettleReinstated(Request &request) {
 bool DirCacheFS::SettleEachReinstated(Request &request) {
   RemovedIdentities &identities = removed_.identities();
   bool all_read = true;
-  for (InodeId id : identities.TakeReinstated()) {
+  // UpsertInode's marks end here, its commit made or rolled back.
+  std::vector<AnswerMark> reinstating = identities.TakeMarks();
+  // Row and record are both there from the row's commit until the record goes
+  // here, also over NoteRowBack's reopen, and an answer from either is right:
+  // the record reads the object through its descriptor, and the row says that
+  // its attributes are not known (ReinstateInode), so they are read too.
+  AnswerMark mark(ctx_.answers, identities.ReinstatedIds());
+  for (InodeId id : identities.TakeReinstated(mark)) {
     // Noted twice (a row given back, rolled back and given back again in
     // one request), and let go at the first.
     auto removed = removed_.Find(id);
     if (removed == removed_.end()) continue;
     absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
     if (row.ok()) {
-      NoteRowBack(request, id, removed->second);
-      removed_.Erase(id);
+      NoteRowBack(mark, request, id, removed->second);
+      removed_.Erase(mark, id);
       tmpfiles_.erase(id);
       continue;
     }
@@ -4013,14 +4036,14 @@ bool DirCacheFS::SettleEachReinstated(Request &request) {
     // Meanwhile the record answers for the nodeid, from the backing.
     LOG(ERROR) << "could not read whether inode " << id
                << " got its row back from its removed record: " << row.status();
-    identities.NoteReinstated(id);
+    identities.NoteReinstated(mark, id);
     all_read = false;
   }
   return all_read;
 }
 
-void DirCacheFS::NoteRowBack(Request &request, InodeId id,
-                             const RemovedFile &removed) {
+void DirCacheFS::NoteRowBack(const AnswerMark &mark, Request &request,
+                             InodeId id, const RemovedFile &removed) {
   // Its row came back unknown (ReinstateInode: a relinked object is a
   // written file); its last FORGET reconciles it. A removed object has no
   // written_ entry until here (RetiredInMemory takes it, BeginWriting adds
@@ -4029,7 +4052,7 @@ void DirCacheFS::NoteRowBack(Request &request, InodeId id,
   // HoldInode keeps a row's kind, and MarkHeld turns one into an open's
   // only at DESTROY (KeepHolds; FileHolds::Reconcile's writes only a missing
   // row).
-  written_.Add(AnswerMark(ctx_.answers, id), id);
+  written_.Add(mark, id);
   if (!written_.HasRoom()) return;
   // Through an O_PATH descriptor of the object the record holds, as a
   // written file's last release keeps one (design.md "mmap after close"):
@@ -4048,8 +4071,7 @@ void DirCacheFS::NoteRowBack(Request &request, InodeId id,
   // one that has lost a name (RetiredInMemory's Take forgot that, and the
   // record is of an object retired so), or no room, each excluded: a refusal
   // is a broken invariant, logged, not replied, the link having happened.
-  if (absl::Status held =
-          written_.Hold(AnswerMark(ctx_.answers, id), id, *std::move(path_fd));
+  if (absl::Status held = written_.Hold(mark, id, *std::move(path_fd));
       !held.ok()) {
     LOG(ERROR) << "NoteRowBack: " << held;
   }
@@ -4079,16 +4101,20 @@ void DirCacheFS::ForgetRecord(Request &request, InodeId id,
   auto it = removed_.Find(id);
   if (it == removed_.end()) return;
   const RemovedFile &removed = it->second;
+  // Over the row's record too, and its reads of the source: until the record
+  // goes it answers for the nodeid from the object itself, as the row beside
+  // it does (SettleEachReinstated).
+  AnswerMark mark(ctx_.answers, id);
   // Named by a link of dcfs's, or by one behind it that a resolve found (the
   // row it gave back is not settled yet: SettleReinstated).
   if (removed.named || removed_.identities().Reinstated(id)) {
-    RecordNamedRow(request, id, removed, hold);
+    RecordNamedRow(mark, request, id, removed, hold);
   }
-  removed_.Erase(id);
+  removed_.Erase(mark, id);
 }
 
-void DirCacheFS::RecordNamedRow(Request &request, InodeId id,
-                                const RemovedFile &removed,
+void DirCacheFS::RecordNamedRow(const AnswerMark &mark, Request &request,
+                                InodeId id, const RemovedFile &removed,
                                 ReinstatedHold hold) {
   // The row may be there already: a resolve gave it back, with a written
   // hold (ReinstateInode), and SettleReinstated could not read that it had
@@ -4099,7 +4125,7 @@ void DirCacheFS::RecordNamedRow(Request &request, InodeId id,
   // DESTROY (kWritten) the hold stays, for the next start's late close.
   absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
   if (!absl::IsNotFound(row.status())) {
-    written_.Add(AnswerMark(ctx_.answers, id), id);
+    written_.Add(mark, id);
     LOG_IF(ERROR, !row.ok())
         << "could not read whether inode " << id << ", which a link "
         << "named but could not record, has a row (if not, its NFS "
@@ -4107,7 +4133,7 @@ void DirCacheFS::RecordNamedRow(Request &request, InodeId id,
     return;
   }
   absl::Status recorded = RecordNamedRemoved(
-      ctx_, request, id, removed.row.fuse_gen, removed.fd, hold);
+      ctx_, request, mark, id, removed.row.fuse_gen, removed.fd, hold);
   LOG_IF(ERROR, !recorded.ok())
       << "inode " << id << " has a name on the backing filesystem that "
       << "a link gave it but could not record, and no row: its NFS "
@@ -4162,22 +4188,28 @@ absl::Status DirCacheFS::LinkRemoved(Request &request, FuseRequest &req,
   // exception (row F1358, below: a row with no times whose RecordRelinked
   // failed), and there is no interruption point.
   CachedAttr row = removed->second.row;
-  absl::StatusOr<struct statx> relinked = RecordRelinked(
-      ctx_, request, mutation, src, row.fuse_gen, fd, newparent, newname);
+  // Until the record goes, or is noted named: the record answers for the
+  // nodeid from the object itself, also once the row is back beside it
+  // (SettleEachReinstated), so over the calls on the source in here too.
+  std::optional<AnswerMark> begun(std::in_place, ctx_.answers, src);
+  absl::StatusOr<struct statx> relinked =
+      RecordRelinked(ctx_, request, mutation, *begun, src, row.fuse_gen, fd,
+                     newparent, newname);
   mutation.End();
   // The object has a row again (or, if recording it failed, none: the
   // record still answers for it until the last FORGET). Settled here, at
   // once, while `removed` is valid: ReinstateInode noted the reinstatement,
   // which the settle at the request's end then finds settled already.
   if (relinked.ok()) {
-    NoteRowBack(request, src, removed->second);
-    removed_.Erase(src);
+    NoteRowBack(*begun, request, src, removed->second);
+    removed_.Erase(*begun, src);
   } else {
     // The object has a name the cache does not know, and no row: a resolve
     // of the name, or else the record's last FORGET, gives the nodeid its
     // row back (row F1632; RemovedFile::named).
     removed->second.named = true;
   }
+  begun.reset();
   // As Link's.
   DropKernelAttrs(std::to_array({newparent}), "Link");
   // What the relink's statx read (its probe), or the row's last known

@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sorted_keys.h"
@@ -19,14 +20,20 @@ RemovedFiles::~RemovedFiles() {
   if (ctx_.removed == &identities_) ctx_.removed = nullptr;
 }
 
-void RemovedFiles::Keep(InodeId id, RemovedFile removed) {
-  Erase(id);
+void RemovedFiles::Keep(const AnswerMark &mark, InodeId id,
+                        RemovedFile removed) {
+  Erase(mark, id);
   identities_.Add(removed.row.backing_ino,
                   {.id = id, .fuse_gen = removed.row.fuse_gen});
   table_.emplace(id, std::move(removed));
 }
 
-void RemovedFiles::Erase(InodeId id) {
+void RemovedFiles::Erase(const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  Drop(id);
+}
+
+void RemovedFiles::Drop(InodeId id) {
   auto it = table_.find(id);
   if (it == table_.end()) return;
   const CachedAttr &row = it->second.row;
@@ -44,7 +51,7 @@ void RemovedFiles::Erase(InodeId id) {
 std::vector<InodeId> RemovedFiles::Ids() const { return SortedKeys(table_); }
 
 void RemovedFiles::EraseInOrder() {
-  for (InodeId id : Ids()) Erase(id);
+  for (InodeId id : Ids()) Drop(id);
 }
 
 }  // namespace dcfs

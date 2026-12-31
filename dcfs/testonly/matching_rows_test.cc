@@ -28,6 +28,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
@@ -599,10 +600,12 @@ void RunSteps(const std::vector<ProbedObject> &objects,
     absl::StrAppend(&done, step.reinstate ? " reinstate " : " upsert ",
                     step.object);
     if (step.reinstate) {
-      absl::Status status = ReinstateInode(
-          cache.ctx(), next_id++, kReinstatedFuseGen, HandleOf(object.handle),
-          StxWithBtime(kObjectIno, object.btime), object.gen,
-          ReinstatedHold::kNone);
+      InodeId id = next_id++;
+      absl::Status status =
+          ReinstateInode(cache.ctx(), AnswerMark(cache.ctx().answers, id), id,
+                         kReinstatedFuseGen, HandleOf(object.handle),
+                         StxWithBtime(kObjectIno, object.btime), object.gen,
+                         ReinstatedHold::kNone);
       came.refused += status.ok() ? 0 : 1;
     } else {
       ASSERT_NO_FATAL_FAILURE(ExpectUpsertAnswers(cache, object));

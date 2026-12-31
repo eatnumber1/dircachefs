@@ -327,12 +327,12 @@ void Prove() {
 
   Storage<FuseRequest> request;
   uint64_t given = AnyOfThoseGivenBack(kept.lookups);
-  // A file that is in no set, and that no name puts in one, is not marked.
+  // A file is marked exactly when it is in one of the sets.
   // (Not asked where nothing is forgotten: crux 0.9 aborts on it there.)
   bool in_a_set = false;
   if constexpr (kGives != Gives::kLess) {
-    in_a_set =
-        Written(fs).Contains(kId) || Written(fs).LostAName(kId) || kept.named;
+    in_a_set = Written(fs).Contains(kId) || Written(fs).LostAName(kId) ||
+               before.removed;
   }
   uint64_t answers = world.ctx().answers.seq;
   if (kGives == Gives::kTheRestAgain) {
@@ -361,6 +361,7 @@ void Prove() {
   } else {
     CheckForgotten(fs, before, kept);
     Check(in_a_set || world.ctx().answers.seq == answers, "marked-in-vain");
+    Check(!in_a_set || world.ctx().answers.seq != answers, "not-marked");
 #ifdef VACUITY_ACCEPT
     if (before.written && g_open.recorded.attrs && !g_open.recorded.store) {
       Check(false, "vacuity-accept");

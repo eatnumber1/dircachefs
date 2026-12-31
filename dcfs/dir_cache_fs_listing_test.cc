@@ -2784,6 +2784,9 @@ TEST_F(ReadingInPartsTest, ARemovalThatLeavesTheClientsNameEndsIt) {
   ASSERT_EQ(Unlink(d_, known[0]).error, 0);
   EXPECT_TRUE(ctx_.interrupted_readings.empty());
   ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
+  // The listing gave the removed file its row back, outside a request here:
+  // end it as a request's end does.
+  ASSERT_TRUE(fs_->SettleReinstated(request_));
   EXPECT_EQ(reads_.count, 1 + kReads);
   EXPECT_EQ(Cached(d_, ".nfs01").first, LookupResult::Kind::kFound);
   EXPECT_TRUE(hidden_->IsSuspect(d_));

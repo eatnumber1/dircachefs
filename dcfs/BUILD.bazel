@@ -2524,6 +2524,7 @@ cc_library(
     hdrs = ["removed_files.h"],
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
+        ":change_clock",
         ":context",
         ":metadata_cache",
         ":sorted_keys",
@@ -2537,6 +2538,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["removed_files_test.cc"],
     deps = [
+        ":change_clock",
         ":context",
         ":metadata_cache",
         ":mount_fds",
@@ -4230,6 +4232,7 @@ cc_library(
     srcs = ["change_clock.cc"],
     hdrs = ["change_clock.h"],
     visibility = [
+        "//dcfs/testonly:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/sqlite_proof:__pkg__",
     ],
@@ -4290,6 +4293,7 @@ cc_library(
     ],
     deps = [
         ":backing_filesystem",
+        ":change_clock",
         ":context",
         ":file_handle",
         ":handle_identity",
@@ -4486,6 +4490,7 @@ cc_library(
         ":as_caller",
         ":backing_filesystem",
         ":cache_mark",
+        ":change_clock",
         ":context",
         ":device_id",
         ":file_handle",
@@ -4692,6 +4697,7 @@ wrapped_qemu_cc_test(
         ":as_caller",
         ":backing",
         ":backing_filesystem",
+        ":change_clock",
         ":clone_source",
         ":context",
         ":device_id",
