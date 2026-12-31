@@ -170,31 +170,19 @@ struct WritebackSettings {
   static constexpr absl::Duration kAfterTheKernel = absl::Seconds(10);
 };
 
-// In-memory bookkeeping that keeps a cache fill (a population: reading the
-// backing filesystem, then recording what it read as present) from
-// overwriting a newer mutation's result, or caching data read while a
-// mutation was changing it (audit-tristate F1). Only BeginMutation,
-// Mutation and BeginFill/CanFill use it; see them.
-//
-// Deliberately not in the database: it guards only in-process concurrency
-// (a crash makes everything a mutation touched unknown through the dirty
-// set anyway), and a fill must be able to check a row it did not know about
-// when it started (PopulateDirectory's children).
-struct FillGuards {
-  // A logical clock, advanced by every mutation's phase 1 and end.
+// Which inodes are being changed, and which have changed since a given time,
+// by inode id. Not thread-safe. Its functions are in metadata_cache.cc.
+struct ChangeClock {
+  // A logical clock, advanced by every change.
   uint64_t seq = 0;
-  // Snapshots older than this are invalid for every inode (set when
-  // `touched` is pruned).
+  // Times older than this are invalid for every inode (set when `touched` is
+  // pruned).
   uint64_t floor = 0;
-  // Inode id -> number of mutations between their phase 1 and their end.
-  // Entries are erased when they reach 0.
+  // Inode id -> number of changes begun and not ended. Entries are erased when
+  // they reach 0.
   absl::flat_hash_map<int64_t, int> inflight;
-  // Of those, the ones with no phase 1 (BeginGuardsOnly), so with no dirty row
-  // of their own. For the invariant check alone.
-  absl::flat_hash_map<int64_t, int> guards_only;
-  // Inode id -> `seq` at the latest phase 1 or end of a mutation of it.
-  // Pruned (cleared, raising `floor`) when it would grow past
-  // `max_touched` entries.
+  // Inode id -> `seq` at its latest change (a Move, Begin or End). Pruned
+  // (cleared, raising `floor`) when it would grow past `max_touched` entries.
   absl::flat_hash_map<int64_t, uint64_t> touched;
   // Our choice, not a measurement: at most 2.2 MiB, for a table of 2^17 slots
   // of 17 bytes (an entry and absl's control byte) holds this many.
@@ -204,6 +192,30 @@ struct FillGuards {
   // running then keep every dirty row). A setting rather than a constant:
   // the bound trades memory against how often a prune happens.
   size_t max_touched = kDefaultMaxTouched;
+
+  // `id` has changed.
+  void Move(int64_t id);
+  // A change of `id` that lasts until End(id).
+  void Begin(int64_t id);
+  void End(int64_t id);
+  // Whether `id` is not being changed and has not changed since `since`, a
+  // value of `seq`.
+  bool UnchangedSince(int64_t id, uint64_t since) const;
+};
+
+// The clock that keeps a cache fill (reading the backing filesystem, then
+// recording what it read as present) from overwriting a newer mutation's
+// result, or caching data read while a mutation was changing it
+// (audit-tristate F1). A mutation's phase 1 begins a change, its end ends it.
+//
+// Deliberately not in the database: it guards only in-process concurrency
+// (a crash makes everything a mutation touched unknown through the dirty
+// set anyway), and a fill must be able to check a row it did not know about
+// when it started (PopulateDirectory's children).
+struct FillGuards : ChangeClock {
+  // Of those in flight, the ones with no phase 1 (BeginGuardsOnly), so with no
+  // dirty row of their own. For the invariant check alone.
+  absl::flat_hash_map<int64_t, int> guards_only;
 };
 
 // When the backing filesystem updates an access time on a read (its

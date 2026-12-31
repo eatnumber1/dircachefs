@@ -667,6 +667,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/fsck.cc` | `if (!missing.followed && missing.error.ok()) {` | false side of missing.error.ok() with !followed happens only on concurrent non-ENOENT readlinkat after ENOENT (F3266) |
 | `dcfs/fsck.cc` | `if (missing.missing_dir.empty()) return CannotOpen(shown, missing.error);` | true side happens only on concurrent non-ENOENT readlinkat or ELOOP after ENOENT (F3266) |
 | `dcfs/fsck.cc` | `ASSIGN_OR_RETURN(struct stat held, BackingFstat(locked));` | fstat(2) on an already-open InstanceLock descriptor fails only on kernel memory exhaustion; nothing injects fstat faults on it (F3266) |
+| `dcfs/metadata_cache.cc` | `if (it != inflight.end() && --it->second <= 0) inflight.erase(it);` | ChangeClock::End with no Begin: its one caller, Mutation::End, ends only the ids that RegisterMutation began, so the entry is there |
 
 ## Known coverage artifacts
 
