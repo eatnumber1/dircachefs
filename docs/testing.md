@@ -998,6 +998,8 @@ one thread, and has to have more before a run can find anything in it.
   `test/qemu/host_only.bzl`).
 - A test that would need an hour's limit is left out, as are the exhaustive
   tests of the SQL (`SHORT_OF_TSAN_COMPATIBLE`, in the same file).
+- `memory_test` is left out: its claims are about the daemon's memory, which
+  holds ThreadSanitizer's shadow there.
 - It knows system calls through libc. It does not see what the kernel does for
   an io_uring, neither the memory it writes nor the order that gives two
   threads.
