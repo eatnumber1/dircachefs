@@ -343,12 +343,12 @@ RawAttr AnyAttr(Context &, InodeId id) {
   return raw;
 }
 
-FillSnapshot BeginFill(const Context &) {
+CacheFill BeginFill(const Context &) {
   g_start.fill_begun = true;
   return {.seq = 1};
 }
 
-bool CanFill(const Context &, FillSnapshot snapshot, InodeId id) {
+bool CanFill(const Context &, CacheFill snapshot, InodeId id) {
   Check(g_start.fill_begun && snapshot.seq == 1, "fill-snapshot");
   return ObjectOf(id).fill_allowed;
 }

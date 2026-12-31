@@ -55,7 +55,7 @@ struct ReleaseGhost {
   bool ended = false;
 
   // Whether no mutation of the inode began, ended or is in flight since the
-  // snapshot, and the snapshot (FillSnapshot::seq).
+  // snapshot, and the snapshot (CacheFill::seq).
   bool fill_allowed = false;
   uint64_t snapshot = 0;
   bool has_snapshot = false;

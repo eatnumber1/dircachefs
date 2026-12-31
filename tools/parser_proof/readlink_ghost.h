@@ -80,7 +80,7 @@ bool LinkFails(const void *absl_nonnull name);
 // it is negative.
 int LinkIsRead(const void *absl_nonnull name);
 // A record of `read`, what was read since `snapshot`: whether it was made.
-absl::StatusOr<bool> FillLink(FillSnapshot snapshot, char read);
+absl::StatusOr<bool> FillLink(CacheFill snapshot, char read);
 
 }  // namespace dcfs
 

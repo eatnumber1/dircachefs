@@ -244,7 +244,7 @@ absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &, InodeId dir) {
 
 // Numbered as they are taken: dcfs takes one, and its open of the directory
 // another.
-FillSnapshot BeginFill(const Context &) {
+CacheFill BeginFill(const Context &) {
   ++g_parent.snapshots;
   return {.seq = g_parent.snapshots};
 }
@@ -267,7 +267,7 @@ absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &, InodeId id) {
   row.handle.handle_type = kAskedHandleType;
   return row;
 }
-absl::Status ReconcileAttrs(Context &, FillSnapshot, InodeId id,
+absl::Status ReconcileAttrs(Context &, CacheFill, InodeId id,
                             const CachedAttr &, const struct statx &) {
   Check(id == kAsked, "open-of-another");
   return absl::OkStatus();
@@ -316,7 +316,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &, const FileHandle &handle,
   return UpsertResult{.id = kFoundRow, .fuse_gen = 1, .created = made};
 }
 
-bool CanFill(const Context &, FillSnapshot snapshot, InodeId id) {
+bool CanFill(const Context &, CacheFill snapshot, InodeId id) {
   Writes(id);
   // A change that ended before the snapshot, though after a read, is not seen.
   Check(snapshot.seq != 0 && snapshot.seq <= g_parent.read_after,

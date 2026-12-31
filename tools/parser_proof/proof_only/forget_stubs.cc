@@ -70,7 +70,7 @@ void AdvanceGuard(Context &, InodeId id) {
 }
 // The snapshot refuses what is read before a mutation's end, and before this
 // guard's advance.
-FillSnapshot BeginFill(const Context &) {
+CacheFill BeginFill(const Context &) {
   Check(g_forget.guard_advanced, "snapshot-before-the-guard");
   g_forget.has_snapshot = true;
   constexpr uint64_t kSnapshot = 9;
@@ -147,7 +147,7 @@ absl::Status MarkUnseenStore(Context &, InodeId id) {
   g_open.store_row = !g_open.mutation_row;
   return absl::OkStatus();
 }
-absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot snapshot,
+absl::Status FillAttrsFromStatx(Context &, InodeId id, CacheFill snapshot,
                                 const struct statx &stx) {
   CheckStatement(id);
   Check(g_forget.has_snapshot && snapshot.seq != 0, "recorded-by-no-snapshot");

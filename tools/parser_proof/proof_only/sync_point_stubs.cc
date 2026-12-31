@@ -19,7 +19,7 @@ SyncPointGhost g_sync;
 
 // True only if no change of `id` began or ended since the snapshot, and none is
 // in flight. It may be false with no change: the guards forget the oldest.
-bool NoMutationSince(const Context &, FillSnapshot snapshot, InodeId id) {
+bool NoMutationSince(const Context &, CacheFill snapshot, InodeId id) {
   Check(id == kSyncedObject, "guard-inode");
   if (g_sync.one_commit && snapshot.seq == g_sync.walk_fills) {
     return !g_sync.changed_since_walk && !g_sync.pruned;

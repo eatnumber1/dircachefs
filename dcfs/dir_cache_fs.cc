@@ -2034,7 +2034,7 @@ bool DirCacheFS::ReleasedXattrsWanted(InodeId id) const {
 void DirCacheFS::RecordReleasedXattrs(Request &request, InodeId id,
                                       const FileDescriptor &fd) {
   if (!ReleasedXattrsWanted(id)) return;
-  FillSnapshot snapshot = BeginFill(ctx_);
+  CacheFill snapshot = BeginFill(ctx_);
   std::optional<std::vector<std::pair<std::string, std::string>>> xattrs =
       ReadReleasedXattrs(ctx_, request, id, fd);
   if (!xattrs.has_value()) return;
@@ -2238,7 +2238,7 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
       !held.has_value() && !MayStoreUnseen(ctx_, id, current.attr.st.st_mode);
   CO_ASSIGN_OR_RETURN(AttrsQuestion question,
                       BeginReadAttrs(ctx_, request, id, held));
-  FillSnapshot snapshot = question.snapshot;
+  CacheFill snapshot = question.snapshot;
   absl::StatusOr<ReachedObject> answer = co_await AskAttrs(ctx_, question);
   absl::StatusOr<struct statx> read =
       EndReadAttrs(ctx_, request, std::move(question), std::move(answer));
@@ -3142,7 +3142,7 @@ void DirCacheFS::ReconcileWritten(Request &request,
   // end of its written hold (EndWrittenHold).
   struct Forgotten {
     InodeId id;
-    FillSnapshot snapshot;
+    CacheFill snapshot;
     std::optional<struct statx> fresh;
     bool unchanged;
   };
@@ -3170,7 +3170,7 @@ void DirCacheFS::ReconcileWritten(Request &request,
       continue;
     }
     std::optional<struct statx> fresh;
-    FillSnapshot snapshot{};
+    CacheFill snapshot{};
     if (held.has_value()) {
       // The held descriptor is the object itself (it pins it: no recycled
       // inode number to check for), and the statx touches no disk.
@@ -3316,7 +3316,7 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(Request &request,
         absl::StrCat("Readlink on non-symlink inode ", id));
   }
 
-  FillSnapshot snapshot = BeginFill(ctx_);
+  CacheFill snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
                       BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
@@ -6356,7 +6356,7 @@ bool ListsTrustedXattrs(const Credentials &caller) {
 // recorded.
 absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
     Context &ctx, Request &request, InodeId id) {
-  FillSnapshot snapshot = BeginFill(ctx);
+  CacheFill snapshot = BeginFill(ctx);
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
       run(io, ReadXattrs(ctx, request, id));

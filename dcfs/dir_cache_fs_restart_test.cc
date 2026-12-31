@@ -1631,7 +1631,7 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAWrittenFileIsAGuardEvent) {
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   ASSERT_EQ(Release(f, fh).error, 0);
-  FillSnapshot before = BeginFill(ctx_);
+  CacheFill before = BeginFill(ctx_);
   Forget(f, 1);
   EXPECT_FALSE(CanFill(ctx_, before, f));
 }

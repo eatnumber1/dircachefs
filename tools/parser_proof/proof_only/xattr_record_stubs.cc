@@ -45,7 +45,7 @@ StoredXattr Absent(std::string_view name) {
 }
 
 // What becomes of a fill, and if it records, that it did.
-Recording Fills(FillSnapshot snapshot, InodeId id) {
+Recording Fills(CacheFill snapshot, InodeId id) {
   Check(id == kXattrInode, "record-of-another");
   ++g_xattr_record.asked;
   AnotherMayChangeIt();
@@ -68,7 +68,7 @@ absl::Status Records(InodeId id, const StoredXattr &stored) {
 
 }  // namespace
 
-FillSnapshot BeginFill(const Context &) {
+CacheFill BeginFill(const Context &) {
   AnotherMayChangeIt();
   return {.seq = Seq()};
 }
@@ -95,8 +95,8 @@ struct RawBoolOr {
 };
 
 RawBoolOr
-FillOne(Context &, FillSnapshot snapshot, InodeId id, std::string_view name, std::optional<std::string_view> value) __asm__(
-    "_ZN4dcfs9FillXattrERNS_7ContextENS_12FillSnapshotElNSt3__117basic_string_"
+FillOne(Context &, CacheFill snapshot, InodeId id, std::string_view name, std::optional<std::string_view> value) __asm__(
+    "_ZN4dcfs9FillXattrERNS_7ContextENS_9CacheFillElNSt3__117basic_string_"
     "viewIcNS3_11char_traitsIcEEEENS3_8optionalIS7_EE");
 // Mutation::Owns, of one that is never looked into.
 bool Owns(const void *absl_nonnull,
@@ -106,7 +106,7 @@ bool Owns(const void *absl_nonnull, InodeId id) {
   return g_xattr_record.owns;
 }
 
-RawBoolOr FillOne(Context &, FillSnapshot snapshot, InodeId id,
+RawBoolOr FillOne(Context &, CacheFill snapshot, InodeId id,
                   std::string_view name,
                   std::optional<std::string_view> value) {
   Recording fill = Fills(snapshot, id);
@@ -120,11 +120,11 @@ RawBoolOr FillOne(Context &, FillSnapshot snapshot, InodeId id,
 }
 
 RawBoolOr
-FillAll(Context &, FillSnapshot snapshot, InodeId id, std::span<const std::pair<std::string, std::string>> xattrs) __asm__(
-    "_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS3_"
+FillAll(Context &, CacheFill snapshot, InodeId id, std::span<const std::pair<std::string, std::string>> xattrs) __asm__(
+    "_ZN4dcfs10FillXattrsERNS_7ContextENS_9CacheFillElNSt3__14spanIKNS3_"
     "4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEESB_"
     "EELm18446744073709551615EEE");
-RawBoolOr FillAll(Context &, FillSnapshot snapshot, InodeId id,
+RawBoolOr FillAll(Context &, CacheFill snapshot, InodeId id,
                   std::span<const std::pair<std::string, std::string>> xattrs) {
   Recording fill = Fills(snapshot, id);
   if (fill == Recording::kMade) {

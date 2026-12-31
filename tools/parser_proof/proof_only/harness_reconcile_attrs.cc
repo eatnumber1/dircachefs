@@ -214,7 +214,7 @@ void Prove() {
 
   CachedAttr cached;
   Differs differs = AnyRow(cached);
-  FillSnapshot snapshot = BeginFill(ctx.value);
+  CacheFill snapshot = BeginFill(ctx.value);
   absl::Status answer =
       ReconcileAttrs(ctx.value, snapshot, g_cache.id, cached, g_cache.stx);
 

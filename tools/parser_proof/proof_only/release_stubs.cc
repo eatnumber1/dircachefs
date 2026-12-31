@@ -142,14 +142,14 @@ absl::Status ReleaseTransaction(sqlite3::Connection &,
   return absl::OkStatus();
 }
 
-FillSnapshot BeginFill(const Context &) {
+CacheFill BeginFill(const Context &) {
   Check(!g_release.asked, "snapshot-after-the-statx");
   g_release.snapshot = Any64("snapshot");
   g_release.has_snapshot = true;
   return {.seq = g_release.snapshot};
 }
 
-bool CanFill(const Context &, FillSnapshot snapshot, InodeId id) {
+bool CanFill(const Context &, CacheFill snapshot, InodeId id) {
   Check(g_release.has_snapshot && snapshot.seq == g_release.snapshot,
         "fill-snapshot");
   Check(id == g_release.id, "fill-inode");
@@ -305,7 +305,7 @@ absl::StatusOr<XattrSet> ReadXattrs(Context &, Request &,
 }
 
 absl::StatusOr<bool> FillXattrs(
-    Context &ctx, FillSnapshot snapshot, InodeId id,
+    Context &ctx, CacheFill snapshot, InodeId id,
     std::span<const std::pair<std::string, std::string>> xattrs) {
   CheckMayRun(id);
   Check(g_release.xattrs_answered && xattrs.size() == 1, "record-the-xattrs");

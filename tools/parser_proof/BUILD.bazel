@@ -2607,14 +2607,14 @@ CACHE_STUBS = [
     "S1_11char_traitsIcEEEEij",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
-    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl",
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711" +
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
 ]
 
 # How RefreshAttrsFromFd begins.
-FILL_BEGINS = "    const FillSnapshot snapshot = BeginFill(ctx);\n"
+FILL_BEGINS = "    const CacheFill snapshot = BeginFill(ctx);\n"
 
 STATX_BY_FD = (
     "    BackingCall(ctx, request, \"statx\");\n" +
@@ -3803,7 +3803,7 @@ RELEASE_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
     "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
-    "_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS3" +
+    "_ZN4dcfs10FillXattrsERNS_7ContextENS_9CacheFillElNSt3__14spanIKNS3" +
     "_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEESB" +
     "_EELm18446744073709551615EEE",
     "_ZN4dcfs10ReadXattrsERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
@@ -3817,7 +3817,7 @@ RELEASE_STUBS = [
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19XattrsRecordedWholeERNS_7ContextEl",
-    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
@@ -8332,7 +8332,7 @@ XATTR_RECORD_REPLACED = (XATTR_CHANGE_REPLACED +
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
     "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
-    ("_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKN" +
+    ("_ZN4dcfs10FillXattrsERNS_7ContextENS_9CacheFillElNSt3__14spanIKN" +
      "S3_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEE" +
      "EESB_EELm18446744073709551615EEE"),
     ("_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_trai" +
@@ -8344,7 +8344,7 @@ XATTR_RECORD_REPLACED = (XATTR_CHANGE_REPLACED +
     "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
     "_ZN4dcfs19XattrsRecordedWholeERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
-    ("_ZN4dcfs9FillXattrERNS_7ContextENS_12FillSnapshotElNSt3__117basic_st" +
+    ("_ZN4dcfs9FillXattrERNS_7ContextENS_9CacheFillElNSt3__117basic_st" +
      "ring_viewIcNS3_11char_traitsIcEEEENS3_8optionalIS7_EE"),
     "_ZNK4dcfs8Mutation4OwnsEl",
 ])
@@ -8387,7 +8387,7 @@ call_proof(
             "no_snapshot",
             "unrecorded",
             "FillXattr(ctx, snapshot, id, name,",
-            "FillXattr(ctx, snapshot.seq == 0 ? snapshot : FillSnapshot(), " +
+            "FillXattr(ctx, snapshot.seq == 0 ? snapshot : CacheFill(), " +
             "id, name,",
         ),
         (
@@ -8599,7 +8599,7 @@ call_proof(
             "no_snapshot",
             "unrecorded",
             "FillXattrs(ctx, snapshot, id, xattrs)",
-            "FillXattrs(ctx, snapshot.seq == 0 ? snapshot : FillSnapshot(), " +
+            "FillXattrs(ctx, snapshot.seq == 0 ? snapshot : CacheFill(), " +
             "id, xattrs)",
         ),
         (
@@ -9909,7 +9909,7 @@ READ_ATTRS_STUBS = [
 ]
 
 FILL_ATTRS_FROM_STATX = (
-    "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_12FillSnapshotERK5statx"
+    "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_9CacheFillERK5statx"
 )
 
 SETATTR_OWN_NOT_INLINED = [
@@ -11068,7 +11068,7 @@ cc_library(
 # The symbols that xattr_read_stubs.cc defines beside.
 XATTR_READ_REPLACED = XATTR_REQUEST_REPLACED + [
     "_ZN4dcfs10AccessFdAsERKN7bedrock11CredentialsERKNS0_14FileDescriptorEi",
-    ("_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKN" +
+    ("_ZN4dcfs10FillXattrsERNS_7ContextENS_9CacheFillElNSt3__14spanIKN" +
      "S3_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEE" +
      "EESB_EELm18446744073709551615EEE"),
     "_ZN4dcfs10ListXattrsERNS_7ContextEl",
@@ -11579,13 +11579,13 @@ call_proof(
             "*xattrs).status());\n",
             "  static_cast<void>(snapshot);\n" +
             "  AnswerUnrecorded(ctx, id, \"xattrs\",\n" +
-            "                   FillXattrs(ctx, FillSnapshot{}, id, " +
+            "                   FillXattrs(ctx, CacheFill{}, id, " +
             "*xattrs).status());\n",
         ),
         (
             "a_late_snapshot",
             "snapshot-after-the-read",
-            "  FillSnapshot snapshot = BeginFill(ctx);\n" +
+            "  CacheFill snapshot = BeginFill(ctx);\n" +
             "  InlineIo io;\n" +
             "  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>\n" +
             "      run(io, ReadXattrs(ctx, request, id));\n" +
@@ -11598,7 +11598,7 @@ call_proof(
             "  absl::StatusOr<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
             "      AnswerAtOnce(io, run);\n" +
-            "  FillSnapshot snapshot = BeginFill(ctx);\n",
+            "  CacheFill snapshot = BeginFill(ctx);\n",
         ),
         (
             "unread_told_as_none",
@@ -11877,7 +11877,7 @@ READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[len(XATTR
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd",
     "_ZN4dcfs10FsyncDirFdERKN7bedrock14FileDescriptorEb",
-    ("_ZN4dcfs11FillSymlinkERNS_7ContextENS_12FillSnapshotElNSt3__117basic_s" +
+    ("_ZN4dcfs11FillSymlinkERNS_7ContextENS_9CacheFillElNSt3__117basic_s" +
      "tring_viewIcNS3_11char_traitsIcEEEE"),
     "_ZN4dcfs11FuseRequest11ReplyStatfsERK7statvfs",
     ("_ZN4dcfs11FuseRequest13ReplyReadlinkENSt3__117basic_string_viewIcNS1_1" +
@@ -14226,7 +14226,7 @@ call_proof(
         (
             "a_late_snapshot",
             "snapshot-after-the-read",
-            """  FillSnapshot snapshot = BeginFill(ctx_);
+            """  CacheFill snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
                       BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
@@ -14234,7 +14234,7 @@ call_proof(
             """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
                       BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
-  FillSnapshot snapshot = BeginFill(ctx_);
+  CacheFill snapshot = BeginFill(ctx_);
 """,
         ),
         (
@@ -17260,7 +17260,7 @@ call_proof(
 
 # The symbols that release_file_stubs.cc defines.
 RELEASE_FILE_STUBS = [
-    "_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS3" +
+    "_ZN4dcfs10FillXattrsERNS_7ContextENS_9CacheFillElNSt3__14spanIKNS3" +
     "_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEESB" +
     "_EELm18446744073709551615EEE",
     "_ZN4dcfs11DeleteInodeERNS_7ContextElN4absl12lts_2026081711FunctionRefI" +
@@ -17535,14 +17535,14 @@ call_proof(
         (
             "snapshot_after_the_xattrs",
             "xattrs-before-the-snapshot",
-            "  FillSnapshot snapshot = BeginFill(ctx_);\n" +
+            "  CacheFill snapshot = BeginFill(ctx_);\n" +
             "  std::optional<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
             "      ReadReleasedXattrs(ctx_, request, id, fd);\n",
             "  std::optional<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
             "      ReadReleasedXattrs(ctx_, request, id, fd);\n" +
-            "  FillSnapshot snapshot = BeginFill(ctx_);\n",
+            "  CacheFill snapshot = BeginFill(ctx_);\n",
         ),
         (
             "xattrs_filled_by_a_new_snapshot",
@@ -19284,7 +19284,7 @@ FORGET_STUBS = [
     "yedEEEE",
     "_ZN4dcfs14EndWrittenHoldERNS_7ContextEl",
     "_ZN4dcfs15MarkUnseenStoreERNS_7ContextEl",
-    "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_12FillSnapshotERK5statx",
+    "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_9CacheFillERK5statx",
     "_ZN4dcfs18RecordNamedRemovedERNS_7ContextERNS_7RequestEljRKN7bedrock14FileDescripto" +
     "rENS_14ReinstatedHoldE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
@@ -20557,7 +20557,7 @@ cc_library(
 # The symbols that sync_point_stubs.cc defines.
 SYNC_POINT_STUBS = [
     "_ZN4dcfs6IsKeptERKNS_7ContextEl",
-    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs9HoldersOfERNS_7ContextEl",
 ]
 
@@ -21323,7 +21323,7 @@ SYNC_COMMIT_STUBS = [
     "_ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE",
     "_ZN4dcfs15ClearCoveredNewERNS_7ContextERKNS_12DirtyStretchEmNSt3__14sp" +
     "anIKlLm18446744073709551615EEE",
-    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs16LookForHeldTimesERNS_7ContextE",
     "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs6IsKeptERKNS_7ContextEl",
@@ -24476,7 +24476,7 @@ SYNC_WALK_STUBS = [
     "eratorEbEERKT_DpOT0_",
     "_ZN4dcfs10DirtySinceERNS_7ContextEl",
     "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
-    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optionalINS_17InterruptionPoint" +
     "EEE",
     "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
@@ -24756,7 +24756,7 @@ START_STUBS = [
     "_ZN4dcfs20SetClosedMountpointsERN7bedrock7sqlite310ConnectionENSt3__117bas" +
     "ic_string_viewIcNS4_11char_traitsIcEEEE",
     "_ZN4dcfs21ForgetEveryFilesAttrsERNS_7ContextE",
-    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
@@ -24791,7 +24791,7 @@ START_DEPS = [
 ]
 
 # How LateClose begins, where it reads, and how it records.
-LATE_FILL_BEGINS = "  FillSnapshot snapshot = BeginFill(ctx);\n"
+LATE_FILL_BEGINS = "  CacheFill snapshot = BeginFill(ctx);\n"
 
 LATE_READ = "  absl::StatusOr<struct statx> stx = StatNode(ctx, request, id);"
 
@@ -29021,7 +29021,7 @@ MAKING_STUBS = [
     "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
     "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
     "usE",
-    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs7MkdirAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileDes" +
     "criptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEj",
     "_ZN4dcfs7MknodAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileDes" +
@@ -32479,7 +32479,7 @@ OPEN_NODE_STUBS = [
     "_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_view" +
     "IcNS1_11char_traitsIcEEEEPcm",
     "_ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj",
-    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Ca" +
+    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_9CacheFillElRKNS_10Ca" +
     "chedAttrERK5statx",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
@@ -32936,7 +32936,7 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs14DirectoryNames7AddPartENSt3__16vectorImNS1_9allocatorImEEEE",
     "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
     "_ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj",
-    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Cache" +
+    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_9CacheFillElRKNS_10Cache" +
     "dAttrERK5statx",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15HiddenNameNotes11DirectoriesEv",
@@ -32955,7 +32955,7 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MarkHiddenNameFoundERNS_7ContextElm",
     "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
-    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
     "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615" +
@@ -33430,7 +33430,7 @@ PARENT_OF_STUBS = [
     "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
     "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
     "_ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj",
-    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Ca" +
+    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_9CacheFillElRKNS_10Ca" +
     "chedAttrERK5statx",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
@@ -33441,7 +33441,7 @@ PARENT_OF_STUBS = [
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
-    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Fu" +
     "nctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
@@ -33478,8 +33478,8 @@ PARENT_OF_PLANTS = [
         "interrupted_after_the_snapshot",
         "interrupted-late",
         "    RETURN_IF_ERROR(CheckInterrupted(ctx, request, *interruption_point));\n" +
-        "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
-        "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n" +
+        "  }\n  const CacheFill snapshot = BeginFill(ctx);\n",
+        "  }\n  const CacheFill snapshot = BeginFill(ctx);\n" +
         "  if (interruption_point.has_value()) {\n" +
         "    RETURN_IF_ERROR(CheckInterrupted(ctx, request, *interruption_point));\n" +
         "  }\n",
@@ -33488,9 +33488,9 @@ PARENT_OF_PLANTS = [
         "an_interrupt_passed_over",
         "found-though-interrupted",
         "    RETURN_IF_ERROR(CheckInterrupted(ctx, request, *interruption_point));\n" +
-        "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
+        "  }\n  const CacheFill snapshot = BeginFill(ctx);\n",
         "    CheckInterrupted(ctx, request, *interruption_point).IgnoreError();\n" +
-        "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
+        "  }\n  const CacheFill snapshot = BeginFill(ctx);\n",
     ),
     (
         "the_directory_itself",
@@ -34305,7 +34305,7 @@ READLINK_NOT_INLINED = [
 # The symbols that log_stubs.cc, small_table_stub.cc and readlink_stubs.cc
 # define.
 READLINK_REPLACED = LOG_STUBS + SMALL_TABLE_STUB + READLINK_NOT_INLINED + [
-    "_ZN4dcfs11FillSymlinkERNS_7ContextENS_12FillSnapshotElNSt3__117basic_" +
+    "_ZN4dcfs11FillSymlinkERNS_7ContextENS_9CacheFillElNSt3__117basic_" +
     "string_viewIcNS3_11char_traitsIcEEEE",
     "_ZN4dcfs10AskSymlinkERNS_7ContextERKNS_15SymlinkQuestionE",
     "_ZN4dcfs14EndReadSymlinkERNS_7ContextERNS_7RequestENS_15SymlinkQuestionENS_13" +
@@ -34336,7 +34336,7 @@ call_proof(
             # Only an overlap shows it.
             "snapshot_after_the_wait",
             "row-of-another",
-            """  FillSnapshot snapshot = BeginFill(ctx_);
+            """  CacheFill snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
                       BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
@@ -34344,7 +34344,7 @@ call_proof(
             """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
                       BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
-  FillSnapshot snapshot = BeginFill(ctx_);
+  CacheFill snapshot = BeginFill(ctx_);
 """,
         ),
         (

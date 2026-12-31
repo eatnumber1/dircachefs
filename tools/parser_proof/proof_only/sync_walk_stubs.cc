@@ -93,7 +93,7 @@ void AddToSet(const void *absl_nonnull set, int64_t id) {
 
 // True only if no change of `id` began or ended since the snapshot, and none is
 // in flight. It may be false with no change: the guards forget the oldest.
-bool NoMutationSince(const Context &, FillSnapshot snapshot, InodeId id) {
+bool NoMutationSince(const Context &, CacheFill snapshot, InodeId id) {
   Check(snapshot.seq == g_walk.began.fills.seq, "guard-snapshot");
   return !Directory(id).changed && !g_walk.pruned;
 }

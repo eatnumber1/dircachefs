@@ -8813,7 +8813,7 @@ _ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj
 110
 20093
 
-_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10CachedAttrERK5statx
+_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_9CacheFillElRKNS_10CachedAttrERK5statx
 # Func Hash:
 217480782465393746
 # Num Counters:
@@ -9290,7 +9290,7 @@ _ZN4dcfs15MarkWrittenHeldERNS_7ContextEl
 # Counter Values:
 1940
 
-_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl
+_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_9CacheFillEl
 # Func Hash:
 389578100129961582
 # Num Counters:
@@ -10306,7 +10306,7 @@ _ZN4dcfs18CloneSourceToServeERKN7bedrock14FileDescriptorE
 0
 0
 
-_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_12FillSnapshotERK5statx
+_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_9CacheFillERK5statx
 # Func Hash:
 24
 # Num Counters:
@@ -11416,7 +11416,7 @@ _ZN4dcfs6StatOfERKNS_9ReplyAttrE
 36529
 36529
 
-_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl
+_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl
 # Func Hash:
 99226
 # Num Counters:
@@ -12492,7 +12492,7 @@ _ZN4dcfs9FileHoldsD2Ev
 2
 2
 
-_ZN4dcfs9FillXattrERNS_7ContextENS_12FillSnapshotElNSt3__117basic_string_viewIcNS3_11char_traitsIcEEEENS3_8optionalIS7_EE
+_ZN4dcfs9FillXattrERNS_7ContextENS_9CacheFillElNSt3__117basic_string_viewIcNS3_11char_traitsIcEEEENS3_8optionalIS7_EE
 # Func Hash:
 2006138728842328
 # Num Counters:
@@ -19070,7 +19070,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_111ProbeObjectERNS_7ContextERKN7bedrock14FileDes
 0
 0
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_111RecordChildERNS_7ContextENS_12FillSnapshotElRKNS0_11ChildRecordEbRNSt3__18optionalIbEE
+backing.cc:_ZN4dcfs12_GLOBAL__N_111RecordChildERNS_7ContextENS_9CacheFillElRKNS0_11ChildRecordEbRNSt3__18optionalIbEE
 # Func Hash:
 665481468751664385
 # Num Counters:
@@ -19155,7 +19155,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_111RecordChildERNS_7ContextENS_12FillSnapshotElR
 0
 631
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_111RecordNamesERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS0_10ProbedNameELm18446744073709551615EEE
+backing.cc:_ZN4dcfs12_GLOBAL__N_111RecordNamesERNS_7ContextENS_9CacheFillElNSt3__14spanIKNS0_10ProbedNameELm18446744073709551615EEE
 # Func Hash:
 458987418115138735
 # Num Counters:
@@ -19428,7 +19428,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_113OpenToResolveERNS_7ContextERNS_7RequestElNSt3
 0
 42
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_113RecordReadingERNS_7ContextENS_12FillSnapshotElRNS_14DirectoryNamesEbRNSt3__16vectorINS6_12basic_stringIcNS6_11char_traitsIcEENS6_9allocatorIcEEEENSB_ISD_EEEE
+backing.cc:_ZN4dcfs12_GLOBAL__N_113RecordReadingERNS_7ContextENS_9CacheFillElRNS_14DirectoryNamesEbRNSt3__16vectorINS6_12basic_stringIcNS6_11char_traitsIcEENS6_9allocatorIcEEEENSB_ISD_EEEE
 # Func Hash:
 1001234695018203998
 # Num Counters:
@@ -19550,7 +19550,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_114ProbeToResolveERNS_7ContextERNS_7RequestERKN7
 0
 0
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_114RecordResolvedERNS_7ContextENS_12FillSnapshotElRKNS0_10ProbedNameEb
+backing.cc:_ZN4dcfs12_GLOBAL__N_114RecordResolvedERNS_7ContextENS_9CacheFillElRKNS0_10ProbedNameEb
 # Func Hash:
 451878622275612965
 # Num Counters:
@@ -19587,7 +19587,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_114RecordResolvedERNS_7ContextENS_12FillSnapshot
 0
 0
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_114RecordTogetherERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS0_10ProbedNameELm18446744073709551615EEE
+backing.cc:_ZN4dcfs12_GLOBAL__N_114RecordTogetherERNS_7ContextENS_9CacheFillElNSt3__14spanIKNS0_10ProbedNameELm18446744073709551615EEE
 # Func Hash:
 2930361983411288
 # Num Counters:
@@ -19890,7 +19890,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_117MayHaveGenerationEj
 5863
 110
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_117RecordResolvedAllERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS0_10ProbedNameELm18446744073709551615EEERNS_13ResolvedNamesE
+backing.cc:_ZN4dcfs12_GLOBAL__N_117RecordResolvedAllERNS_7ContextENS_9CacheFillElNSt3__14spanIKNS0_10ProbedNameELm18446744073709551615EEERNS_13ResolvedNamesE
 # Func Hash:
 282873699615506909
 # Num Counters:
@@ -20028,7 +20028,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_118ProbeRecoveredRowsERNS_7ContextERNS_7RequestE
 0
 0
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_119DecideReleaseRecordERNS_7ContextElNS_12FillSnapshotEPK5statx
+backing.cc:_ZN4dcfs12_GLOBAL__N_119DecideReleaseRecordERNS_7ContextElNS_9CacheFillEPK5statx
 # Func Hash:
 923552946870503834
 # Num Counters:
@@ -20219,7 +20219,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_121TruncateClearsSuidgidERKNS_10AttrUpdateE
 0
 0
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_121VerifyBackingIdentityERNS_7ContextERNS_7RequestENS_12FillSnapshotElRKNS_10CachedAttrERNS_13ReachedObjectE
+backing.cc:_ZN4dcfs12_GLOBAL__N_121VerifyBackingIdentityERNS_7ContextERNS_7RequestENS_9CacheFillElRKNS_10CachedAttrERNS_13ReachedObjectE
 # Func Hash:
 562883932061869975
 # Num Counters:
@@ -20441,7 +20441,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_17XattrOfERKNS_17BackingFilesystemERKN7bedrock14
 0
 0
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_18ComparedERNS_7ContextERNS_7RequestENS_12FillSnapshotElNS_13AttrAndHandleEN4absl12lts_202608178StatusOrINS_13ReachedObjectEEE
+backing.cc:_ZN4dcfs12_GLOBAL__N_18ComparedERNS_7ContextERNS_7RequestENS_9CacheFillElNS_13AttrAndHandleEN4absl12lts_202608178StatusOrINS_13ReachedObjectEEE
 # Func Hash:
 904531641432
 # Num Counters:
@@ -20555,7 +20555,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_19CoXattrOfERNS_7ContextERKN7bedrock14FileDescri
 0
 0
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_19FillAttrsERNS_7ContextENS_12FillSnapshotElRK5statx
+backing.cc:_ZN4dcfs12_GLOBAL__N_19FillAttrsERNS_7ContextENS_9CacheFillElRK5statx
 # Func Hash:
 2006138728842328
 # Num Counters:
@@ -20580,7 +20580,7 @@ backing.cc:_ZN4dcfs12_GLOBAL__N_19ListPartsERKNS_14DirectoryNamesEmmRNSt3__16vec
 0
 44
 
-backing.cc:_ZN4dcfs12_GLOBAL__N_19MayRecordERNS_7ContextENS_12FillSnapshotElRKNS_14DirectoryNamesE
+backing.cc:_ZN4dcfs12_GLOBAL__N_19MayRecordERNS_7ContextENS_9CacheFillElRKNS_14DirectoryNamesE
 # Func Hash:
 475103969496379985
 # Num Counters:
@@ -20901,7 +20901,7 @@ backing.cc:_ZZN4dcfs12_GLOBAL__N_114ProbeToResolveERNS_7ContextERNS_7RequestERKN
 # Counter Values:
 631
 
-backing.cc:_ZZN4dcfs12_GLOBAL__N_114RecordTogetherERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS0_10ProbedNameELm18446744073709551615EEEENK3$_0clEv
+backing.cc:_ZZN4dcfs12_GLOBAL__N_114RecordTogetherERNS_7ContextENS_9CacheFillElNSt3__14spanIKNS0_10ProbedNameELm18446744073709551615EEEENK3$_0clEv
 # Func Hash:
 24
 # Num Counters:
@@ -20931,7 +20931,7 @@ backing.cc:_ZZN4dcfs12_GLOBAL__N_18ListPartERKNS_14DirectoryNamesERKNSt3__16vect
 1262
 0
 
-backing.cc:_ZZN4dcfs12_GLOBAL__N_19FillAttrsERNS_7ContextENS_12FillSnapshotElRK5statxENK3$_0clEv
+backing.cc:_ZZN4dcfs12_GLOBAL__N_19FillAttrsERNS_7ContextENS_9CacheFillElRK5statxENK3$_0clEv
 # Func Hash:
 140017018722898970
 # Num Counters:
@@ -20965,7 +20965,7 @@ backing.cc:_ZZN4dcfs13RecordNewLinkERNS_7ContextERNS_7RequestERKNS_8MutationEllN
 80
 80
 
-backing.cc:_ZZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10CachedAttrERK5statxENK3$_2clEjNSt3__117basic_string_viewIcNSA_11char_traitsIcEEEEbRKNSA_12basic_stringIcSD_NSA_9allocatorIcEEEESK_
+backing.cc:_ZZN4dcfs14ReconcileAttrsERNS_7ContextENS_9CacheFillElRKNS_10CachedAttrERK5statxENK3$_2clEjNSt3__117basic_string_viewIcNSA_11char_traitsIcEEEEbRKNSA_12basic_stringIcSD_NSA_9allocatorIcEEEESK_
 # Func Hash:
 703844656657
 # Num Counters:
@@ -20976,7 +20976,7 @@ backing.cc:_ZZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Cach
 39284
 0
 
-backing.cc:_ZZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10CachedAttrERK5statxENK3$_3clEjNSt3__117basic_string_viewIcNSA_11char_traitsIcEEEEN4absl12lts_202608174TimeERK8timespec
+backing.cc:_ZZN4dcfs14ReconcileAttrsERNS_7ContextENS_9CacheFillElRKNS_10CachedAttrERK5statxENK3$_3clEjNSt3__117basic_string_viewIcNSA_11char_traitsIcEEEEN4absl12lts_202608174TimeERK8timespec
 # Func Hash:
 2930370693883928
 # Num Counters:
@@ -21190,7 +21190,7 @@ backing.cc:_ZZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestElENK3$_2clEv
 # Counter Values:
 22
 
-backing.cc:_ZZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_12FillSnapshotERK5statxENK3$_0clEv
+backing.cc:_ZZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_9CacheFillERK5statxENK3$_0clEv
 # Func Hash:
 1688
 # Num Counters:
@@ -28069,7 +28069,7 @@ metadata_cache.cc:_ZN4dcfs12_GLOBAL__N_112RequireInodeERNS_7ContextEl
 0
 0
 
-metadata_cache.cc:_ZN4dcfs12_GLOBAL__N_113CanFillXattrsERKNS_7ContextENS_12FillSnapshotEl
+metadata_cache.cc:_ZN4dcfs12_GLOBAL__N_113CanFillXattrsERKNS_7ContextENS_9CacheFillEl
 # Func Hash:
 172590168
 # Num Counters:
@@ -30035,7 +30035,7 @@ metadata_cache.cc:_ZZN4dcfs9BeginLinkERNS_7ContextEllNSt3__117basic_string_viewI
 0
 80
 
-metadata_cache.cc:_ZZN4dcfs9FillXattrERNS_7ContextENS_12FillSnapshotElNSt3__117basic_string_viewIcNS3_11char_traitsIcEEEENS3_8optionalIS7_EEENK3$_0clEv
+metadata_cache.cc:_ZZN4dcfs9FillXattrERNS_7ContextENS_9CacheFillElNSt3__117basic_string_viewIcNS3_11char_traitsIcEEEENS3_8optionalIS7_EEENK3$_0clEv
 # Func Hash:
 605255008483670656
 # Num Counters:
