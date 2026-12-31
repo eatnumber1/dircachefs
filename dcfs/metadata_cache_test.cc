@@ -4916,6 +4916,29 @@ TEST_F(ANodeidComesBackTest, OnlyTheSameDirectoryIsAtAMountpointsName) {
   EXPECT_FALSE(ctx_.mountpoints.Covers(id_));
 }
 
+// No proof: tried crux-llvm of RecordNamed, which writes through SQLite
+// after CanFill; crux-llvm has no stand-in for the cache database or the
+// fill guards.
+TEST_F(MetadataCacheTest,
+       RecordNamedAfterACompletedMutationLeavesAttributesUnknown) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(kUnnamedIno));
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "n", made.id), IsOk());
+  ctx_.unnamed_rows = true;
+  ASSERT_THAT(ForgetSide(ctx_, made.id), IsOk());
+  CacheFill fill = BeginFill(ctx_);
+  InodeId ids[] = {made.id};
+  {
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginMutation(ctx_, ids, [] {
+                           return absl::OkStatus();
+                         }));
+  }
+  struct statx stx = Stx(kUnnamedIno, kFile);
+  stx.stx_nlink = 1;
+  ASSERT_THAT(RecordNamed(ctx_, fill, made.id, stx), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, made.id));
+  EXPECT_FALSE(attr.valid);
+}
+
 // Whether each transaction a call begins is durable (a kSync commit).
 class TransactionLog final : public ProtocolEvents {
  public:

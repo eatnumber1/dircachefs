@@ -327,7 +327,8 @@ absl::Status MarkDirty(Context &, std::span<const InodeId> ids,
 }
 // It records something only with names in mountpoints=, of which the
 // harness has none.
-absl::Status RecordNamed(Context &, InodeId id, const struct statx &) {
+absl::Status RecordNamed(Context &, CacheFill, InodeId id,
+                         const struct statx &) {
   CheckMayRun();
   Check(id == kIds[kDestination] && g_names.transactions > 0, "made-inode");
   return absl::OkStatus();

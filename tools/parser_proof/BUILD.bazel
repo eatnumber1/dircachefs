@@ -28997,7 +28997,7 @@ MAKING_STUBS = [
     "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
     "_ZN4dcfs10SetSymlinkERNS_7ContextElNSt3__117basic_string_viewIcNS2_11c" +
     "har_traitsIcEEEE",
-    "_ZN4dcfs11RecordNamedERNS_7ContextElRK5statx",
+    "_ZN4dcfs11RecordNamedERNS_7ContextENS_9CacheFillElRK5statx",
     "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Born" +
     "E",
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
@@ -29241,10 +29241,10 @@ MAKE_PLANTS = {
         (
             "xattrs_though_overlapped",
             "other-xattrs",
-            "    if (child_ok) {\n" +
-            "      if (record.symlink_target.has_value()) {",
-            "    if (true) {\n" +
-            "      if (record.symlink_target.has_value()) {",
+            "                          const ChildRecord &record) {\n" +
+            "  if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();\n",
+            "                          const ChildRecord &record) {\n" +
+            "  static_cast<void>(snapshot);\n",
             "backing.cc",
         ),
         (
