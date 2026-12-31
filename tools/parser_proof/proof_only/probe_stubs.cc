@@ -510,7 +510,8 @@ absl::StatusOr<LookupResult> CachedLookup(Context &, InodeId,
 absl::Status ForgetName(Context &, InodeId, std::string_view) {
   return NoNames();
 }
-absl::StatusOr<UpsertResult> UpsertInode(Context &, const FileHandle &,
+absl::StatusOr<UpsertResult> UpsertInode(Context &, CacheFill,
+                                         const FileHandle &,
                                          const struct statx &, uint64_t, Born) {
   return NoNames();
 }

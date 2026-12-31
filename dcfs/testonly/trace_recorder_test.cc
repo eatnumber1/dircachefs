@@ -119,7 +119,7 @@ class TraceRecorderTest : public ::testing::Test {
   absl::StatusOr<InodeId> Make(uint64_t ino, uint16_t mode) {
     std::string bytes = absl::StrCat("h", ino);
     ASSIGN_OR_RETURN(UpsertResult row,
-                     UpsertInode(ctx_,
+                     UpsertInode(ctx_, BeginFill(ctx_),
                                  FileHandle{.handle_type = 1,
                                             .bytes = std::vector<uint8_t>(
                                                 bytes.begin(), bytes.end())},

@@ -300,7 +300,8 @@ absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
 }
 
 // Whichever row it is, what the statx said is written to it as current.
-absl::StatusOr<UpsertResult> UpsertInode(Context &, const FileHandle &handle,
+absl::StatusOr<UpsertResult> UpsertInode(Context &, CacheFill,
+                                         const FileHandle &handle,
                                          const struct statx &stx, uint64_t gen,
                                          Born born) {
   Check(g_parent.in_transaction, "write-outside-a-transaction");

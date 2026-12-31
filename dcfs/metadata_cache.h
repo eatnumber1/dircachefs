@@ -449,10 +449,18 @@ absl::StatusOr<std::optional<InodeId>> NextWithUnknownNames(Context &ctx,
 // nodeid gets its row back, with its fuse_gen (row F1632), and the record's
 // nodeid is noted there (RemovedIdentities::NoteReinstated). Not
 // for the root; see UpsertRoot().
+// `snapshot` is the caller's fill, taken before it read `handle` and `stx`.
+// If it may not fill the row (CanFill), only the identity is recorded: a row
+// that is there takes the handle, keeps every attribute, its link count
+// included (a LINK's phase 1 may have raised that since the read, and it must
+// not go below the object's: schema.sql, inodes.nlink), and its attributes
+// are unknown; a new row is made as below, and then its attributes are
+// unknown.
 // `born`: where the object comes from. One that dcfs has just made outside
 // every mountpoint name is known to be there, and its create marks it.
 enum class Born { kAnywhere, kHere };
-absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
+absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
+                                         const FileHandle &handle,
                                          const struct statx &stx,
                                          uint64_t backing_gen,
                                          Born born = Born::kAnywhere);
@@ -479,9 +487,14 @@ absl::Status ForgetSide(Context &ctx, InodeId id);
 // identity, attributes and handle. Never creates a row and never changes
 // its fuse_gen (always 0). As UpdateAttr, a birth time `stx` does not
 // report keeps the row's known one (R2: the start's root check establishes
-// the root as FindMatchingRows establishes a row).
-absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
-                        const struct statx &stx, uint64_t backing_gen);
+// the root as FindMatchingRows establishes a row). Only the start calls it,
+// with a `snapshot` taken before it read the root: nothing else runs then, so
+// a mutation of the root since is an error. (Not CanFill: a root that a
+// killed run's last request may still change, IsNeverRecorded, is recorded at
+// every start all the same.)
+absl::Status UpsertRoot(Context &ctx, CacheFill snapshot,
+                        const FileHandle &handle, const struct statx &stx,
+                        uint64_t backing_gen);
 
 // Points (parent, name) at `child`, replacing whatever was cached for that
 // name (including a negative entry). NotFound if either row is missing.

@@ -1169,6 +1169,17 @@ absl::Status UpdateMatchingRow(Context &ctx, InodeId id,
   return update->ExecuteOnce();
 }
 
+// UpdateMatchingRow for a fill that may not fill the row: the handle is
+// written, and the attributes are left as they were and unknown.
+absl::Status UpdateOverlappedRow(Context &ctx, InodeId id,
+                                 const FileHandle &handle) {
+  ASSIGN_OR_RETURN(Statement * handle_alone,
+                   ctx.db.Prepared(kSqlUpdateOverlappedHandle));
+  RETURN_IF_ERROR(BindHandle(*handle_alone, 1, handle));
+  RETURN_IF_ERROR(handle_alone->Bind(3, id));
+  return handle_alone->ExecuteOnce();
+}
+
 // No existing row matched: insert a fresh one. Its nodeid and generation are
 // the backing's inode number and generation where the handle holds them
 // (BackingFilesystem::handle_format), else the next one up and a random one.
@@ -1247,7 +1258,8 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   return absl::OkStatus();
 }
 
-absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
+absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
+                                         const FileHandle &handle,
                                          const struct statx &stx,
                                          uint64_t backing_gen, Born born) {
   const uint64_t ino = stx.stx_ino;
@@ -1260,9 +1272,14 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
     if (rows.existing.has_value()) {
       InodeId id = rows.existing->id;
       ASSIGN_OR_RETURN(uint32_t fuse_gen, rows.existing->fuse_gen);
-      RETURN_IF_ERROR(RecordAttrs(ctx, id, stx, [&] {
-        return UpdateMatchingRow(ctx, id, handle, stx);
-      }));
+      if (CanFill(ctx, snapshot, id)) {
+        RETURN_IF_ERROR(RecordAttrs(ctx, id, stx, [&] {
+          return UpdateMatchingRow(ctx, id, handle, stx);
+        }));
+      } else {
+        // `stx` may be older than the row: none of it is written.
+        RETURN_IF_ERROR(UpdateOverlappedRow(ctx, id, handle));
+      }
       result = UpsertResult{.id = id, .fuse_gen = fuse_gen, .created = false};
       return absl::OkStatus();
     }
@@ -1294,6 +1311,9 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
       }
     }
     ASSIGN_OR_RETURN(result, InsertNewRow(ctx, ino, backing_gen, handle, stx));
+    if (!CanFill(ctx, snapshot, result.id)) {
+      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, result.id));
+    }
     if (born == Born::kHere) return absl::OkStatus();
     return JudgeNewRow(ctx, result.id, stx);
   }));
@@ -1303,8 +1323,11 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
   return result;
 }
 
-absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
-                        const struct statx &stx, uint64_t backing_gen) {
+absl::Status UpsertRoot(Context &ctx, CacheFill snapshot,
+                        const FileHandle &handle, const struct statx &stx,
+                        uint64_t backing_gen) {
+  RET_CHECK(NoMutationSince(ctx, snapshot, kRootInode))
+      << "the root was mutated while the start recorded it";
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, kRootInode));
     // Any other row claiming the root's backing inode number is a leftover

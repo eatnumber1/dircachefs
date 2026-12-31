@@ -632,9 +632,10 @@ Raw<CachedAttr> RootsRow(Context &, InodeId id) {
 
 // That the row is the directory's is parent_of's to prove, whose code this is.
 Raw<UpsertResult>
-RowOf(Context &, const FileHandle &handle, const struct statx &stx, uint64_t, Born) __asm__(
-    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4BornE");
-Raw<UpsertResult> RowOf(Context &, const FileHandle &handle,
+RowOf(Context &, CacheFill, const FileHandle &handle, const struct statx &stx, uint64_t, Born) __asm__(
+    "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_"
+    "10FileHandleERK5statxmNS_4BornE");
+Raw<UpsertResult> RowOf(Context &, CacheFill, const FileHandle &handle,
                         const struct statx &stx, uint64_t, Born) {
   size_t place = PlaceOf(handle);
   Check(stx.stx_ino == kInoOfFirst + place, "row-of-another");

@@ -4779,14 +4779,17 @@ SqlOutcome AttrUpdated(const SqlDb &db, std::span<const SqlCell> args) {
 
 // --- UpsertInode ---
 
-// Its three arguments: the backing inode number, a variant (the digits of
+// Its four arguments: the backing inode number, a variant (the digits of
 // the number in base three say, from the least, the probe's generation, its
 // handle, its birth time, the type of the reply's mode, its atime's seconds
-// and nanoseconds, and whether its atime is no time, ReplyShape's), and
-// whether a removed record holds the number kSqlSharedNumber.
+// and nanoseconds, and whether its atime is no time, ReplyShape's), whether
+// a removed record holds the number kSqlSharedNumber, and whether the fill
+// may not fill the row (UpsertInode's `snapshot`). UpsertRoot takes the
+// first two.
 constexpr size_t kInoArgument = 0;
 constexpr size_t kVariantArgument = 1;
 constexpr size_t kRemovedArgument = 2;
+constexpr size_t kOverlappedArgument = 3;
 constexpr int64_t kBase = 3;
 constexpr int kGenerationPlace = 0;
 constexpr int kHandlePlace = 1;
@@ -4872,13 +4875,19 @@ absl::StatusOr<std::vector<SqlCells>> RunUpsertInode(
                 {.id = kRemovedId, .fuse_gen = kRemovedFuseGen});
     ctx.removed = &removed;
   }
+  CacheFill fill = BeginFill(ctx);
+  uint64_t floor = ctx.fills.floor;
+  if (Number(args[kOverlappedArgument]) != 0) {
+    ctx.fills.floor = fill.seq + 1;  // as after a prune: every older fill
+  }
   absl::Cleanup restore = [&] {
     ctx.rng = harness;
     ctx.removed = nullptr;
+    ctx.fills.floor = floor;
   };
   ctx.dirty.seq = 0;  // the first row of a run takes the seq 1
   ASSIGN_OR_RETURN(UpsertResult result,
-                   UpsertInode(ctx, HandleOf(variant), stx,
+                   UpsertInode(ctx, fill, HandleOf(variant), stx,
                                static_cast<uint64_t>(GenerationOf(variant))));
   return std::vector<SqlCells>{{result.id, int64_t{result.fuse_gen},
                                 int64_t{result.created},
@@ -4945,6 +4954,20 @@ SqlCells NewInodeRow(const SqlDb &db, int64_t id, uint64_t fuse_gen,
   return cells;
 }
 
+// What the row of a found object takes of the reply: nothing if the fill may
+// not fill it, and the link count alone of one whose times are no times.
+void TakeAttributes(const SqlRow &row, const struct statx &stx,
+                    bool overlapped) {
+  if (overlapped) {
+    row["attrs_valid"] = int64_t{0};
+  } else if (stx.stx_atime.tv_nsec == kNoTimeNanos) {
+    row["attrs_valid"] = int64_t{0};
+    row["nlink"] = kNewNlink;
+  } else {
+    RecordReply(row, stx);
+  }
+}
+
 // UpsertInode (metadata_cache.h): the row of the
 // backing inode number whose generation (where both are known), handle
 // (where it has one) and birth time (where both are known) are the object's
@@ -4953,7 +4976,8 @@ SqlCells NewInodeRow(const SqlDb &db, int64_t id, uint64_t fuse_gen,
 // and id are the answer; of several such, the one with the greater
 // generation. If none, every row of the number goes (as DeleteInode has it)
 // and a row is made, with the next id, a fuse_gen drawn from the generator,
-// and the reply's attributes.
+// and the reply's attributes. A fill that may not fill the row takes the
+// handle alone, and leaves the attributes unknown, those of a new row too.
 SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
   int64_t variant = Number(args[kVariantArgument]);
@@ -4991,12 +5015,7 @@ SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
     const SqlRow &row = all[*existing];
     row["handle_type"] = int64_t{handle.handle_type};
     row["handle"] = std::string(handle.bytes.begin(), handle.bytes.end());
-    if (stx.stx_atime.tv_nsec == kNoTimeNanos) {
-      row["attrs_valid"] = int64_t{0};
-      row["nlink"] = kNewNlink;
-    } else {
-      RecordReply(row, stx);
-    }
+    TakeAttributes(row, stx, Number(args[kOverlappedArgument]) != 0);
     out.rows = {{row.Int("id"), row.Int("fuse_gen"), int64_t{0}, int64_t{0}}};
     return out;
   }
@@ -5024,8 +5043,13 @@ SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
       absl::Uniform(absl::IntervalClosedClosed, gen, uint32_t{1},
                     std::numeric_limits<uint32_t>::max());
   int64_t id = last_id + 1;
-  out.after.at("inodes").rows.push_back(
+  SqlTable &inodes = out.after.at("inodes");
+  inodes.rows.push_back(
       NewInodeRow(out.after, id, fuse_gen, handle, stx, generation));
+  if (Number(args[kOverlappedArgument]) != 0) {
+    SqlRow("inodes", inodes.columns, inodes.rows.back())["attrs_valid"] =
+        int64_t{0};
+  }
   DropDirtyOfAnother(out.after, id, fuse_gen);
   out.rows = {{id, int64_t{fuse_gen}, int64_t{1}, int64_t{0}}};
   return out;
@@ -5108,6 +5132,21 @@ std::vector<int64_t> RemovedVariants() {
     }
     variants.push_back(probe + ValueOf(kBase - 1, kNoTimePlace));
   }
+  return variants;
+}
+
+// The variants of the scope with a fill that may not fill the row: the probe
+// of each handle, and a reply whose times are none.
+std::vector<int64_t> OverlappedVariants() {
+  constexpr int64_t kSomeReply = 1;
+  int64_t reply = ValueOf(kSomeReply, kSecondsPlace) +
+                  ValueOf(kSomeReply, kNanosecondsPlace);
+  std::vector<int64_t> variants;
+  variants.reserve(kBase + 1);
+  for (int64_t handle = 0; handle < kBase; ++handle) {
+    variants.push_back(reply + ValueOf(handle, kHandlePlace));
+  }
+  variants.push_back(ValueOf(kBase - 1, kNoTimePlace));
   return variants;
 }
 
@@ -5197,6 +5236,12 @@ std::vector<SqlEntry> MakeUpsertEntries() {
       {"dirty.reason", {std::string("mutation"), std::string("atime")}},
       {"dirty.seq", {int64_t{0}, int64_t{2}}},
       {"dirty.needs", {kNeedsChanged, kNeedsFailed}}};
+  // Two rows that share their number, whose attributes are known or not.
+  absl::btree_map<std::string_view, SqlCells> overlapped = {
+      {"inodes.handle_type", {int64_t{2}}},
+      {"inodes.handle", {std::string("AB"), std::string("ABC")}},
+      {"inodes.attrs_valid", {int64_t{0}, int64_t{1}}},
+      {"inodes.backing_ino", {kSqlSharedNumber}}};
   std::vector<SqlEquivalent> equivalent = DeletedHangers();
   constexpr std::string_view kNoHoldYet =
       "the row the hold is for was inserted just before, and a hold goes with "
@@ -5253,10 +5298,11 @@ std::vector<SqlEntry> MakeUpsertEntries() {
       .tables = {"inodes", "dentries", "subvolumes", "directories", "symlinks",
                  "xattrs", "held_inodes", "dirty", "cache_state"},
       .statements = {kSqlFindMatchingInodes, kSqlUpdateMatchingRow,
-                     kSqlUpdateMatchingHandle, kSqlInsertNewRow,
-                     kSqlDeleteInode, kSqlRequireInode, kSqlInvalidateAttr,
-                     kSqlReinstateInode, kSqlInsertDirty, kSqlMarkWrittenHeld},
-      .arguments = "olf",
+                     kSqlUpdateMatchingHandle, kSqlUpdateOverlappedHandle,
+                     kSqlInsertNewRow, kSqlDeleteInode, kSqlRequireInode,
+                     kSqlInvalidateAttr, kSqlReinstateInode, kSqlInsertDirty,
+                     kSqlMarkWrittenHeld},
+      .arguments = "olff",
       .function = RunUpsertInode,
       .spec = Upserted,
       .rows_max = 2,
@@ -5280,7 +5326,16 @@ std::vector<SqlEntry> MakeUpsertEntries() {
                                     .attribute_tuples = 1,
                                     .limits = RemovedVariants(),
                                     .values = removed,
-                                    .arguments = "olt"}},
+                                    .arguments = "oltf"},
+                      // A fill that may not fill the row.
+                      SqlScopeShape{.id_values = {kFirstRowId, kSecondRowId},
+                                    .row_tables = {"inodes"},
+                                    .rows_max = 2,
+                                    .attribute_tuples = 1,
+                                    .limits = OverlappedVariants(),
+                                    .values = overlapped,
+                                    .tuples = BirthTuples(),
+                                    .arguments = "olft"}},
       .equivalent = std::move(equivalent),
       .ids = {kFirstRowId, kSecondRowId},
       .precondition = [](const SqlDb &db) {
@@ -5382,7 +5437,7 @@ SqlEntry MakeUpsertRootEntry(bool times) {
             AttrStatx(ReplyOf(variant),
                       static_cast<uint64_t>(Number(args[kInoArgument])));
         RETURN_IF_ERROR(
-            UpsertRoot(ctx, HandleOf(variant), stx,
+            UpsertRoot(ctx, BeginFill(ctx), HandleOf(variant), stx,
                        static_cast<uint64_t>(GenerationOf(variant))));
         return std::vector<SqlCells>{};
       },

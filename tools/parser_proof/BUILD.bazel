@@ -15929,7 +15929,8 @@ FIRST_START_NOT_INLINED = [
 # The symbols that first_start_stubs.cc defines.
 FIRST_START_STUBS = FIRST_START_NOT_INLINED + [
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
-    "_ZN4dcfs10UpsertRootERNS_7ContextERKNS_10FileHandleERK5statxm",
+    "_ZN4dcfs10UpsertRootERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5st" +
+    "atxm",
     "_ZN4dcfs11GetSyncOwedERN7bedrock7sqlite310ConnectionE",
     "_ZN4dcfs11SetSyncOwedERN7bedrock7sqlite310ConnectionEb",
     "_ZN4dcfs12AskHowToSyncElRKN7bedrock14FileDescriptorERNS_17BackingFilesystemE",
@@ -25715,8 +25716,8 @@ PROBE_STUBS = [
     "1char_traitsIcEEEE",
     "_ZN4dcfs10ListXattrsERNS_7ContextEl",
     "_ZN4dcfs10LookAtSideERNS_7ContextERNS_7RequestEl",
-    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Bo" +
-    "rnE",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
+    "tatxmNS_4BornE",
     "_ZN4dcfs12BackingNlinkERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs12CachedLookupERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
     "_11char_traitsIcEEEE",
@@ -29002,8 +29003,8 @@ MAKING_STUBS = [
     "_ZN4dcfs10SetSymlinkERNS_7ContextElNSt3__117basic_string_viewIcNS2_11c" +
     "har_traitsIcEEEE",
     "_ZN4dcfs11RecordNamedERNS_7ContextENS_9CacheFillElRK5statx",
-    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Born" +
-    "E",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
+    "tatxmNS_4BornE",
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
     "char_traitsIcEEEEij",
     "_ZN7bedrock12FileClockNowEv",
@@ -32978,8 +32979,8 @@ EARLIER_NAMES_STUBS = [
     "EE",
     "_ZN4dcfs11HiddenFiles8GiveBackEv",
     "_ZN4dcfs11HiddenFiles9KeepPriorERKNS0_10HiddenNameE",
-    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Bor" +
-    "nE",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
+    "tatxmNS_4BornE",
     "_ZN4dcfs12IsHiddenNameERKNS_13HiddenNameKeyENSt3__117basic_string_vie" +
     "wIcNS3_11char_traitsIcEEEERKNS_14HiddenNameFileE",
     "_ZN4dcfs14DirectoryNames7AddPartENSt3__16vectorImNS1_9allocatorImEEEE",
@@ -33471,8 +33472,8 @@ PARENT_OF_STUBS = [
     "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_tr" +
     "aitsIcEEEE",
     "_ZN4dcfs11PresentNameERNS_7ContextEl",
-    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4" +
-    "BornE",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
+    "tatxmNS_4BornE",
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS" +
     "1_11char_traitsIcEEEEij",
     "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcN" +
@@ -33587,10 +33588,10 @@ PARENT_OF_PLANTS = [
     (
         "generation_not_kept",
         "row-with-another-generation",
-        "    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, " +
-        "stx, gen));\n    ASSIGN_OR_RETURN(bool may_change",
-        "    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, " +
-        "stx, gen & 1));\n    ASSIGN_OR_RETURN(bool may_change",
+        "                     UpsertInode(ctx, snapshot, handle, stx, " +
+        "gen));\n    ASSIGN_OR_RETURN(bool may_change",
+        "                     UpsertInode(ctx, snapshot, handle, stx, " +
+        "gen & 1));\n    ASSIGN_OR_RETURN(bool may_change",
     ),
     (
         "overlap_passed_over",

@@ -197,8 +197,8 @@ class ForgetFunctionTest : public testing::Test {
                                std::string_view name) {
     FileHandle handle{.handle_type = 1,
                       .bytes = {static_cast<uint8_t>(ino), 0, 0, 0}};
-    ASSIGN_OR_RETURN(UpsertResult made,
-                     UpsertInode(ctx_, handle, Stx(ino, mode), 1));
+    ASSIGN_OR_RETURN(UpsertResult made, UpsertInode(ctx_, BeginFill(ctx_),
+                                                    handle, Stx(ino, mode), 1));
     RETURN_IF_ERROR(LinkDentry(ctx_, kRootInode, name, made.id));
     return made.id;
   }

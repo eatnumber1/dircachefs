@@ -2793,8 +2793,11 @@ _FORGETS_THE_STALE = """    for (InodeId id : stale) {
             for plant, what, old, new in plants
         ],
         source = "proof_only/harness_upsert_root.cc",
-        vacuity = ["refuse"] +
-                  (["accept"] if "EARLY_CALLS" not in defines else []),
+        # Every run of OVERLAPPED is refused.
+        vacuity = ["refuse"] + (
+            ["accept"] if ("EARLY_CALLS" not in defines and
+                           "OVERLAPPED" not in defines) else []
+        ),
     )
     for name, defines, plants in [
         (
@@ -2820,9 +2823,23 @@ _FORGETS_THE_STALE = """    for (InodeId id : stale) {
                     """  struct statx identity = stx;
   identity.stx_mtime.tv_nsec = UINT32_MAX;
   if (StatxTimesAreTimes(stx)) {
-    RETURN_IF_ERROR(UpsertRoot(ctx, handle, identity, backing_gen));
+    RETURN_IF_ERROR(
+        UpsertRoot(ctx, snapshot, handle, identity, backing_gen));
   }
 """ + _RECORDS_THE_ROOT,
+                ),
+            ],
+        ),
+        (
+            "upsert_root_overlapped",
+            ["OVERLAPPED"],
+            [
+                (
+                    "recorded_all_the_same",
+                    "recorded-though-mutated",
+                    "RET_CHECK(NoMutationSince(ctx, snapshot, kRootInode))",
+                    "RET_CHECK(NoMutationSince(ctx, snapshot, kRootInode) || " +
+                    "stx.stx_ino != 0)",
                 ),
             ],
         ),
@@ -2925,7 +2942,8 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
   identity.stx_mtime.tv_nsec = UINT32_MAX;
   if (StatxTimesAreTimes(stx)) {
     RETURN_IF_ERROR(
-        UpsertInode(ctx, handle, identity, backing_gen, born).status());
+        UpsertInode(ctx, snapshot, handle, identity, backing_gen, born)
+            .status());
   }
 """ + _RECORDS_AN_OBJECT,
                 ),
@@ -2936,6 +2954,34 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
                     "return handle.handle_type < 0 " +
                     "? UpdateMatchingRow(ctx, id, handle, stx) " +
                     ": absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_overlapped",
+            ["OVERLAPPED"],
+            [
+                (
+                    "the_older_statx_written",
+                    "what-it-is",
+                    "if (CanFill(ctx, snapshot, id)) {",
+                    "if (CanFill(ctx, snapshot, id) || id != 0) {",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_made_overlapped",
+            [
+                "MADE",
+                "OVERLAPPED",
+            ],
+            [
+                (
+                    "taken_for_known",
+                    "what-it-is",
+                    "if (!CanFill(ctx, snapshot, result.id)) {",
+                    "if (!CanFill(ctx, snapshot, result.id) && " +
+                    "result.id == 0) {",
                 ),
             ],
         ),

@@ -198,7 +198,7 @@ class FreshCache {
       given.type = 1;
     }
     ASSIGN_OR_RETURN(UpsertResult made,
-                     UpsertInode(ctx_, HandleOf(given),
+                     UpsertInode(ctx_, BeginFill(ctx_), HandleOf(given),
                                  StxWithBtime(ino, stored.btime), stored.gen));
     if (handle.type == kOutOfRangeType) {
       RETURN_IF_ERROR(SetHandle(made.id, handle));
@@ -279,7 +279,8 @@ absl::StatusOr<std::optional<InodeId>> AskRow(FreshCache &cache, uint64_t ino,
 
 absl::StatusOr<UpsertResult> Upsert(FreshCache &cache,
                                     const ProbedObject &probe) {
-  return UpsertInode(cache.ctx(), HandleOf(probe.handle),
+  return UpsertInode(cache.ctx(), BeginFill(cache.ctx()),
+                     HandleOf(probe.handle),
                      StxWithBtime(kObjectIno, probe.btime), probe.gen);
 }
 

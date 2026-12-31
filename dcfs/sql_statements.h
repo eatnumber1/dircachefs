@@ -219,6 +219,13 @@ inline constexpr std::string_view kSqlUpdateMatchingHandle =
     "UPDATE inodes SET attrs_valid = 0, handle_type = ?, handle = ?, "
     "nlink = ? WHERE id = ?";
 
+// UpsertInode of a row that its fill may not fill (CanFill): the handle is
+// written, and nothing else, the link count least of all, which a LINK since
+// the fill's read may have raised.
+inline constexpr std::string_view kSqlUpdateOverlappedHandle =
+    "UPDATE inodes SET handle_type = ?, attrs_valid = 0, handle = ? "
+    "WHERE id = ?";
+
 inline constexpr std::string_view kSqlUpdateRootIdentity =
     "UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, "
     "handle = ?, attrs_valid = 0, mode = ?, nlink = ? WHERE id = ?";
@@ -1089,6 +1096,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlFindMatchingInodes,
     kSqlUpdateMatchingRow,
     kSqlUpdateMatchingHandle,
+    kSqlUpdateOverlappedHandle,
     kSqlUpdateRootIdentity,
     kSqlInsertNewRow,
     kSqlReinstateInode,

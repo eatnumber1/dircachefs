@@ -1171,6 +1171,7 @@ absl::Status SyncIfOwed(Context &ctx, Request &request);
 
 absl::Status InitRoot(Context &ctx, Request &request,
                       FileDescriptor source_fd) {
+  CacheFill snapshot = BeginFill(ctx);
   ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, request, source_fd));
   // The access-time rule reads mirror (step 23.3): the source mount's.
   BackingCall(ctx, request, "fstatvfs");
@@ -1212,7 +1213,7 @@ absl::Status InitRoot(Context &ctx, Request &request,
   // facts above (SyncfsMadeDurable).
   RETURN_IF_ERROR(SyncIfOwed(ctx, request));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(UpsertRoot(ctx, probe.identity.handle, probe.stx,
+    RETURN_IF_ERROR(UpsertRoot(ctx, snapshot, probe.identity.handle, probe.stx,
                                probe.identity.backing_gen));
     return EnsureDirectory(ctx, kRootInode);
   }));
@@ -3369,8 +3370,8 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, CacheFill snapshot,
     ASSIGN_OR_RETURN(CachedAttr cached, GetAttr(ctx, *known));
     RETURN_IF_ERROR(ReconcileAttrs(ctx, snapshot, *known, cached, child.stx));
   }
-  ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, child.handle, child.stx,
-                                                 child.backing_gen));
+  ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, snapshot, child.handle,
+                                                 child.stx, child.backing_gen));
   if (row.created) {
     // A killed create may have made it, whose client sets its attributes with a
     // request of its own (fs/nfs/nfs4proc.c:_nfs4_do_open, Linux v6.18).
@@ -3874,7 +3875,8 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx, Request &request,
                    GenerationOf(ctx.filesystem, fd, stx.stx_mode));
   FoundDirectory found;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, stx, gen));
+    ASSIGN_OR_RETURN(UpsertResult row,
+                     UpsertInode(ctx, snapshot, handle, stx, gen));
     ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, row.id, stx));
     found.filled = CanFill(ctx, snapshot, row.id) && !may_change &&
                    StatxTimesAreTimes(stx);
@@ -4170,8 +4172,9 @@ absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
   CacheFill snapshot = BeginFill(ctx);
   ASSIGN_OR_RETURN(FoundByNumber found, FindByNumber(ctx, request, proc, id));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, found.handle, found.stx,
-                                                   found.backing_gen));
+    ASSIGN_OR_RETURN(
+        UpsertResult row,
+        UpsertInode(ctx, snapshot, found.handle, found.stx, found.backing_gen));
     RET_CHECK_EQ(row.id, id);
     // Born dirty, as ParentOf's.
     if (row.created) RETURN_IF_ERROR(MarkDirty(ctx, {{row.id}}));
@@ -4179,8 +4182,8 @@ absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
       RETURN_IF_ERROR(ForgetSide(ctx, id));
       return ctx.unnamed_rows ? absl::OkStatus() : SetUnnamedRows(ctx.db);
     }
-    if (!CanFill(ctx, snapshot, id) ||
-        MayStoreUnseen(ctx, id, found.stx.stx_mode) ||
+    // (UpsertInode has seen to a fill that may not.)
+    if (MayStoreUnseen(ctx, id, found.stx.stx_mode) ||
         !StatxTimesAreTimes(found.stx)) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     }
@@ -4591,8 +4594,8 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, Request &request,
     bool below = ctx.mountpoints.Below(parent);
     ASSIGN_OR_RETURN(
         UpsertResult row,
-        UpsertInode(ctx, record.handle, record.stx, record.backing_gen,
-                    below ? Born::kAnywhere : Born::kHere));
+        UpsertInode(ctx, snapshot, record.handle, record.stx,
+                    record.backing_gen, below ? Born::kAnywhere : Born::kHere));
     created = row.created;
     RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx, parent, row.id));
     // The new object is a fill (another request may already have reached
@@ -4764,9 +4767,9 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
   ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   NewChild result;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(
-        UpsertResult row,
-        UpsertInode(ctx, record.handle, record.stx, record.backing_gen));
+    ASSIGN_OR_RETURN(UpsertResult row,
+                     UpsertInode(ctx, snapshot, record.handle, record.stx,
+                                 record.backing_gen));
     RETURN_IF_ERROR(RecordXattrs(ctx, snapshot, row.id, record));
     // Dirty as a created row is (RecordNewChild): a power loss that keeps
     // this transaction and loses the file must not serve its attributes.
@@ -7407,6 +7410,7 @@ namespace {
 // its first look-up finds it.
 absl::Status NoteMountpoints(Context &ctx,
                              const MountpointsOnBacking &mountpoints) {
+  CacheFill snapshot = BeginFill(ctx);
   for (const auto &[name, on_backing] : mountpoints) {
     ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, kRootInode, name));
     if (found.kind == LookupResult::Kind::kNegative) {
@@ -7425,8 +7429,8 @@ absl::Status NoteMountpoints(Context &ctx,
                            on_backing->stx));
     if (!id.has_value()) {
       ASSIGN_OR_RETURN(UpsertResult row,
-                       UpsertInode(ctx, on_backing->handle, on_backing->stx,
-                                   on_backing->backing_gen));
+                       UpsertInode(ctx, snapshot, on_backing->handle,
+                                   on_backing->stx, on_backing->backing_gen));
       RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
       id = row.id;
     }

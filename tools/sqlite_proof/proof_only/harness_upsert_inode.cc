@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// What the stand-in of //tools/parser_proof says of UpsertInode
-// (dcfs/metadata_cache.cc), over the real SQLite, while any one system call
-// fails with EIO, or none. If it says OK, the row that it names is that of the
-// object that was given, with its handle and what its statx says: the file's,
-// whose nodeid and generation stay, if it is the file, or else a new one. With
-// REUSED the object has the file's number, but another generation, and the
-// file's row and name are gone. With ON_EXT4 a new row's nodeid and generation
-// are those of ext4's handle. An error is of a call that failed, and leaves no
-// new row, and inodes 2 and 4 as they were.
+// UpsertInode (dcfs/metadata_cache.cc) over the real SQLite, while any one
+// system call fails or none: OK names the row of the given object, the file's
+// or a new one, with its handle and statx. REUSED: the file's number, another
+// generation. ON_EXT4: ext4's handle. OVERLAPPED (a fill that may not fill):
+// unknown attributes, the file's row keeps its own, link count included.
+// An error is of a failed call and leaves no new row, inodes 2 and 4 as before.
 #include <linux/stat.h>
 
 #include <cstddef>
@@ -60,6 +57,12 @@ constexpr bool kFileStays = false;
 #else
 constexpr bool kFound = true;
 constexpr bool kFileStays = true;
+#endif
+
+#ifdef OVERLAPPED
+constexpr bool kOverlapped = true;
+#else
+constexpr bool kOverlapped = false;
 #endif
 
 // The calls that may fail, from the first to before the end: with one past the
@@ -125,9 +128,9 @@ bool IsNewRow(const UpsertResult &recorded) {
 
 // Checks the row of the object, but its nodeid.
 void CheckRow(const AttrAndHandle &row, uint32_t fuse_gen) {
-  WorldRow now = kNow;
+  WorldRow now = kOverlapped && kFound ? kFile : kNow;
   now.fuse_gen = fuse_gen;
-  Check(Is(row.attr, now, /*marked=*/false), "what-it-is");
+  Check(Is(row.attr, now, /*marked=*/kOverlapped), "what-it-is");
   Check(IsHandle(row.handle), "its-handle");
 }
 
@@ -168,9 +171,12 @@ void Prove() {
   CrucibleAssume(
       g_os.fail_at >= kFirstCall && g_os.fail_at < kEndOfCalls ? 1 : 0,
       "one of the calls of this run", 0);
+  CacheFill snapshot = BeginFill(World());
+  // As after a prune of FillGuards::touched: every older fill is refused.
+  if (kOverlapped) World().fills.floor = snapshot.seq + 1;
   g_os.armed = true;
   absl::StatusOr<UpsertResult> recorded =
-      UpsertInode(World(), handle, stx, kNow.backing_gen);
+      UpsertInode(World(), snapshot, handle, stx, kNow.backing_gen);
   g_os.armed = false;
   Check(!World().db.InTransaction(), "left-open");
   if (!recorded.ok()) {
