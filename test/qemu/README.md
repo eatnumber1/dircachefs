@@ -3354,7 +3354,7 @@ events: it reads the disk's counters only when `/proc/diskstats` shows no
 request in flight on it, in a loop that does not sleep (a sleeping guest jumps
 to its next timer without waiting for the host). The disk's name is the
 kernel's (`DiskMountedAt` in `guest/disk_requests.h`: vdb under virtio-blk, ubdb
-under UML). The weekly ASan and UBSan runs are of its UML target
+under UML). The sanitizer runs are of its UML target
 (`uml_sanitizers = True`: its guest is told the sanitizer, as a QEMU guest
 is). What is lost is that kernel's idle behaviour with virtio disks over ten
 minutes (`idle_short_test` keeps it for 60 s).
@@ -3365,7 +3365,7 @@ systems) run on UML with `time_travel = "ext"` and have no QEMU target (russ,
 timestamps, which the virtual clock skips: measured 2026-12-18, one QEMU run
 took 99 to 126 s and five UML runs averaged 27 to 32 s, with the same totals
 line (ext4: 1497 checks, 27 failed, all 27 listed, none dcfs's own) in both. The
-targets run in the ASan and UBSan builds as their UML targets
+targets run in the sanitizer builds as their UML targets
 (`uml_sanitizers = True`). The `rest`, `rename` and `rename2` shards stay on
 QEMU: `rest` gained nothing beyond the noise (UML 65 to 82 s on average against
 88 to 103 s, its worst runs slower than QEMU's). The chown shards'

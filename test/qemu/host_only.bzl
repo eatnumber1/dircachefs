@@ -51,48 +51,6 @@ NOT_SANITIZER_COMPATIBLE = select({
     "//conditions:default": [],
 })
 
-# A UML guest test that is the only way of its behaviour (a time-travel test:
-# it has no QEMU target) contributes its coverage as a QEMU guest does (rows
-# F1598, F1540; uml_runner's --cov-* flags), so it runs under `bazel coverage`
-# but not in the sanitizer builds, which have their own UML targets
-# (NOT_COVERAGE_COMPATIBLE) when they run a dcfs daemon (`sanitizers = True`).
-# One that runs no dcfs has nothing for ASan or UBSan to find in the guest
-# (dirty_pin_test, time_travel_mounted_*_test, the native pjdfstest shards: a
-# test of the kernel, the disk model and the guest's clock), so it has none.
-UML_COVERAGE_COMPATIBLE = select({
-    own("@bedrock//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
-    "//conditions:default": [],
-})
-
-# The same for a time-travel target that also runs in the sanitizer builds
-# (`sanitizers = True`): in `bazel coverage`, but not in coverage with a
-# sanitizer. Not in the msan build: MemorySanitizer's runtime stops at its own
-# start in a UML guest (msan_thread.cpp CHECK AddrIsInStack), which the QEMU
-# guests do not do. F4005 finds why and whether UML's stack can satisfy it. Nor
-# in the tsan build, where nobody has tried one.
-UML_SANITIZED_COVERAGE_COMPATIBLE = select({
-    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
-    "//conditions:default": [],
-})
-
-# The sanitizer UML targets (`sanitizers = True`) with a QEMU target: not in
-# the coverage builds, nor the msan and tsan builds
-# (UML_SANITIZED_COVERAGE_COMPATIBLE).
-NOT_COVERAGE_COMPATIBLE = select({
-    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:coverage_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
-    own("@bedrock//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
-    "//conditions:default": [],
-})
-
 # A test that needs a signal's handler to run while the call it interrupts is
 # still made. ThreadSanitizer runs a handler only once the thread next enters
 # its runtime, so such a test hangs or fails in that build.
