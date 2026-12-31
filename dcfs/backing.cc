@@ -812,8 +812,11 @@ struct ChildRecord {
 };
 
 // Records the xattrs a probe read, or forgets what `id` has where it could
-// not read them whole, so that no stale set stays complete.
-absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
+// not read them whole, so that no stale set stays complete. Leaves them
+// alone if `snapshot` may not fill `id`.
+absl::Status RecordXattrs(Context &ctx, CacheFill snapshot, InodeId id,
+                          const ChildRecord &record) {
+  if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();
   // A dead mount's write of `id` removes security.capability on the backing
   // filesystem alone (DeadMountMayWrite; formal/dcfs_borndirty.tla,
   // ChildCap), as a mapping's punch does while `id`'s written hold stands
@@ -3401,14 +3404,14 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, CacheFill snapshot,
   }
   if (dir_ok) {
     RETURN_IF_ERROR(LinkDentry(ctx, dir, child.name, row.id));
-    if (filled) RETURN_IF_ERROR(RecordNamed(ctx, row.id, child.stx));
-  }
-  if (child_ok) {
-    if (child.symlink_target.has_value()) {
-      RETURN_IF_ERROR(SetSymlink(ctx, row.id, *child.symlink_target));
+    if (filled) {
+      RETURN_IF_ERROR(RecordNamed(ctx, snapshot, row.id, child.stx));
     }
-    RETURN_IF_ERROR(RecordXattrs(ctx, row.id, child));
   }
+  if (child_ok && child.symlink_target.has_value()) {
+    RETURN_IF_ERROR(SetSymlink(ctx, row.id, *child.symlink_target));
+  }
+  RETURN_IF_ERROR(RecordXattrs(ctx, snapshot, row.id, child));
   return row.id;
 }
 
@@ -4607,14 +4610,14 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, Request &request,
     }
     if (mutation.Owns(parent)) {
       RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));
-      RETURN_IF_ERROR(RecordNamed(ctx, row.id, record.stx));
+      RETURN_IF_ERROR(RecordNamed(ctx, snapshot, row.id, record.stx));
     }
     if (child_ok) {
       if (record.symlink_target.has_value()) {
         RETURN_IF_ERROR(SetSymlink(ctx, row.id, *record.symlink_target));
       }
-      RETURN_IF_ERROR(RecordXattrs(ctx, row.id, record));
     }
+    RETURN_IF_ERROR(RecordXattrs(ctx, snapshot, row.id, record));
     // The new row is dirty too: if a power loss keeps this transaction but
     // the backing filesystem loses the create, recovery must not serve its
     // attributes. (Its parent was made durably dirty by the caller's phase
@@ -4761,9 +4764,7 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
     ASSIGN_OR_RETURN(
         UpsertResult row,
         UpsertInode(ctx, record.handle, record.stx, record.backing_gen));
-    if (CanFill(ctx, snapshot, row.id)) {
-      RETURN_IF_ERROR(RecordXattrs(ctx, row.id, record));
-    }
+    RETURN_IF_ERROR(RecordXattrs(ctx, snapshot, row.id, record));
     // Dirty as a created row is (RecordNewChild): a power loss that keeps
     // this transaction and loses the file must not serve its attributes.
     const InodeId ids[] = {row.id};
@@ -4804,6 +4805,7 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
                                             const FileDescriptor &fd,
                                             InodeId newparent,
                                             std::string_view newname) {
+  CacheFill snapshot = BeginFill(ctx);
   BackingCall(ctx, request, "statx");
   ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));
   BackingCall(ctx, request, "ProbeObject");
@@ -4822,7 +4824,7 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
     // (ReinstateInode marks the row dirty, as a created row is:
     // RecordNewChild; a power loss that keeps this transaction and loses
     // the link must not serve the row.)
-    RETURN_IF_ERROR(RecordXattrs(ctx, id, record));
+    RETURN_IF_ERROR(RecordXattrs(ctx, snapshot, id, record));
     if (mutation.Owns(newparent)) {
       RETURN_IF_ERROR(Phase3Step(ctx, "Link", [&] {
         return LinkDentry(ctx, newparent, newname, id);
@@ -4842,6 +4844,7 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
 absl::Status RecordNamedRemoved(Context &ctx, Request &request, InodeId id,
                                 uint32_t fuse_gen, const FileDescriptor &fd,
                                 ReinstatedHold hold) {
+  CacheFill snapshot = BeginFill(ctx);
   BackingCall(ctx, request, "statx");
   ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));
   BackingCall(ctx, request, "ProbeObject");
@@ -4850,7 +4853,7 @@ absl::Status RecordNamedRemoved(Context &ctx, Request &request, InodeId id,
     RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
                                    record.backing_gen, hold));
     // (Dirty as RecordRelinked's row: ReinstateInode.)
-    return RecordXattrs(ctx, id, record);
+    return RecordXattrs(ctx, snapshot, id, record);
   });
 }
 

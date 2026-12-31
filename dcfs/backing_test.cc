@@ -2552,5 +2552,24 @@ TEST(FlushFdTest, TellsTheErrorOfTheDup) {
   EXPECT_EQ(StatusToErrno(FlushFd(FileDescriptor())), EBADF);
 }
 
+// No proof: tried crux-llvm of RecordNamedRemoved, which stats and lists
+// xattrs on a backing descriptor and then writes SQLite; crux-llvm has no
+// stand-in for those syscalls or the cache database.
+TEST_F(BackingTest, ANamedRemovedFilesXattrsAskTheFill) {
+  if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::kCwd, Path("file"), O_RDONLY));
+  constexpr InodeId kNamed = 777;
+  InodeId ids[] = {kNamed};
+  ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginMutation(ctx_, ids, [] {
+                         return absl::OkStatus();
+                       }));
+  ASSERT_THAT(RecordNamedRemoved(ctx_, request_, kNamed, /*fuse_gen=*/1, fd,
+                                 ReinstatedHold::kNone),
+              IsOk());
+  EXPECT_TRUE(mutation.Owns(kNamed));
+  EXPECT_THAT(ListXattrs(ctx_, kNamed), IsOkAndHolds(Eq(std::nullopt)));
+}
+
 }  // namespace
 }  // namespace dcfs

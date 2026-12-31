@@ -1375,8 +1375,10 @@ absl::Status LinkDentry(Context &ctx, InodeId parent, std::string_view name,
   });
 }
 
-absl::Status RecordNamed(Context &ctx, InodeId id, const struct statx &stx) {
+absl::Status RecordNamed(Context &ctx, CacheFill snapshot, InodeId id,
+                         const struct statx &stx) {
   if (!ctx.MayLackSide()) return absl::OkStatus();
+  if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();
   ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
   return known ? absl::OkStatus() : UpdateAttr(ctx, id, stx);
 }

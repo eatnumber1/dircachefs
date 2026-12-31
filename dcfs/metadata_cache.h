@@ -65,6 +65,11 @@ namespace dcfs {
 using InodeId = int64_t;
 inline constexpr InodeId kRootInode = 1;
 
+// The Version a fill took (see Fills vs. concurrent mutations below).
+struct CacheFill {
+  uint64_t seq = 0;
+};
+
 // Boundary stubs (schema.sql's `subvolumes`): a refused dentry is served as
 // a stub directory whose nodeid is a subvolume's, 2^63 plus its tree id
 // (dcfs/subvolume.h), as the kernel sees it (an unsigned 64-bit fuse_ino_t),
@@ -459,8 +464,10 @@ absl::StatusOr<bool> KnownOutside(Context &ctx, InodeId id);
 // How many names of `id` the cache has.
 absl::StatusOr<int64_t> CountNamesOf(Context &ctx, InodeId id);
 // `stx`, recorded for `id` just now, once more: its first name was recorded
-// since, which may show it to be outside.
-absl::Status RecordNamed(Context &ctx, InodeId id, const struct statx &stx);
+// since, which may show it to be outside. Records nothing if `snapshot` may
+// not fill `id`.
+absl::Status RecordNamed(Context &ctx, CacheFill snapshot, InodeId id,
+                         const struct statx &stx);
 // The mode of `id` if it has a row and is not known to be outside.
 absl::StatusOr<std::optional<mode_t>> ModeIfNotKnownOutside(Context &ctx,
                                                             InodeId id);
@@ -827,7 +834,9 @@ absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name);
 // (a relinked object is a written file: the definition says why), with its
 // written hold if `hold` is kWritten. Inside the caller's transaction (the
 // caller links the name in it). A row already there for `id` or for the
-// same backing identity is a constraint error.
+// same backing identity is a constraint error. It takes no CacheFill: it
+// leaves the attributes unknown and only gives a held object its identity
+// back.
 enum class ReinstatedHold {
   // The kernel holds the nodeid, so a mapping of the object may store to
   // it unseen until its last FORGET (row F3014): a written hold.
@@ -865,10 +874,6 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
 // symlink target or xattrs change. The granularity is the inode, not the
 // record: e.g. a Setxattr in flight also blocks a concurrent attribute fill
 // of the same inode, which only costs that fill its caching.
-
-struct CacheFill {
-  uint64_t seq = 0;
-};
 
 // Snapshot for a fill, taken before its first backing syscall.
 CacheFill BeginFill(const Context &ctx);
