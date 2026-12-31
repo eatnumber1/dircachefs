@@ -18,13 +18,13 @@ local_path_override(
 bazel_dep(name = "bedrock")
 git_override(
     module_name = "bedrock",
-    commit = "f8b7bbcbc2a739f179196cf0ed4ab42d8cc67477",
+    commit = "59be83ebb3b846d7b88d86a0817583f2fc6db50d",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
 git_override(
     module_name = "fsgauntlet",
-    commit = "9e47a469f69d8c87078797871695b16a8acdeede",
+    commit = "60b786aa36eae7a35e4fcb373c980501dc17bb73",
     remote = "https://github.com/eatnumber1/fsgauntlet.git",
 )
 
