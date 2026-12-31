@@ -1807,7 +1807,7 @@ jobs:
     # cache keeps the two apart. Per runner: the plain suite's share of the
     # small and medium tiers, three runs of each test (`--runs_per_test=3`), then
     # its large and enormous tests once, then a seeded long tail of the
-    # mixed-fault sequences (fault_ace_mixed_long_test_<fs>, seeded with the
+    # mixed-fault sequences (fault_ace_mixed_long_test_<fs>_uml, seeded with the
     # run number so each week draws another sample); or the ASan share of the
     # small and medium tiers, three runs each. Sharded like the full suite
     # (//tools:ci_test_driver --shard=I/3).
@@ -1945,7 +1945,7 @@ jobs:
         if: ${{ matrix.suite == 'plain' }}
         run: >-
           tools/bazel run //tools:ci_noisy -- plain-mixed-${{ matrix.shard }}
-          --targets=//test/qemu:fault_ace_mixed_long_test_${{ matrix.fs }}
+          --targets=//test/qemu:fault_ace_mixed_long_test_${{ matrix.fs }}_uml
           --test_env=DCFS_SEED=${{ github.run_number }}
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
