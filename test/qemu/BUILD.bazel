@@ -9557,6 +9557,7 @@ qemu_cc_test(
     deps = [
         ":backing_probes",
         ":dcfs_mount",
+        "@absl//absl/base:dynamic_annotations",
         "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
