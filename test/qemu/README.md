@@ -454,19 +454,19 @@ second compares what dcfs serves with the backing filesystem, in the middle of
 a sequence by metadata alone: a read through dcfs marks the row as dirty, and
 would hide the state that a handle is there to find.
 
-`fault_ace_mixed_test_<fs>_uml` runs the 22 sequences of `kListed`. The first two
-are of the fault that born-dirty rows fixed, and the others were drawn once.
-`fault_ace_mixed_long_test_<fs>` (manual), the noisy job's tail, draws 120 from
-the seed `DCFS_SEED`. A sequence that fails is named in the failure's trace: to
-replay it, put it in `kListed`. `held_handles_test` checks the oracle of
-handles, and `AHandleOfAFileThatIsGoneIsSeen` that it sees a file that was
-removed behind the running daemon.
+`fault_ace_mixed_test_<fs>_uml` runs the 22 sequences of `kListed`. The first
+two are of the fault that born-dirty rows fixed, and the others were drawn
+once. `fault_ace_mixed_long_test_<fs>_uml` (manual), the noisy job's tail,
+draws 120 from the seed `DCFS_SEED`. A sequence that fails is named in the
+failure's trace: to replay it, put it in `kListed`. `held_handles_test`
+checks the oracle of handles, and `AHandleOfAFileThatIsGoneIsSeen` that it
+sees a file that was removed behind the running daemon.
 
-The fixed sequences and `fault_freeze_test_<fs>_uml` use two UML boots with
-`time_travel = "ext"`. Both must issue the same requests. The backing and
-cache under dm-flakey are vdb and vdc. The long sample keeps QEMU's SCSI
-disks. The weekly job sets its workload seed with `DCFS_SEED`, which both
-runners pass as `workload_seed`. UML uses `dcfs_seed` for kernel randomness.
+The fixed sequences, the long sample and `fault_freeze_test_<fs>_uml` use two
+UML boots with `time_travel = "ext"`. Both must issue the same requests. The
+backing and cache under dm-flakey are vdb and vdc. The weekly job sets its
+workload seed with `DCFS_SEED`, which both runners pass as `workload_seed`.
+UML uses `dcfs_seed` for kernel randomness.
 
 ### Reading a first noisy run
 

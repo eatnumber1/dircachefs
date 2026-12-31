@@ -329,8 +329,8 @@ TEST(CiTestDriverShardTest, LongTestsAreSpreadOverTheShardsByTheirSeconds) {
 // 7-3 shard 0: 13 heavy, 173 tests in all, 9635 s
 constexpr std::string_view kKernel73Shard0[] = {
     "//dcfs:dir_cache_fs_test_latest",
-    "//test/qemu:fault_ace_mixed_long_test_btrfs_latest",
-    "//test/qemu:fault_ace_mixed_long_test_xfs_latest",
+    "//test/qemu:fault_ace_mixed_long_test_btrfs_uml_latest",
+    "//test/qemu:fault_ace_mixed_long_test_xfs_uml_latest",
     "//test/qemu:fault_ace_mixed_test_btrfs_latest",
     "//test/qemu:fault_power_kill_test_btrfs_latest",
     "//test/qemu:nfs_backing_test_latest",
@@ -348,7 +348,7 @@ constexpr std::string_view kKernel73Shard1[] = {
     "//test/qemu:cthon04_tlock1_ext4_nfs4_latest",
     "//test/qemu:deployment_systemd_test_latest",
     "//test/qemu:fault_ace_test_ext4_latest",
-    "//test/qemu:fault_ace_mixed_long_test_ext4_latest",
+    "//test/qemu:fault_ace_mixed_long_test_ext4_uml_latest",
     "//test/qemu:fault_ace_mixed_test_xfs_latest",
     "//test/qemu:fault_power_kill_test_ext4_latest",
     "//test/qemu:fault_power_kill_test_xfs_latest",
