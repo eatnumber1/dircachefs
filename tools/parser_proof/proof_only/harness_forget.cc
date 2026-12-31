@@ -71,6 +71,7 @@
 #include <optional>
 
 #include "absl/base/nullability.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/written_files.h"
@@ -140,7 +141,11 @@ Kept AnyKept(World &world, Before &before) {
   if (before.written) {
     kept.held_open = !kept.lost_a_name && Either("held-since-a-close");
     if (kept.held_open) {
-      Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
+      Check(Written(fs)
+                .Hold(AnswerMark(world.ctx().answers, kId), kId,
+                      NewDescriptor(world.ctx()))
+                .ok(),
+            "no-room");
     }
     if (Either("released")) {
       kept.released = WrittenFiles::StoreFields::Of(AnyStatx());
@@ -322,6 +327,14 @@ void Prove() {
 
   Storage<FuseRequest> request;
   uint64_t given = AnyOfThoseGivenBack(kept.lookups);
+  // A file that is in no set, and that no name puts in one, is not marked.
+  // (Not asked where nothing is forgotten: crux 0.9 aborts on it there.)
+  bool in_a_set = false;
+  if constexpr (kGives != Gives::kLess) {
+    in_a_set =
+        Written(fs).Contains(kId) || Written(fs).LostAName(kId) || kept.named;
+  }
+  uint64_t answers = world.ctx().answers.seq;
   if (kGives == Gives::kTheRestAgain) {
     std::array<ForgetOne, 2> batch = {
         ForgetOne{.nodeid = kId, .nlookup = given},
@@ -347,6 +360,7 @@ void Prove() {
 #endif
   } else {
     CheckForgotten(fs, before, kept);
+    Check(in_a_set || world.ctx().answers.seq == answers, "marked-in-vain");
 #ifdef VACUITY_ACCEPT
     if (before.written && g_open.recorded.attrs && !g_open.recorded.store) {
       Check(false, "vacuity-accept");

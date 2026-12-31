@@ -2092,34 +2092,6 @@ absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name) {
 
 // --- Fills vs. concurrent mutations ----------------------------------------
 
-// A prune only makes fills that are running right now skip caching, and a sync
-// point running now keep every row.
-void ChangeClock::Move(int64_t id) {
-  if (touched.size() >= max_touched && !touched.contains(id)) {
-    touched.clear();
-    floor = ++seq;
-  }
-  touched[id] = ++seq;
-}
-
-void ChangeClock::Begin(int64_t id) {
-  Move(id);
-  ++inflight[id];
-}
-
-void ChangeClock::End(int64_t id) {
-  auto it = inflight.find(id);
-  if (it != inflight.end() && --it->second <= 0) inflight.erase(it);
-  Move(id);
-}
-
-bool ChangeClock::UnchangedSince(int64_t id, uint64_t since) const {
-  if (since < floor) return false;
-  if (inflight.contains(id)) return false;
-  auto it = touched.find(id);
-  return it == touched.end() || it->second <= since;
-}
-
 namespace {
 
 // Phase 1 of a mutation of `ids` has committed: it is in flight on each.

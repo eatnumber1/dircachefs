@@ -29,6 +29,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
@@ -513,7 +514,8 @@ bool Mutation::Owns(InodeId id) const {
   return id == g_removal.parent ? g_removal.owns_parent : g_removal.owns_child;
 }
 // What a removal does to the written files: the child is one no more.
-std::optional<FileDescriptor> WrittenFiles::Take(int64_t id) {
+std::optional<FileDescriptor> WrittenFiles::Take(const AnswerMark &,
+                                                 int64_t id) {
   Check(id == g_removal.child, "taken-from-the-written-files");
   g_removal.written = false;
   return std::nullopt;

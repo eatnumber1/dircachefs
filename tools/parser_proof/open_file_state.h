@@ -24,6 +24,7 @@
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/cache_mark.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_holds.h"
@@ -409,7 +410,7 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
     RemovedObjects(fs).Keep(kId, {.row = {}, .fd = NewDescriptor(ctx, O_PATH)});
   }
   before.written = !before.removed && (writes || Either("written"));
-  if (before.written) Written(fs).Add(kId);
+  if (before.written) Written(fs).Add(AnswerMark(ctx.answers, kId), kId);
   // A last release that failed leaves the file held.
   before.held_on = before.refs > 0 || Either("held-on");
   if (before.held_on) OpenFilesHeld(fs).insert(kId);

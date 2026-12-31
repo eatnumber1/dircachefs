@@ -87,6 +87,7 @@ constexpr std::string_view kNoTransactionAtRequestEnd =
 constexpr std::string_view kTriState = "tri-state";
 constexpr std::string_view kIdentity = "identity";
 constexpr std::string_view kDirtySet = "dirty-set";
+constexpr std::string_view kAnswerMarks = "answer-marks";
 constexpr std::string_view kWritableOpen = "writable-open";
 constexpr std::string_view kOpenCount = "open-count";
 constexpr std::string_view kHeldUnknown = "held-unknown";
@@ -381,6 +382,14 @@ absl::Status InFlightAreDirty(Context &ctx) {
     }
   }
   return absl::OkStatus();
+}
+
+// answer-marks: no mark outlives the request that made it.
+absl::Status NoneMarked(const Context &ctx) {
+  if (ctx.answers.inflight.empty()) return absl::OkStatus();
+  return Violation(kAnswerMarks, "inode ",
+                   SortedKeys(ctx.answers.inflight).front(),
+                   " is marked for the answers between requests");
 }
 
 }  // namespace
@@ -966,6 +975,8 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx, const Bookkeeping *fs,
 
   ForgetReleasedStaleOpens(ctx);
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
+  // (A request that a test makes during another one's may find that one's.)
+  if (frames_.size() <= 1) RETURN_IF_ERROR(NoneMarked(ctx));
   RETURN_IF_ERROR(DirtyFlagsHold(ctx));
   RETURN_IF_ERROR(CheckHoldsChanged(ctx, fs, held, inodes, dirty));
   std::move(look_at_all).Cancel();
@@ -1086,6 +1097,8 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   symlinks_.clear();
   ForgetReleasedStaleOpens(ctx);
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
+  // (A request that a test makes during another one's may find that one's.)
+  if (frames_.size() <= 1) RETURN_IF_ERROR(NoneMarked(ctx));
   RETURN_IF_ERROR(ReadDirtyRows(ctx));
   RETURN_IF_ERROR(DirtyFlagsHold(ctx));
   // Every held_inodes row, in inode order, and the holds.

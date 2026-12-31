@@ -3184,6 +3184,9 @@ _FILLS_WHATEVER_IT_SAYS = _FILLS.replace(
     "absl::Status passed_over = (ctx.db",
 ) + "  (void)passed_over;\n"
 
+# In ChangeClock::UnchangedSince.
+_BEFORE_SINCE = "it->second <= since;"
+
 # What records the xattrs of a file that were read.
 [
     snapshot_proof(
@@ -3191,7 +3194,13 @@ _FILLS_WHATEVER_IT_SAYS = _FILLS.replace(
         defines = defines,
         memory_mb = 15000,
         plants = [
-            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            (
+                plant,
+                what,
+                "//dcfs:" + ("change_clock.cc" if old == _BEFORE_SINCE else "metadata_cache.cc"),
+                old,
+                new,
+            )
             for plant, what, old, new in plants
         ],
         source = "proof_only/harness_fill_xattrs.cc",
@@ -3293,7 +3302,7 @@ _FILLS_WHATEVER_IT_SAYS = _FILLS.replace(
                 (
                     "an_old_set_filled",
                     "whether-it-is-filled",
-                    "it->second <= since;",
+                    _BEFORE_SINCE,
                     "it->second <= since + 1;",
                 ),
             ],
