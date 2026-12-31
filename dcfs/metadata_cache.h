@@ -990,9 +990,11 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> crossing = {});
 
 // A Mutation of `ids` that only moves the fill guards: no transaction and
-// no dirty row, so it cannot fail. Right when the object has no row, or
-// when the change leaves every row true. It sends no MutationBegun: that
-// event is a phase 1, which a trace and its validator take as one.
+// no dirty row, so it cannot fail. Right when the object has no row, when
+// the change leaves every row true, or when a row may go on saying the old
+// value (an access time dcfs puts on the source: StampOnSource). It sends
+// no MutationBegun: that event is a phase 1, which a trace and its
+// validator take as one.
 Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids);
 
 // The phase 1 of each mutation kind, as DirCacheFS runs it: each is one

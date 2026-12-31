@@ -1476,7 +1476,8 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
 // rule: for a program's read of which the cache cannot tell whether the source
 // stamps it (SourceStamps), or could not record the time
 // (DirCacheFS::StampAtime). Of its row the type alone is used, which is known
-// where the other attributes are not.
+// where the other attributes are not. It holds a Mutation that only moves the
+// fill guards of `id`.
 absl::Status StampOnSource(Context &ctx, Request &request, InodeId id);
 
 // Changes to such an object (step 23.2), through `fd` instead of a handle
