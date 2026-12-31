@@ -549,7 +549,7 @@ absl::Status WriteAttrs(Context &ctx, InodeId id, const struct statx &stx) {
 
 // WriteAttrs as a fill that took `snapshot` (see CanFill): records
 // nothing if a mutation of `id` began, ended or is in flight since.
-absl::Status FillAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
+absl::Status FillAttrs(Context &ctx, CacheFill snapshot, InodeId id,
                        const struct statx &stx) {
   bool recorded = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
@@ -1276,7 +1276,7 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
                                   : absl::StatusOr<uint32_t>(fd.status()));
 }
 
-absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
+absl::Status ReconcileAttrs(Context &ctx, CacheFill snapshot, InodeId id,
                             const CachedAttr &cached,
                             const struct statx &fresh) {
   // Out-of-band change detection, only where it is free: dcfs requires
@@ -1559,7 +1559,7 @@ absl::StatusOr<ReachedObject> ReachByName(Context &ctx, Request &request,
 // against the cache for free (ReconcileAttrs). `reached` has them as SettleStat
 // leaves them then.
 absl::Status VerifyBackingIdentity(Context &ctx, Request &request,
-                                   FillSnapshot snapshot, InodeId id,
+                                   CacheFill snapshot, InodeId id,
                                    const CachedAttr &attr,
                                    ReachedObject &reached) {
   struct statx &stx = reached.stx;
@@ -1630,7 +1630,7 @@ struct OpenedOnce {
 
 // The end of an open of `id` by `row`, which was read at `snapshot`: what was
 // reached is compared with it.
-OpenedOnce Compared(Context &ctx, Request &request, FillSnapshot snapshot,
+OpenedOnce Compared(Context &ctx, Request &request, CacheFill snapshot,
                     InodeId id, AttrAndHandle row,
                     absl::StatusOr<ReachedObject> reached) {
   absl::Status same = reached.ok()
@@ -1653,7 +1653,7 @@ OpenedOnce OpenOnce(Context &ctx, Request &request, InodeId id, int flags,
             .fd = OpenRoot(ctx, request, flags, by == OpenBy::kHandleQuietly)};
   }
   // ReconcileAttrs compares the row with a statx taken after the open's I/O.
-  FillSnapshot snapshot = BeginFill(ctx);
+  CacheFill snapshot = BeginFill(ctx);
   absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, id);
   if (!row.ok()) return {.row = {}, .fd = row.status()};
   absl::StatusOr<ReachedObject> reached =
@@ -2131,7 +2131,7 @@ absl::Status RefreshAttrs(Context &ctx, Request &request, InodeId id,
               &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
-    const FillSnapshot snapshot = BeginFill(ctx);
+    const CacheFill snapshot = BeginFill(ctx);
     ASSIGN_OR_RETURN(struct statx stx, StatNode(ctx, request, id));
     // Model: the refresh's statx (GA_stat, ..., R_stat).
     ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
@@ -2147,7 +2147,7 @@ absl::Status RefreshAttrsFromFd(Context &ctx, Request &request, InodeId id,
               &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
-    const FillSnapshot snapshot = BeginFill(ctx);
+    const CacheFill snapshot = BeginFill(ctx);
     BackingCall(ctx, request, "statx");
     ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));
     // Model: as in RefreshAttrs.
@@ -2157,7 +2157,7 @@ absl::Status RefreshAttrsFromFd(Context &ctx, Request &request, InodeId id,
   }());
 }
 
-absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, FillSnapshot snapshot,
+absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, CacheFill snapshot,
                                 const struct statx &stx) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
               &ProtocolEvents::RefreshEnd, id);
@@ -2332,8 +2332,7 @@ struct ReleaseRecord {
 // Decided with no syscall before the record's transaction, so as in it.
 // `stx` is null if the statx failed (the caller reports it): nothing to
 // record.
-ReleaseRecord DecideReleaseRecord(Context &ctx, InodeId id,
-                                  FillSnapshot snapshot,
+ReleaseRecord DecideReleaseRecord(Context &ctx, InodeId id, CacheFill snapshot,
                                   const struct statx *stx) {
   if (stx == nullptr) return {};
   ReleaseRecord record;
@@ -2378,7 +2377,7 @@ absl::Status FillReleasedAttrs(Context &ctx, Request &request, InodeId id,
               &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
-    FillSnapshot snapshot = BeginFill(ctx);
+    CacheFill snapshot = BeginFill(ctx);
     // A statx of a descriptor dcfs holds: the inode is pinned in memory, so
     // the filesystem answers it without a disk access. The checks' hook
     // runs (no transaction may be open across it), but it is not noted as
@@ -2815,7 +2814,7 @@ ReadReleasedXattrs(Context &ctx, Request &request, InodeId id,
 }
 
 absl::Status RefreshXattrs(Context &ctx, Request &request, InodeId id) {
-  const FillSnapshot snapshot = BeginFill(ctx);
+  const CacheFill snapshot = BeginFill(ctx);
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
       run(io, ReadXattrs(ctx, request, id));
@@ -2994,7 +2993,7 @@ void LogXattrNotCached(InodeId id, std::string_view name) {
 co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
     Context &ctx, Request &request, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd) {
-  FillSnapshot snapshot = BeginFill(ctx);
+  CacheFill snapshot = BeginFill(ctx);
   std::optional<FileDescriptor> opened;
   CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                       co_await CoXattrFdOf(ctx, request, id, open_fd, opened));
@@ -3348,7 +3347,7 @@ absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
 // attributes, symlink target and xattrs only if it may be filled (see
 // CanFill; otherwise its attributes are left unknown), and links it
 // into `dir` if `dir_ok`. Returns the child's row.
-absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
+absl::StatusOr<InodeId> RecordChild(Context &ctx, CacheFill snapshot,
                                     InodeId dir, const ChildRecord &child,
                                     bool dir_ok,
                                     std::optional<bool> &dir_marked) {
@@ -3432,7 +3431,7 @@ absl::Status AskForNamesAgain(Context &ctx, Request &request,
 // Whether what a population begun at `snapshot` found of `dir` is still so:
 // nothing changed it, and nothing cleared its completeness since the reading of
 // `names` began.
-absl::StatusOr<bool> MayRecord(Context &ctx, FillSnapshot snapshot, InodeId dir,
+absl::StatusOr<bool> MayRecord(Context &ctx, CacheFill snapshot, InodeId dir,
                                const DirectoryNames &names) {
   ASSIGN_OR_RETURN(int64_t epoch, DirEpoch(ctx, dir));
   return CanFill(ctx, snapshot, dir) && epoch == names.epoch();
@@ -3613,7 +3612,7 @@ void EndSuspicion(Context &ctx, Request &request, HiddenFiles &hidden_files,
 // is in flight since the snapshot, or something cleared its completeness since
 // (its epoch). Then the names wait for the next record. `held` gets the names
 // of a whole listing.
-absl::StatusOr<bool> RecordReading(Context &ctx, FillSnapshot snapshot,
+absl::StatusOr<bool> RecordReading(Context &ctx, CacheFill snapshot,
                                    InodeId dir, DirectoryNames &names,
                                    bool waits, std::vector<std::string> &held) {
   ASSIGN_OR_RETURN(bool may_record, MayRecord(ctx, snapshot, dir, names));
@@ -3638,7 +3637,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
   ASSIGN_OR_RETURN(DirectoryNames names, NamesToRead(ctx, request, dir));
   // Taken after OpenNode, whose own ReconcileAttrs may legitimately clear
   // `dir`'s completeness first, and before the listing's I/O.
-  const FillSnapshot snapshot = BeginFill(ctx);
+  const CacheFill snapshot = BeginFill(ctx);
   // Model: PopulateRead takes place here (the snapshot and the epoch; the
   // reads below return what the directory holds now: PopulateRead).
   ctx.events->PopulateStarted(ctx, dir);
@@ -3796,7 +3795,7 @@ namespace {
 // as `up_fd`: identified, and recorded as a fill begun at `snapshot` (the
 // root, or a row found or added).
 absl::StatusOr<InodeId> ParentOf(Context &ctx, Request &request,
-                                 const FillSnapshot &snapshot, InodeId dir,
+                                 const CacheFill &snapshot, InodeId dir,
                                  const FileDescriptor &up_fd);
 
 // The row of the directory `fd`, made if it has none, and whether it has the
@@ -3806,7 +3805,7 @@ struct FoundDirectory {
   bool filled = false;
 };
 absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx, Request &request,
-                                               const FillSnapshot &snapshot,
+                                               const CacheFill &snapshot,
                                                const FileDescriptor &fd,
                                                std::string_view what);
 
@@ -3823,7 +3822,7 @@ absl::StatusOr<InodeId> ParentOf(
   if (interruption_point.has_value()) {
     RETURN_IF_ERROR(CheckInterrupted(ctx, request, *interruption_point));
   }
-  const FillSnapshot snapshot = BeginFill(ctx);
+  const CacheFill snapshot = BeginFill(ctx);
   ctx.events->ParentLookupStarted(ctx, dir);
   ASSIGN_OR_RETURN(FileDescriptor dir_fd,
                    OpenNode(ctx, request, dir, O_PATH | O_DIRECTORY));
@@ -3837,7 +3836,7 @@ absl::StatusOr<InodeId> ParentOf(
 namespace {
 
 absl::StatusOr<InodeId> ParentOf(Context &ctx, Request &request,
-                                 const FillSnapshot &snapshot, InodeId dir,
+                                 const CacheFill &snapshot, InodeId dir,
                                  const FileDescriptor &up_fd) {
   ASSIGN_OR_RETURN(
       FoundDirectory parent,
@@ -3853,7 +3852,7 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, Request &request,
 }
 
 absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx, Request &request,
-                                               const FillSnapshot &snapshot,
+                                               const CacheFill &snapshot,
                                                const FileDescriptor &fd,
                                                std::string_view what) {
   ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));
@@ -4165,7 +4164,7 @@ absl::Status LookAtSide(Context &ctx, Request &request, InodeId id) {
 
 absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
                             InodeId id) {
-  FillSnapshot snapshot = BeginFill(ctx);
+  CacheFill snapshot = BeginFill(ctx);
   ASSIGN_OR_RETURN(FoundByNumber found, FindByNumber(ctx, request, proc, id));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, found.handle, found.stx,
@@ -4193,7 +4192,7 @@ absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
 // reads.
 absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, Request &request,
                                         InodeId id) {
-  FillSnapshot snapshot = BeginFill(ctx);
+  CacheFill snapshot = BeginFill(ctx);
   ctx.events->ParentLookupStarted(ctx, id);
   ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx, request, id));
   // The holder is on SOURCE's own st_dev (HolderBelowSource).
@@ -4235,7 +4234,7 @@ absl::StatusOr<ProbedName> ProbeToResolve(Context &ctx, Request &request,
 
 // Records what a probe found, in the caller's transaction: the dentry only if
 // `dir_ok` (CanFill of `parent`). Returns the lookup's answer.
-absl::StatusOr<LookupResult> RecordResolved(Context &ctx, FillSnapshot snapshot,
+absl::StatusOr<LookupResult> RecordResolved(Context &ctx, CacheFill snapshot,
                                             InodeId parent,
                                             const ProbedName &probed,
                                             bool dir_ok) {
@@ -4266,8 +4265,7 @@ absl::StatusOr<LookupResult> RecordResolved(Context &ctx, FillSnapshot snapshot,
 }
 
 // RecordTogether's writes, in its transaction.
-absl::Status RecordResolvedAll(Context &ctx, FillSnapshot snapshot,
-                               InodeId parent,
+absl::Status RecordResolvedAll(Context &ctx, CacheFill snapshot, InodeId parent,
                                std::span<const ProbedName> probed,
                                ResolvedNames &resolved) {
   resolved.changed = !CanFill(ctx, snapshot, parent);
@@ -4283,7 +4281,7 @@ absl::Status RecordResolvedAll(Context &ctx, FillSnapshot snapshot,
 // Records `probed`, names of `parent`, as a fill (CanFill): all of them, in one
 // transaction, or none.
 absl::StatusOr<ResolvedNames> RecordTogether(
-    Context &ctx, FillSnapshot snapshot, InodeId parent,
+    Context &ctx, CacheFill snapshot, InodeId parent,
     std::span<const ProbedName> probed) {
   ResolvedNames resolved;
   absl::Status committed = ctx.db.Transaction([&] {
@@ -4305,7 +4303,7 @@ absl::StatusOr<ResolvedNames> RecordTogether(
 // is answered with a node id, which is its row's. One that is not there needs
 // none. A recovering start asks for the record alone (RereadNames counts those
 // it could not make).
-ResolvedNames RecordAlone(Context &ctx, FillSnapshot snapshot, InodeId parent,
+ResolvedNames RecordAlone(Context &ctx, CacheFill snapshot, InodeId parent,
                           const ProbedName &probed) {
   absl::StatusOr<ResolvedNames> recorded =
       RecordTogether(ctx, snapshot, parent, std::span(&probed, 1));
@@ -4321,7 +4319,7 @@ ResolvedNames RecordAlone(Context &ctx, FillSnapshot snapshot, InodeId parent,
 // Records `probed` together. If that fails, it may be for one name alone (a
 // damaged row), which must not keep back the others: each is recorded alone,
 // up to the first that stops. A listing so gets as far as it can.
-ResolvedNames RecordNames(Context &ctx, FillSnapshot snapshot, InodeId parent,
+ResolvedNames RecordNames(Context &ctx, CacheFill snapshot, InodeId parent,
                           std::span<const ProbedName> probed) {
   absl::StatusOr<ResolvedNames> together =
       RecordTogether(ctx, snapshot, parent, probed);
@@ -4343,7 +4341,7 @@ ResolvedNames RecordNames(Context &ctx, FillSnapshot snapshot, InodeId parent,
 struct OpenedToResolve {
   FileDescriptor fd;
   struct statx stx = {};
-  FillSnapshot snapshot;
+  CacheFill snapshot;
 };
 
 // EINTR if the request is interrupted and its listing has an entry: without
@@ -4544,7 +4542,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, Request &request,
                                         bool open_for_write, bool *probed) {
   DirtyNeeds needs =
       open_for_write ? DirtyNeeds::kWritten : DirtyNeeds::kCreated;
-  const FillSnapshot snapshot = BeginFill(ctx);
+  const CacheFill snapshot = BeginFill(ctx);
   // Phase A: I/O -- probe the object just created, exactly like ProbeChild
   // does for an existing directory entry, minus the boundary check (a
   // subvolume cannot be what an ordinary create made).
@@ -4753,7 +4751,7 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx, Request &request,
 
 absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
                                        const FileDescriptor &fd) {
-  const FillSnapshot snapshot = BeginFill(ctx);
+  const CacheFill snapshot = BeginFill(ctx);
   BackingCall(ctx, request, "statx");
   ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));
   BackingCall(ctx, request, "ProbeObject");
@@ -5446,7 +5444,7 @@ bool SaysRemoved(const absl::Status &status) {
 // the server has none any more.
 absl::StatusOr<std::optional<InodeId>> NotedDirectoryRow(
     Context &ctx, Request &request, const FileHandle &handle) {
-  FillSnapshot snapshot = BeginFill(ctx);
+  CacheFill snapshot = BeginFill(ctx);
   BackingCall(ctx, request, "open_by_handle_at");
   absl::StatusOr<FileDescriptor> fd =
       handle.OpenQuietly(ctx.mounts, O_RDONLY | O_DIRECTORY);
@@ -6644,7 +6642,7 @@ absl::Status LateClose(Context &ctx, Request &request, InodeId id,
   // a statx by handle, which can read the disk: the daemon's held
   // descriptor died with it, and once the dead mount's holder has exited
   // the backing inode may have been evicted.
-  FillSnapshot snapshot = BeginFill(ctx);
+  CacheFill snapshot = BeginFill(ctx);
   absl::StatusOr<struct statx> stx = StatNode(ctx, request, id);
   if (!stx.ok()) {
     // The row, not the error, says whether the object is gone: StatNode

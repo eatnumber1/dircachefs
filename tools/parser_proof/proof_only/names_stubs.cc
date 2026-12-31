@@ -1037,7 +1037,7 @@ absl::Status RefreshAttrs(Context &, Request &, InodeId id,
   return Fill(at);
 }
 // The record alone, of what was read before.
-absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot,
+absl::Status FillAttrsFromStatx(Context &, InodeId id, CacheFill,
                                 const struct statx &) {
   Check(!g_names.in_flight && g_names.transactions == 0, "refresh-early");
   return Fill(Place(id));

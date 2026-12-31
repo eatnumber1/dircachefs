@@ -605,7 +605,7 @@ Raw<AttrAndHandle> AnyRow(Context &, InodeId id) {
   row.handle = HandleOfPlace(place);
   return {ReadStatus("get-row"), std::move(row)};
 }
-absl::Status ReconcileAttrs(Context &, FillSnapshot, InodeId id,
+absl::Status ReconcileAttrs(Context &, CacheFill, InodeId id,
                             const CachedAttr &, const struct statx &) {
   PlaceOf(id);
   return absl::OkStatus();
@@ -643,8 +643,8 @@ Raw<UpsertResult> RowOf(Context &, const FileHandle &handle,
                                              .created = Either("made")}};
 }
 // NOLINTEND(misc-use-internal-linkage)
-FillSnapshot BeginFill(const Context &) { return {.seq = 1}; }
-bool CanFill(const Context &, FillSnapshot, InodeId) { return true; }
+CacheFill BeginFill(const Context &) { return {.seq = 1}; }
+bool CanFill(const Context &, CacheFill, InodeId) { return true; }
 bool MayStoreUnseen(const Context &, InodeId, mode_t) { return false; }
 bool StatxTimesAreTimes(const struct statx &) { return true; }
 absl::Status MarkAttrsUnknown(Context &, InodeId) { return absl::OkStatus(); }

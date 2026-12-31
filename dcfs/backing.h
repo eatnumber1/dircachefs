@@ -206,7 +206,7 @@ absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
 // `cached` is not valid, or when a mutation of `id` may explain the
 // difference (!CanFill(ctx, snapshot, id), `snapshot` taken before
 // `cached` was read).
-absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
+absl::Status ReconcileAttrs(Context &ctx, CacheFill snapshot, InodeId id,
                             const CachedAttr &cached,
                             const struct statx &fresh);
 
@@ -278,7 +278,7 @@ struct ReachedObject {
 struct AttrsQuestion {
   InodeId id = 0;
   // From before `row` was read.
-  FillSnapshot snapshot;
+  CacheFill snapshot;
   const FileDescriptor *absl_nullable held = nullptr;
   // None of the root or with `held`.
   AttrAndHandle row;
@@ -359,7 +359,7 @@ absl::Status RefreshAttrsFromFd(Context &ctx, Request &request, InodeId id,
 // As RefreshAttrsFromFd, with the statx the caller made after taking
 // `snapshot` (BeginFill): DirCacheFS::ReconcileWritten's, read through
 // the held descriptor, so that recording it costs no second statx.
-absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, FillSnapshot snapshot,
+absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, CacheFill snapshot,
                                 const struct statx &stx);
 
 absl::StatusOr<struct statx> ReadPhase3Attrs(
@@ -714,7 +714,7 @@ absl::Status FsyncDir(Context &ctx, Request &request, InodeId id,
 struct SymlinkQuestion {
   InodeId id = 0;
   // From before `row` was read.
-  FillSnapshot snapshot;
+  CacheFill snapshot;
   AttrAndHandle row;
 };
 struct SymlinkAnswer {

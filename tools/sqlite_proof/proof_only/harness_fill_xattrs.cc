@@ -123,7 +123,7 @@ void Prove() {
     removed.NoteReinstated(kFile.id);
     ctx.removed = &removed;
   }
-  FillSnapshot snapshot = BeginFill(ctx);
+  CacheFill snapshot = BeginFill(ctx);
   if (kRefused) Refuse(ctx);
   g_os.fail_at = CrucibleInt64("the call that fails");
   g_os.armed = true;

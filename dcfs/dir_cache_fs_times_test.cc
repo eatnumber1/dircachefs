@@ -1608,7 +1608,7 @@ TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkEndsItsWrittenHold) {
   ASSERT_THAT(DirtyReason(tmp.id), IsOkAndHolds(std::nullopt));
   uint64_t lookups = LookupsHeld(fs_->bookkeeping(), tmp.id);
   ASSERT_NE(lookups, 0u);
-  FillSnapshot before = BeginFill(ctx_);
+  CacheFill before = BeginFill(ctx_);
   Forget(tmp.id, lookups);
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
   EXPECT_FALSE(fs_->bookkeeping().IsWritten(tmp.id));
@@ -1647,7 +1647,7 @@ TEST_F(AtimeTest, TheLastForgetOfAnUnsettledOutsideLinkEndsItsWrittenHold) {
   ASSERT_THAT(DirtyReason(tmp.id), IsOkAndHolds(std::nullopt));
   uint64_t lookups = LookupsHeld(fs_->bookkeeping(), tmp.id);
   ASSERT_NE(lookups, 0u);
-  FillSnapshot before = BeginFill(ctx_);
+  CacheFill before = BeginFill(ctx_);
   Forget(tmp.id, lookups);
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
   EXPECT_FALSE(fs_->bookkeeping().IsWritten(tmp.id));

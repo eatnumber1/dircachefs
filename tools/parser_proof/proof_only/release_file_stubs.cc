@@ -164,8 +164,8 @@ absl::Status FillReleasedAttrs(Context &ctx, Request &, InodeId id,
   return absl::OkStatus();
 }
 
-FillSnapshot BeginFill(const Context &) {
-  FillSnapshot snapshot{.seq = Any64("snapshot")};
+CacheFill BeginFill(const Context &) {
+  CacheFill snapshot{.seq = Any64("snapshot")};
   if (!g_counts.xattrs_read) g_counts.snapshot = snapshot.seq;
   g_counts.fill_begun = true;
   return snapshot;
@@ -181,7 +181,7 @@ std::optional<XattrSet> ReadReleasedXattrs(Context &, Request &, InodeId id,
   return XattrSet();
 }
 absl::StatusOr<bool> FillXattrs(
-    Context &ctx, FillSnapshot snapshot, InodeId id,
+    Context &ctx, CacheFill snapshot, InodeId id,
     std::span<const std::pair<std::string, std::string>>) {
   Check(id == g_open.id, "xattrs-inode");
   Check(g_counts.xattrs_read, "xattrs-though-unread");

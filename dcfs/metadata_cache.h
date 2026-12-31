@@ -847,7 +847,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
 // Under the planned coroutine model other requests run while it waits on
 // its I/O, so by the time it commits, a mutation may have changed (or be
 // changing) the very records it read. The rule: a fill takes a
-// FillSnapshot before its first backing syscall, and may record something
+// CacheFill before its first backing syscall, and may record something
 // about inode `id` only if CanFill(ctx, snapshot, id) at commit time, in
 // the commit's transaction -- i.e. no mutation of `id` began or ended since
 // the snapshot, and none is in flight. Otherwise it caches nothing about
@@ -866,12 +866,12 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
 // record: e.g. a Setxattr in flight also blocks a concurrent attribute fill
 // of the same inode, which only costs that fill its caching.
 
-struct FillSnapshot {
+struct CacheFill {
   uint64_t seq = 0;
 };
 
 // Snapshot for a fill, taken before its first backing syscall.
-FillSnapshot BeginFill(const Context &ctx);
+CacheFill BeginFill(const Context &ctx);
 
 // Whether nothing is ever recorded of `id`, whose every use asks the backing: a
 // directory at or below a mountpoint name (MountpointNames::Below), or what a
@@ -880,9 +880,9 @@ bool IsNeverRecorded(const Context &ctx, InodeId id);
 
 // Whether a fill that took `snapshot` may record something about `id` now: not
 // if IsNeverRecorded.
-bool CanFill(const Context &ctx, FillSnapshot snapshot, InodeId id);
+bool CanFill(const Context &ctx, CacheFill snapshot, InodeId id);
 // Whether no mutation of `id` has begun or ended since `snapshot`.
-bool NoMutationSince(const Context &ctx, FillSnapshot snapshot, InodeId id);
+bool NoMutationSince(const Context &ctx, CacheFill snapshot, InodeId id);
 
 // A mutation between its phase 1 and its end (see above). Move-only; the
 // destructor calls End() if it has not been called.
@@ -937,19 +937,19 @@ void EndWrites(Context &ctx, InodeId id);
 // Guarded fills: each writes (in one transaction) only if
 // CanFill(ctx, snapshot, id), and returns whether it did.
 // UpdateAttr:
-absl::StatusOr<bool> FillAttr(Context &ctx, FillSnapshot snapshot, InodeId id,
+absl::StatusOr<bool> FillAttr(Context &ctx, CacheFill snapshot, InodeId id,
                               const struct statx &stx);
 // RecordXattrSet:
 absl::StatusOr<bool> FillXattrs(
-    Context &ctx, FillSnapshot snapshot, InodeId id,
+    Context &ctx, CacheFill snapshot, InodeId id,
     std::span<const std::pair<std::string, std::string>> xattrs);
 // SetXattr (a value) or RemoveXattr (nullopt):
-absl::StatusOr<bool> FillXattr(Context &ctx, FillSnapshot snapshot, InodeId id,
+absl::StatusOr<bool> FillXattr(Context &ctx, CacheFill snapshot, InodeId id,
                                std::string_view name,
                                std::optional<std::string_view> value);
 // SetSymlink:
-absl::StatusOr<bool> FillSymlink(Context &ctx, FillSnapshot snapshot,
-                                 InodeId id, std::string_view target);
+absl::StatusOr<bool> FillSymlink(Context &ctx, CacheFill snapshot, InodeId id,
+                                 std::string_view target);
 
 // --- The durable dirty set (see schema.sql's `dirty` table) --------------
 
@@ -1206,7 +1206,7 @@ inline constexpr uint64_t kFailedDirectory =
 absl::StatusOr<uint64_t> DirtySince(Context &ctx, InodeId id);
 // Taken as a point begins, and just before an object's fsync.
 struct ObjectSnapshot {
-  FillSnapshot fills;
+  CacheFill fills;
   uint64_t seq = 0;  // Context::dirty.seq then.
 };
 ObjectSnapshot BeginObjectSync(const Context &ctx);
@@ -1348,7 +1348,7 @@ absl::StatusOr<NamesByDirectory> ListNamesToForget(Context &ctx,
 // its size is that of the open files, whatever the dirty set's
 // (docs/rules/design/bounded-memory.md).
 struct SyncSnapshot {
-  FillSnapshot fills;
+  CacheFill fills;
   uint64_t seq = 0;  // Context::dirty.seq then.
   std::vector<InodeId> open_for_write;
 };

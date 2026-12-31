@@ -133,7 +133,7 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &, Request &request,
   co_return Text(g_link.answer);
 }
 
-absl::StatusOr<bool> FillLink(FillSnapshot snapshot, char read) {
+absl::StatusOr<bool> FillLink(CacheFill snapshot, char read) {
   if (Either("fill")) {
     g_link.not_recorded = true;
     return AnyDatabaseError();
@@ -152,7 +152,7 @@ absl::StatusOr<bool> FillLink(FillSnapshot snapshot, char read) {
   CheckTheRowIsTrue();
   return true;
 }
-absl::StatusOr<bool> FillSymlink(Context &, FillSnapshot snapshot, InodeId id,
+absl::StatusOr<bool> FillSymlink(Context &, CacheFill snapshot, InodeId id,
                                  std::string_view target) {
   Check(id == kLink && target.size() == 1, "other-inode");
   return FillLink(snapshot, target[0]);

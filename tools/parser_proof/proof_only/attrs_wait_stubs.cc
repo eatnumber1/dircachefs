@@ -79,7 +79,7 @@ void NoteHeldAttrsRead(Context &, InodeId id, const struct statx &) {
   Check(id == kLink && g_link.held, "noted-as-held");
 }
 
-absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot snapshot,
+absl::Status FillAttrsFromStatx(Context &, InodeId id, CacheFill snapshot,
                                 const struct statx &stx) {
   Check(id == kLink, "other-inode");
   Check(!g_link.held && !g_link.unseen, "recorded-though-unseen");

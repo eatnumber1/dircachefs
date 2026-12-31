@@ -463,7 +463,7 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
 \* continuation of a LookupOrPopulate in progress, `res` its answer; `snap`/
-\* `esnap` a fill's FillSnapshot and D's epoch at that time (`snap`: also a
+\* `esnap` a fill's CacheFill and D's epoch at that time (`snap`: also a
 \* sync point's BeginSync snapshot); `rd*` what a
 \* syscall read; `mseq` the seq of the mutation's phase 1 (Mutation::Owns);
 \* `src` and `dst` a rename's resolved source and destination, `fl` its

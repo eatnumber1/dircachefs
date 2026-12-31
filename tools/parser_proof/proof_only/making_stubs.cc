@@ -254,7 +254,7 @@ absl::StatusOr<std::string> CachedReadlink(Context &, InodeId id) {
 }
 
 // Whether a fill of the object since `snapshot` is its own.
-bool CanFill(const Context &, FillSnapshot, InodeId id) {
+bool CanFill(const Context &, CacheFill, InodeId id) {
   Check(id == kIds[kDestination] && g_names.transactions > 0, "made-inode");
   return Made().owned;
 }
