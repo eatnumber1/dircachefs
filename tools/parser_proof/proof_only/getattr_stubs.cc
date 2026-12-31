@@ -256,7 +256,7 @@ bool OwnerMayDiffer(const void *absl_nonnull, Request &,
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot,
+absl::Status FillAttrsFromStatx(Context &, InodeId id, CacheFill,
                                 const struct statx &) {
   Check(id == kRequestInode, "read-of-another");
   Check(g_getattr.read_by == ReadBy::kHandle, "an-open-file-filled");

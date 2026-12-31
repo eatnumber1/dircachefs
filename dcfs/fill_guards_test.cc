@@ -324,7 +324,7 @@ class State {
 
   Context &ctx_;
   std::list<Live> live_;
-  FillSnapshot fill_;
+  CacheFill fill_;
   Rule rule_;
 };
 

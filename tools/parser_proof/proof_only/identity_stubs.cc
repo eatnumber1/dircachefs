@@ -247,7 +247,7 @@ Inserted InsertAsked(const void *absl_nonnull, const InodeId &id,
 
 // --- The cache --------------------------------------------------------------
 
-FillSnapshot BeginFill(const Context &) {
+CacheFill BeginFill(const Context &) {
   g_identities.snapshot = Any64("snapshot");
   g_identities.opened = false;
   return {.seq = g_identities.snapshot};
@@ -356,7 +356,7 @@ absl::Status MarkAttrsUnknown(Context &, InodeId id) {
 }
 
 // What the row says beside what was read (dcfs/backing.cc), for another proof.
-absl::Status ReconcileAttrs(Context &, FillSnapshot snapshot, InodeId id,
+absl::Status ReconcileAttrs(Context &, CacheFill snapshot, InodeId id,
                             const CachedAttr &, const struct statx &fresh) {
   Check(snapshot.seq == g_identities.snapshot && g_identities.opened,
         "snapshot-after-the-open");

@@ -2221,7 +2221,7 @@ absl::Status EndHold(Context &ctx, InodeId id) {
   return Execute(ctx, kSqlEndHold, id).status();
 }
 
-FillSnapshot BeginFill(const Context &ctx) { return {.seq = ctx.fills.seq}; }
+CacheFill BeginFill(const Context &ctx) { return {.seq = ctx.fills.seq}; }
 
 void EndWrites(Context &ctx, InodeId id) {
   Touch(ctx.fills, id);
@@ -2235,11 +2235,11 @@ bool IsNeverRecorded(const Context &ctx, InodeId id) {
          (ctx.hidden_files.has_value() && ctx.hidden_files->IsLate(id));
 }
 
-bool CanFill(const Context &ctx, FillSnapshot snapshot, InodeId id) {
+bool CanFill(const Context &ctx, CacheFill snapshot, InodeId id) {
   return !IsNeverRecorded(ctx, id) && NoMutationSince(ctx, snapshot, id);
 }
 
-bool NoMutationSince(const Context &ctx, FillSnapshot snapshot, InodeId id) {
+bool NoMutationSince(const Context &ctx, CacheFill snapshot, InodeId id) {
   const FillGuards &fills = ctx.fills;
   if (snapshot.seq < fills.floor) return false;
   if (fills.inflight.contains(id)) return false;
@@ -2296,7 +2296,7 @@ void Mutation::End() {
   ids_.clear();
 }
 
-absl::StatusOr<bool> FillAttr(Context &ctx, FillSnapshot snapshot, InodeId id,
+absl::StatusOr<bool> FillAttr(Context &ctx, CacheFill snapshot, InodeId id,
                               const struct statx &stx) {
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
@@ -2327,7 +2327,7 @@ namespace {
 // CanFill, and no dead mount may write `id` on the backing alone: it is not
 // kept for a dead connection (Context::dead_held; formal/dcfs_atime.tla,
 // CapFillable).
-bool CanFillXattrs(const Context &ctx, FillSnapshot snapshot, InodeId id) {
+bool CanFillXattrs(const Context &ctx, CacheFill snapshot, InodeId id) {
   if (ctx.dead_held.contains(id)) return false;
   return CanFill(ctx, snapshot, id);
 }
@@ -2335,7 +2335,7 @@ bool CanFillXattrs(const Context &ctx, FillSnapshot snapshot, InodeId id) {
 }  // namespace
 
 absl::StatusOr<bool> FillXattrs(
-    Context &ctx, FillSnapshot snapshot, InodeId id,
+    Context &ctx, CacheFill snapshot, InodeId id,
     std::span<const std::pair<std::string, std::string>> xattrs) {
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
@@ -2347,7 +2347,7 @@ absl::StatusOr<bool> FillXattrs(
   return filled;
 }
 
-absl::StatusOr<bool> FillXattr(Context &ctx, FillSnapshot snapshot, InodeId id,
+absl::StatusOr<bool> FillXattr(Context &ctx, CacheFill snapshot, InodeId id,
                                std::string_view name,
                                std::optional<std::string_view> value) {
   bool filled = false;
@@ -2374,8 +2374,8 @@ absl::StatusOr<bool> FillXattr(Context &ctx, FillSnapshot snapshot, InodeId id,
   return filled;
 }
 
-absl::StatusOr<bool> FillSymlink(Context &ctx, FillSnapshot snapshot,
-                                 InodeId id, std::string_view target) {
+absl::StatusOr<bool> FillSymlink(Context &ctx, CacheFill snapshot, InodeId id,
+                                 std::string_view target) {
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();

@@ -1749,7 +1749,7 @@ TEST_F(MetadataCacheTest, ABadTimeStatxLeavesTheRowsAttributesAsTheyWere) {
   expect_untouched("UpdateAttr");
   ASSERT_THAT(UpsertInode(ctx_, handle, bad, 0), IsOk());
   expect_untouched("UpsertInode");
-  FillSnapshot snapshot = BeginFill(ctx_);
+  CacheFill snapshot = BeginFill(ctx_);
   EXPECT_THAT(FillAttr(ctx_, snapshot, row.id, bad), IsOkAndHolds(false));
   expect_untouched("FillAttr");
 }
@@ -4072,7 +4072,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatWasOpenForWritingDuringTheSync) {
   // The guard event: g's release (EndWrites) comes after a BeginSync that
   // did not see g open.
   ASSERT_THAT(BeginAttrChange(ctx_, g.id), IsOk());
-  const FillSnapshot fill = BeginFill(ctx_);
+  const CacheFill fill = BeginFill(ctx_);
   synced = BeginSync(ctx_);
   EXPECT_THAT(synced.open_for_write, ::testing::IsEmpty());
   EndWrites(ctx_, g.id);
@@ -4167,7 +4167,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsEverythingPastTheFloor) {
   ASSERT_THAT(SyncClear(), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, f.id), IsOk());
   SyncSnapshot synced = BeginSync(ctx_);
-  const FillSnapshot before = BeginFill(ctx_);
+  const CacheFill before = BeginFill(ctx_);
 
   // During the syncfs: g's mutation fills `touched` to its bound, and h's
   // (a new inode) prunes it.
@@ -4352,12 +4352,12 @@ TEST_F(MetadataCacheTest, PhaseThreeDoesNotUndoAnotherInvalidation) {
 TEST_F(MetadataCacheTest, FillAfterACompletedMutationDoesNotOverwrite) {
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   // The fill snapshots, then (suspended in its statx) reads the old mode.
-  FillSnapshot fill = BeginFill(ctx_);
+  CacheFill fill = BeginFill(ctx_);
   // Meanwhile a chmod runs start to finish: phase 1, the syscall, phase 3.
   {
     ASSERT_OK_AND_ASSIGN(Mutation chmod, BeginAttrChange(ctx_, f.id));
     chmod.End();
-    FillSnapshot phase3 = BeginFill(ctx_);
+    CacheFill phase3 = BeginFill(ctx_);
     ASSERT_THAT(FillAttr(ctx_, phase3, f.id, Stx(30, S_IFREG | 0600, 2)),
                 IsOkAndHolds(true));
   }
@@ -4381,7 +4381,7 @@ TEST_F(MetadataCacheTest, FillDuringAMutationDoesNotCache) {
   ASSERT_OK_AND_ASSIGN(Mutation setxattr,
                        BeginXattrChange(ctx_, f.id, "user.k"));
   // A fill that starts and commits while the mutation is in flight.
-  FillSnapshot during = BeginFill(ctx_);
+  CacheFill during = BeginFill(ctx_);
   EXPECT_THAT(FillXattr(ctx_, during, f.id, "user.k", "old"),
               IsOkAndHolds(false));
   EXPECT_THAT(GetXattr(ctx_, f.id, "user.k"), IsOkAndHolds(std::nullopt));
@@ -4422,7 +4422,7 @@ TEST_F(MetadataCacheTest, FillWithNoConcurrentMutationCaches) {
     // A mutation that ended before the fill's snapshot does not matter.
     ASSERT_OK_AND_ASSIGN(Mutation done, BeginAttrChange(ctx_, f.id));
   }
-  FillSnapshot fill = BeginFill(ctx_);
+  CacheFill fill = BeginFill(ctx_);
   EXPECT_THAT(FillAttr(ctx_, fill, f.id, Stx(34, S_IFREG | 0640)),
               IsOkAndHolds(true));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f.id));

@@ -93,14 +93,14 @@ absl::Status AnyTransaction(sqlite3::Connection &,
   return absl::OkStatus();
 }
 
-FillSnapshot BeginFill(const Context &) {
+CacheFill BeginFill(const Context &) {
   Check(!g_cache.asked, "snapshot-after-the-statx");
   g_cache.snapshot = Any64("snapshot");
   g_cache.has_snapshot = true;
   return {.seq = g_cache.snapshot};
 }
 
-bool CanFill(const Context &, FillSnapshot snapshot, InodeId id) {
+bool CanFill(const Context &, CacheFill snapshot, InodeId id) {
   Check(g_cache.has_snapshot && snapshot.seq == g_cache.snapshot,
         "fill-snapshot");
   Check(id == g_cache.id, "fill-inode");

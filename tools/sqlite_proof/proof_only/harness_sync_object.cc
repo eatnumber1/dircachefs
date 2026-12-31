@@ -107,7 +107,7 @@ absl::StatusOr<bool> Run(Context &ctx) {
   // As after a sync point, so that what sets them is seen.
   ctx.dirty.any = false;
   ctx.dirty.atime = false;
-  FillSnapshot before = BeginFill(ctx);
+  CacheFill before = BeginFill(ctx);
   absl::Status marked = MarkAtimeDirty(ctx, kId);
   Check(ctx.dirty.atime == marked.ok(), "whether-a-time-is-to-be-synced");
   Check(!ctx.dirty.any, "a-sync-point-is-due");

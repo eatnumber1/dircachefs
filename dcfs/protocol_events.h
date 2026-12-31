@@ -516,7 +516,7 @@ class ProtocolEvents : public bedrock::sqlite3::ConnectionObserver {
   // The transaction of ResolveName, or of the ResolveNames that `name` is of
   // (then once for each), committed: the name was recorded iff
   // `recorded` (CanFill of `parent`). `snapshot` is the fill
-  // snapshot (FillSnapshot::seq). Model: ResolveCommit.
+  // snapshot (CacheFill::seq). Model: ResolveCommit.
   virtual void ResolveCommitted(Context & /*ctx*/, Ino /*parent*/,
                                 std::string_view /*name*/,
                                 uint64_t /*snapshot*/, bool /*recorded*/) {}

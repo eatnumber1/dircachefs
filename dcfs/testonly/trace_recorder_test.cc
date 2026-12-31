@@ -313,7 +313,7 @@ TEST_F(TraceRecorderTest, ChildRowFilledAgainstTheGuardIsUnexplained) {
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
-  const FillSnapshot snapshot = BeginFill(ctx_);
+  const CacheFill snapshot = BeginFill(ctx_);
   recorder_->PopulateStarted(ctx_, kRootInode);  // The snapshot's event.
   {
     RequestScope request(*ctx_.events, ctx_,
@@ -352,7 +352,7 @@ TEST_F(TraceRecorderTest, ChildRowFilledWithALateSnapshotIsUnexplained) {
     mutation.End();
   }
   // The code's snapshot, taken only now.
-  const FillSnapshot late = BeginFill(ctx_);
+  const CacheFill late = BeginFill(ctx_);
   recorder_->ChildRowRecorded(ctx_, kRootInode, d, /*filled=*/true,
                               /*created=*/false);
   recorder_->PopulateCommitted(ctx_, kRootInode, late.seq,
@@ -368,7 +368,7 @@ TEST_F(TraceRecorderTest, ChildRowFilledWithoutItsSnapshotEventIsUnexplained) {
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
-  const FillSnapshot snapshot = BeginFill(ctx_);
+  const CacheFill snapshot = BeginFill(ctx_);
   recorder_->ChildRowRecorded(ctx_, kRootInode, d, /*filled=*/true,
                               /*created=*/false);
   recorder_->PopulateCommitted(ctx_, kRootInode, snapshot.seq,

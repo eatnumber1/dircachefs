@@ -430,7 +430,7 @@ absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
 }
 
 // The record of what was read for the reply.
-absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot,
+absl::Status FillAttrsFromStatx(Context &, InodeId id, CacheFill,
                                 const struct statx &) {
   CheckMayRun(id);
   Check(!g_request.in_flight && g_request.transactions == 0, "refresh-early");

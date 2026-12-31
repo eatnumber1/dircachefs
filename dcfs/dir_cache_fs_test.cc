@@ -427,7 +427,7 @@ TEST_F(DirCacheFSTest, ReleaseEndsTheWritesForAFillThatBeganBefore) {
 
   // A fill begins and reads f's attributes; then a write, the RELEASE and
   // the last FORGET.
-  const FillSnapshot snapshot = BeginFill(ctx_);
+  const CacheFill snapshot = BeginFill(ctx_);
   ASSERT_OK_AND_ASSIGN(
       struct statx stale,
       BackingStatx(DirFd::Cwd(), Path("f"), AT_SYMLINK_NOFOLLOW,

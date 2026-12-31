@@ -268,7 +268,7 @@ absl::StatusOr<XattrBytes> ListOnce(const Credentials &caller, size_t size) {
 
 }  // namespace
 
-FillSnapshot BeginFill(const Context &) {
+CacheFill BeginFill(const Context &) {
   Check(!g_read.read, "snapshot-after-the-read");
   return {.seq = kReadSnapshot};
 }
@@ -287,11 +287,11 @@ ReadXattrs(Context &, Request &, InodeId id) {
 }
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name.
 RawBoolOr
-Record(Context &, FillSnapshot snapshot, InodeId id, std::span<const std::pair<std::string, std::string>> xattrs) __asm__(
-    "_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS3_"
+Record(Context &, CacheFill snapshot, InodeId id, std::span<const std::pair<std::string, std::string>> xattrs) __asm__(
+    "_ZN4dcfs10FillXattrsERNS_7ContextENS_9CacheFillElNSt3__14spanIKNS3_"
     "4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEESB_"
     "EELm18446744073709551615EEE");
-RawBoolOr Record(Context &, FillSnapshot snapshot, InodeId id,
+RawBoolOr Record(Context &, CacheFill snapshot, InodeId id,
                  std::span<const std::pair<std::string, std::string>> xattrs) {
   CheckMayAskTheCache(id);
   Check(g_read.read && !g_read.unread, "recorded-unread");

@@ -192,7 +192,7 @@ class SyncPoint {
   absl::flat_hash_set<InodeId> fsynced_;
   const SyncPoint *absl_nullable unproved_;
   // The guards' clock when the commit returned.
-  FillSnapshot committed_at_ = {};
+  CacheFill committed_at_ = {};
   // As the walk began, and the oldest rows it met that it has to leave to a
   // later point, too young or tried in vain: written files', which the commit
   // does not cover, and others.

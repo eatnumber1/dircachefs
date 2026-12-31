@@ -178,7 +178,7 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &, Request &,
   co_return TheTarget();
 }
 
-absl::StatusOr<bool> FillSymlink(Context &, FillSnapshot snapshot, InodeId id,
+absl::StatusOr<bool> FillSymlink(Context &, CacheFill snapshot, InodeId id,
                                  std::string_view target) {
   CheckHasARow(id);
   Check(g_read.read, "recorded-unread");

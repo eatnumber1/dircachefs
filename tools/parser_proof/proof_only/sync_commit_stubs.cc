@@ -72,8 +72,8 @@ bool IsOfKind(const DirtyRow &row, DirtyKind kind) {
 }  // namespace
 
 // The guards.
-FillSnapshot BeginFill(const Context &) { return {.seq = g_object.clock}; }
-bool NoMutationSince(const Context &, FillSnapshot snapshot, InodeId id) {
+CacheFill BeginFill(const Context &) { return {.seq = g_object.clock}; }
+bool NoMutationSince(const Context &, CacheFill snapshot, InodeId id) {
   Check(id == kSyncedObject, "guard-inode");
   return g_object.last_change <= snapshot.seq && !g_sync.pruned;
 }
