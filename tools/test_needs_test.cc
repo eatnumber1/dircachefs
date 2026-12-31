@@ -329,8 +329,9 @@ const std::vector<SwitchGroup> &SwitchGroups() {
       std::vector<SwitchGroup>{
           {.need = "kprobes",
            .switches = {{.name = "a kprobe", .words = {"kprobe"}},
-                        {.name = "tracefs", .words = {"/sys/kernel/tracing"}},
                         {.name = "a bpf(2) call", .words = {"Bpf("}}}},
+          {.need = "tracefs",
+           .switches = {{.name = "tracefs", .words = {"/sys/kernel/tracing"}}}},
           {.need = "virtio_disk_names",
            .switches = {{.name = "a disk's kernel name in sysfs",
                          .words = {"/sys/block/vd"}},
@@ -461,8 +462,7 @@ void ModuleNeeds(const std::string &label, const GuestRule &rule,
   if (modules.contains("nfsd")) (*needs)["nfs_server"] = "nfsd";
 }
 
-// The library that mounts tracefs, which only a kernel with the options of
-// kprobes has.
+// The library that mounts tracefs.
 constexpr std::string_view kTracefsLibrary = "@bedrock//test/qemu:tracefs";
 
 // What the sources of a test show it needs: need -> evidence.
@@ -480,7 +480,7 @@ absl::btree_map<std::string, std::string> Derived(
       dcfs::ExistingGuestOwnFiles(label, rules, readers.all, problems);
   SourceNeeds(rule, own, readers, &needs);
   if (dcfs::GuestLinks(label, rules, kTracefsLibrary)) {
-    needs.emplace("kprobes", absl::StrCat("it links ", kTracefsLibrary));
+    needs.emplace("tracefs", absl::StrCat("it links ", kTracefsLibrary));
   }
   if (std::string hot_plug =
           RunsCase(label, rule, root, xfstests_tests, kHotPlug, problems);
@@ -1109,29 +1109,31 @@ TEST_F(FixtureTest, KprobesInOwnSourcesNeedARow) {
               IsEmpty());
 }
 
-// tracefs is registered by the options of the kprobes row (TRACING, which
-// KPROBE_EVENTS selects), so a test that mounts it needs kprobes.
-TEST_F(FixtureTest, TracefsInOwnSourcesNeedsKprobes) {
+// tracefs is a need of its own, which a kernel with no kprobes (UML's) can
+// provide: a test that mounts it needs no kprobes.
+// No proof, and none tried: the need is read out of sources by text.
+TEST_F(FixtureTest, TracefsInOwnSourcesNeedsTracefs) {
   Guest guest;
   guest.trace = true;
   guest.trace_source = "a.cc";
   EXPECT_THAT(
       Check({guest}, {{"a.cc", "auto d = \"/sys/kernel/tracing/events\";\n"}},
             ""),
-      ElementsAre(::testing::HasSubstr("lacks need kprobes")));
+      ElementsAre(::testing::HasSubstr("lacks need tracefs")));
   EXPECT_THAT(Check({guest}, {{"a.cc", "// /sys/kernel/tracing\n"}}, ""),
               IsEmpty());
 }
 
 // The library that mounts it is bedrock's, whose files are not in the tree.
-TEST_F(FixtureTest, TheLibraryOfTracefsNeedsKprobes) {
+// No proof, and none tried: the need is read out of a planted build graph.
+TEST_F(FixtureTest, TheLibraryOfTracefsNeedsTracefs) {
   Guest guest;
   guest.trace = true;
   guest.trace_source = "a.cc";
   guest.trace_dep = "@bedrock//test/qemu:tracefs";
   EXPECT_THAT(Check({guest}, {{"a.cc", "int a;\n"}}, ""),
               ElementsAre(::testing::HasSubstr(
-                  "lacks need kprobes: it links @bedrock//test/qemu:tracefs")));
+                  "lacks need tracefs: it links @bedrock//test/qemu:tracefs")));
   guest.trace_dep = "@bedrock//test/qemu:guest";
   EXPECT_THAT(Check({guest}, {{"a.cc", "int a;\n"}}, ""), IsEmpty());
 }
@@ -1398,7 +1400,7 @@ TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
   for (std::string need :
        {"killable_machine", "kprobes", "nfs_server", "scsi", "systemd_image",
         "virtio_devices", "module_xfs", "virtio_disk_names", "io_counters",
-        "second_cpu", "thp"}) {
+        "second_cpu", "thp", "tracefs"}) {
     SCOPED_TRACE(need);
     Guest guest;
     if (need == "second_cpu") guest.cpus = 2;  // or the CPUs are the problem
@@ -3053,7 +3055,7 @@ TEST_F(RealTreeTest, WithNoRowsItFindsTheNeeds) {
       Problems(without_env, "", root_, XfstestsTests()),
       ::testing::IsSupersetOf(
           {::testing::HasSubstr("//test/qemu:tcg_boot_test lacks need kvm"),
-           ::testing::HasSubstr("//test/qemu:nfs_acl_test lacks need kprobes"),
+           ::testing::HasSubstr("//test/qemu:nfs_acl_test lacks need tracefs"),
            ::testing::HasSubstr(
                "//test/qemu:cancel_test_uml lacks need module_dm_delay"),
            ::testing::HasSubstr("//test/qemu:bench_full_test has 2 CPUs"),
