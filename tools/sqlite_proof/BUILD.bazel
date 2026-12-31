@@ -1258,8 +1258,14 @@ _UPDATES_ATTR = """  return ctx.db.Transaction([&]() -> absl::Status {
 
 _END_ONE = "if (--only->second == 0) fills.guards_only.erase(only);"
 
-_END_TOUCH = """    Touch(fills, id);
+_END_TOUCH = """    fills.End(id);
   }"""
+
+# As ChangeClock::End, without its Move.
+_END_NO_MOVE = """else if (auto it = fills.inflight.find(id);
+             it != fills.inflight.end() && --it->second <= 0) {
+      fills.inflight.erase(it);
+    }"""
 
 # Of the changes that have no row (BeginGuardsOnly).
 snapshot_proof(
@@ -1284,7 +1290,10 @@ snapshot_proof(
                 "an_end_not_touched",
                 "a-fill-from-before-the-end",
                 _END_TOUCH,
-                _END_TOUCH.replace("Touch", "if (phase1_) Touch"),
+                _END_TOUCH.replace(
+                    "fills.End(id);",
+                    "if (phase1_) fills.End(id); " + _END_NO_MOVE,
+                ),
             ),
         ]
     ],
@@ -1830,7 +1839,7 @@ _MARK_ATIME_ALL = _MARK_ATIME + """
 _MARK_ATIME_AS_A_MUTATION = """RETURN_IF_ERROR(Execute(ctx, kSqlInsertDirty, id,
                           static_cast<int64_t>(++ctx.dirty.seq), 1)"""
 
-_MOVES_THE_GUARD = """  Touch(ctx.fills, id);
+_MOVES_THE_GUARD = """  ctx.fills.Move(id);
   return absl::OkStatus();
 }
 
@@ -2054,7 +2063,7 @@ absl::Status HoldInode("""
                     "its_guard_not_moved",
                     "whether-its-guard-moved",
                     _MOVES_THE_GUARD,
-                    _MOVES_THE_GUARD.replace("  Touch(ctx.fills, id);\n", ""),
+                    _MOVES_THE_GUARD.replace("  ctx.fills.Move(id);\n", ""),
                 ),
                 (
                     "a_failure_told_early",
@@ -3284,8 +3293,8 @@ _FILLS_WHATEVER_IT_SAYS = _FILLS.replace(
                 (
                     "an_old_set_filled",
                     "whether-it-is-filled",
-                    "it->second <= snapshot.seq;",
-                    "it->second <= snapshot.seq + 1;",
+                    "it->second <= since;",
+                    "it->second <= since + 1;",
                 ),
             ],
         ),

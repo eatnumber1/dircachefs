@@ -2092,19 +2092,35 @@ absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name) {
 
 // --- Fills vs. concurrent mutations ----------------------------------------
 
-namespace {
-
-// Past FillGuards::max_touched entries, FillGuards::touched is cleared
-// (raising the floor, which only makes fills that are running right now
-// skip caching, and a sync point running now keep every row).
-void Touch(FillGuards &fills, InodeId id) {
-  if (fills.touched.size() >= fills.max_touched &&
-      !fills.touched.contains(id)) {
-    fills.touched.clear();
-    fills.floor = ++fills.seq;
+// A prune only makes fills that are running right now skip caching, and a sync
+// point running now keep every row.
+void ChangeClock::Move(int64_t id) {
+  if (touched.size() >= max_touched && !touched.contains(id)) {
+    touched.clear();
+    floor = ++seq;
   }
-  fills.touched[id] = ++fills.seq;
+  touched[id] = ++seq;
 }
+
+void ChangeClock::Begin(int64_t id) {
+  Move(id);
+  ++inflight[id];
+}
+
+void ChangeClock::End(int64_t id) {
+  auto it = inflight.find(id);
+  if (it != inflight.end() && --it->second <= 0) inflight.erase(it);
+  Move(id);
+}
+
+bool ChangeClock::UnchangedSince(int64_t id, uint64_t since) const {
+  if (since < floor) return false;
+  if (inflight.contains(id)) return false;
+  auto it = touched.find(id);
+  return it == touched.end() || it->second <= since;
+}
+
+namespace {
 
 // Phase 1 of a mutation of `ids` has committed: it is in flight on each.
 void RegisterMutation(Context &ctx, std::span<const InodeId> ids,
@@ -2115,8 +2131,7 @@ void RegisterMutation(Context &ctx, std::span<const InodeId> ids,
     for (const auto &entry : out) seen = seen || entry.first == id;
     // (In flight twice, it would be owned by no one.)
     if (seen) continue;
-    Touch(fills, id);
-    ++fills.inflight[id];
+    fills.Begin(id);
     out.emplace_back(id, fills.seq);
   }
 }
@@ -2188,7 +2203,7 @@ absl::Status MarkUnseenStore(Context &ctx, InodeId id) {
       .status();
 }
 
-void AdvanceGuard(Context &ctx, InodeId id) { Touch(ctx.fills, id); }
+void AdvanceGuard(Context &ctx, InodeId id) { ctx.fills.Move(id); }
 
 absl::Status MarkAtimeDirty(Context &ctx, InodeId id) {
   RETURN_IF_ERROR(MarkAtimeRow(ctx, id));
@@ -2196,7 +2211,7 @@ absl::Status MarkAtimeDirty(Context &ctx, InodeId id) {
   // (ClearDirty: CanFill fails): the access time recorded may come from a
   // read after its syncfs began. With a mutation of `id` in flight too: its
   // phase 3 must not record attributes read before the reads seen here.
-  Touch(ctx.fills, id);
+  ctx.fills.Move(id);
   return absl::OkStatus();
 }
 
@@ -2249,7 +2264,7 @@ absl::Status EndHold(Context &ctx, InodeId id) {
 CacheFill BeginFill(const Context &ctx) { return {.seq = ctx.fills.seq}; }
 
 void EndWrites(Context &ctx, InodeId id) {
-  Touch(ctx.fills, id);
+  ctx.fills.Move(id);
   // The guard event is done (no suspension point between it and the
   // caller's removal of `id` from ctx.open_for_write).
   ctx.events->WritesEnded(ctx, id);
@@ -2265,11 +2280,7 @@ bool CanFill(const Context &ctx, CacheFill snapshot, InodeId id) {
 }
 
 bool NoMutationSince(const Context &ctx, CacheFill snapshot, InodeId id) {
-  const FillGuards &fills = ctx.fills;
-  if (snapshot.seq < fills.floor) return false;
-  if (fills.inflight.contains(id)) return false;
-  auto it = fills.touched.find(id);
-  return it == fills.touched.end() || it->second <= snapshot.seq;
+  return ctx.fills.UnchangedSince(id, snapshot.seq);
 }
 
 Mutation::Mutation(Mutation &&other) noexcept
@@ -2312,15 +2323,11 @@ void Mutation::End() {
   }
   FillGuards &fills = ctx_->fills;
   for (const auto &[id, seq] : ids_) {
-    auto it = fills.inflight.find(id);
-    if (it != fills.inflight.end() && --it->second <= 0) {
-      fills.inflight.erase(it);
-    }
     if (!phase1_) {
       auto only = fills.guards_only.find(id);
       if (--only->second == 0) fills.guards_only.erase(only);
     }
-    Touch(fills, id);
+    fills.End(id);
   }
   // Model: the phase-3 action (commit, End, the refresh's snapshot) or a
   // failure's End.
