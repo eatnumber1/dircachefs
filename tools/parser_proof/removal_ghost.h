@@ -67,6 +67,10 @@ struct RemovalGhost {
   bool on_nfs = false;
   // The uid of the one who asks.
   uint32_t caller = 0;
+  // Whether dcfs does not know its groups, and whether the filesystem judges it
+  // by itself.
+  bool groups_unknown = false;
+  bool server_judges = false;
   Backing backing;
   UnlinkChoice unlink;
   Database db;

@@ -1923,6 +1923,17 @@ absl::StatusOr<std::string> DirCacheFS::AclOf(Request &request, InodeId id) {
   return std::move(read).value_or("");
 }
 
+absl::StatusOr<Credentials> DirCacheFS::CallerTheKernelJudged(
+    const FuseRequest &req) const {
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  // (Root's are empty: Credentials.)
+  if (caller.groups_unknown && caller.uid != 0 &&
+      !ctx_.filesystem.checks_the_requester) {
+    caller.capabilities.Add(CAP_DAC_OVERRIDE);
+  }
+  return caller;
+}
+
 absl::Status DirCacheFS::AskAsCaller(Request &request, FuseRequest &req,
                                      InodeId id, int mode) {
   // (Root is the server's too: ServerSurelyLetsRead's precondition.)
@@ -3404,7 +3415,7 @@ absl::Status DirCacheFS::Mknod(Request &request, FuseRequest &req,
                                InodeId parent, std::string_view name,
                                mode_t mode, dev_t rdev) {
   if (IsStub(parent)) return RefuseStub(req, parent, "mknod");
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   // bind(2) of a Unix socket does not make its call again.
   // Pinned: FuseAbsentNameFactsTest.AFailedBindIsNotRepeatedAndLeavesTheNameAbsent
   bool repeats = !S_ISSOCK(mode);
@@ -3431,7 +3442,7 @@ absl::Status DirCacheFS::Mkdir(Request &request, FuseRequest &req,
                                InodeId parent, std::string_view name,
                                mode_t mode) {
   if (IsStub(parent)) return RefuseStub(req, parent, "mkdir");
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   ASSIGN_OR_RETURN(NewChild child, CreateChild(
                                        request, parent, name,
                                        [&](const FileDescriptor &parent_fd) {
@@ -3475,7 +3486,7 @@ absl::Status DirCacheFS::RemoveChild(Request &request, FuseRequest &req,
     return RefuseStub(req, parent, is_dir ? "rmdir" : "unlink");
   }
   RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
 
   // The child's id is needed for phase 3 (its row's fate depends on its
   // remaining link count), so an uncached name is resolved first. Phase 1
@@ -3572,7 +3583,7 @@ absl::Status DirCacheFS::Symlink(Request &request, FuseRequest &req,
                                  std::string_view link, InodeId parent,
                                  std::string_view name) {
   if (IsStub(parent)) return RefuseStub(req, parent, "symlink");
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   ASSIGN_OR_RETURN(NewChild child, CreateChild(
                                        request, parent, name,
                                        [&](const FileDescriptor &parent_fd) {
@@ -3809,7 +3820,7 @@ absl::Status DirCacheFS::Rename(Request &request, FuseRequest &req,
 
   RETURN_IF_ERROR(
       PrepareNames(request, {{parent, name}, {newparent, newname}}));
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
 
   // Resolve the source and the destination, then phase 1: phase 3 links
   // the names to these ids, and Mutation::Owns only notices overlaps from
@@ -6248,7 +6259,7 @@ absl::Status DirCacheFS::Setxattr(Request &request, FuseRequest &req,
   if (IsStub(id)) return RefuseStub(req, id, "setxattr");
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
-    ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+    ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
     // Only the access ACL's set needs the object's ids (its CAP_FSETID).
     if (name == kAclAccessXattr) {
       ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(request, id));
@@ -6267,7 +6278,7 @@ absl::Status DirCacheFS::Setxattr(Request &request, FuseRequest &req,
   }
   // Missing row -> ESTALE; see RequireAttr().
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   absl::Status asked =
       name == kAclAccessXattr
           ? SetCapFsetidForAcl(request, req, id, current, caller)
@@ -6365,7 +6376,7 @@ absl::Status DirCacheFS::ReplyDerivedXattr(Request &request, FuseRequest &req,
                                            size_t size) {
   // The cache says nothing of these (XattrsOf in backing.cc).
   auto it = removed_.Find(id);
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   InlineIo io;
   co::Request<absl::StatusOr<XattrBytes>> run(
       io, ReadDerivedXattr(
@@ -6617,7 +6628,7 @@ absl::Status DirCacheFS::Removexattr(Request &request, FuseRequest &req,
   }
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
-    ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+    ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
     InodeId ids[] = {id};
     Mutation mutation = BeginGuardsOnly(ctx_, ids);
     BackingCall(request, "RemoveXattrFd");
@@ -6630,7 +6641,7 @@ absl::Status DirCacheFS::Removexattr(Request &request, FuseRequest &req,
   }
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(id).status());
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
 
   // Phase 1, as Setxattr.
   std::vector<std::string_view> read_back;
@@ -6710,7 +6721,7 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
   // same commit as the row), and with a WAL fsync only if a sync point in
   // the gap emptied that set.
   bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   absl::StatusOr<NewChild> made = CreateChild(
       state, parent, name,
       [&](const FileDescriptor &parent_fd) -> absl::Status {
@@ -7302,7 +7313,7 @@ absl::Status DirCacheFS::Tmpfile(Request &state, FuseRequest &req,
   int open_flags = static_cast<int>(request.flags);
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    OpenNode(ctx_, state, parent, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(ctx_, state, caller, parent_fd,

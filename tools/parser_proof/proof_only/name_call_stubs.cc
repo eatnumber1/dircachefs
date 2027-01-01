@@ -124,6 +124,12 @@ absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
     raised = uint64_t{1} << CAP_DAC_OVERRIDE |
              uint64_t{1} << CAP_DAC_READ_SEARCH | uint64_t{1} << CAP_FOWNER;
   }
+  bool makes_a_file = g_calls.call == Call::kMknod ||
+                      g_calls.call == Call::kCreate ||
+                      g_calls.call == Call::kTmpfile;
+  if (makes_a_file && caller.groups_unknown && !g_calls.server_judges) {
+    raised = uint64_t{1} << CAP_FSETID;
+  }
   Check(required.ToKernel() == raised, "capabilities");
   Check(root == RootCapabilities::kTheDaemons, "root-capabilities");
   absl::Status may = MayFail("switch");

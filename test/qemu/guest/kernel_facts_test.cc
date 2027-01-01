@@ -2121,9 +2121,10 @@ constexpr std::string_view kServedXattrValue = "v";
 // The xattr a file capability is stored in (include/uapi/linux/xattr.h:
 // XATTR_NAME_CAPS).
 constexpr std::string_view kCapabilityXattr = "security.capability";
-// What the server answers a MKNOD. chosen: an errno none of the kernel's own
-// checks of a mknod(2) returns (fs/namei.c:vfs_mknod and may_create answer
-// EPERM, EACCES or EEXIST), so the caller's errno tells which refused it.
+// What the server answers a MKNOD, a CREATE and a TMPFILE. chosen: an errno
+// none of the kernel's own checks of a mknod(2) returns (fs/namei.c:vfs_mknod
+// and may_create answer EPERM, EACCES or EEXIST), so the caller's errno tells
+// which refused it.
 constexpr int kMknodAnswer = EXDEV;
 // Room enough for the server's xattr value and for its list.
 constexpr size_t kXattrBuffer = 64;
@@ -2182,6 +2183,9 @@ struct RecordingGrants {
   bool zero_entry_timeout = false;
   // The served file's group; its owner is root.
   gid_t file_gid = 0;
+  // The root directory's, and its mode.
+  gid_t root_gid = 0;
+  mode_t root_mode = kRecordedRootMode;
 };
 
 // clang's -Wthread-safety-negative reads `!mutex_` in an annotation through
@@ -2582,8 +2586,10 @@ class RecordingFuseServer {
     attr.ino = node;
     attr.nlink = 1;
     attr.blksize = kPage;
-    if (node == FUSE_ROOT_ID || node == kRecordedParentNode ||
-        node == kRecordedSubdirNode) {
+    if (node == FUSE_ROOT_ID) {
+      attr.mode = grants_.root_mode;
+      attr.gid = grants_.root_gid;
+    } else if (node == kRecordedParentNode || node == kRecordedSubdirNode) {
       attr.mode = kRecordedRootMode;
     } else {
       attr.mode = kRecordedFileMode;
@@ -2797,9 +2803,17 @@ class RecordingFuseServer {
                                       NameAt(body.subspan(std::min(
                                           body.size(), sizeof(fuse_mknod_in)))),
                                       major(in.rdev), minor(in.rdev)));
+        RecordChecked(header, absl::StrFormat("makes %o", in.mode));
         ReplyError(header, kMknodAnswer);
         return;
       }
+      case FUSE_CREATE:
+      case FUSE_TMPFILE:
+        RecordChecked(
+            header,
+            absl::StrFormat("makes %o", BodyAs<fuse_create_in>(body).mode));
+        ReplyError(header, kMknodAnswer);
+        return;
       case FUSE_IOCTL:
         AnswerIoctl(header, body);
         return;
@@ -3202,6 +3216,43 @@ TEST(FuseRequestFactsTest, ATruncateCarriesKillSuidgidOnlyWithoutCapFsetid) {
   EXPECT_THAT(
       server->TakeChecked("SETATTR"),
       ElementsAre(absl::StrCat("SETATTR size 5 kill_suidgid by ", kBobUid)));
+}
+
+// In a setgid directory a request to make a file asks for setgid only if its
+// caller is in the directory's group, or has CAP_FSETID (fs/namei.c:
+// vfs_prepare_mode, Linux v6.18): dcfs makes the file as asked, also where it
+// cannot know the groups.
+// No proof: tried none, as the claim is what the built kernel sends, whose code
+// neither crux-llvm nor TLA+ runs.
+TEST(FuseRequestFactsTest, SetgidIsAskedForByAMemberOfTheGroupAlone) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(
+          Path(TestTmp(), "setgid_directory"),
+          absl::StrCat(kAsDcfsMounts, ",allow_other"),
+          {.root_gid = kSharedGroup, .root_mode = S_IFDIR | 02777}));
+  constexpr mode_t kSetgid = 02775;
+  auto make_each = [&]() -> absl::Status {
+    syscalls::umask(0);
+    std::string name = server->InRoot("new");
+    absl::Status made[] = {
+        syscalls::open(name, O_CREAT | O_WRONLY, kSetgid).status(),
+        BackingMknodat(DirFd::kCwd, name, S_IFREG | kSetgid, 0),
+        BackingOpenat(DirFd::kCwd, server->Mountpoint(), O_TMPFILE | O_WRONLY,
+                      kSetgid)
+            .status()};
+    for (const absl::Status &each : made) {
+      if (StatusToErrno(each) != kMknodAnswer) return each;
+    }
+    return absl::OkStatus();
+  };
+  EXPECT_EQ(ResultAs(make_each, Alice()), "ok");
+  std::string with = absl::StrCat("makes 102775 by ", kAliceUid);
+  EXPECT_THAT(server->TakeChecked("makes"), ElementsAre(with, with, with));
+  EXPECT_EQ(ResultAs(make_each, Bob()), "ok");
+  std::string without = absl::StrCat("makes 100775 by ", kBobUid);
+  EXPECT_THAT(server->TakeChecked("makes"),
+              ElementsAre(without, without, without));
 }
 
 // A store through a shared writable mapping of a file that is not served by
