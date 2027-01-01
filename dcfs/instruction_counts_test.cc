@@ -95,8 +95,13 @@ constexpr std::string_view kPinsHeader =
     "# the 20 functions with the most instructions of their own, to say\n"
     "# what moved; a name longer than kPinnedNameBytes is cut (\"...\").\n"
     "# Rewrite with the command the failure prints.\n"
-    "# shrink-only: count prefix=op/\n"
-    "# op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION\n";
+    "# A `pass/` row has the instructions that a future LLVM pass would take\n"
+    "# away (FuturePass says what may be one). They are beside the pin, not "
+    "in\n"
+    "# it: the rest is held to its 1%. The row goes when its pass comes.\n"
+    "# shrink-only: count prefix=op/ prefix=pass/\n"
+    "# op/NAME COUNT, pass/NAME/PASS COUNT | general: PLACE,\n"
+    "# fn/NAME<TAB>COUNT<TAB>FUNCTION\n";
 
 // The test's own code, by the prefixes of its demangled names: what may run
 // inside the request loop is the hooks the production code calls (the reply
@@ -393,7 +398,8 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
       "A pin that rises needs a `Grows: dcfs/instruction_counts.txt REASON` "
       "line in the commit message (//tools:grows_tool).\n"
       "PINS-BEGIN\n",
-      RenderPins(kPinsHeader, kCountedOperations, measured), "PINS-END\n");
+      RenderPins(kPinsHeader, kCountedOperations, pins, measured),
+      "PINS-END\n");
   ADD_FAILURE() << report;
 }
 
