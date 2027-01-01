@@ -189,6 +189,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_durability_poisoned_run_goes_on_test": "small",  # not yet measured
     "known_bug_durability_sync_point_skips_checkpoint_test": "small",  # 429
     "known_bug_effect_after_syscall_test": "small",  # 314
+    "known_bug_commit_with_the_syscall_test": "small",
     "known_bug_effect_before_syscall_test": "small",  # 144
     "known_bug_fgetattr_while_writing_records_current_test": "small",  # not yet measured
     "known_bug_fset_while_writing_records_current_test": "small",  # not yet measured
