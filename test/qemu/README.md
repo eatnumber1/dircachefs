@@ -3165,10 +3165,9 @@ again. In both kernels `fs/fuse/readdir.c:fuse_readdir_alloc_buf` asks
 `alloc_pages_bulk` for the pages of the buffer and goes on with what it gets.
 In Linux 7.3.9 `mm/page_alloc.c` makes `pcp_spin_trylock` fail always without
 `CONFIG_SMP`, which UML does not have, so the call gives one page: 25 names a
-request and not the 200 of a buffer of 32 KiB. The `steps` are fewer, since a
-request reads no more rows of the cache than its buffer has room for. With SMP
-the two kernels ask alike: `cancel_test` in a QEMU guest had 1354
-`READDIRPLUS` and 942558 `steps` on both (2027-01-01).
+request and not the 200 of a buffer of 32 KiB. With SMP the two kernels ask
+alike: `cancel_test` in a QEMU guest had 1354 `READDIRPLUS` on both, and as
+many `steps` (2027-01-01).
 
 - `plain`: exact: the rows of the next two bullets, but the daemon's;
 - `cost`: exact, checked in the plain build: every count of the daemon's
