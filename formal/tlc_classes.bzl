@@ -129,12 +129,15 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_borndirty_trusts_any_row_test": "small",  # 338
     "known_bug_borndirty_two_commits_test": "small",  # 171
     "known_bug_cached_answer_clock_not_moved_test": "small",
+    "known_bug_cached_answer_doubt_not_marked_test": "small",
+    "known_bug_cached_answer_doubt_taken_back_test": "small",
     "known_bug_cached_answer_fail_after_unmark_test": "small",
     "known_bug_cached_answer_guards_clock_test": "small",
     "known_bug_cached_answer_mark_after_commit_test": "small",
     "known_bug_cached_answer_mark_ended_early_test": "small",
     "known_bug_cached_answer_no_check_test": "small",
     "known_bug_cached_answer_out_keeps_known_test": "small",
+    "known_bug_cached_answer_out_unmarked_before_commit_test": "small",
     "known_bug_cached_answer_set_out_no_guard_test": "small",
     "known_bug_cached_answer_sets_apart_test": "small",
     "known_bug_cached_answer_version_after_read_test": "small",
