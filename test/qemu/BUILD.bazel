@@ -2982,6 +2982,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:guest",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@xfsprogs//:xfs_fs_header",
