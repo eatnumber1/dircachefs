@@ -12,6 +12,7 @@
 #include <utility>
 #include <variant>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/functional/overload.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -25,6 +26,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/stats.h"
@@ -79,7 +81,8 @@ bool EndsAnOpen(Op op) {
 // What is owed since an earlier request, before `request` is served. An error:
 // it is not to be.
 absl::Status CatchUp(DirCacheFS &fs, Request &state,
-                     const ProtocolRequest &request) {
+                     const ProtocolRequest &request)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::Status followed = fs.FollowOverflowIds();
   if (!followed.ok()) {
     if (!EndsAnOpen(request.op)) return followed;
@@ -116,6 +119,7 @@ Request Begun(const Incoming &in) {
 template <typename Handler>
 void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
            Handler handler) {
+  AssertMayWaitForDisk();
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
@@ -137,14 +141,18 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     }
     std::optional<absl::Status> failed = fs.TakeFailedMake(fr, request);
     bool of_another = !EndsAnOpen(request.op) && fs.MeansAnotherObject(request);
-    absl::Status status = scope.Finish([&]() -> absl::Status {
-      if (failed.has_value()) return *std::move(failed);
-      if (of_another) return fr.ReplyErrno(ESTALE);
-      RETURN_IF_ERROR(CatchUp(fs, state, request));
-      if (!mountpoint.has_value()) return handler(fs, state, fr);
-      return fs.ServeMountpoint(state, fr, request, *mountpoint,
-                                [&] { return handler(fs, state, fr); });
-    }());
+    absl::Status status = scope.Finish(
+        [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) -> absl::Status {
+          if (failed.has_value()) return *std::move(failed);
+          if (of_another) return fr.ReplyErrno(ESTALE);
+          RETURN_IF_ERROR(CatchUp(fs, state, request));
+          if (!mountpoint.has_value()) return handler(fs, state, fr);
+          return fs.ServeMountpoint(
+              state, fr, request, *mountpoint,
+              DiskRef([&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                return handler(fs, state, fr);
+              }));
+        }());
     AnswerAsTheSource(fs, status);
     // Before the next request can reach a nodeid the request gave its row
     // back to without an entry reply (a listing's), or the invariant
@@ -164,14 +172,16 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
 
 void Lookup(const Incoming &in, const LookupRequest &r) {
   Serve(in, {.op = Op::kLookup, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Lookup(state, fr, in.node(), r.name);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Lookup(state, fr, in.node(), r.name);
+            });
 }
 
 // FORGET and BATCH_FORGET are no protocol-event frame (they change nothing
 // the model has), but they are invariant-check frames like any request.
 void Forget(const Incoming &in, const ForgetRequest &r) {
+  AssertMayWaitForDisk();
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
@@ -187,6 +197,7 @@ void Forget(const Incoming &in, const ForgetRequest &r) {
 }
 
 void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
+  AssertMayWaitForDisk();
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
@@ -207,60 +218,68 @@ void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
 
 void Getattr(const Incoming &in, const GetattrRequest & /*r*/) {
   Serve(in, {.op = Op::kGetattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Getattr(state, fr, in.node());
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Getattr(state, fr, in.node());
+            });
 }
 
 void Setattr(const Incoming &in, const SetattrRequest &r) {
   Serve(
       in,
       {.op = Op::kSetattr, .ino = in.ino(), .flags = NamedValidBits(r.changes)},
-      [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-        return fs.Setattr(state, fr, in.node(), r);
-      });
+      [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+          ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+            return fs.Setattr(state, fr, in.node(), r);
+          });
 }
 
 void Readlink(const Incoming &in, const ReadlinkRequest & /*r*/) {
   Serve(in, {.op = Op::kReadlink, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Readlink(state, fr, in.node());
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Readlink(state, fr, in.node());
+            });
 }
 
 void Mknod(const Incoming &in, const MknodRequest &r) {
   Serve(in, {.op = Op::kMknod, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Mknod(state, fr, in.node(), r.name, r.mode, r.rdev);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Mknod(state, fr, in.node(), r.name, r.mode, r.rdev);
+            });
 }
 
 void Mkdir(const Incoming &in, const MkdirRequest &r) {
   Serve(in, {.op = Op::kMkdir, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Mkdir(state, fr, in.node(), r.name, r.mode);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Mkdir(state, fr, in.node(), r.name, r.mode);
+            });
 }
 
 void Unlink(const Incoming &in, const UnlinkRequest &r) {
   Serve(in, {.op = Op::kUnlink, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Unlink(state, fr, in.node(), r.name);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Unlink(state, fr, in.node(), r.name);
+            });
 }
 
 void Rmdir(const Incoming &in, const RmdirRequest &r) {
   Serve(in, {.op = Op::kRmdir, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Rmdir(state, fr, in.node(), r.name);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Rmdir(state, fr, in.node(), r.name);
+            });
 }
 
 void Symlink(const Incoming &in, const SymlinkRequest &r) {
   Serve(in, {.op = Op::kSymlink, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Symlink(state, fr, r.target, in.node(), r.name);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Symlink(state, fr, r.target, in.node(), r.name);
+            });
 }
 
 void Rename(const Incoming &in, const RenameRequest &r) {
@@ -271,7 +290,8 @@ void Rename(const Incoming &in, const RenameRequest &r) {
          .newparent = static_cast<Ino>(r.newdir),
          .newname = r.newname,
          .flags = r.flags},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+        [&](DirCacheFS &fs, Request &state,
+            FuseRequest &fr) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
           return fs.Rename(state, fr, in.node(), r.oldname,
                            static_cast<InodeId>(r.newdir), r.newname, r.flags);
         });
@@ -291,74 +311,84 @@ void Link(const Incoming &in, const LinkRequest &r) {
          .ino = static_cast<Ino>(r.oldnodeid),
          .newparent = in.ino(),
          .newname = r.newname},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Link(state, fr, src, in.node(), r.newname);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Link(state, fr, src, in.node(), r.newname);
+            });
 }
 
 void Open(const Incoming &in, const OpenRequest &r) {
   Serve(in, {.op = Op::kOpen, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Open(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Open(state, fr, in.node(), r);
+            });
 }
 
 void Read(const Incoming &in, const ReadRequest &r) {
   Serve(in, {.op = Op::kRead, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Read(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Read(state, fr, in.node(), r);
+            });
 }
 
 void Write(const Incoming &in, const WriteRequest &r) {
   Serve(in, {.op = Op::kWrite, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Write(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Write(state, fr, in.node(), r);
+            });
 }
 
 void Flush(const Incoming &in, const FlushRequest &r) {
   Serve(in, {.op = Op::kFlush, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Flush(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Flush(state, fr, in.node(), r);
+            });
 }
 
 void Release(const Incoming &in, const ReleaseRequest &r) {
   Serve(in, {.op = Op::kRelease, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Release(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Release(state, fr, in.node(), r);
+            });
 }
 
 void Fsync(const Incoming &in, const FsyncRequest &r) {
   Serve(in, {.op = Op::kFsync, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Fsync(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Fsync(state, fr, in.node(), r);
+            });
 }
 
 void Opendir(const Incoming &in, const OpendirRequest &r) {
   Serve(in, {.op = Op::kOpendir, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Opendir(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Opendir(state, fr, in.node(), r);
+            });
 }
 
 void Readdir(const Incoming &in, const ReaddirRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddir, .ino = in.ino(), .offset = off},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Readdir(state, fr, in.node(), r.fh, r.size, off);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Readdir(state, fr, in.node(), r.fh, r.size, off);
+            });
 }
 
 void Readdirplus(const Incoming &in, const ReaddirplusRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddirplus, .ino = in.ino(), .offset = off},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Readdirplus(state, fr, in.node(), r.fh, r.size, off);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Readdirplus(state, fr, in.node(), r.fh, r.size, off);
+            });
 }
 
 void Releasedir(const Incoming &in, const ReleasedirRequest &r) {
@@ -370,21 +400,24 @@ void Releasedir(const Incoming &in, const ReleasedirRequest &r) {
 
 void Fsyncdir(const Incoming &in, const FsyncdirRequest &r) {
   Serve(in, {.op = Op::kFsyncdir, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Fsyncdir(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Fsyncdir(state, fr, in.node(), r);
+            });
 }
 
 void Statfs(const Incoming &in, const StatfsRequest & /*r*/) {
   Serve(in, {.op = Op::kStatfs, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Statfs(state, fr, in.node());
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Statfs(state, fr, in.node());
+            });
 }
 
 void Setxattr(const Incoming &in, const SetxattrRequest &r) {
   Serve(in, {.op = Op::kSetxattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+        [&](DirCacheFS &fs, Request &state,
+            FuseRequest &fr) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
           return fs.Setxattr(state, fr, in.node(), r.name,
                              std::string_view(r.value.data(), r.value.size()),
                              static_cast<int>(r.flags));
@@ -393,23 +426,26 @@ void Setxattr(const Incoming &in, const SetxattrRequest &r) {
 
 void Getxattr(const Incoming &in, const GetxattrRequest &r) {
   Serve(in, {.op = Op::kGetxattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Getxattr(state, fr, in.node(), r.name, r.size);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Getxattr(state, fr, in.node(), r.name, r.size);
+            });
 }
 
 void Listxattr(const Incoming &in, const ListxattrRequest &r) {
   Serve(in, {.op = Op::kListxattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Listxattr(state, fr, in.node(), r.size);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Listxattr(state, fr, in.node(), r.size);
+            });
 }
 
 void Removexattr(const Incoming &in, const RemovexattrRequest &r) {
   Serve(in, {.op = Op::kRemovexattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Removexattr(state, fr, in.node(), r.name);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Removexattr(state, fr, in.node(), r.name);
+            });
 }
 
 void Access(const Incoming &in, const AccessRequest &r) {
@@ -421,30 +457,34 @@ void Access(const Incoming &in, const AccessRequest &r) {
 
 void Create(const Incoming &in, const CreateRequest &r) {
   Serve(in, {.op = Op::kCreate, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Create(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Create(state, fr, in.node(), r);
+            });
 }
 
 void Fallocate(const Incoming &in, const FallocateRequest &r) {
   Serve(in, {.op = Op::kFallocate, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Fallocate(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Fallocate(state, fr, in.node(), r);
+            });
 }
 
 void CopyFileRange(const Incoming &in, const CopyFileRangeRequest &r) {
   Serve(in, {.op = Op::kCopyFileRange, .ino = static_cast<Ino>(r.nodeid_out)},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.CopyFileRange(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.CopyFileRange(state, fr, in.node(), r);
+            });
 }
 
 void Lseek(const Incoming &in, const LseekRequest &r) {
   Serve(in, {.op = Op::kLseek, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Lseek(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Lseek(state, fr, in.node(), r);
+            });
 }
 
 // DCFS_IOC_SYNC, on any node and from a 32-bit caller too (it has no
@@ -453,6 +493,7 @@ void Lseek(const Incoming &in, const LseekRequest &r) {
 // request on a node, so it is no request frame of the protocol events,
 // whose sync point frame stands alone, and it touches no node of its own.
 void SyncIoctl(const Incoming &in) {
+  AssertMayWaitForDisk();
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   fs.spinups().Begins(fs.context().now());
@@ -506,18 +547,20 @@ void Ioctl(const Incoming &in, const FuseIoctlRequest &r) {
          .ino = in.ino(),
          .flags = r.cmd,
          .ioctl_arg = ioctl_arg},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Ioctl(state, fr, in.node(), r.cmd, r.arg, r.flags,
-                          std::string_view(r.in.data(), r.in.size()),
-                          r.out_size);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Ioctl(state, fr, in.node(), r.cmd, r.arg, r.flags,
+                              std::string_view(r.in.data(), r.in.size()),
+                              r.out_size);
+            });
 }
 
 void Tmpfile(const Incoming &in, const TmpfileRequest &r) {
   Serve(in, {.op = Op::kTmpfile, .ino = in.ino()},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
-          return fs.Tmpfile(state, fr, in.node(), r);
-        });
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
+            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return fs.Tmpfile(state, fr, in.node(), r);
+            });
 }
 
 // The opcodes libfuse answered ENOSYS, having no op of dcfs's for them
@@ -591,6 +634,7 @@ void FuseDispatch::Serve(const DecodedRequest &request, ReplySink &sink) {
 }
 
 void FuseDispatch::Destroy() {
+  AssertMayWaitForDisk();
   // The cache is discarded (main.cc renames it aside), so there is nothing
   // to record, and no invariant of it to check.
   if (!fs_.CacheFailure().ok()) return;

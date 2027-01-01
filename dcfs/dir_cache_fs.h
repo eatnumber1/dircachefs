@@ -20,6 +20,7 @@
 
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
@@ -35,6 +36,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dead_connections.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/file_holds.h"
 #include "dcfs/handle_walks.h"
@@ -137,7 +139,7 @@ class DirCacheFS : private Bookkeeping {
   // mount dcfs refuses: options without default_permissions, an offer
   // without a flag dcfs requires.
   absl::StatusOr<InitChoice> Init(const InitOffer &offer);
-  void Destroy(Request &request);
+  void Destroy(Request &request) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The failure of the cache's storage its connection holds
   // (sqlite3::Connection::StorageFailure): OK while there is none.
   absl::Status CacheFailure() const;
@@ -148,13 +150,15 @@ class DirCacheFS : private Bookkeeping {
   // and its end checks (main.cc) call CheckDeadConnections.
   void KeepForDeadConnections(Request &request,
                               std::vector<DeadConnection> connections,
-                              const FileDescriptor &fusectl);
+                              const FileDescriptor &fusectl)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   void NoteOwnConnection(uint32_t number);
   const FileDescriptor &DeadConnectionEvents() const {
     return dead_connections_.Events();
   }
   void OnDeadConnectionEvents() { dead_connections_.OnEvents(); }
-  void CheckDeadConnections(Request &request);
+  void CheckDeadConnections(Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Before Destroy, once this mount's superblock is proven gone
   // (dcfs/superblock_probe.h): no file is open and nothing is mapped through
   // it, whatever RELEASE never came (EndOpensNoProgramHas).
@@ -171,85 +175,115 @@ class DirCacheFS : private Bookkeeping {
   // Pinned: FusePassthroughFactsTest.AnOpenGoesOnAfterItsRegistrationEnds
   void EndPassthrough();
 
-  absl::Status Getattr(Request &request, FuseRequest &req, InodeId id);
+  absl::Status Getattr(Request &request, FuseRequest &req, InodeId id)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The request's handle (SetattrRequest::fh) is not read: a SETATTR is by
   // inode.
   absl::Status Setattr(Request &state, FuseRequest &req, InodeId id,
-                       const SetattrRequest &request);
+                       const SetattrRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   absl::Status Lookup(Request &request, FuseRequest &req, InodeId parent,
-                      std::string_view name);
+                      std::string_view name)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Before the reply to a LOOKUP of ".", which the kernel sends when it has a
   // handle and no inode for it: the one request that may name an object the
   // cache has nothing of, as the reply's generation is compared with the
   // handle's (fs/fuse/inode.c:fuse_get_dentry). Gives it a row.
   // Pinned: FuseHandlesTest.TheAnswersToLookupOfDotDecideTheErrorOfTheHandle
-  absl::Status RecordObjectOfHandle(Request &request, InodeId id);
+  absl::Status RecordObjectOfHandle(Request &request, InodeId id)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Drop `nlookup` of the kernel's lookups of `id` (see lookups_). Inode
   // rows persist across restarts (that is what keeps NFS handles valid) and
   // are not touched; only a removed object's in-memory record (removed_)
   // goes with its last lookup.
-  void Forget(Request &request, FuseRequest &req, InodeId id, uint64_t nlookup);
+  void Forget(Request &request, FuseRequest &req, InodeId id, uint64_t nlookup)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   void ForgetMulti(Request &request, FuseRequest &req,
-                   std::span<const ForgetOne> forgets);
+                   std::span<const ForgetOne> forgets)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
-  absl::Status Readlink(Request &request, FuseRequest &req, InodeId id);
+  absl::Status Readlink(Request &request, FuseRequest &req, InodeId id)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The target of symlink `id`, for Readlink, where the cache has none: read
   // from the backing filesystem and recorded.
-  co::Co<absl::StatusOr<std::string>> ReadTarget(Request &request, InodeId id);
+  co::Co<absl::StatusOr<std::string>> ReadTarget(Request &request, InodeId id)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Mknod(Request &request, FuseRequest &req, InodeId parent,
-                     std::string_view name, mode_t mode, dev_t rdev);
+                     std::string_view name, mode_t mode, dev_t rdev)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Mkdir(Request &request, FuseRequest &req, InodeId parent,
-                     std::string_view name, mode_t mode);
+                     std::string_view name, mode_t mode)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Unlink(Request &request, FuseRequest &req, InodeId parent,
-                      std::string_view name);
+                      std::string_view name)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Rmdir(Request &request, FuseRequest &req, InodeId parent,
-                     std::string_view name);
+                     std::string_view name)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Symlink(Request &request, FuseRequest &req,
                        std::string_view link, InodeId parent,
-                       std::string_view name);
+                       std::string_view name)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Rename(Request &request, FuseRequest &req, InodeId parent,
                       std::string_view name, InodeId newparent,
-                      std::string_view newname, unsigned int flags);
+                      std::string_view newname, unsigned int flags)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Link(Request &request, FuseRequest &req, InodeId src,
-                    InodeId newparent, std::string_view newname);
+                    InodeId newparent, std::string_view newname)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   absl::Status Open(Request &state, FuseRequest &req, InodeId id,
-                    const OpenRequest &request);
+                    const OpenRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Read(Request &state, FuseRequest &req, InodeId ino,
-                    const ReadRequest &request);
+                    const ReadRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Write(Request &state, FuseRequest &req, InodeId ino,
-                     const WriteRequest &request);
+                     const WriteRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Flush(Request &state, FuseRequest &req, InodeId ino,
-                     const FlushRequest &request);
+                     const FlushRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Release(Request &state, FuseRequest &req, InodeId ino,
-                       const ReleaseRequest &request);
+                       const ReleaseRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Fsync(Request &state, FuseRequest &req, InodeId ino,
-                     const FsyncRequest &request);
+                     const FsyncRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   absl::Status Opendir(Request &state, FuseRequest &req, InodeId id,
-                       const OpendirRequest &request);
+                       const OpendirRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // (`fh`: the open directory's, as Opendir gave it.)
   absl::Status Readdir(Request &request, FuseRequest &req, InodeId dir,
-                       uint64_t fh, size_t size, off_t off);
+                       uint64_t fh, size_t size, off_t off)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Readdirplus(Request &request, FuseRequest &req, InodeId dir,
-                           uint64_t fh, size_t size, off_t off);
+                           uint64_t fh, size_t size, off_t off)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Releasedir(FuseRequest &req, InodeId id,
                           const ReleasedirRequest &request);
   absl::Status Fsyncdir(Request &state, FuseRequest &req, InodeId id,
-                        const FsyncdirRequest &request);
+                        const FsyncdirRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
-  absl::Status Statfs(Request &request, FuseRequest &req, InodeId id);
+  absl::Status Statfs(Request &request, FuseRequest &req, InodeId id)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   absl::Status Setxattr(Request &request, FuseRequest &req, InodeId id,
                         std::string_view name, std::string_view value,
-                        int flags);
+                        int flags)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Getxattr(Request &request, FuseRequest &req, InodeId id,
-                        std::string_view name, size_t size);
+                        std::string_view name, size_t size)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Listxattr(Request &request, FuseRequest &req, InodeId id,
-                         size_t size);
+                         size_t size)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Removexattr(Request &request, FuseRequest &req, InodeId id,
-                           std::string_view name);
+                           std::string_view name)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // The mount is started with -o default_permissions (Init() refuses it
   // otherwise), so the kernel checks permissions itself against the cached
@@ -263,17 +297,20 @@ class DirCacheFS : private Bookkeeping {
   // (slice d), Caller() takes its umask from the decoded request: one source,
   // never both.
   absl::Status Create(Request &state, FuseRequest &req, InodeId parent,
-                      const CreateRequest &request);
+                      const CreateRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   absl::Status Fallocate(Request &state, FuseRequest &req, InodeId id,
-                         const FallocateRequest &request);
+                         const FallocateRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Step 23.4. copy_file_range(2) between two open files: the backing
   // filesystem's own copy on their shared backing fds (on btrfs and xfs, a
   // reflink where it can), with the destination's write-through
   // bookkeeping (as a declined Write: phase 1, the copy, refreshes).
   absl::Status CopyFileRange(Request &state, FuseRequest &req, InodeId ino_in,
-                             const CopyFileRangeRequest &request);
+                             const CopyFileRangeRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // lseek(2) of an open file with SEEK_DATA or SEEK_HOLE (the only whence the
   // kernel sends: it answers SEEK_SET, SEEK_CUR and SEEK_END itself, and every
@@ -286,7 +323,8 @@ class DirCacheFS : private Bookkeeping {
   // this operation, from the size alone (fs/fuse/file.c: fuse_lseek): all data,
   // ENXIO at the size. Pinned: FuseRequestFactsTest.LseekDataAndHoleOnly
   absl::Status Lseek(Request &state, FuseRequest &req, InodeId ino,
-                     const LseekRequest &request);
+                     const LseekRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Step 23.4. The ioctls forwarded to the backing file, an allowlist (see
   // dir_cache_fs.cc's kForwardedIoctls, which says what each one is to dcfs:
@@ -296,7 +334,8 @@ class DirCacheFS : private Bookkeeping {
   // arrive: the VFS handles them itself, and FUSE has no remap_file_range.)
   absl::Status Ioctl(Request &request, FuseRequest &req, InodeId id,
                      unsigned int cmd, uint64_t arg, unsigned int flags,
-                     std::string_view in, size_t out_size);
+                     std::string_view in, size_t out_size)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Step 23.4. O_TMPFILE: an unnamed file in `parent`'s backing directory,
   // opened (like Create) and recorded as a row with no dentry
@@ -308,7 +347,8 @@ class DirCacheFS : private Bookkeeping {
   // credentials; TmpfileRequest::umask is not read here. In slice d
   // Caller() takes it from the decoded request: one source, never both.
   absl::Status Tmpfile(Request &state, FuseRequest &req, InodeId parent,
-                       const TmpfileRequest &request);
+                       const TmpfileRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Whether `id` is an unnamed file Tmpfile made and nothing has linked
   // yet: a LINK of it is, to its new parent, a create (fuse_dispatch.cc reports
@@ -323,7 +363,8 @@ class DirCacheFS : private Bookkeeping {
     return ctx_.hidden_files.has_value() && ctx_.hidden_files->HasNames();
   }
   // The periodic sync point, its timer and DCFS_IOC_SYNC (PeriodicSync).
-  bool RunDueSyncPoint(Request &request);
+  bool RunDueSyncPoint(Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   void UseSyncTimer(absl::AnyInvocable<void(absl::Duration after)> set) {
     periodic_sync_.UseSyncTimer(std::move(set));
   }
@@ -331,7 +372,8 @@ class DirCacheFS : private Bookkeeping {
   // What `dcfs stats` reports (dcfs/spinup_monitor.h): fuse_dispatch.cc tells
   // it of each request, RunDueSyncPoint of the work after one.
   SpinupMonitor &spinups() { return spinups_; }
-  absl::Status SyncNow(Request &request);
+  absl::Status SyncNow(Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // At the end of every request (see fuse_dispatch.cc), and before an entry
   // reply hands a nodeid out: lets go the removed record of each nodeid
   // UpsertInode gave its row back to in this request (row F1632;
@@ -341,11 +383,13 @@ class DirCacheFS : private Bookkeeping {
   // answers for the nodeid. Nothing to do, and no query, if none was. False if
   // a row could not be read, of an inode that is then settled at the next call:
   // what is asked of it before that would go past its row.
-  bool SettleReinstated(Request &request);
+  bool SettleReinstated(Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Whether that has anything to do.
   bool HasReinstated();
   // ... of those that were: kept out of the call that each request makes twice.
-  ABSL_ATTRIBUTE_NOINLINE bool SettleEachReinstated(Request &request);
+  ABSL_ATTRIBUTE_NOINLINE bool SettleEachReinstated(Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // At every request's end, after SettleReinstated: writes the held_inodes
   // rows that could not be written (FileHolds::WriteUnmarked); once none is
   // left, RemakeMark. Nothing to do, and no query, if none is.
@@ -407,7 +451,8 @@ class DirCacheFS : private Bookkeeping {
   absl::Status AsTheSourceAnswers(absl::Status failed) const;
   // LookAtSide of the directories of `request`, before it is served; only
   // where MountpointNames::MarksFirstRecords.
-  void LookAtSides(Request &state, const ProtocolRequest &request);
+  void LookAtSides(Request &state, const ProtocolRequest &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // On an idmapped source, before a request is served: forgets every owner if
   // the ids by which a stat shows one that has no mapping are others than when
   // the rows were read (Context::overflow_ids), so that the request answers
@@ -427,8 +472,8 @@ class DirCacheFS : private Bookkeeping {
   // run is logged at INFO (mountpoints_logged_).
   absl::Status ServeMountpoint(Request &state, FuseRequest &req,
                                const ProtocolRequest &request,
-                               std::string_view name,
-                               absl::FunctionRef<absl::Status()> handler);
+                               std::string_view name, DiskRef handler)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
  private:
   // Ioctl's FS_IOC_SHUTDOWN (F1442) on `fd`, the object's descriptor, with
@@ -605,7 +650,8 @@ class DirCacheFS : private Bookkeeping {
   // The phase 3 of `rename`, which has happened, and the end of `mutation`.
   void RecordRename(Request &request, const RenameCall &rename,
                     const RenamePlan &plan,
-                    std::optional<FileDescriptor> held_dst, Mutation &mutation);
+                    std::optional<FileDescriptor> held_dst, Mutation &mutation)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The files that a rename (TakesDirectoryAcross has let it go on) takes
   // below a mountpoint name, or out, or may: not known to be outside from its
   // phase 1 on. None if both directories are outside.
@@ -616,21 +662,25 @@ class DirCacheFS : private Bookkeeping {
   void RecordCrossing(Request &request, const RenameCall &rename,
                       const RenamePlan &plan,
                       std::optional<FileDescriptor> held_dst,
-                      Mutation &mutation);
+                      Mutation &mutation)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Its record of `id`, which it replaced in `parent`, after `ended`, its
   // mutation. `held` is its descriptor (HoldForRemoval).
   void RecordReplaced(Request &request, InodeId id, InodeId parent,
                       std::optional<FileDescriptor> held, std::string_view op,
-                      const Mutation &ended);
+                      const Mutation &ended)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Replies the positive entry `entry` and, once the kernel has accepted
   // it, counts the lookup it now holds (lookups_). Every reply that hands
   // the kernel a nodeid goes through this (or counts readdirplus entries
   // itself), or lookups_ undercounts.
-  absl::Status ReplyEntry(Request &request, FuseRequest &req, EntryReply entry);
+  absl::Status ReplyEntry(Request &request, FuseRequest &req, EntryReply entry)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // As ReplyEntry, for a READDIRPLUS's `entries`.
   absl::Status ReplyListed(Request &request, FuseRequest &req,
-                           std::vector<FuseDirEntryPlus> &entries, size_t size);
+                           std::vector<FuseDirEntryPlus> &entries, size_t size)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // ReadDirectoryFrom, but for dcfs's own names of removed files: as many as
   // one getdents64 gives, and none at the end alone.
   absl::StatusOr<std::vector<BackingDirent>> NamesBelow(Request &request,
@@ -673,7 +723,8 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<std::optional<std::pair<InodeId, ino_t>>> HeldChild(
       Request &request, InodeId mountpoint, const BackingDirent &dirent);
   absl::Status ReaddirplusBelow(Request &request, FuseRequest &req, InodeId dir,
-                                uint64_t fh, size_t size, off_t off);
+                                uint64_t fh, size_t size, off_t off)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // The row-lifetime rule's last step, for an object known to be gone from
   // the backing filesystem (nlink 0, or its directory removed) with no dcfs
@@ -1403,7 +1454,8 @@ class DirCacheFS : private Bookkeeping {
   // Unlink (is_dir false) / Rmdir (true) of (parent, name): the shared
   // phase-1/2/3 wiring, including the removed child's row lifetime.
   absl::Status RemoveChild(Request &request, FuseRequest &req, InodeId parent,
-                           std::string_view name, bool is_dir);
+                           std::string_view name, bool is_dir)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // After a failed phase 2 (the backing syscall) of a change of names:
   // re-resolves `names` in `parent` (LookupOrPopulate) so that the state
@@ -1575,7 +1627,8 @@ class DirCacheFS : private Bookkeeping {
   // a link that succeeds (a closed, unnamed O_TMPFILE file) gives the
   // object its row back under its nodeid.
   absl::Status LinkRemoved(Request &request, FuseRequest &req, InodeId src,
-                           InodeId newparent, std::string_view newname);
+                           InodeId newparent, std::string_view newname)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // The fd of some outstanding open of `id`, if any: a reference into
   // open_files_, valid until that next changes.
@@ -1591,7 +1644,8 @@ class DirCacheFS : private Bookkeeping {
   // The model's step of a removal of one of `id`'s names (its Remove and
   // Settle), at its end: a removed record that the request's resolve gave a row
   // back for goes first.
-  void NoteRemoved(Request &request, InodeId id, bool was_held);
+  void NoteRemoved(Request &request, InodeId id, bool was_held)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Open() of a file that is not a boundary stub.
   absl::Status OpenInode(Request &state, FuseRequest &req, InodeId id,
                          const OpenRequest &request);
