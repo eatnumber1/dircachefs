@@ -270,7 +270,8 @@ A reader should understand a region of code without a distant region of code. [d
 ### 1.7 Logging
 
 Code must log with Abseil logging. Code must not contain a logging wrapper,
-`DLOG` or `DCHECK`. Only the main file of a program may install a log sink. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/abseil-logging.md)
+`DLOG` or `DCHECK`. Only the main file of a program may install a log sink.
+The `main` function of a shipped binary must call `bedrock::Init`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/abseil-logging.md)
 
 - When dcfs produces an error, dcfs must log the error at `ERROR`.
 - When dcfs forwards an error, dcfs must not log the error at `ERROR`.
@@ -456,14 +457,14 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
   script check of a ported test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ported-test-names.md)
 - A test that lacks an own claim is a duplicate test. An author must not write a
   duplicate test. When a new test lacks an own planted mistake, the commit must
-  carry a `Catches` line. When `own_mistakes` lacks the kind of a named mistake,
-  the author must add the kind to `own_mistakes`. A `Catches` line of a named
-  mistake must name the kind or the reason. A `Catches` line of a kernel fact must name
-  the function of the kernel fact. A reviewer must judge each `Catches` line of a
-  kernel fact. Only the cheapest check may make a claim. A single
-  parameterized test must cover the variants of a test. When an upstream test
-  duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
-  subsumes an upstream test, an author must not run the upstream test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
+  carry a `Catches` line. When `redundant_tests` lacks the kind of a named
+  mistake, the author must add the kind to `redundant_tests`. A `Catches` line of
+  a named mistake must name the kind or the reason. A `Catches` line of a kernel
+  fact must name the function of the kernel fact. A reviewer must judge each
+  `Catches` line of a kernel fact. Only the cheapest check may make a claim. A
+  single parameterized test must cover the variants of a test. When an upstream
+  test duplicates a dcfs test, the author must delete the dcfs test. When a dcfs
+  test subsumes an upstream test, an author must not run the upstream test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - A power-failure test must kill the machine. Before a disk discards a write in
   a running guest, the test must stop dcfs. [details](/docs/rules/style/power-failure-is-machine-kill.md)
 - `test/qemu/test_needs.txt` must list the needs of each guest test. An

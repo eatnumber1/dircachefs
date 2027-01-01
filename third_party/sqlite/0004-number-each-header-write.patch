@@ -1,0 +1,285 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -19,6 +19,7 @@
+     name = "sqlite3",
+     srcs = ["sqlite3.c"],
+     hdrs = ["sqlite3.h"],
++    textual_hdrs = ["sqlite3_wal_header.h"],
+     includes = ["."],
+     # Some Unix platforms have pthread and/or dlopen in separate libraries.
+     linkopts = select({
+diff --git a/sqlite3.c b/sqlite3.c
+--- a/sqlite3.c
++++ b/sqlite3.c
+@@ -67838,8 +67838,8 @@
+ */
+ struct WalIndexHdr {
+   u32 iVersion;                   /* Wal-index version */
+-  u32 unused;                     /* Unused (padding) field */
+-  u32 iChange;                    /* Counter incremented each transaction */
++  u32 iChangeHi;                  /* Upper half of iChange */
++  u32 iChange;                    /* Counter incremented each header write */
+   u8 isInit;                      /* 1 when initialized */
+   u8 bigEndCksum;                 /* True if checksums in WAL are big-endian */
+   u16 szPage;                     /* Database page size in bytes. 1==64K */
+@@ -68439,35 +68439,19 @@
+   }
+ }
+ 
+-/*
+-** Copy the wal-index header from shared memory, or to it, one word at a time.
+-** Another thread may be writing the same copy of the header. What is read may
+-** then be a mix of two headers, which the caller has to detect.
+-*/
+-static void walIndexHdrLoad(WalIndexHdr *pTo, volatile WalIndexHdr *pFrom){
+-  volatile u32 *aFrom = (volatile u32*)pFrom;
+-  u32 *aTo = (u32*)pTo;
+-  int i;
+-  for(i=0; i<(int)(sizeof(WalIndexHdr)/sizeof(u32)); i++){
+-    aTo[i] = AtomicLoad(&aFrom[i]);
+-  }
+-}
+-static void walIndexHdrStore(volatile WalIndexHdr *pTo, WalIndexHdr *pFrom){
+-  volatile u32 *aTo = (volatile u32*)pTo;
+-  u32 *aFrom = (u32*)pFrom;
+-  int i;
+-  for(i=0; i<(int)(sizeof(WalIndexHdr)/sizeof(u32)); i++){
+-    AtomicStore(&aTo[i], aFrom[i]);
+-  }
++#include "sqlite3_wal_header.h"
++
++/* Get the eight bytes at iOff of the header in shared memory. */
++static void walHdrLive(Wal *pWal, int iOff, u32 *aOut){
++  u64 v = walHdrLoad((volatile u64*)walIndexHdr(pWal) + iOff/8);
++  memcpy(aOut, &v, 8);
+ }
+ 
+-/*
+-** Return true if the wal-index header in shared memory is not pWal->hdr.
+-*/
+-static int walIndexHdrChanged(Wal *pWal){
+-  WalIndexHdr h;
+-  walIndexHdrLoad(&h, walIndexHdr(pWal));
+-  return memcmp(&h, &pWal->hdr, sizeof(h))!=0;
++/* True if pWal->hdr is no longer the header in shared memory. */
++static int walHdrChanged(Wal *pWal){
++  u64 a[WALHDR_NWORD];
++  memcpy(a, &pWal->hdr, sizeof(a));
++  return walHdrDiffers((volatile u64*)walIndexHdr(pWal), a);
+ }
+ 
+ /*
+@@ -68476,16 +68460,16 @@
+ ** The checksum on pWal->hdr is updated before it is written.
+ */
+ static void walIndexWriteHdr(Wal *pWal){
+-  volatile WalIndexHdr *aHdr = walIndexHdr(pWal);
++  u64 a[WALHDR_NWORD];
+   const int nCksum = offsetof(WalIndexHdr, aCksum);
+ 
+   assert( pWal->writeLock );
+   pWal->hdr.isInit = 1;
+   pWal->hdr.iVersion = WALINDEX_MAX_VERSION;
+   walChecksumBytes(1, (u8*)&pWal->hdr, nCksum, 0, pWal->hdr.aCksum);
+-  walIndexHdrStore(&aHdr[1], &pWal->hdr);
+-  walShmBarrier(pWal);
+-  walIndexHdrStore(&aHdr[0], &pWal->hdr);
++  assert( sizeof(a)==sizeof(WalIndexHdr) );
++  memcpy(a, &pWal->hdr, sizeof(a));
++  walHdrWrite(pWal, (volatile u64*)walIndexHdr(pWal), a);
+ }
+ 
+ /*
+@@ -69690,6 +69674,7 @@
+   u32 *aSalt = pWal->hdr.aSalt;   /* Big-endian salt values */
+   pWal->nCkpt++;
+   pWal->hdr.mxFrame = 0;
++  walHdrCount(&pWal->hdr.iChangeHi, &pWal->hdr.iChange);
+   sqlite3Put4byte((u8*)&aSalt[0], 1 + sqlite3Get4byte((u8*)&aSalt[0]));
+   memcpy(&pWal->hdr.aSalt[1], &salt1, 4);
+   walIndexWriteHdr(pWal);
+@@ -69791,7 +69776,6 @@
+      && (rc = walBusyLock(pWal,xBusy,pBusyArg,WAL_READ_LOCK(0),1))==SQLITE_OK
+     ){
+       u32 nBackfill = AtomicLoad(&pInfo->nBackfill);
+-      volatile WalIndexHdr *pLive = walIndexHdr(pWal);
+ 
+       /* Now that read-lock slot 0 is locked, check that the wal has not been
+       ** wrapped since the header was read for this checkpoint. If it was, then
+@@ -69800,14 +69784,14 @@
+       ** pInfo->nBackfill had already been set to 0 by the writer that wrapped
+       ** the wal file. It would also be dangerous to proceed, as there may be
+       ** fewer than pWal->hdr.mxFrame valid frames in the wal file.  */
+-      int bChg = AtomicLoad(&pLive->aSalt[0])!=pWal->hdr.aSalt[0]
+-              || AtomicLoad(&pLive->aSalt[1])!=pWal->hdr.aSalt[1];
++      u32 aSalt[2];
++      walHdrLive(pWal, offsetof(WalIndexHdr, aSalt), aSalt);
+ 
+       /* Allocate the iterator, now that no writer can wrap the wal. One that
+       ** did so while walMergesort() compares the page numbers in the hash
+       ** tables would change them. That is a data race, and the iterator might
+       ** then be out of order, so that the assert()s in walMerge() fail. */
+-      if( 0==bChg ){
++      if( 0==memcmp(aSalt, pWal->hdr.aSalt, sizeof(aSalt)) ){
+         rc = walIteratorInit(pWal, nBackfill, &pIter);
+         assert( rc==SQLITE_OK || pIter==0 );
+       }
+@@ -69866,7 +69850,9 @@
+ 
+         /* If work was actually accomplished... */
+         if( rc==SQLITE_OK ){
+-          if( mxSafeFrame==AtomicLoad(&walIndexHdr(pWal)->mxFrame) ){
++          u32 aLive[2];  /* mxFrame and nPage */
++          walHdrLive(pWal, offsetof(WalIndexHdr, mxFrame), aLive);
++          if( mxSafeFrame==aLive[0] ){
+             i64 szDb = pWal->hdr.nPage*(i64)szPage;
+             testcase( IS_BIG_INT(szDb) );
+             rc = sqlite3OsTruncate(pWal->pDbFd, szDb);
+@@ -70130,8 +70116,9 @@
+ */
+ static int walIndexTryHdr(Wal *pWal, int *pChanged){
+   u32 aCksum[2];                  /* Checksum on the header content */
+-  WalIndexHdr h1, h2;             /* Two copies of the header content */
+-  WalIndexHdr volatile *aHdr;     /* Header in shared memory */
++  WalIndexHdr h1;                 /* The header content */
++  u64 a[WALHDR_NWORD];            /* The same */
++  u64 aOld[WALHDR_NWORD];         /* pWal->hdr */
+ 
+   /* The first page of the wal-index must be mapped at this point. */
+   assert( pWal->nWiData>0 && pWal->apWiData[0] );
+@@ -70151,14 +70138,10 @@
+   ** potentially shared among multiple processes and not all mutex
+   ** implementations work reliably in that environment.
+   */
+-  aHdr = walIndexHdr(pWal);
+-  walIndexHdrLoad(&h1, &aHdr[0]);
+-  walShmBarrier(pWal);
+-  walIndexHdrLoad(&h2, &aHdr[1]);
+-
+-  if( memcmp(&h1, &h2, sizeof(h1))!=0 ){
++  if( walHdrRead(pWal, (volatile u64*)walIndexHdr(pWal), a) ){
+     return 1;   /* Dirty read */
+   }
++  memcpy(&h1, a, sizeof(h1));
+   if( h1.isInit==0 ){
+     return 1;   /* Malformed header - probably all zeros */
+   }
+@@ -70167,7 +70150,9 @@
+     return 1;   /* Checksum does not match */
+   }
+ 
+-  if( memcmp(&pWal->hdr, &h1, sizeof(WalIndexHdr)) ){
++  memcpy(aOld, &pWal->hdr, sizeof(aOld));
++  if( (aOld[0]^a[0])|(aOld[1]^a[1])|(aOld[2]^a[2])
++     |(aOld[3]^a[3])|(aOld[4]^a[4])|(aOld[5]^a[5]) ){
+     *pChanged = 1;
+     memcpy(&pWal->hdr, &h1, sizeof(WalIndexHdr));
+     pWal->szPage = (pWal->hdr.szPage&0xfe00) + ((pWal->hdr.szPage&0x0001)<<16);
+@@ -70682,7 +70667,7 @@
+       rc = walLockShared(pWal, WAL_READ_LOCK(0));
+       walShmBarrier(pWal);
+       if( rc==SQLITE_OK ){
+-        if( walIndexHdrChanged(pWal) ){
++        if( walHdrChanged(pWal) ){
+           /* It is not safe to allow the reader to continue here if frames
+           ** may have been appended to the log before READ_LOCK(0) was obtained.
+           ** When holding READ_LOCK(0), the reader ignores the entire log file,
+@@ -70799,7 +70784,7 @@
+     pWal->minFrame = AtomicLoad(&pInfo->nBackfill)+1; SEH_INJECT_FAULT;
+     walShmBarrier(pWal);
+     if( AtomicLoad(pInfo->aReadMark+mxI)!=mxReadMark
+-     || walIndexHdrChanged(pWal)
++     || walHdrChanged(pWal)
+     ){
+       walUnlockShared(pWal, WAL_READ_LOCK(mxI));
+       return WAL_RETRY;
+@@ -71791,7 +71776,7 @@
+     testcase( szPage>=65536 );
+     pWal->hdr.mxFrame = iFrame;
+     if( isCommit ){
+-      pWal->hdr.iChange++;
++      walHdrCount(&pWal->hdr.iChangeHi, &pWal->hdr.iChange);
+       pWal->hdr.nPage = nTruncate;
+     }
+     /* If this is a commit, update the wal-index header too. */
+diff --git a/sqlite3_wal_header.h b/sqlite3_wal_header.h
+new file mode 100644
+--- /dev/null
++++ b/sqlite3_wal_header.h
+@@ -0,0 +1,75 @@
++/*
++** How the header of the wal-index is read and written in shared memory.
++** sqlite3.c includes this file, and so does bedrock's proof of it
++** (bedrock/sqlite_proof/wal_header_proof_test.cc).
++**
++** There are two copies of six words. All accesses are atomic, so none is a data
++** race. Each write of the header has a number of its own: its upper half is in
++** word 0 (iChangeHi) and its lower half in word 1 (iChange). The order of the
++** accesses makes two copies with one number those of a single write, without
++** the checksum. That stays for programs whose SQLite lacks this file.
++*/
++#ifdef __clang__
++# pragma clang system_header  /* for projects with warnings that C cannot meet */
++#endif
++
++#define WALHDR_NWORD 6
++
++#ifndef walHdrLoad
++# define walHdrLoad(p)    __atomic_load_n((p), __ATOMIC_ACQUIRE)
++# define walHdrStore(p,v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
++#endif
++
++/* Give the next write of the header its number. */
++static void walHdrCount(u32 *pHi, u32 *pLo){
++  if( (++*pLo)==0 ) ++*pHi;
++}
++
++/* Write a[] to both copies. */
++static void walHdrWrite(Wal *pWal, volatile u64 *aShm, const u64 *a){
++  walHdrStore(&aShm[WALHDR_NWORD+0], a[0]);
++  walHdrStore(&aShm[WALHDR_NWORD+1], a[1]);
++  walHdrStore(&aShm[WALHDR_NWORD+2], a[2]);
++  walHdrStore(&aShm[WALHDR_NWORD+3], a[3]);
++  walHdrStore(&aShm[WALHDR_NWORD+4], a[4]);
++  walHdrStore(&aShm[WALHDR_NWORD+5], a[5]);
++  walShmBarrier(pWal);
++  walHdrStore(&aShm[2], a[2]);
++  walHdrStore(&aShm[3], a[3]);
++  walHdrStore(&aShm[4], a[4]);
++  walHdrStore(&aShm[5], a[5]);
++  walHdrStore(&aShm[1], a[1]);
++  walHdrStore(&aShm[0], a[0]);
++}
++
++/* Read the header to a[]. Nonzero if the copies are not of one write. */
++static int walHdrRead(Wal *pWal, volatile u64 *aShm, u64 *a){
++  u64 x;
++  a[0] = walHdrLoad(&aShm[0]);
++  a[1] = walHdrLoad(&aShm[1]);
++  a[2] = walHdrLoad(&aShm[2]);
++  a[3] = walHdrLoad(&aShm[3]);
++  a[4] = walHdrLoad(&aShm[4]);
++  a[5] = walHdrLoad(&aShm[5]);
++  walShmBarrier(pWal);
++  x  = a[2] ^ walHdrLoad(&aShm[WALHDR_NWORD+2]);
++  x |= a[3] ^ walHdrLoad(&aShm[WALHDR_NWORD+3]);
++  x |= a[4] ^ walHdrLoad(&aShm[WALHDR_NWORD+4]);
++  x |= a[5] ^ walHdrLoad(&aShm[WALHDR_NWORD+5]);
++  x |= a[1] ^ walHdrLoad(&aShm[WALHDR_NWORD+1]);
++  x |= a[0] ^ walHdrLoad(&aShm[WALHDR_NWORD+0]);
++  return x!=0;
++}
++
++/* Zero only if no later header than a[] was written before the barrier that
++** the caller has just made. It reads the copy that is written first. */
++static int walHdrDiffers(volatile u64 *aShm, const u64 *a){
++  u64 x;
++  x  = a[1] ^ walHdrLoad(&aShm[WALHDR_NWORD+1]);
++  x |= a[0] ^ walHdrLoad(&aShm[WALHDR_NWORD+0]);
++  x |= a[2] ^ walHdrLoad(&aShm[WALHDR_NWORD+2]);
++  x |= a[3] ^ walHdrLoad(&aShm[WALHDR_NWORD+3]);
++  x |= a[4] ^ walHdrLoad(&aShm[WALHDR_NWORD+4]);
++  x |= a[5] ^ walHdrLoad(&aShm[WALHDR_NWORD+5]);
++  return x!=0;
++}

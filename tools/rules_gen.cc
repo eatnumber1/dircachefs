@@ -856,7 +856,7 @@ bool IsBuildCheckOfBedrock(std::string_view label) {
 }
 
 bool IsOnlyRunByOthers(std::string_view label) {
-  return label == "//tools/own_mistakes:own_mistakes";
+  return label == "//tools/redundant_tests:redundant_tests";
 }
 
 std::string_view OwnCheck(std::string_view label) {

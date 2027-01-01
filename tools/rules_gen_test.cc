@@ -199,7 +199,7 @@ TEST(RulesGenTest, ARuleWhoseOnlyCheckIsNotRunHereHasNoCheck) {
   std::string path = SharedRulePath("../bedrock+/docs/rules/style/epsilon.md");
   FileTexts files = StyleRules();
   files[path] =
-      RuleText("epsilon", "mechanized: //tools/own_mistakes:own_mistakes",
+      RuleText("epsilon", "mechanized: //tools/redundant_tests:redundant_tests",
                "**Epsilon** is shared.\n");
   FileTexts pages = RulePages(files);
   EXPECT_THAT(pages["docs/rules/authors-guide.md"], HasSubstr(path));
