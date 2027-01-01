@@ -4,6 +4,7 @@
 
 #include <linux/limits.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -524,7 +525,7 @@ struct Context {
   // as a prefix that ends in a dot (InitRoot, UnsupportedXattrs): a getxattr of
   // one is EOPNOTSUPP, not ENODATA. The names of the ACLs, where it has none.
   std::vector<std::string> unsupported_xattrs = {};
-  bool said_root_is_refused = false;  // NoteIfRootIsRefused
+  std::atomic<bool> said_root_is_refused = false;  // NoteIfRootIsRefused
   // The unique id of SOURCE's own mount (StartRun), which statmount(2) can ask
   // for its superblock's flags; the clone dcfs serves from is in no namespace.
   uint64_t source_mount_id = 0;
@@ -595,9 +596,9 @@ struct Context {
   absl::Time last_unread_warning = absl::InfinitePast();
   // How often the backing filesystem was reached so far, in a request or not
   // (each ProtocolEvents::BackingCall site).
-  uint64_t backing_calls = 0;
+  std::atomic<uint64_t> backing_calls = 0;
   void NoteBackingCall(Request &of, std::string_view what) {
-    ++backing_calls;
+    backing_calls.fetch_add(1, std::memory_order_relaxed);
     ++of.backing_calls;
     if (of.first_backing_call.empty()) {
       of.first_backing_call = what;

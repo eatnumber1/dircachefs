@@ -17672,8 +17672,10 @@ call_proof(
         (
             "refused_root_told_each_time",
             "lines",
-            "|| ctx.said_root_is_refused) return;\n",
-            ") return;\n",
+            "      ctx.said_root_is_refused.exchange(" +
+            "true, std::memory_order_relaxed)) {\n",
+            "      (ctx.said_root_is_refused.exchange(" +
+            "true, std::memory_order_relaxed) && false)) {\n",
             "backing.cc",
         ),
         (
@@ -17688,7 +17690,8 @@ call_proof(
         (
             "passthrough_asked_for_again",
             "asked-for-again",
-            "  if (off_) return std::nullopt;\n",
+            "  if (off_.load(std::memory_order_relaxed)) return " +
+            "std::nullopt;\n",
             "",
             "passthrough_registrar.cc",
         ),
@@ -17702,8 +17705,10 @@ call_proof(
         (
             "each_refused_file_told",
             "lines",
-            "  } else if (!told_file_refused_) {",
-            "  } else {",
+            "  } else if (!told_file_refused_.exchange(" +
+            "true, std::memory_order_relaxed)) {",
+            "  } else if (!told_file_refused_.exchange(" +
+            "true, std::memory_order_relaxed) || true) {",
             "passthrough_registrar.cc",
         ),
     ],
