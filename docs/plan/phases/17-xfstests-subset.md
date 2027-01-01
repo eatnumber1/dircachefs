@@ -447,7 +447,7 @@ Then, medium:
      `generic/004` and `generic/389`); mode honouring `umask`, tested
      with one umask (`0777 & ~027`) through `FUSE_TMPFILE` wire decoding
      in `dcfs/dir_cache_fs_open_test.cc`
-     (`DirCacheFSTest.TmpfileAndCreateRepliesCarryTheirOpenPart`).
+     (`DirCacheFSTest.ATmpfileHasItsModeAndCountsAsAWriter`).
 8. **Done** (`test/qemu/guest/copy_seek_race_test.cc`). Concurrent
    `copy_file_range` of disjoint sparse blocks racing
    `lseek(SEEK_DATA/SEEK_HOLE)` on both dcfs's passthrough and declined

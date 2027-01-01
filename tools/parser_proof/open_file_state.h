@@ -438,6 +438,22 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   return before;
 }
 
+// What an open that was replied keeps for its syncs and its close, but its
+// sync_flags (CheckItsSyncFlags).
+inline void CheckWhatItKeeps(const Context &ctx, const OpenFile &open) {
+  Check(open.write_errors_seen == g_open.told_so_far, "told-of-too-much");
+  // The kernel leaves out the FLUSH exactly of an open that has no pages in its
+  // cache and whose close can tell of no write.
+  bool tells = open.writable && ctx.filesystem.flushes_at_close;
+  Check(g_open.no_flush == (g_open.with_backing_id && !tells), "another-flush");
+}
+
+// Apart, as crux itself fails on it, with an assertion of What4 and no path
+// run, after an Open and after some creates beside other opens.
+inline void CheckItsSyncFlags(const OpenFile &open, uint32_t flags) {
+  Check(std::cmp_equal(open.sync_flags, flags & O_SYNC), "another-sync");
+}
+
 // The DirCacheFS, whose end is no part of a proof. At most `max_held` written
 // files may hold a descriptor.
 class World {
@@ -445,6 +461,7 @@ class World {
   explicit World(size_t max_held = 1) {
     g_open.id = kId;
     g_open.ctx = &ctx_.value;
+    g_open.told_so_far = Any64("told-so-far");
     new (&ctx_.value) Context{
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
     ctx().kernel_cache = &kernel_;
