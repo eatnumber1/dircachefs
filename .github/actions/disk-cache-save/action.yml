@@ -69,7 +69,7 @@ runs:
       with:
         name: ${{ inputs.name }}
         path: ~/.cache/bazel-disk-cache
-        retention-days: 2
+        retention-days: 3
         compression-level: 1
         overwrite: true
         if-no-files-found: ignore

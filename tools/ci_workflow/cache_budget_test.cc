@@ -35,15 +35,17 @@ TEST(QuotaTest, OnePushLeavesTheFixedCachesInTheQuota) {
   EXPECT_THAT(QuotaProblems(WorkflowOf(kCi), FileOf(kPrepare)), IsEmpty());
 }
 
-// At half their size: presubmit's 3 legs of 2 GiB, full's 3 legs of 1 GiB
-// and clang-tidy's 1 GiB on a push; the nightly's one leg of prepare.sh's 4.
+// At half their size: clang-tidy's 1 GiB on a push; presubmit's 3 legs of 2
+// GiB, full's 3 legs of 1 GiB and one leg of prepare.sh's 4 at night.
 TEST(QuotaTest, EachSavingStepCountsOnceForEachLeg) {
   Workflow ci = WorkflowOf(kCi);
   std::string prepare = FileOf(kPrepare);
-  // Eleven legs save up to 256 MiB of tests' results each.
+  // Ten legs of a push and one of a night save up to 256 MiB of tests' results
+  // each.
   EXPECT_EQ(ArtifactBytes(ci, prepare, /*of_pushes=*/true),
-            (5 * kGibibyte) + (11 * kGibibyte / 8));
-  EXPECT_EQ(ArtifactBytes(ci, prepare, /*of_pushes=*/false), 2 * kGibibyte);
+            (kGibibyte / 2) + (10 * kGibibyte / 8));
+  EXPECT_EQ(ArtifactBytes(ci, prepare, /*of_pushes=*/false),
+            (13 * kGibibyte / 2) + (kGibibyte / 8));
 }
 
 TEST(QuotaTest, ADiskCacheSavedAsACacheIsOverTheQuota) {
@@ -112,15 +114,17 @@ TEST(FixedCachesTest, EveryPushRestoresEach) {
   }
 }
 
-TEST(FixedCachesTest, OnlyAPushSavesADiskCache) {
+// No proof: tried PROVED_TEST; reads ci.yml from disk via WorkflowOf and checks
+// absl string matching against its text.
+TEST(FixedCachesTest, NoPullRequestSavesADiskCache) {
   EXPECT_THAT(SavesOnAPullRequest(WorkflowOf(kCi)), IsEmpty());
   std::string text = FileOf(kCi);
   std::string save = StepText(text, "Save the Bazel disk cache");
-  Workflow broken = ParseWorkflow(Edited(
-      text,
-      {.old_text = save,
-       .new_text = Edited(save, {.old_text = " && github.event_name == 'push'",
-                                 .new_text = ""})}));
+  Workflow broken = ParseWorkflow(
+      Edited(text, {.old_text = save,
+                    .new_text = Edited(save, {.old_text = " && github.ref == "
+                                                          "'refs/heads/main'",
+                                              .new_text = ""})}));
   EXPECT_THAT(SavesOnAPullRequest(broken),
               ElementsAre(HasSubstr("runs on pull requests")));
 }

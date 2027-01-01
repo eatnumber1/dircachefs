@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The rules that every test, and every check of the tree, is run by some job
-// of a push, and that what a job judges is whole.
+// of a push or of every night, and that what a job judges is whole.
 #ifndef DCFS_TOOLS_CI_WORKFLOW_PUSH_JOBS_H_
 #define DCFS_TOOLS_CI_WORKFLOW_PUSH_JOBS_H_
 
@@ -15,8 +15,9 @@
 namespace dcfs {
 
 // The labels of kAfterExtra in the source of the history gate: the checks of
-// the tree that `presubmit` runs and the job `history` leaves out (they took
-// 5690 s of its 5805 s).
+// the tree that the gate runs in the merge queue and `presubmit` runs at night.
+// On a fork's pull request the job `history` leaves them to `presubmit` (they
+// took 5690 s of its 5805 s).
 std::vector<std::string> AfterExtraLabels(std::string_view gate_source);
 
 // The lists of labels that the test driver leaves out of some of its runs,
@@ -38,11 +39,12 @@ struct TreeCheckRun {
   LeftOut left_out = {};
 };
 
-// Why `presubmit` would not run every label on a push and a pull request.
+// Why `presubmit` would not run every label at night and on a fork's pull
+// request.
 Problems TreeCheckProblems(const Workflow &ci, const TreeCheckRun &run);
 
-// Why a test would be run by no job of a push: `presubmit` runs the small
-// and medium tests, `full` the large and enormous ones, and each tag that
+// Why a test would be run by no job: every night `presubmit` runs the small
+// and medium tests and `full` the large and enormous ones, and each tag that
 // the driver leaves out (`left_out_tags`) has a job of its own.
 Problems TestSizeProblems(const Workflow &ci,
                           const std::vector<std::string> &left_out_tags);
@@ -50,12 +52,11 @@ Problems TestSizeProblems(const Workflow &ci,
 // What is wrong with the step that builds what no test needs.
 Problems UntestedBuildProblems(const Workflow &ci);
 
-// What is wrong with the bases that the coverage job's diff check and the
-// history job's gate judge from: the last commit of main whose own step
-// passed (tools/last_judged.h). CI runs one push at a time and a newer push
-// cancels the pending one, so with `github.event.before` the range of a
-// cancelled run was never judged (run 51236694270). The history gate judges
-// each submit since that commit on its own.
+// What is wrong with the base that the coverage job's diff check judges from:
+// the last commit of main whose own step passed (tools/last_judged.h). CI runs
+// one push at a time and a newer push cancels the pending one, so with
+// `github.event.before` the range of a cancelled run was never judged (run
+// 51236694270).
 Problems JudgedBaseProblems(const Workflow &ci);
 
 // The events of a change on which the coverage job does not run. The history
@@ -68,14 +69,14 @@ std::vector<std::string> EventsWithoutCoverage(const Workflow &ci);
 // at a time and drops the older of those that wait, so a shorter run judges
 // more of the pushes. This leaves room for the nightly or the weekly run beside
 // it. The short jobs take turns ahead of the long ones (`needs:`).
-inline constexpr int kRunnersOfAPush = 13;
+inline constexpr int kRunnersOfAPush = 12;
 
 // Why a run of a push could hold more than kRunnersOfAPush runners.
 Problems RunnerProblems(const Workflow &ci);
 
 // The same for the runs that a schedule starts. GitHub starts them hours
 // late (seven, 2026-12-22 to 27), so they run beside the pushes of a morning.
-inline constexpr int kRunnersOfANight = 4;
+inline constexpr int kRunnersOfANight = 5;
 inline constexpr int kRunnersOfAWeek = 6;
 
 // Why the nightly or the weekly run could hold more.

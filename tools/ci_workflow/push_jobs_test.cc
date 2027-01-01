@@ -47,7 +47,7 @@ TEST(UntestedBuildTest, PresubmitsFirstShardBuildsWhatNoTestNeeds) {
   }
 }
 
-TEST(JudgedBaseTest, BothJobsJudgeFromTheLastRunThatPassed) {
+TEST(JudgedBaseTest, CoverageJudgesFromTheLastRunThatPassed) {
   EXPECT_THAT(JudgedBaseProblems(WorkflowOf(kCi)), IsEmpty());
 }
 
@@ -56,20 +56,14 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
   for (const Edit &edit : std::to_array<Edit>({
            {.old_text = "steps.diffbase.outputs.base }}",
             .new_text = "github.event.before }}"},
-           {.old_text = "--marker=history-judged-since-bedrock",
-            .new_text = "--marker=diff-coverage-judged"},
-           {.old_text = "--fallback=f0991b1bb7af0679237bbeb2aa6f6fedfe546176 "
-                        "--submits >>",
-            .new_text = "--fallback= >>"},
+           {.old_text = "--marker=diff-coverage-judged",
+            .new_text = "--marker=another"},
+           {.old_text = "--fallback=30e22cf623153dab24d5d397299dc0339d27d235",
+            .new_text = "--fallback="},
            {.old_text = "      actions: read\n    steps:",
             .new_text = "    steps:"},
            {.old_text = "          name: diff-coverage-judged\n",
             .new_text = "          name: other\n"},
-           {.old_text =
-                "if: ${{ github.event_name == 'push' && steps.gate.outcome == "
-                "'success' }}\n        uses: actions/upload-artifact",
-            .new_text =
-                "if: ${{ always() }}\n        uses: actions/upload-artifact"},
            {.old_text = "          GH_TOKEN: ${{ github.token }}\n"
                         "        run: tools/bazel run "
                         "//tools:last_judged",
@@ -92,27 +86,6 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
     EXPECT_THAT(JudgedBaseProblems(CiEditedFrom("coverage", edit)),
                 Not(IsEmpty()))
         << edit.old_text;
-  }
-}
-
-TEST(JudgedBaseTest, HistoryJudgesEachSubmit) {
-  struct BadHistory {
-    Edit edit;
-    std::string_view problem;
-  };
-  for (const BadHistory &bad : std::to_array<BadHistory>({
-           {.edit = {.old_text = " --submits", .new_text = ""},
-            .problem = "history: the lookup lacks --submits"},
-           {.edit = {.old_text = "steps.base.outputs.submits", .new_text = "x"},
-            .problem = "history: the submits are not the lookup's"},
-           {.edit = {.old_text = "bazel run //tools:judge_submits",
-                     .new_text = "bazel run //tools:judge_submits || true"},
-            .problem =
-                "history: the verdict is not that of //tools:judge_submits"},
-       })) {
-    EXPECT_THAT(JudgedBaseProblems(CiEditedFrom("history", bad.edit)),
-                ElementsAre(bad.problem))
-        << bad.edit.old_text;
   }
 }
 
@@ -184,7 +157,7 @@ TEST(RunnersTest, AScheduledRunLeavesRunnersToThePushes) {
   EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
                   "manual-nightly", {.old_text = "      max-parallel: 1\n",
                                      .new_text = "      max-parallel: 2\n"})),
-              ElementsAre(HasSubstr("the nightly run holds 5 runners")));
+              ElementsAre(HasSubstr("the nightly run holds 6 runners")));
   EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
                   "sibylfs-weekly",
                   {.old_text = "      max-parallel: 1\n", .new_text = ""})),
