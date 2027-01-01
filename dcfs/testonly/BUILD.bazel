@@ -1335,6 +1335,7 @@ cc_library(
         "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:device_id",
+        "//dcfs:disk_wait",
         "//dcfs:file_handle",
         "//dcfs:fsck",
         "//dcfs:fsck_source",

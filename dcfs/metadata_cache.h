@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -24,6 +25,7 @@
 #include "absl/time/time.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/rename_plan.h"
@@ -679,7 +681,8 @@ absl::StatusOr<std::optional<struct timespec>> DueAtime(const Context &ctx,
 // (SourceStamps, dcfs/backing.h).
 absl::StatusOr<AtimeTouch> TouchAtime(
     Context &ctx, InodeId id, struct timespec now,
-    absl::FunctionRef<absl::StatusOr<bool>()> source_stamps);
+    DiskRef<absl::StatusOr<bool>()> source_stamps)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Caches `id`'s symlink target. NotFound if no row.
 absl::Status SetSymlink(Context &ctx, InodeId id, std::string_view target);
