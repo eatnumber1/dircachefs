@@ -12,8 +12,8 @@
 (* its own record.                                                         *)
 (*                                                                         *)
 (* Abstractions:                                                           *)
-(*  - Two files, one request of both, two in/out writes at most, one      *)
-(*    plain change, one fill.                                              *)
+(*  - Two files, one request of both, two writes of a set at most (in, out *)
+(*    or doubt), one plain change, one fill.                               *)
 (*  - A file has a row, a disk value, and one set that the answer looks    *)
 (*    at (a hold whose row could not be written, or a file open for        *)
 (*    writing). The answer uses the row only when the row is known and     *)
@@ -29,11 +29,17 @@
 (*    the second clock: one Read sees the rows as of one moment.           *)
 (*  - inflight is the guards' count. A mark of the second clock is not     *)
 (*    one of them.                                                         *)
+(*  - A "doubt" adds to the set inside the transaction of a caller: its    *)
+(*    mark ends with that, before the caller's commit. If the commit fails *)
+(*    the set stays as it is. The set hides the row whatever the commit    *)
+(*    makes of it, so the time between the two is a moment like others. It *)
+(*    moves no guards: a fill looks at the set too. An NFS file that may   *)
+(*    have a name of the client's is such (HiddenFiles::Suspect).          *)
 (*  - wevent counts each in, out and fill-record of a file, so a ghost     *)
 (*    can tell whether P3 had to record, with no look at a clock.          *)
-(*  - The write lock is held from an in/out writer's first step to its     *)
-(*    last, and for a fill's record, a plain's first and last steps, and   *)
-(*    a request's second build.                                            *)
+(*  - The write lock is held from the first step of an in, out or doubt    *)
+(*    writer to its last, and for a fill's record, a plain's first and last*)
+(*    steps, and a request's second build.                                 *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -54,6 +60,9 @@ BugFailAfterUnmark == "fail_after_unmark" \in Bugs
 BugSetOutNoGuard == "set_out_no_guard" \in Bugs
 BugGuardsClock == "guards_clock" \in Bugs
 BugOutKeepsKnown == "out_keeps_known" \in Bugs
+BugOutUnmarkedBeforeCommit == "out_unmarked_before_commit" \in Bugs
+BugDoubtNotMarked == "doubt_not_marked" \in Bugs
+BugDoubtTakenBack == "doubt_taken_back" \in Bugs
 
 Vals == 0..1
 Unknown == 2
@@ -94,7 +103,8 @@ IdleWriter ==
     /\ writes < MaxWrites
 
 NeedCommit ==
-    wkind = "in" \/ known[wfile]
+    \/ wkind = "in"
+    \/ wkind = "out" /\ known[wfile] /\ ~BugOutUnmarkedBeforeCommit
 
 SeenNow ==
     IF pending = "none" THEN {NowAnswer} ELSE {}
@@ -118,21 +128,24 @@ GuardEnd(f) ==
 NoteEvent(f) ==
     wevent' = [wevent EXCEPT ![f] = @ + 1]
 
-\* An open for writing or a hold, or the last such open ending.
+\* An open for writing or a hold, the last such open ending, or a doubt.
 StartWrite(f, kind, fail) ==
     /\ IdleWriter
     /\ kind = "in" => ~inset[f]
     /\ kind = "out" => inset[f]
-    /\ fail => kind = "in" \/ known[f]
+    /\ fail => kind # "out" \/ known[f]
     /\ lock' = "w" /\ wfile' = f
     /\ wkind' = kind /\ wfail' = fail /\ writes' = writes + 1
-    /\ GuardStart(f)
-    /\ NoteEvent(f)
-    /\ IF BugMarkAfterCommit
+    /\ IF kind = "doubt"
+       THEN UNCHANGED <<inflight, gclock, gtouched, wevent>>
+       ELSE GuardStart(f) /\ NoteEvent(f)
+    /\ IF kind # "doubt" /\ BugMarkAfterCommit
        THEN /\ wpc' = "started"
             /\ UNCHANGED marked
        ELSE /\ wpc' = "marked"
-            /\ MarkFiles(f)
+            /\ IF kind = "doubt" /\ BugDoubtNotMarked
+               THEN UNCHANGED marked
+               ELSE MarkFiles(f)
     /\ UNCHANGED <<disk, row, known, inset, clock, touched, pending,
                    ppc, pfile, pver, pgen, plains, rpc, ver, snap, snapk,
                    seenin, ans, builds, seen, fillpc, fillfile, fillver,
@@ -249,6 +262,74 @@ MemoryAfterUnmark ==
                    wkind, writes, ppc, pfile, pver, pgen, plains, rpc, ver,
                    snap, snapk, seenin, ans, builds, fillpc, fillfile,
                    fillver, fillrd, fills, stale, fast, slow, refused>>
+
+\* A doubt enters the set and its mark ends, in the caller's transaction.
+DoubtMemory ==
+    /\ wpc = "marked" /\ lock = "w" /\ wkind = "doubt"
+    /\ inset' = [inset EXCEPT ![wfile] = TRUE]
+    /\ IF BugDoubtNotMarked
+       THEN UNCHANGED <<marked, clock, touched>>
+       ELSE EndMark(wfile)
+    /\ wpc' = "doubted"
+    /\ seen' = seen \cup {AnswerOf(row, known,
+           [inset EXCEPT ![wfile] = TRUE])}
+    /\ UNCHANGED <<disk, row, known, gclock, gtouched, inflight, pending,
+                   wfile, wfail, wkind, writes, ppc, pfile, pver, pgen,
+                   plains, wevent, lock, rpc, ver, snap, snapk, seenin, ans,
+                   builds, fillpc, fillfile, fillver, fillrd, fills, stale,
+                   fast, slow, refused>>
+
+\* The caller's commit. It may have recorded anything of the row, or marked
+\* it unknown. If it fails, the rows and the set stay as they are.
+DoubtCommit ==
+    /\ wpc = "doubted" /\ lock = "w"
+    /\ IF wfail
+       THEN UNCHANGED <<row, known>>
+       ELSE \/ /\ known' = [known EXCEPT ![wfile] = FALSE]
+               /\ UNCHANGED row
+            \/ \E v \in Vals :
+                 /\ row' = [row EXCEPT ![wfile] = v]
+                 /\ known' = [known EXCEPT ![wfile] = TRUE]
+    /\ IF wfail /\ BugDoubtTakenBack
+       THEN inset' = [inset EXCEPT ![wfile] = FALSE]
+       ELSE UNCHANGED inset
+    /\ seen' = seen \cup {AnswerOf(row', known', inset')}
+    /\ wpc' = "idle" /\ lock' = "none"
+    /\ UNCHANGED <<disk, marked, clock, touched, gclock, gtouched, inflight,
+                   pending, wfile, wfail, wkind, writes, ppc, pfile, pver,
+                   pgen, plains, wevent, rpc, ver, snap, snapk, seenin, ans,
+                   builds, fillpc, fillfile, fillver, fillrd, fills, stale,
+                   fast, slow, refused>>
+
+\* The bug takes a file out of the set as a doubt is put in: its mark ends
+\* before the commit. What follows a failed commit is as it should be.
+OutMemoryFirst ==
+    /\ BugOutUnmarkedBeforeCommit
+    /\ wpc = "marked" /\ lock = "w" /\ wkind = "out" /\ known[wfile]
+    /\ ApplyMemory
+    /\ EndMark(wfile)
+    /\ wpc' = "removed"
+    /\ pending' = IF wfail THEN "fail" ELSE "ok"
+    /\ UNCHANGED <<disk, row, known, wfile, wfail, wkind, writes, ppc, pfile,
+                   pver, pgen, plains, lock, rpc, ver, snap, snapk, seenin,
+                   ans, builds, seen, fillpc, fillfile, fillver, fillrd,
+                   fills, stale, fast, slow, refused>>
+
+CommitAfterOut ==
+    /\ BugOutUnmarkedBeforeCommit
+    /\ wpc = "removed" /\ lock = "w"
+    /\ IF wfail
+       THEN /\ inset' = [inset EXCEPT ![wfile] = TRUE]
+            /\ UNCHANGED known
+       ELSE /\ known' = [known EXCEPT ![wfile] = FALSE]
+            /\ UNCHANGED inset
+    /\ seen' = seen \cup {AnswerOf(row, known', inset')}
+    /\ wpc' = "idle" /\ lock' = "none" /\ pending' = "none"
+    /\ UNCHANGED <<disk, row, marked, clock, touched, gclock, gtouched,
+                   inflight, wfile, wfail, wkind, writes, ppc, pfile, pver,
+                   pgen, plains, wevent, rpc, ver, snap, snapk, seenin, ans,
+                   builds, fillpc, fillfile, fillver, fillrd, fills, stale,
+                   fast, slow, refused>>
 
 \* While a file is in the set, the kernel may write with no request.
 DiskWrite(f) ==
@@ -538,11 +619,14 @@ Next ==
          \/ StartWrite(f, "in", TRUE)
          \/ StartWrite(f, "out", FALSE)
          \/ StartWrite(f, "out", TRUE)
+         \/ StartWrite(f, "doubt", FALSE)
+         \/ StartWrite(f, "doubt", TRUE)
          \/ DiskWrite(f)
          \/ FillStart(f)
          \/ PlainStart(f)
     \/ Commit \/ MarkAfterCommit \/ ChangeMemory
     \/ FailSetAfterUnmark \/ MemoryAfterUnmark
+    \/ DoubtMemory \/ DoubtCommit \/ OutMemoryFirst \/ CommitAfterOut
     \/ PlainDisk \/ PlainMark \/ PlainRecord
     \/ TakeVersion \/ ReadRows \/ TakeVersionLate
     \/ LookAndCheck \/ CheckOnly \/ LookSets
@@ -555,6 +639,8 @@ Fairness ==
     /\ WF_vars(TakeLock) /\ WF_vars(Rebuild) /\ WF_vars(Reply)
     /\ WF_vars(Commit) /\ WF_vars(MarkAfterCommit) /\ WF_vars(ChangeMemory)
     /\ WF_vars(FailSetAfterUnmark) /\ WF_vars(MemoryAfterUnmark)
+    /\ WF_vars(DoubtMemory) /\ WF_vars(DoubtCommit)
+    /\ WF_vars(OutMemoryFirst) /\ WF_vars(CommitAfterOut)
     /\ WF_vars(PlainDisk) /\ WF_vars(PlainMark) /\ WF_vars(PlainRecord)
     /\ WF_vars(FillRead) /\ WF_vars(FillTakeLock) /\ WF_vars(FillRecord)
 
@@ -573,7 +659,8 @@ TypeOK ==
     /\ gtouched \in [Files -> 0..MaxClock]
     /\ inflight \in [Files -> 0..(MaxWrites + MaxPlain)]
     /\ pending \in {"none", "ok", "fail"}
-    /\ wpc \in {"idle", "started", "marked", "committed", "unmarked"}
+    /\ wpc \in {"idle", "started", "marked", "committed", "unmarked",
+                "doubted", "removed"}
     /\ ppc \in {"idle", "disk", "mark", "record"}
     /\ wevent \in [Files -> 0..MaxEvents]
     /\ pgen \in 0..MaxEvents

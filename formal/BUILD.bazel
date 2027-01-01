@@ -3331,12 +3331,15 @@ tlc_test(
 # Its known bugs: each rule left out.
 CACHED_ANSWER_KNOWN_BUGS = {
     "cached_answer_clock_not_moved": "Invariant AnswerIsAMoment is violated",
+    "cached_answer_doubt_not_marked": "Invariant AnswerIsAMoment is violated",
+    "cached_answer_doubt_taken_back": "Invariant NothingStale is violated",
     "cached_answer_fail_after_unmark": "Invariant AnswerIsAMoment is violated",
     "cached_answer_guards_clock": "Invariant ChangeRecords is violated",
     "cached_answer_mark_after_commit": "Invariant AnswerIsAMoment is violated",
     "cached_answer_mark_ended_early": "Invariant AnswerIsAMoment is violated",
     "cached_answer_no_check": "Invariant AnswerIsAMoment is violated",
     "cached_answer_out_keeps_known": "Invariant NothingStale is violated",
+    "cached_answer_out_unmarked_before_commit": "Invariant AnswerIsAMoment is violated",
     "cached_answer_set_out_no_guard": "Invariant NothingStale is violated",
     "cached_answer_sets_apart": "Invariant AnswerIsAMoment is violated",
     "cached_answer_version_after_read": "Invariant AnswerIsAMoment is violated",
