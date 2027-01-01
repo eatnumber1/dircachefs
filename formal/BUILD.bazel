@@ -2377,6 +2377,10 @@ WRITEBACK = ["disk.tla"]
         "xfs_lazytime",
         "btrfs_lazytime",
         "ext4_data_error",
+        "new_cache_generic",
+        "new_cache_xfs",
+        "new_cache_btrfs",
+        "new_cache_ext4",
     ]
 ]
 
@@ -2530,6 +2534,25 @@ tlc_test(
         ("unseen_no_bit", "unseen_no_bit_btrfs"),
         ("trusts_expiry", "trusts_expiry"),
         ("trusts_write", "trusts_write"),
+    ]
+]
+
+# ... and of a cache made anew on the same boot, which a start on another one
+# must not believe.
+[
+    tlc_test(
+        name = "known_bug_writeback_%s_test" % config,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["writeback.tla"] + WRITEBACK,
+        config = "known_bugs/writeback_%s.cfg" % config,
+        expect_violation = "Invariant CrashSafe is violated",
+        resources = "small",
+        spec = "known_bugs/writeback_%s.tla" % config,
+    )
+    for config in [
+        "fresh_trusted",
+        "fresh_until_remount",
     ]
 ]
 
