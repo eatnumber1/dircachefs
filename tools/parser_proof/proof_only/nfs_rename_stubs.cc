@@ -20,6 +20,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_files.h"
@@ -164,7 +165,10 @@ std::vector<NameInDirectory> HiddenFiles::NamesOf(uint64_t ino) const {
   }
   return names;
 }
-void HiddenFiles::Suspect(int64_t directory, std::span<const int64_t> files) {
+void HiddenFiles::Suspect(const AnswerMark &mark, int64_t directory,
+                          std::span<const int64_t> files) {
+  Check(mark.Names(directory), "not-marked");
+  for (int64_t file : files) Check(mark.Names(file), "not-marked");
   Check(directory == NewDirectory(), "suspects-another");
   Check(files.size() == 1 && files[0] == kIds[kDestination],
         "suspects-another");
@@ -173,7 +177,13 @@ void HiddenFiles::Suspect(int64_t directory, std::span<const int64_t> files) {
     g_names.objects[at].suspect = g_names.objects[at].unseen = true;
   }
 }
-absl::btree_set<int64_t> HiddenFiles::EndSuspicion(int64_t directory) {
+AnswerMark HiddenFiles::MarkSuspected(ChangeClock &answers,
+                                      int64_t directory) const {
+  return {answers, directory};
+}
+absl::btree_set<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
+                                                   int64_t directory) {
+  Check(mark.Names(directory), "not-marked");
   CheckIsReplaced(directory);
   Check(g_names.done, "suspicion-lost");
   g_nfs_names.suspicion_ended = true;

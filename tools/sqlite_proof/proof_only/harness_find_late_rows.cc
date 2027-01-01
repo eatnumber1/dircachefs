@@ -73,6 +73,10 @@ void EndOfSetup() {
   Check(g_hidden->AddLate(late).ok(), "setup: late objects");
   Check(BehindWorld().db.Prepared(kSqlFindMatchingInodes).ok(),
         "setup: a search");
+  // Room for a mark of a row for each note: crux cannot follow the allocation
+  // of a table.
+  BehindWorld().answers.inflight.reserve(late.size());
+  BehindWorld().answers.touched.reserve(late.size());
 }
 
 namespace {

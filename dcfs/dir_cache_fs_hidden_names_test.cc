@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
@@ -53,8 +54,10 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_handle.h"
@@ -73,6 +76,7 @@
 #include "fusewire/session_loop.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "sqlite3.h"
 
 namespace dcfs {
 namespace {
@@ -360,7 +364,7 @@ TEST_F(DirCacheFSTest, AListingDuringAChangeEndsNoSuspicion) {
   EXPECT_EQ(Lookup(d, ".nfs01").second.nodeid, 0u);
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
 
-  hidden_->Suspect(d, {});
+  hidden_->Suspect(AnswerMark(ctx_.answers, d), d, {});
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
   AtBackingCall change("getdents64", [&](int count) {
     if (count == 1) EXPECT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
@@ -402,7 +406,8 @@ TEST_F(DirCacheFSTest, AFileWithoutTheClientsNameIsReadAgain) {
               IsOk());
   ASSERT_EQ(Open(open, O_WRONLY).first.error, 0);
   InodeId closed[] = {shown, not_shown};
-  hidden_->Suspect(d, closed);
+  hidden_->Suspect(AnswerMark(ctx_.answers, {{d, shown, not_shown}}), d,
+                   closed);
   for (std::string_view name :
        {"d/.nfs01", "e/shown", "d/.nfs02", "e/not_shown", "d/.nfs03"}) {
     ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(name), 0), IsOk());
@@ -414,7 +419,7 @@ TEST_F(DirCacheFSTest, AFileWithoutTheClientsNameIsReadAgain) {
 
   // The server has it no more, though dcfs's own descriptor holds it here.
   InodeId files[] = {open};
-  hidden_->Suspect(d, files);
+  hidden_->Suspect(AnswerMark(ctx_.answers, {{d, open}}), d, files);
   AtBackingCall opens("open_by_handle_at", [&](int) {
     if (hidden_->IsSuspect(open)) return;
     OpenByHandleFailures() = {ESTALE};
@@ -2073,7 +2078,7 @@ TEST_F(DirCacheFSTest, AListingThatRefusesTheClientsNameEndsNoSuspicion) {
   FakeSubvolume("d/.nfs01");
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  hidden_->Suspect(d, {});
+  hidden_->Suspect(AnswerMark(ctx_.answers, d), d, {});
   ASSERT_THAT(ListAndProbe(ctx_, d), IsOk());
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kRefused);
   EXPECT_TRUE(hidden_->IsSuspect(d));
@@ -2097,11 +2102,11 @@ TEST_F(DirCacheFSTest, AListingThatCannotAskTheServerFails) {
                       absl::c_find(calls.calls, "getdents64"), "statx");
   };
   ptrdiff_t unasked = statxs_before_the_names();
-  hidden_->Suspect(d, {});
+  hidden_->Suspect(AnswerMark(ctx_.answers, d), d, {});
   ptrdiff_t asked = statxs_before_the_names();
   ASSERT_EQ(asked, unasked + 1);
 
-  hidden_->Suspect(d, {});
+  hidden_->Suspect(AnswerMark(ctx_.answers, d), d, {});
   AtBackingCall refused("statx", [&](int count) {
     if (count == asked) StatxFailure() = EIO;
   });
@@ -2123,7 +2128,7 @@ TEST_F(DirCacheFSTest, AListingThatMeetsTheClientsNameEndsNoSuspicion) {
   Start();
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  hidden_->Suspect(d, {});
+  hidden_->Suspect(AnswerMark(ctx_.answers, d), d, {});
   EXPECT_THAT(PopulateDirectory(ctx_, request_, d),
               IsOkAndHolds(testing::Field(&Populated::waits, false)));
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kUnknown);
@@ -2221,6 +2226,198 @@ TEST_F(DirCacheFSTest, TheServersCheckIsMadeThoughInterrupted) {
       -EACCES);
   ctx_.interrupts = &NoInterrupts();
 }
+
+// A step that makes files suspect or late, or ends that.
+struct SuspicionChange {
+  enum class Step {
+    // A removal for which the client keeps the file by a name of its own.
+    kRemoval,
+    // A lookup finds such a name.
+    kNameFound,
+    // A listing finds none any more.
+    kListingWithNone,
+    // The directory of such a name is removed.
+    kDirectoryRemoved,
+    // A lookup finds what a killed run's last request may still change.
+    kLateObjectFound,
+    // A link of a file where that request may take it away.
+    kLinkToLateDirectory,
+  };
+  std::string name;
+  Step step;
+};
+
+class SuspicionChangeTest
+    : public DirCacheFSTest,
+      public testing::WithParamInterface<SuspicionChange> {
+ protected:
+  using Step = SuspicionChange::Step;
+
+  // What the commits of the step find: whether the file was suspect by then,
+  // and whether an answer begun before the step is refused.
+  struct Commits {
+    const Context *absl_nonnull ctx;
+    InodeId file;
+    uint64_t before;
+    std::vector<std::pair<bool, bool>> suspect_and_refused;
+  };
+
+  static bool Ends() {
+    return GetParam().step == Step::kListingWithNone ||
+           GetParam().step == Step::kDirectoryRemoved;
+  }
+
+  void Note(InodeId id, bool changed, bool told) {
+    ASSERT_OK_AND_ASSIGN(AttrAndHandle row, GetAttrAndHandle(ctx_, id));
+    LateObject late[] = {{.object = row.handle,
+                          .ino = row.attr.backing_ino,
+                          .changed = changed}};
+    ASSERT_THAT(hidden_->AddLate(late), IsOk());
+    if (!told) return;
+    hidden_->NoteHandle(AnswerMark(ctx_.answers, id), id, row.handle);
+  }
+
+  // "d" and the file are suspect.
+  void SuspectBoth() {
+    InodeId files[] = {file_};
+    hidden_->Suspect(AnswerMark(ctx_.answers, {{d_, file_}}), d_, files);
+  }
+
+  void SetUpFor(Step step) {
+    switch (step) {
+      case Step::kRemoval:
+        ClientMade(1);
+        return;
+      case Step::kNameFound:
+        ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("e/other"), DirFd::Cwd(),
+                                  Path("d/.nfs01"), 0),
+                    IsOk());
+        ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{".nfs01"}),
+                    IsOk());
+        hidden_->Suspect(AnswerMark(ctx_.answers, d_), d_, {});
+        return;
+      case Step::kListingWithNone:
+        SuspectBoth();
+        ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+        return;
+      case Step::kDirectoryRemoved:
+        ASSERT_EQ(Unlink(d_, "file").error, 0);
+        SuspectBoth();
+        return;
+      case Step::kLateObjectFound:
+        ASSERT_NO_FATAL_FAILURE(Note(file_, /*changed=*/true, /*told=*/false));
+        ASSERT_THAT(ForgetName(ctx_, e_, "other"), IsOk());
+        return;
+      case Step::kLinkToLateDirectory:
+        Note(d_, /*changed=*/true, /*told=*/true);
+        return;
+    }
+  }
+
+  void Do(Step step) {
+    switch (step) {
+      case Step::kRemoval:
+        EXPECT_EQ(Unlink(d_, "file").error, 0);
+        return;
+      case Step::kNameFound:
+        EXPECT_EQ(Lookup(d_, ".nfs01").second.nodeid,
+                  static_cast<uint64_t>(file_));
+        return;
+      case Step::kListingWithNone:
+        EXPECT_THAT(List(d_, /*plus=*/false), IsOk());
+        return;
+      case Step::kDirectoryRemoved:
+        EXPECT_EQ(
+            Send(FUSE_RMDIR, static_cast<uint64_t>(kRootInode), NameBody("d"))
+                .error,
+            0);
+        return;
+      case Step::kLateObjectFound:
+        EXPECT_EQ(Lookup(e_, "other").second.nodeid,
+                  static_cast<uint64_t>(file_));
+        return;
+      case Step::kLinkToLateDirectory:
+        EXPECT_EQ(Link(file_, d_, "link").error, 0);
+        return;
+    }
+  }
+
+  InodeId d_ = 0;
+  InodeId e_ = 0;
+  InodeId file_ = 0;
+};
+
+// An answer from the cache asks whether a file was marked, or has moved, since
+// it was built. So one begun before a file was suspect is refused from the
+// first commit on that finds the file so, and one begun while it was, by the
+// last that does.
+// No proof, and none was tried: what is looked at is where a real database
+// commits. formal/cached_answer.tla has the rule itself.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SuspicionChangeTest, RefusesAnAnswerFromBefore) {
+  for (std::string_view dir : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  WriteFile(Path("d/file"), "text");
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("d/file"), DirFd::Cwd(),
+                            Path("e/other"), 0),
+              IsOk());
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+  ASSERT_OK_AND_ASSIGN(e_, Id("e"));
+  ASSERT_OK_AND_ASSIGN(file_, Id("other", e_));
+  ASSERT_THAT(List(d_, /*plus=*/false), IsOk());
+  ASSERT_NO_FATAL_FAILURE(SetUpFor(GetParam().step));
+  ASSERT_EQ(hidden_->IsSuspect(file_), Ends());
+
+  Commits commits{.ctx = &ctx_,
+                  .file = file_,
+                  .before = ctx_.answers.seq,
+                  .suspect_and_refused = {}};
+  sqlite3_commit_hook(
+      db_.Get(),
+      [](void *absl_nonnull at) {
+        auto &seen = *static_cast<Commits *>(at);
+        seen.suspect_and_refused.emplace_back(
+            IsSuspect(*seen.ctx, seen.file),
+            !seen.ctx->answers.UnchangedSince(seen.file, seen.before));
+        return 0;
+      },
+      &commits);
+  Do(GetParam().step);
+  sqlite3_commit_hook(db_.Get(), nullptr, nullptr);
+
+  EXPECT_EQ(hidden_->IsSuspect(file_), !Ends());
+  EXPECT_TRUE(ctx_.answers.inflight.empty());
+  EXPECT_FALSE(ctx_.answers.UnchangedSince(file_, commits.before));
+  // No commit goes with what the end of a directory ends.
+  if (GetParam().step == Step::kDirectoryRemoved) return;
+  std::pair<bool, bool> wanted = {true, true};
+  if (Ends()) absl::c_reverse(commits.suspect_and_refused);
+  auto found = absl::c_find_if(commits.suspect_and_refused,
+                               [](const auto &each) { return each.first; });
+  ASSERT_NE(found, commits.suspect_and_refused.end());
+  EXPECT_EQ(*found, wanted);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SuspicionChangeTest,
+    testing::Values(
+        SuspicionChange{.name = "ARemoval",
+                        .step = SuspicionChange::Step::kRemoval},
+        SuspicionChange{.name = "AClientsNameFound",
+                        .step = SuspicionChange::Step::kNameFound},
+        SuspicionChange{.name = "AListingWithNone",
+                        .step = SuspicionChange::Step::kListingWithNone},
+        SuspicionChange{.name = "ItsDirectoryRemoved",
+                        .step = SuspicionChange::Step::kDirectoryRemoved},
+        SuspicionChange{.name = "ALateObjectFound",
+                        .step = SuspicionChange::Step::kLateObjectFound},
+        SuspicionChange{.name = "ALinkToALateDirectory",
+                        .step = SuspicionChange::Step::kLinkToLateDirectory}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

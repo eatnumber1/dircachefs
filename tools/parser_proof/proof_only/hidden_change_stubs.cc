@@ -20,6 +20,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_names.h"
@@ -228,7 +229,10 @@ void InterruptedReadings::Drop(int64_t directory) {
   g_change.reading_dropped = true;
 }
 
-void HiddenFiles::Suspect(int64_t directory, std::span<const int64_t> files) {
+void HiddenFiles::Suspect(const AnswerMark &mark, int64_t directory,
+                          std::span<const int64_t> files) {
+  Check(mark.Names(directory), "not-marked");
+  for (int64_t file : files) Check(mark.Names(file), "not-marked");
   Check(directory == kNamesDirectory, "suspects-another");
   const HiddenOne &hidden = HiddenOf(g_change.changing);
   bool found = !hidden.has_row;

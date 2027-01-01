@@ -2899,8 +2899,12 @@ _SAME_GENERATION = "stored_gen == backing_gen || stored_gen == 0 || " + \
 
 _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
   }));
-  if (ctx.hidden_files.has_value()) {
-    ctx.hidden_files->NoteHandle(result.id, handle);
+  if (ctx.hidden_files.has_value() &&
+      ctx.hidden_files->late().contains(handle)) {
+    // While there are requests this is inside the caller's transaction, whose
+    // commit the mark need not outlast: see AnswerMark.
+    ctx.hidden_files->NoteHandle(AnswerMark(ctx.answers, result.id), result.id,
+                                 handle);
   }
   return result;
 """
@@ -3017,8 +3021,12 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
                     _RETURNS_THE_OBJECT,
                     """    return JudgeNewRow(ctx, result.id, stx);
   }));
-  if (ctx.hidden_files.has_value()) {
-    ctx.hidden_files->NoteHandle(result.id, handle);
+  if (ctx.hidden_files.has_value() &&
+      ctx.hidden_files->late().contains(handle)) {
+    // While there are requests this is inside the caller's transaction, whose
+    // commit the mark need not outlast: see AnswerMark.
+    ctx.hidden_files->NoteHandle(AnswerMark(ctx.answers, result.id), result.id,
+                                 handle);
   }
   RETURN_IF_ERROR(UpdateAttr(ctx, result.id, stx));
   return result;
