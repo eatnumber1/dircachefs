@@ -797,7 +797,7 @@ absl::Status DirCacheFS::ReplyEntry(Request &request, FuseRequest &req,
   entry.entry_timeout = NameTimeoutIn(request, req.nodeid(), entry);
   if (entry.entry_timeout == absl::ZeroDuration() &&
       lookups_.Counted(static_cast<InodeId>(entry.nodeid)).has_value()) {
-    spinups_.KernelHasName();
+    request.kernel_has_name = true;
   }
   // A nodeid given its row back in this request answers from the row from
   // this reply on (its lifetime line says so).
