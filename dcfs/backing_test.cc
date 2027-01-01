@@ -69,6 +69,7 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/inline_io.h"
@@ -494,6 +495,7 @@ TEST_F(BackingTest, BackingReadsByInode) {
 // What ReadGeneration says, and CoReadGeneration too.
 absl::StatusOr<uint64_t> GenerationOfBoth(const FileDescriptor &fd,
                                           mode_t mode) {
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<uint64_t>> request(io, CoReadGeneration(fd, mode));
   absl::StatusOr<uint64_t> waited_for = AnswerAtOnce(io, request);
@@ -545,6 +547,7 @@ absl::StatusOr<uint64_t> GenerationUnasked(const BackingFilesystem &filesystem,
                                            const FileHandle &handle,
                                            mode_t mode) {
   FileDescriptor none;
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<uint64_t>> request(
       io, CoGenerationOf(filesystem, handle, none, mode));
@@ -613,6 +616,7 @@ TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
 // ReadXattrFdSized, for a caller that is no coroutine.
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
     const FileDescriptor &fd, std::string_view name, size_t size) {
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadXattrFdSized(fd, name, size));

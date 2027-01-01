@@ -2,10 +2,15 @@
 // What clang refuses of a call that may wait for a disk. The compilation is the
 // test: with -verify it fails unless clang gives just the warnings expected
 // here. No proof can say this, as it is about the compiler.
+#include <type_traits>
+
 #include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
+#include "dcfs/inline_io.h"
+#include "ringwork/co.h"
 
 // As errors they would leave no object file for Bazel.
 #pragma clang diagnostic warning "-Wthread-safety"
@@ -102,6 +107,36 @@ absl::Status ByAnUnmarkedLambda()
   return PassesOn(DiskRef<absl::Status()>([] {
     return Statx();  // expected-warning {{requires holding}}
   }));
+}
+
+co::Co<absl::Status> Coroutine()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  co_return Statx();
+}
+
+co::Co<absl::Status> AwaitedUnderTheLock()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  WriteLock lock;
+  co_return co_await Coroutine();  // expected-warning {{requires holding}}
+}
+
+// One made before the lock cannot be awaited under it: an await takes what it
+// awaits by value.
+static_assert(!std::is_move_constructible_v<co::Co<absl::Status>>);
+
+co::Co<absl::StatusOr<int>> Answer()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  co_return 0;
+}
+
+absl::Status MadeBeforeTheLock()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  InlineIo io;
+  co::Request<absl::StatusOr<int>> made(io, Answer());
+  WriteLock lock;
+  absl::StatusOr<int> answer =
+      AnswerAtOnce(io, made);  // expected-warning {{requires holding}}
+  return answer.status();
 }
 
 absl::Status WhatNobodyCallsUnderALock() {

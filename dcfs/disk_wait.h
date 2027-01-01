@@ -18,11 +18,16 @@ namespace dcfs {
 // does each that calls it:
 //   absl::Status SetAttr(Context &ctx, ...)
 //       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+// Clang does not check a call through a base class or std::visit: what is
+// called so takes the permission where it begins. A coroutine needs it where it
+// is made, which is where it is awaited, or to be run (AnswerAtOnce).
 class ABSL_LOCKABLE DiskWait {};
 inline constexpr DiskWait kMayWaitForDisk;
 
 // Says that the caller holds no lock, and so may wait for a disk from here on:
 // for what nobody above it can say it, as what begins to serve a request.
+// Clang believes it, also under the write lock. No scoped object can say it:
+// for -Wthread-safety-negative each caller would have to lack the permission.
 inline void AssertMayWaitForDisk() ABSL_ASSERT_EXCLUSIVE_LOCK(kMayWaitForDisk) {
 }
 

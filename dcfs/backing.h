@@ -189,7 +189,8 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
 
 // The same, for a coroutine.
 co::Co<absl::StatusOr<uint64_t>> CoReadGeneration(
-    const FileDescriptor &opath_fd, mode_t mode);
+    const FileDescriptor &opath_fd, mode_t mode)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // The generation of the object `fd`, whose handle is `handle`, as
 // ReadGeneration says it, but with no question where the filesystem has none
@@ -206,7 +207,8 @@ absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
 // The same, for a coroutine.
 co::Co<absl::StatusOr<uint64_t>> CoGenerationOf(
     const BackingFilesystem &filesystem, const FileHandle &handle,
-    const FileDescriptor &fd, mode_t mode);
+    const FileDescriptor &fd, mode_t mode)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Out-of-band change detection (docs/design.md, the section of that name):
 // if `cached` (id's cache row, as read before `fresh` was taken) is valid and
@@ -312,7 +314,8 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // (Its descriptor is none if the question has `held`.)
 co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
-                                               const AttrsQuestion &question);
+                                               const AttrsQuestion &question)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // `answer` is told only if it is of the object of the question's row.
 absl::StatusOr<struct statx> EndReadAttrs(Context &ctx, Request &request,
                                           AttrsQuestion question,
@@ -763,7 +766,8 @@ struct SymlinkAnswer {
 absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, Request &request,
                                                  InodeId id)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
-co::Co<SymlinkAnswer> AskSymlink(Context &ctx, const SymlinkQuestion &question);
+co::Co<SymlinkAnswer> AskSymlink(Context &ctx, const SymlinkQuestion &question)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // `answer` is told only if it is of the object of the question's row.
 absl::StatusOr<std::string> EndReadSymlink(Context &ctx, Request &request,
                                            SymlinkQuestion question,
@@ -884,7 +888,8 @@ bool HasPosixAcls(const Context &ctx);
 // Asks the source's root: KnownErrnoWithoutXattrHandler says first whether that
 // is needed.
 co::Co<absl::StatusOr<int>> ErrnoWithoutXattrHandler(Context &ctx,
-                                                     std::string_view name);
+                                                     std::string_view name)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // The same of the names in common use, of which Context::unsupported_xattrs
 // says it, and nullopt of any other.
 std::optional<int> KnownErrnoWithoutXattrHandler(const Context &ctx,
@@ -1558,7 +1563,8 @@ absl::StatusOr<struct statx> SettleStat(Context &ctx, Request &request,
 // getxattr(2) or listxattr(2) that offers `size` bytes (as ReadXattrSized and
 // ListXattrsSized): nullopt if `name` is absent.
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
-    const FileDescriptor &fd, std::string_view name, size_t size);
+    const FileDescriptor &fd, std::string_view name, size_t size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // The same for a request, whose backing call is noted.
 co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
     Context &ctx, Request &request, const FileDescriptor &fd,
