@@ -11,6 +11,9 @@
 // - the call is made once at most, as the caller, for what the request says,
 //   whether it was interrupted or not (nothing looks); before it, phase 1 has
 //   marked the attributes and the capability unknown;
+// - where the filesystem ends a copy at a signal, a copy may be two calls: the
+//   second is for what the first left, and is made only after a whole piece and
+//   with no signal; a failure of it is not told;
 // - at each commit, and at the end, the cache takes no attributes for current,
 //   and no capability, that were read before the call, one that failed or was
 //   cut short too;
@@ -31,7 +34,9 @@
 // (FuseRequestFactsTest.AReadOrWriteCarriesTheFlagsTheFileHasThen), the
 // kernel's writeback none (fs/fuse/file.c:fuse_write_args_fill, Linux v6.18);
 // an open of access mode 3, which is a writer without a descriptor to write
-// (ReopenToWrite), and for which World has no state, is sent no change.
+// (ReopenToWrite), and for which World has no state, is sent no change; a copy
+// of some bytes ended, in both files, where a file may end (CopyFileRangeFd in
+// data_stubs.cc). Of what a copy asks for, nothing is assumed.
 //
 // Not covered: a write's own sync, for which the kernel sends an FSYNC
 // (FuseRequestFactsTest.ASyncWriteIsFollowedByAnFsyncBeforeItReturns); real
@@ -51,6 +56,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "fusewire/fuse_request.h"
+#include "fusewire/interrupts.h"
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/data_world.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -70,9 +76,27 @@ constexpr bool kTwoFiles = false;
 
 constexpr std::array<char, 1> kBytes = {};
 
+// A signal to the caller may be there at the first look between two pieces of a
+// copy, and is there at the second. So three pieces or more are not proved:
+// each is asked for as the second is.
+class Signals final : public Interrupts {
+ public:
+  bool Interrupted() override {
+    ++looks_;
+    if (looks_ == 1 && !Either("signal")) return false;
+    g_data.copy_goes_on = false;
+    return true;
+  }
+
+ private:
+  int looks_ = 0;
+};
+
 absl::Status Ask(DirCacheFS &fs, FuseRequest &request) {
+  Signals signals;
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
+  state.interrupts = &signals;
   g_data.offset = static_cast<int64_t>(Any64("offset"));
   g_data.flags = Any32("flags");
   if (kChange == Change::kWrite) {
@@ -134,6 +158,7 @@ void CheckAnswer(int told, int sync_flags) {
     Check(g_data.synced_at < 0, "synced-a-failure");
     return;
   }
+  Check(!g_data.copy_goes_on, "ended-early");
   bool syncs = kChange != Change::kWrite && sync_flags != 0 &&
                (kChange != Change::kCopy || g_data.count != 0);
   Check(syncs == (g_data.synced_at >= 0), "synced");
@@ -159,6 +184,7 @@ void CheckAnswer(int told, int sync_flags) {
 void Prove() {
   World world;
   if (kChange == Change::kWrite) world.ReadsOrWrites();
+  if (kChange == Change::kCopy) world.MayCopyInPieces();
   DirCacheFS &fs = world.Start(kTwoFiles);
   Storage<FuseRequest> request;
 
