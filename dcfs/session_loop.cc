@@ -121,6 +121,7 @@ SessionLoop::SessionLoop(MessageSource &source, uint64_t &unique_out,
     : source_(source),
       unique_out_(unique_out),
       sink_(sink),
+      kernel_cache_(sink),
       handler_(handler),
       termination_(termination),
       proc_(proc) {
@@ -514,25 +515,7 @@ bool SessionLoop::Killed() {
 }
 
 absl::Status SessionLoop::DropAttributes(uint64_t ino) {
-  // A negative offset: the attributes alone
-  // (fs/fuse/inode.c:fuse_reverse_inval_inode, Linux v7.3-rc7).
-  // Pinned: FuseInvalInodeFactsTest.ANegativeOffsetDropsTheAttributesAlone
-  constexpr int64_t kAttributesOnly = -1;
-  WireBytes<kFuseInvalInodeSize> notification =
-      EncodeInvalInode(ino, kAttributesOnly, /*length=*/0);
-  std::array<struct iovec, 1> parts = {
-      {{.iov_base = notification.data(), .iov_len = notification.size()}}};
-  // ENOENT: the kernel holds no inode of `ino`, so it caches nothing of it
-  // (fs/fuse/inode.c:fuse_reverse_inval_inode's fuse_ilookup, Linux
-  // v7.3-rc7): an object a change replaced or removed that the kernel never
-  // looked up, or has forgotten. Nothing is left to drop.
-  // Pinned: FuseInvalInodeFactsTest.AnInodeNotHeldIsEnoent
-  absl::Status written = sink_.Write(parts);
-  if (written.ok() || StatusToErrno(written) == ENOENT) return absl::OkStatus();
-  // Not kept if it is EINVAL: the connection was aborted, which the next read
-  // says.
-  sink_.NotTaken(written);
-  return written;
+  return kernel_cache_.DropAttributes(ino);
 }
 
 void SessionLoop::Drain() {

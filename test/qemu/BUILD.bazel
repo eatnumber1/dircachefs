@@ -4005,6 +4005,40 @@ qemu_cc_test(
     ],
 )
 
+# A stop while a change is made, over the kernel's own ring.
+qemu_cc_test(
+    name = "ring_dispatch_stop_test",
+    size = "small",
+    srcs = ["guest/ring_dispatch_stop_test.cc"],
+    deps = [
+        "//dcfs:fuse_request",
+        "//dcfs:ring_dispatch",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:overload",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:blocking_pool",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock:thread",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//test/qemu:guest",
+        "@fusewire//fusewire:connection",
+        "@fusewire//fusewire:connection_end",
+        "@fusewire//fusewire:fuse_mount",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:init_choice",
+        "@fusewire//fusewire:kernel_ring",
+        "@fusewire//fusewire:proc_dir",
+        "@fusewire//fusewire:ring_threads",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 wrapped_qemu_cc_test(
     name = "session_loop_test",
     size = "small",

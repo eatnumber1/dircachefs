@@ -5701,18 +5701,23 @@ cc_library(
     name = "ring_dispatch",
     srcs = ["ring_dispatch.cc"],
     hdrs = ["ring_dispatch.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":fuse_request",
         ":interrupts",
         "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:blocking",
         "@bedrock//bedrock:ret_check",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:linux_uapi_fuse",
         "@fusewire//fusewire:proc_dir",
@@ -5720,6 +5725,7 @@ cc_library(
         "@ringwork//ringwork:co",
         "@ringwork//ringwork:event",
         "@ringwork//ringwork:status_macros",
+        "@ringwork//ringwork:syscalls",
     ],
 )
 
@@ -5733,6 +5739,7 @@ cc_test(
         ":interrupts",
         ":ring_dispatch",
         "@absl//absl/functional:any_invocable",
+        "@absl//absl/log:check",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -5756,11 +5763,26 @@ cc_test(
 )
 
 cc_library(
+    name = "device_kernel_cache",
+    srcs = ["device_kernel_cache.cc"],
+    hdrs = ["device_kernel_cache.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":fuse_request",
+        ":kernel_cache",
+        "@absl//absl/status",
+        "@bedrock//bedrock:status",
+        "@fusewire//fusewire:fuse_wire",
+    ],
+)
+
+cc_library(
     name = "session_loop",
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":device_kernel_cache",
         ":fuse_request",
         ":interrupts",
         ":kernel_cache",
