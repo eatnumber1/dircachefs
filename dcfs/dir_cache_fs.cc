@@ -7444,7 +7444,10 @@ SharedFd DirCacheFS::SharedFdOf(InodeId id) const {
 Lifetime DirCacheFS::LifetimeOf(InodeId id) const {
   Lifetime kept;
   kept.lookups = lookups_.Counted(id).value_or(0);
-  kept.removed = removed_.Contains(id);
+  if (auto it = removed_.Find(id); it != removed_.end()) {
+    kept.removed = true;
+    kept.removed_generation = it->second.row.fuse_gen;
+  }
   if (written_.Contains(id)) {
     kept.written = written_.Holds(id) ? Lifetime::Written::kHeld
                                       : Lifetime::Written::kNoFd;
