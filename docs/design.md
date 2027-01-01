@@ -3021,9 +3021,10 @@ Step 23.4.
   fail only on a connection aborted (`fusectl` abort or `umount -f`: the
   kernel refuses notifications with `EINVAL`,
   `fs/fuse/dev.c:fuse_dev_do_write`, Linux v7.3-rc7), which fails every later request
-  too. Any failure is one ERROR, as a failed reply is: the drop failed,
-  and the kernel may keep the old attributes unless the connection was
-  aborted (`AFileAttributeSetDropsTheKernelsCachedAttributes`).
+  too, or for want of memory (`ENOMEM`). The kernel would then go on showing
+  the old attributes, so dcfs ends the connection, as it does when the kernel
+  does not take a reply, which a program would wait for for ever
+  (`ReplySink::NotTaken`). Any failure is one ERROR (`AFileAttributeSetDropsTheKernelsCachedAttributes`).
   `FileAttributeIoctlsGoAsNatively` (`caller_capabilities_test`: mode and
   ctime by `stat` right after the set) and `copy_test`'s
   `immutable-ctime` show it. dcfs requests `FUSE_HAS_IOCTL_DIR` for directories.

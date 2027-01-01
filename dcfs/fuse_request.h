@@ -46,6 +46,22 @@ class ReplySink {
   // kernel's answer (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7).
   // Pinned: FuseDeviceFactsTest.AReplyWithNoPendingRequestFailsWithEnoent
   virtual absl::Status Write(std::span<const struct iovec> parts) = 0;
+
+  // Keeps `error`, with which a Write failed, if something may wait for what
+  // was written; SessionLoop::Run then ends, and the connection with it. Not
+  // ENOENT: nothing waits. Nor EINVAL: the kernel has ended the request with
+  // EIO for its body, since the length is the sum of the parts and the error a
+  // ReplyError. After another error a program may wait for ever: the kernel
+  // finds the request only once it has read the header, which is ENOMEM where
+  // that was swapped out (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3).
+  // Pinned: FuseReplyFactsTest.AWrongBodyEndsTheRequestWithEio
+  // Read, not pinned: no test can have the memory run out just there.
+  void NotTaken(const absl::Status &error);
+  // The first error that NotTaken kept.
+  const absl::Status &not_taken() const { return not_taken_; }
+
+ private:
+  absl::Status not_taken_ = absl::OkStatus();
 };
 
 // Serves a request SessionLoop decoded and hands on: every one but INIT and
