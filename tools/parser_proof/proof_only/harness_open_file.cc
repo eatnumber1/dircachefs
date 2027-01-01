@@ -106,6 +106,7 @@
 #include "tools/parser_proof/nfs_file_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/part.h"
 
 namespace dcfs {
 namespace {
@@ -331,7 +332,9 @@ void ProveRefusedOnTheBoundary() {
   ctx.files_unseen = g_open.files_unseen;
 }
 
-[[maybe_unused]] void Prove() {
+// An open to write (or of access mode 3), or one to read, of an object whose
+// names are `removed` or not.
+[[maybe_unused]] void Prove(bool writes, bool removed) {
   AssertMayWaitForDisk();
   Request state;
   World world;
@@ -340,6 +343,7 @@ void ProveRefusedOnTheBoundary() {
   // (An open that joins others also mends what a hold of theirs lacks.)
   Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS,
                           /*without=*/"open-without-a-hold");
+  Assume(before.removed == removed);
   bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
   g_open.begins = g_open.reopens = 0;
   g_open.not_registered = 0;
@@ -362,7 +366,7 @@ void ProveRefusedOnTheBoundary() {
 
   Storage<FuseRequest> request;
   uint32_t flags = Any32("open-flags");
-  bool writes = (flags & O_ACCMODE) != O_RDONLY;
+  Assume(((flags & O_ACCMODE) != O_RDONLY) == writes);
   absl::Status answer = fs.Open(state, request.value, kId, {.flags = flags});
 
   SharedFd now = SharedFdOf(fs, kId);
@@ -409,10 +413,10 @@ void ProveRefusedOnTheBoundary() {
         "open-files");
   CheckTheInvariant(fs, before);
 #ifdef VACUITY_ACCEPT
-  if (answer.ok() && writes) Check(false, "vacuity-accept");
+  if (answer.ok()) Check(false, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!granted && writes && g_open.phase_1_failed) {
+  if (!granted && (!writes || g_open.phase_1_failed)) {
     Check(false, "vacuity-refuse");
   }
 #endif
@@ -426,7 +430,19 @@ int main() {
 #ifdef ON_THE_BOUNDARY
   dcfs::ProveRefusedOnTheBoundary();
 #else
-  dcfs::Prove();
+  // A run each: crux does not end in time on all of them (proofs.bzl, `parts`).
+  if (dcfs::IsOfPart<PART, PARTS>()) {
+    dcfs::Prove(/*writes=*/true, /*removed=*/false);
+  }
+  if (dcfs::IsOfPart<PART, PARTS>()) {
+    dcfs::Prove(/*writes=*/false, /*removed=*/false);
+  }
+  if (dcfs::IsOfPart<PART, PARTS>()) {
+    dcfs::Prove(/*writes=*/true, /*removed=*/true);
+  }
+  if (dcfs::IsOfPart<PART, PARTS>()) {
+    dcfs::Prove(/*writes=*/false, /*removed=*/true);
+  }
 #endif
   return 0;
 }

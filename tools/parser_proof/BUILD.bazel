@@ -2976,6 +2976,7 @@ cc_library(
         ":cache_invariant",
         ":io_ghost",
         ":mutation_names",
+        ":open_file_slot",
         ":raw_answer",
         ":removal_ghost",
         "//dcfs:backing",
@@ -3196,8 +3197,8 @@ call_proof(
 # ... and removal_stubs.cc and small_table_stub.cc.
 REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iterato" +
-    "rERKl",
+    "hMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4findIlEENS9_" +
+    "8iteratorERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
     "_ZN4dcfs12RemovedFiles4KeepERKNS_10AnswerMarkElNS_11RemovedFileE",
@@ -3430,7 +3431,7 @@ call_proof(
         (
             "an_unread_open_files_row",
             "row-deleted-of-an-open-file",
-            "last && !OpenFdOf(removal.id).has_value()",
+            "last && OpenFdOf(removal.id) == nullptr",
             "last",
         ),
         (
@@ -9035,7 +9036,6 @@ cc_library(
         "//dcfs:dir_cache_fs",
         "//dcfs:file_holds",
         "//dcfs:metadata_cache",
-        "//dcfs:open_files",
         "//dcfs:written_files",
     ],
 )
@@ -9081,6 +9081,7 @@ cc_library(
         ":cache_invariant",
         ":io_ghost",
         ":mutation_names",
+        ":open_file_slot",
         ":xattr_ghost",
         ":xattr_request_ghost",
         "//dcfs:backing",
@@ -9120,8 +9121,8 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
                           XATTR_REQUEST_NOT_INLINED + XATTR_STUBS +
                           NO_SQLITE_STUBS + [
     ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
-     "ashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8ite" +
-     "ratorERKl"),
+     "ashMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4findIlEE" +
+     "NS9_8iteratorERKl"),
     ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
      "ashMapPolicyIlN4dcfs11RemovedFileEEEJEE4findIlEENS7_8iterator" +
      "ERKl"),
@@ -10255,9 +10256,11 @@ SETATTR_REPLACED = [
 SETATTR_DEPS = [
     ":cache_invariant",
     ":noted_opens",
+    ":open_file_slot",
     ":part",
     ":read_attrs_ghost",
     "//dcfs:context",
+    "//dcfs:held",
     "@bedrock//bedrock:status",
     ":cleared",
     ":log_ghost",
@@ -10759,8 +10762,8 @@ SETATTR_SHOWN_IN = {
                 (
                     "another_size",
                     "values",
-                    "      .writer = WriterFor(request, file)};\n",
-                    "      .writer = WriterFor(request, file)};\n" +
+                    "      .writer = WriterFor(request, file.get())};\n",
+                    "      .writer = WriterFor(request, file.get())};\n" +
                     "  update.request.size += 1;\n",
                 ),
                 (
@@ -10915,8 +10918,8 @@ SETATTR_SHOWN_IN = {
                 (
                     "not_what_is_asked",
                     "changes",
-                    "      .writer = WriterFor(request, file)};\n",
-                    "      .writer = WriterFor(request, file)};\n" +
+                    "      .writer = WriterFor(request, file.get())};\n",
+                    "      .writer = WriterFor(request, file.get())};\n" +
                     "  update.request.changes.mtime_now = true;\n",
                 ),
             ],
@@ -11737,7 +11740,7 @@ call_proof(
         (
             "the_open_file_unused",
             "descriptor",
-            "                  : OpenFdOf(id)));\n" +
+            "                  : open));\n" +
             "  ASSIGN_OR_RETURN(XattrBytes made",
             "                  : absl::optional_ref<const FileDescriptor>()));\n" +
             "  ASSIGN_OR_RETURN(XattrBytes made",
@@ -12284,6 +12287,7 @@ cc_library(
     deps = [
         ":getattr_ghost",
         ":io_ghost",
+        ":open_file_slot",
         ":raw_answer",
         ":xattr_request_ghost",
         "//dcfs:backing",
@@ -12527,7 +12531,7 @@ call_proof(
             "a_held_file_recorded",
             "read-by",
             "  return written_.HeldOf(id);\n",
-            "  return std::nullopt;\n",
+            "  return id == 0 ? written_.HeldOf(id) : std::nullopt;\n",
         ),
         (
             "an_unseen_store_recorded",
@@ -12647,7 +12651,8 @@ call_proof(
                 NO_SQLITE_STUBS + READ_ATTRS_STUBS) + [
         FILL_ATTRS_FROM_STATX,
         ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
-         "ashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iteratorERKl"),
+         "ashMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4find" +
+         "IlEENS9_8iteratorERKl"),
         ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
          "ashMapPolicyIlN4dcfs11RemovedFileEEEJEE4findIlEENS7_8iteratorERKl"),
         ("_ZN4dcfs11FuseRequest9ReplyAttrERK4statN4absl12lts_202608178Duration" +
@@ -16732,6 +16737,18 @@ cc_library(
 )
 
 cc_library(
+    name = "open_file_slot",
+    hdrs = ["open_file_slot.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs:held",
+        "//dcfs:metadata_cache",
+        "//dcfs:open_files",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
     name = "open_file_state",
     testonly = True,
     srcs = ["proof_only/open_file_state.cc"],
@@ -16749,6 +16766,7 @@ cc_library(
         "//dcfs:dir_cache_fs",
         "//dcfs:file_holds",
         "//dcfs:fuse_request",
+        "//dcfs:held",
         "//dcfs:kernel_cache",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
@@ -16851,8 +16869,15 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
     last = [":log_ghost_stubs"],
-    lines = True,
+    # Not of an open to write a removed object: the report alone, which judges
+    # nothing, took more than crux's 900 s. open_beside_others tells its lines.
+    lines = [
+        0,
+        1,
+        3,
+    ],
     not_inlined = NFS_FILE_MEMBERS,
+    parts = 4,
     plants = [
         (
             "told_of_what_was_told",
@@ -16986,8 +17011,8 @@ call_proof(
         (
             "refused_writer_told_another",
             "another-errno",
-            "      return allowed;\n",
-            "      return ErrnoToStatus(EIO, \"\");\n",
+            "    return allowed;\n",
+            "    return ErrnoToStatus(EIO, \"\");\n",
         ),
         (
             "failed_mark_told_as_another",
@@ -17130,24 +17155,22 @@ call_proof(
         (
             "entry_left",
             "entry",
-            "        open_files_.Erase(id);\n" +
-            "        if (held_here)",
-            "        if (held_here)",
+            "  open_files_.Erase(id);\n" +
+            "  if (!held_here) return;\n",
+            "  if (!held_here) return;\n",
         ),
         (
             "failed_open_kept",
             "failed-registration",
-            "  if (--file.refs > 0) return;\n" +
-            "  open_files_.Erase(id);\n",
-            "  if (file.refs > 0) return;\n" +
-            "  open_files_.Erase(id);\n",
+            "  if (--file.refs > 0) return;\n",
+            "  if (file.refs > 0) return;\n",
         ),
         (
             "refused_writers_hold_left",
             "open-files",
-            "        if (held_here) holds_.LetGo(AnswerMark(ctx_.answers, " +
-            "id), id);\n",
-            "",
+            "  holds_.LetGo(mark, id);\n" +
+            "  if (row == HoldRow::kNotWritten) return;\n",
+            "  if (row == HoldRow::kNotWritten) return;\n",
         ),
         (
             "older_hold_ended",
@@ -17282,6 +17305,19 @@ call_proof(
         ),
     ],
     replaced = NFS_FILE_STUBS + OPEN_STUBS,
+    # The run that shows each: 1 is to read, 2 to write a removed object.
+    shown_in = {
+        "declined_readers_close_flushed": 1,
+        "failed_hold_ignored": 1,
+        "mark_left": 1,
+        "missing_hold_forgotten": 1,
+        "row_given_back_not_marked": 2,
+        "servers_atime_overlooked": 1,
+        "the_marks_failure_told": 1,
+        "unopened_file_not_told": 1,
+        "unopened_file_told_each_second": 1,
+        "unrecorded_open_not_told": 1,
+    },
     source = "proof_only/harness_open_file.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
@@ -17291,6 +17327,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":log_ghost",
+        ":part",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
         "@bedrock//bedrock:status",
@@ -17302,7 +17339,9 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=true"],
     last = [":log_ghost_stubs"],
+    lines = [2],
     not_inlined = NFS_FILE_MEMBERS,
+    parts = 4,
     plants = [
         (
             "not_asked_beside_a_writer",
@@ -17316,23 +17355,17 @@ call_proof(
         (
             "refused_writer_told_another",
             "another-errno",
-            "      return allowed;\n",
-            "      return ErrnoToStatus(EIO, \"\");\n",
+            "    return allowed;\n",
+            "    return ErrnoToStatus(EIO, \"\");\n",
         ),
         (
             "missing_hold_told_as_another",
             "another-errno",
-            "    if (!writable) {\n" +
-            "      RETURN_IF_ERROR(holds_.HoldForReading(AnswerMark(ctx_.answers, id), id,\n" +
-            "                                            /*joins=*/true));\n" +
-            "    }\n",
-            "    if (!writable &&\n" +
-            "        !holds_\n" +
-            "             .HoldForReading(AnswerMark(ctx_.answers, id), " +
-            "id, /*joins=*/true)\n" +
-            "             .ok()) {\n" +
-            "      return ErrnoToStatus(EIO, \"\");\n" +
-            "    }\n",
+            "                                    /*joins=*/true);\n" +
+            "  }\n",
+            "                                    /*joins=*/true);\n" +
+            "    if (!allowed.ok()) allowed = ErrnoToStatus(EIO, \"\");\n" +
+            "  }\n",
         ),
         (
             "a_removed_objects_error_not_noted",
@@ -17383,12 +17416,9 @@ call_proof(
         (
             "a_writers_hold_written_twice",
             "written-twice",
-            "    if (!writable) {\n" +
-            "      RETURN_IF_ERROR(holds_.HoldForReading(AnswerMark(ctx_.answers, id), id,\n" +
-            "                                            /*joins=*/true));\n" +
-            "    }\n",
-            "    RETURN_IF_ERROR(holds_.HoldForReading(AnswerMark(ctx_.answers, id), id,\n" +
-            "                                          /*joins=*/true));\n",
+            "  } else if (shared) {\n",
+            "  }\n" +
+            "  if (shared && allowed.ok()) {\n",
         ),
         (
             "not_counted",
@@ -17427,11 +17457,8 @@ call_proof(
         (
             "missing_hold_not_written",
             "granted-without-a-hold",
-            "    if (!writable) {\n" +
-            "      RETURN_IF_ERROR(holds_.HoldForReading(AnswerMark(ctx_.answers, id), id,\n" +
-            "                                            /*joins=*/true));\n" +
-            "    }\n",
-            "",
+            "  } else if (shared) {\n",
+            "  } else if (shared && id == 0) {\n",
         ),
         (
             "any_unmarked_hold_joined",
@@ -17465,6 +17492,16 @@ call_proof(
         ),
     ],
     replaced = NFS_FILE_STUBS + OPEN_STUBS,
+    # The run that shows each: 1 is to read, 2 to write a removed object.
+    shown_in = {
+        "a_removed_objects_error_not_noted": 2,
+        "a_writers_hold_written_twice": 2,
+        "any_unmarked_hold_joined": 1,
+        "missing_hold_not_written": 1,
+        "missing_hold_told_as_another": 1,
+        "unwritten_hold_not_told": 1,
+        "unwritten_hold_told_each_time": 1,
+    },
     source = "proof_only/harness_open_file.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
@@ -17474,6 +17511,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":log_ghost",
+        ":part",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
         "@bedrock//bedrock:status",
@@ -17507,6 +17545,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":log_ghost",
+        ":part",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
         "@bedrock//bedrock:status",
@@ -18368,14 +18407,14 @@ call_proof(
         (
             "asked_through_the_shared",
             "asked-through",
-            "    RETURN_IF_ERROR(FlushFd(found.file.WriteFd()));\n",
-            "    RETURN_IF_ERROR(FlushFd(found.file.fd));\n",
+            "    RETURN_IF_ERROR(FlushFd(found.file->WriteFd()));\n",
+            "    RETURN_IF_ERROR(FlushFd(found.file->fd));\n",
         ),
         (
             "servers_error_ignored",
             "error-not-told",
-            "    RETURN_IF_ERROR(FlushFd(found.file.WriteFd()));\n",
-            "    FlushFd(found.file.WriteFd()).IgnoreError();\n",
+            "    RETURN_IF_ERROR(FlushFd(found.file->WriteFd()));\n",
+            "    FlushFd(found.file->WriteFd()).IgnoreError();\n",
         ),
         (
             "untold_error_ignored",
@@ -18396,7 +18435,7 @@ call_proof(
             "counted_off",
             "counts",
             "  if (CloseCanFail(found.open.writable)) {\n",
-            "  --found.file.refs;\n" +
+            "  --found.file->refs;\n" +
             "  if (CloseCanFail(found.open.writable)) {\n",
         ),
         (
@@ -18450,7 +18489,7 @@ call_proof(
             "registration_ended",
             "descriptors",
             "  if (CloseCanFail(found.open.writable)) {\n",
-            "  found.file.backing_id.reset();\n" +
+            "  found.file->backing_id.reset();\n" +
             "  if (CloseCanFail(found.open.writable)) {\n",
         ),
         (
@@ -18877,13 +18916,15 @@ call_proof(
             "  size_t unowned = 0;\n" +
             "  for (InodeId id : counted) {\n" +
             "    if (ctx_.dead_held.contains(id)) continue;\n" +
-            "    BackingFile &file = *open_files_.FileOf(id);\n" +
+            "    Held<BackingFile> held = open_files_.FileOf(id);\n" +
+            "    BackingFile &file = *held;\n" +
             "    if (!NoProgramHasOpen(request, id, file)) continue;\n",
             "  if (counted.empty()) return;\n" +
             "  size_t unowned = 0;\n" +
             "  for (InodeId id : counted) {\n" +
             "    if (ctx_.dead_held.contains(id)) continue;\n" +
-            "    BackingFile &file = *open_files_.FileOf(id);\n" +
+            "    Held<BackingFile> held = open_files_.FileOf(id);\n" +
+            "    BackingFile &file = *held;\n" +
             "    if (!NoProgramHasOpen(request, id, file) ||\n" +
             "        !ctx_.filesystem.inode_answers_from_memory) continue;\n",
         ),
@@ -18891,8 +18932,8 @@ call_proof(
             "dead_connections_file_ended",
             "ended-though-a-program-may-have-it",
             "    if (ctx_.dead_held.contains(id)) continue;\n" +
-            "    BackingFile &file",
-            "    BackingFile &file",
+            "    Held<BackingFile> held",
+            "    Held<BackingFile> held",
         ),
         (
             "answer_not_believed",
@@ -19632,27 +19673,29 @@ call_proof(
             "failure_ends_the_registration",
             "failed-registration",
             "  if (--file.refs > 0) return;\n" +
-            "  open_files_.Erase(id);\n" +
-            "  if (!held_here) return;\n",
+            "  // The table's is the last Held of it.\n" +
+            "  held.LetGo();\n" +
+            "  open_files_.Erase(id);\n",
             "  if (--file.refs > 0) {\n" +
             "    file.backing_id.reset();\n" +
             "    return;\n" +
             "  }\n" +
-            "  open_files_.Erase(id);\n" +
-            "  if (!held_here) return;\n",
+            "  held.LetGo();\n" +
+            "  open_files_.Erase(id);\n",
         ),
         (
             "failure_ends_the_others_hold",
             "others-hold-ended",
             "  if (--file.refs > 0) return;\n" +
-            "  open_files_.Erase(id);\n" +
-            "  if (!held_here) return;\n",
+            "  // The table's is the last Held of it.\n" +
+            "  held.LetGo();\n" +
+            "  open_files_.Erase(id);\n",
             "  if (--file.refs > 0) {\n" +
             "    holds_.LetGo(mark, id);\n" +
             "    return;\n" +
             "  }\n" +
-            "  open_files_.Erase(id);\n" +
-            "  if (!held_here) return;\n",
+            "  held.LetGo();\n" +
+            "  open_files_.Erase(id);\n",
         ),
         (
             "write_descriptor_left",
@@ -26807,6 +26850,7 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:file_holds",
+        "//dcfs:held",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
         "//dcfs:pending_deletes",
@@ -26888,8 +26932,8 @@ DATA_STUBS = [
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
     "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iterato" +
-    "rERKl",
+    "hMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4findIlEENS9_" +
+    "8iteratorERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyImN4dcfs8OpenFileEEEJEE4findImEENS7_8iteratorERK" +
     "m",
@@ -27087,9 +27131,9 @@ call_proof(
         (
             "opened_beside_a_writer",
             "opened-beside-a-writer",
-            "  if (!KeepsWriteFd(found.file)) {\n" +
+            "  if (!KeepsWriteFd(*found.file)) {\n" +
             "    ASSIGN_OR_RETURN(for_this_call,",
-            "  if (found.file.backing_id.has_value()) {\n" +
+            "  if (found.file->backing_id.has_value()) {\n" +
             "    ASSIGN_OR_RETURN(for_this_call,",
         ),
         (
@@ -27375,8 +27419,8 @@ call_proof(
         (
             "to_the_appenders_descriptor",
             "copy-to-an-appending-one",
-            "  if (!KeepsWriteFd(to.file) || to.file.write_fd_appends) {\n",
-            "  if (!KeepsWriteFd(to.file)) {\n",
+            "  if (!KeepsWriteFd(*to.file) || to.file->write_fd_appends) {\n",
+            "  if (!KeepsWriteFd(*to.file)) {\n",
         ),
     ],
     replaced = DATA_STUBS,
@@ -27399,8 +27443,8 @@ call_proof(
         (
             "from_the_file_itself",
             "copy-from-another",
-            "caller, from.file.fd,",
-            "caller, to.file.fd,",
+            "caller, from.file->fd,",
+            "caller, to.file->fd,",
         ),
         (
             "the_sources_flags_passed_over",
@@ -27426,7 +27470,7 @@ call_proof(
         (
             "a_hint_read",
             "hint-or-read",
-            "  if (found.file.backing_id.has_value()) {\n" +
+            "  if (found.file->backing_id.has_value()) {\n" +
             "    // A read, a splice",
             "  if (request.size == 0) {\n" +
             "    // A read, a splice",
@@ -27434,12 +27478,12 @@ call_proof(
         (
             "a_hint_from_the_start",
             "another-hint",
-            "    RETURN_IF_ERROR(ReadAhead(found.file.fd, " +
+            "    RETURN_IF_ERROR(ReadAhead(found.file->fd, " +
             "request.size,\n" +
             "                              " +
             "static_cast<off_t>(request.offset)));\n",
             "    RETURN_IF_ERROR(\n" +
-            "        ReadAhead(found.file.fd, request.size, 0));\n",
+            "        ReadAhead(found.file->fd, request.size, 0));\n",
         ),
         (
             "a_hint_followed_by_the_read",
@@ -28222,6 +28266,7 @@ cc_library(
         ":io_ghost",
         ":mutation_names",
         ":names_ghost",
+        ":open_file_slot",
         ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
@@ -28337,8 +28382,8 @@ cc_library(
 NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     FILL_ATTRS_FROM_STATX,
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iterato" +
-    "rERKl",
+    "hMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4findIlEENS9_" +
+    "8iteratorERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
     "_ZN4dcfs12RemovedFiles4KeepERKNS_10AnswerMarkElNS_11RemovedFileE",
@@ -28534,7 +28579,7 @@ RENAME_PLANTS = {
         (
             "an_open_files_row_deleted",
             "row-deleted-of-an-open-file",
-            "last && !OpenFdOf(removal.id).has_value()",
+            "last && OpenFdOf(removal.id) == nullptr",
             "last",
         ),
         (
@@ -28546,8 +28591,8 @@ RENAME_PLANTS = {
         (
             "a_stale_objects_row_left",
             "row-left",
-            "last && !OpenFdOf(removal.id).has_value()",
-            "last && !removal.stale && !OpenFdOf(removal.id).has_value()",
+            "last && OpenFdOf(removal.id) == nullptr",
+            "last && !removal.stale && OpenFdOf(removal.id) == nullptr",
         ),
         (
             "a_link_counted_off_twice",
@@ -32952,10 +32997,11 @@ HIDDEN_CHANGES = {
 # The symbols that tmpfile_stubs.cc defines.
 TMPFILE_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs11BackingFileEEEJEE22find_or_prepare_ins" +
-    "ertIlEENSt3__14pairIPNS1_13map_slot_typeIlS5_EEbEERKT_",
+    "hMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE22find_or_" +
+    "prepare_insertIlEENSt3__14pairIPNS1_13map_slot_typeIlS7_EEbEERKT_",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs11BackingFileEEEJEE5eraseENS7_8iteratorE",
+    "hMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE5eraseENS9_" +
+    "8iteratorE",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_",
     "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
@@ -35543,6 +35589,49 @@ call_proof(
     strategy = "split-dfs",
     stubs = READLINK_STUBS + [":statfs_wait_stubs"],
     deps = READLINK_DEPS,
+)
+
+# What a request holds of a table while others change it.
+call_proof(
+    name = "held",
+    src = "held.h",
+    plants = [
+        (
+            "copy_not_counted",
+            "ended-while-held",
+            "  Held(const Held &other) : box_(other.box_) { Count(); }\n",
+            "  Held(const Held &other) : box_(other.box_) {}\n",
+        ),
+        (
+            "copy_to_read_not_counted",
+            "read-after-its-end",
+            "  Held(const Held<U> &other) : box_(other.box_) {\n" +
+            "    Count();\n",
+            "  Held(const Held<U> &other) : box_(other.box_) {\n",
+        ),
+        (
+            "moved_from_keeps_it",
+            "ended-while-held",
+            "box_(std::exchange(other.box_, nullptr))",
+            "box_(other.box_)",
+        ),
+        (
+            "never_ended",
+            "ends",
+            "== 1) delete box;",
+            "== 0) delete box;",
+        ),
+        (
+            "first_to_let_go_ends_it",
+            "read-after-its-end",
+            "== 1) delete box;",
+            ">= 1) delete box;",
+        ),
+    ],
+    source = "proof_only/harness_held.cc",
+    stop_at_first = True,
+    strategy = "split-dfs",
+    deps = ["//dcfs:held"],
 )
 
 lines_of_proofs("reached_lines")

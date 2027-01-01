@@ -175,7 +175,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|readability-function-cognitive-complexity|19
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|30
 dcfs/dir_cache_fs.cc|DirCacheFS::Release|readability-function-cognitive-complexity|30
 dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
@@ -345,9 +344,7 @@ dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
 dcfs/mounts_below.cc|UnescapeMountinfoPath|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|2
 dcfs/nfs_client.cc|RemoveNobodysXattr|change_without_mutation|1
-dcfs/open_files.cc|OpenFiles::Add|bedrock-unstable-element|1
 dcfs/open_files.cc|OpenFiles::DirectoryOf|bedrock-unstable-element|1
-dcfs/open_files.cc|OpenFiles::FileOf|bedrock-unstable-element|2
 dcfs/open_files.cc|OpenFiles::Find|bedrock-unstable-element|1
 dcfs/protocol_events.h|<file scope>|pointer_without_nullability|1
 dcfs/protocol_events.h|<file scope>|function_pointer|1

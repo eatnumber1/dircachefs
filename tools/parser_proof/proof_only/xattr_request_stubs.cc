@@ -43,6 +43,7 @@
 #include "ringwork/co.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/open_file_slot.h"
 #include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
@@ -261,20 +262,15 @@ void CheckUnknown(InodeId id, FdRef open_fd) {
   Check(g_request.in_flight && g_request.dirty, "changed-not-dirty");
 }
 
-// dcfs's tables: the object's record as a removed one, and its open file, which
-// begins with its FileDescriptor (the rest zero: no registration, no writer).
-constexpr size_t kRestOfBackingFile = 124;
+// dcfs's tables: the object's record as a removed one, and its open file.
 struct {
   InodeId id = kRequestInode;
   CachedAttr row;
   int fd = kRequestRemovedFd;
   uint32_t named = 0;
 } g_removed_slot;
-struct {
-  InodeId id = kRequestInode;
-  int fd = kRequestOpenFd;
-  char rest[kRestOfBackingFile] = {};
-} g_open_slot;
+RawOpenFile g_open_file = {.fd = kRequestOpenFd};
+OpenFileSlot g_open_slot = {.id = kRequestInode, .file = &g_open_file};
 constexpr signed char kFull = 1;
 
 }  // namespace
@@ -399,8 +395,8 @@ Found FindRemoved(const void *absl_nonnull, const InodeId &id) {
 }
 Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
-    "FlatHashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8"
-    "iteratorERKl");
+    "FlatHashMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4find"
+    "IlEENS9_8iteratorERKl");
 Found FindOpen(const void *absl_nonnull, const InodeId &id) {
   if (id != kRequestInode || !g_request.open) return {};
   return {.control = &kFull, .slot = &g_open_slot};

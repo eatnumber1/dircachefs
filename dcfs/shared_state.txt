@@ -158,6 +158,7 @@ dcfs::FileHolds::writing_|written|holds for all requests: it needs a guard
 dcfs::FillGuards::guards_only|written|holds for all requests: it needs a guard
 dcfs::HandleWalks::children_|written|holds for all requests: it needs a guard
 dcfs::HandleWalks::open_|written|holds for all requests: it needs a guard
+dcfs::Held<dcfs::BackingFile>::box_|written|a local variable of this type is written
 dcfs::HiddenFiles::File::id|written|holds for all requests: it needs a guard
 dcfs::HiddenFiles::File::names|written|holds for all requests: it needs a guard
 dcfs::HiddenFiles::HiddenName::ino|written|holds for all requests: it needs a guard
