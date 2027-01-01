@@ -192,7 +192,8 @@ absl::Status SessionLoop::NothingLeftUnanswered() const {
 }
 
 absl::Status SessionLoop::CheckEnd() {
-  return end_check_ ? end_check_() : absl::OkStatus();
+  if (end_check_) RETURN_IF_ERROR(end_check_());
+  return sink_.not_taken();
 }
 
 absl::Status SessionLoop::ServeNext() {
@@ -245,6 +246,8 @@ absl::Status SessionLoop::ServeNext() {
   if (state_ != SessionState::kInitialized) {
     return ProducedErrnoToStatus(EPROTO, "The kernel's FUSE_INIT was refused");
   }
+  // Nor is it told if the kernel did not take the answer.
+  RETURN_IF_ERROR(sink_.not_taken());
   if (on_init_) RETURN_IF_ERROR(std::exchange(on_init_, nullptr)());
   return absl::OkStatus();
 }
@@ -383,14 +386,14 @@ void SessionLoop::AnswerError(uint64_t unique, ReplyError error) {
 
 void SessionLoop::WriteReply(uint64_t unique,
                              std::span<const struct iovec> parts) {
-  // No retry changes a failed write: the kernel refused the reply, and has
-  // ended the request with EIO if it was the body it refused
-  // (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7).
+  // The kernel has ended the request with EIO if it was the body it refused
+  // (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7), and else not.
   // Pinned: FuseReplyFactsTest.AnErrorOutOfRangeLeavesTheRequestWaiting
   // Pinned: FuseReplyFactsTest.AWrongBodyEndsTheRequestWithEio
   absl::Status written = sink_.Write(parts);
-  LOG_IF(WARNING, !written.ok())
-      << "answering request " << unique << ": " << written;
+  if (written.ok()) return;
+  sink_.NotTaken(written);
+  LOG(WARNING) << "answering request " << unique << ": " << written;
 }
 
 void SessionLoop::Refuse(const RequestHeader &header,
@@ -523,11 +526,12 @@ absl::Status SessionLoop::DropAttributes(uint64_t ino) {
   // v7.3-rc7): an object a change replaced or removed that the kernel never
   // looked up, or has forgotten. Nothing is left to drop.
   // Pinned: FuseInvalInodeFactsTest.AnInodeNotHeldIsEnoent
-  if (absl::Status written = sink_.Write(parts);
-      !written.ok() && StatusToErrno(written) != ENOENT) {
-    return written;
-  }
-  return absl::OkStatus();
+  absl::Status written = sink_.Write(parts);
+  if (written.ok() || StatusToErrno(written) == ENOENT) return absl::OkStatus();
+  // Not kept if it is EINVAL: the connection was aborted, which the next read
+  // says.
+  sink_.NotTaken(written);
+  return written;
 }
 
 void SessionLoop::Drain() {

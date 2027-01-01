@@ -175,7 +175,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
 
   // Asked after each message served and after each wait that served a
   // readable extra (AddOnReadable), before the loop serves anything else: a
-  // failed status ends Run with it. main.cc's is the failure of the cache's
+  // failed status ends Run with it, as a reply that the kernel did not take
+  // does (ReplySink::NotTaken). main.cc's is the failure of the cache's
   // storage its connection holds, which a request's handler,
   // its sync point after the reply, or an extra's callback may leave: the
   // loop serves nothing after it, and the requests still queued (read
@@ -213,8 +214,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // fi->lock; no i_rwsem: fs/fuse/notify.c:fuse_notify_inval_inode,
   // fs/fuse/inode.c:fuse_reverse_inval_inode (Linux v7.3-rc7)), so it may be
   // sent from a handler of a request on `ino`. An inode the kernel does not
-  // hold: OK. Fails with the write's errno; from a request's handler, only
-  // with EINVAL, of an aborted connection, from Linux 7.2 on.
+  // hold: OK. Fails with the write's errno: EINVAL of an aborted connection,
+  // from Linux 7.2 on, or ENOMEM, which also ends Run (NotTaken).
   // Pinned: FuseInvalInodeFactsTest.ItIsTakenWhileARequestOnTheInodeIsServed
   // Pinned: FuseInvalInodeFactsTest.AnInodeNotHeldIsEnoent
   // Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
@@ -245,7 +246,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // none when the read fails (the drain then ends; ENODEV and ECONNABORTED
   // also mark the device gone).
   std::optional<std::span<const char>> ReadToDrain();
-  // The end check's status, OK without one.
+  // The end check's status, OK without one; else what was not taken.
   absl::Status CheckEnd();
   // Marks the request an INTERRUPT names (`target`), if it is in the table.
   void MarkInterrupted(uint64_t target);
@@ -261,7 +262,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
   absl::Status AnswerInit(uint64_t unique, const InitOffer &offer);
   // Writes the error reply `error` to request `unique`.
   void AnswerError(uint64_t unique, ReplyError error);
-  // Writes the whole message `parts` (a reply), logging a failed write.
+  // Writes the whole message `parts` (a reply), logging a failed write
+  // (ReplySink::NotTaken has what follows from it).
   void WriteReply(uint64_t unique, std::span<const struct iovec> parts);
 
   MessageSource &source_;

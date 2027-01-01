@@ -256,6 +256,7 @@ dcfs::RemovedIdentities::holders_|written|holds for all requests: it needs a gua
 dcfs::RemovedIdentities::marks_|written|holds for all requests: it needs a guard
 dcfs::RemovedIdentities::reinstated_|written|holds for all requests: it needs a guard
 dcfs::ReplyAttr::raw_times|written|a local variable of this type is written
+dcfs::ReplySink::not_taken_|written|the session loop's own
 dcfs::SchemaStep::sql|pointer|to a literal or a table that is never written
 dcfs::SessionLoop::Extra::on_readable|callable|the session loop's own
 dcfs::SessionLoop::Extra::on_readable|written|the session loop's own

@@ -56,6 +56,11 @@ absl::Status ReplyOutcomeToStatus(int error_number, std::string_view message) {
 
 // Out of line, so that each vtable is emitted here alone (-Wweak-vtables).
 ReplySink::~ReplySink() = default;
+
+void ReplySink::NotTaken(const absl::Status &error) {
+  int errnum = StatusToErrno(error);
+  if (errnum != ENOENT && errnum != EINVAL) not_taken_.Update(error);
+}
 RequestHandler::~RequestHandler() = default;
 
 size_t AppendDirEntries(std::span<char> buf,
@@ -138,6 +143,7 @@ absl::Status FuseRequest::Send(std::span<const struct iovec> parts,
   replied_ = true;
   absl::Status written = sink_.Write(parts);
   if (!written.ok()) {
+    sink_.NotTaken(written);
     written = ReplyOutcomeToStatus(StatusToErrno(written), what);
   }
   return written;
