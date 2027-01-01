@@ -283,8 +283,8 @@ inline ObjectState ObjectIn(DirCacheFS &fs, const FileRows &rows,
   // (One whose last release could not be recorded stays in OpenFilesHeld.)
   file.open = SharedFdOf(fs, kId).held;
   file.written = IsAWrittenFile(fs);
-  file.unseen = Any(g_open.suspect, OpenFilesHeld(fs).contains(kId), writing,
-                    file.written);
+  file.unseen = Any(g_open.suspect, g_open.files_unseen,
+                    OpenFilesHeld(fs).contains(kId), writing, file.written);
   file.to_be_deleted = RefusedDeletes(fs).contains(kId);
   // (Of one that is not open any more nothing is missing.)
   file.unrecorded =
@@ -325,6 +325,13 @@ inline void EachClauseOfItsRecord(DirCacheFS &fs, ClauseSink says) {
        "removed-ones-old-row-not-owed");
 }
 
+// What it says of a file that others than this run's opens may change unseen.
+// (Of those that are open known-though-stored-to-unseen has exceptions.)
+inline void TheClauseOfOthers(ClauseSink says) {
+  says(Any(!g_open.known, All(!g_open.suspect, !g_open.files_unseen)),
+       "known-though-others-may-change-it");
+}
+
 // Any rows and any file, that are as the invariant (cache_invariant.h) says of
 // what dcfs has in memory.
 inline FileRows AnyRows() {
@@ -355,6 +362,7 @@ inline void AnyRowsWithTheInvariant(DirCacheFS &fs, Before &before,
   before.invariant = all.hold();
   EachClauseOnDisk(StateOf(g_open.on_disk), clauses);
   EachClauseOfItsRecord(fs, clauses);
+  TheClauseOfOthers(clauses);
   // A sync point keeps the row of a file that is open for writing.
   clauses(
       Any(!g_open.exists, !OpenForWrite(fs).contains(kId), g_open.mutation_row),
@@ -392,6 +400,7 @@ inline void CheckTheInvariant(DirCacheFS &fs, const Before &before) {
   EachClause(ObjectIn(fs, g_open, before.reads_move_nothing), check);
   EachClauseOnDisk(StateOf(g_open.on_disk), check);
   EachClauseOfItsRecord(fs, check);
+  TheClauseOfOthers(check);
   check(
       Any(!g_open.exists, !OpenForWrite(fs).contains(kId), g_open.mutation_row),
       "written-to-and-not-dirty");
