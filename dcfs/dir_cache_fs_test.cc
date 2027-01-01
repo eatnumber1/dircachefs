@@ -2110,7 +2110,9 @@ TEST_F(DirCacheFSTest, AnUnsupportedOpcodesReplyNobodyWaitsForLogsNoError) {
   Start();
   AllLogCapture log;
   fail_next_reply_ = ENOENT;
-  EXPECT_EQ(Send(FUSE_POLL, static_cast<uint64_t>(kRootInode), "").error,
+  EXPECT_EQ(Send(FUSE_POLL, static_cast<uint64_t>(kRootInode),
+                 std::string(sizeof(struct fuse_poll_in), '\0'))
+                .error,
             -ENOSYS);
   EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
 }

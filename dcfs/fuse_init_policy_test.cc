@@ -15,6 +15,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/span_of.h"
+#include "dcfs/read_buffer.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
 #include "gmock/gmock.h"

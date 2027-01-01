@@ -20,7 +20,7 @@ git_override(
 bazel_dep(name = "fusewire", version = "0.1.0")
 git_override(
     module_name = "fusewire",
-    commit = "1f565860b99469238c963a619ab02c5e1e7f5d46",
+    commit = "4fe072951ee4dd379ca2c694b3821bbfc19bfa54",
     remote = "https://github.com/eatnumber1/fusewire.git",
 )
 
@@ -29,7 +29,7 @@ git_override(
 bazel_dep(name = "ringwork", version = "0.1.0")
 git_override(
     module_name = "ringwork",
-    commit = "d593d9492884c55236bcd55c0af087a8c29c7169",
+    commit = "026772bed031fc4bb0130ec74a5cf28bf8621b8c",
     remote = "https://github.com/eatnumber1/ringwork.git",
 )
 
@@ -214,6 +214,16 @@ http_archive(
     sha256 = "67d7d011fed8c8543306022b985b9b2499ab9b74818df91d8727c7e9ebc5ba06",
     strip_prefix = "pandoc-3.12",
     urls = ["https://github.com/jgm/pandoc/releases/download/3.12/pandoc-3.12-linux-amd64.tar.gz"],
+)
+
+# The rules that reply_answers.txt answers (//tools/parser_proof), as the last
+# fusewire with the session loop had them. fusewire's own table asks more by now,
+# and words some otherwise. Gone once the answers are of that table.
+http_file(
+    name = "fuse_table_of_the_loop",
+    downloaded_file_path = "table.txt",
+    sha256 = "4d3eb7e4acf09d762204e792027f2f5b39cead88d304246cf650d6a97ebea366",
+    urls = ["https://raw.githubusercontent.com/eatnumber1/fusewire/1f565860b99469238c963a619ab02c5e1e7f5d46/kernel/extract/table.txt"],
 )
 
 # dcfs v0.3.0 as released, for the test of an update from a release

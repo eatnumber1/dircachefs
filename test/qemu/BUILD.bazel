@@ -4006,6 +4006,7 @@ wrapped_qemu_cc_test(
     wrappers = "suite",  # the one unfiltered target runs every wrapper's test
     deps = [
         "//dcfs:fuse_request",
+        "//dcfs:read_buffer",
         "//dcfs:session_loop",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
