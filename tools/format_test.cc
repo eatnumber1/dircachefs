@@ -369,11 +369,14 @@ TEST_F(CheckoutTest, AProgramThatDoesNotStartIsAnError) {
 }
 
 TEST_F(CheckoutTest, AnOriginOnAnotherMachineIsNotFetched) {
-  Git({"remote", "add", "origin", "https://localhost/none"});
   HeadIsMain();
   WarningRunner runner;
+  // Without an origin, git answers with the word "origin" and no error.
   EXPECT_THAT(ChangedFilesToFormat(runner, root_), IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(runner.arguments(), Contains("get-url"));
+  EXPECT_THAT(runner.arguments(), Not(Contains("fetch")));
+  Git({"remote", "add", "origin", "https://localhost/none"});
+  EXPECT_THAT(ChangedFilesToFormat(runner, root_), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(runner.arguments(), Contains("--get-url"));
   EXPECT_THAT(runner.arguments(), Not(Contains("fetch")));
 }
 
