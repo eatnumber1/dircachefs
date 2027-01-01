@@ -171,6 +171,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_names_below_release_forgotten_test": "small",
     "known_bug_names_below_release_ignored_test": "small",
     "known_bug_names_below_update_unsynced_test": "small",
+    "known_bug_cachefs_wal_ckpt_after_failure_test": "small",  # 4,617
     "known_bug_cachefs_wal_ckpt_no_db_sync_test": "small",  # 2,825
     "known_bug_cachefs_wal_ckpt_no_wal_sync_test": "small",  # 179
     "known_bug_cachefs_wal_header_not_synced_test": "small",  # 5,243

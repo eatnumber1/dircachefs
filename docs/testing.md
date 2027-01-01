@@ -444,7 +444,7 @@ Apalache (`formal/README.md`, "The proofs by induction").
 | `formal/lifetime.tla` | Nodeids the kernel holds: lookup counts, `FORGET`/`FORGET_MULTI`, removed records, the written-file set and its held descriptors, `DESTROY`, startup sweep | 731 |
 | `formal/ident.tla` | What a nodeid and generation stand for: minting, inode recycling, NFS handles, crashes, power loss, cache wipes, out-of-band changes, for today's identity and Phase 14's | 1,637 |
 | `formal/durability.tla` | A clock on the cache database's durability: how old a commit a power loss can take | 555 |
-| `formal/cachefs_wal.tla` | SQLite's WAL on the cache filesystem (ext4, xfs, btrfs) and its recovery: the crash contract that `dcfs.tla` takes as an axiom (`dbOpts`) | 528 |
+| `formal/cachefs_wal.tla` | SQLite's WAL on the cache filesystem (ext4, xfs, btrfs) and its recovery: the crash contract that `dcfs.tla` takes as an axiom (`dbOpts`) | 659 |
 | `formal/instance.tla` | A crash's release of the daemon's locks one by one, and what the umount helper's wait for the daemon's lock file means | 571 |
 | `formal/subvol_pins.tla` | The attributes of btrfs subvolumes served as stubs, from descriptors pinned on the subvolumes' roots | 422 |
 | `formal/listing.tla` | A directory listed in parts: what a reader that goes from offset to offset gets while fills end early and names change | 311 |

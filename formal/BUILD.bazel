@@ -2814,6 +2814,23 @@ tlc_test(
     spec = "cachefs_wal.tla",
 )
 
+# The same where an fsync of the cache's files may fail, and dcfs may end with
+# no record of it (SyncFails and Kills, row F3273).
+[
+    tlc_test(
+        name = "cachefs_wal_%s_test" % regime,
+        size = "medium",
+        timeout = "long",
+        config = "MC_cachefs_wal_%s.cfg" % regime,
+        resources = "default",
+        spec = "cachefs_wal.tla",
+    )
+    for regime in [
+        "ext4_sync_fails",
+        "btrfs_sync_fails",
+    ]
+]
+
 # Its known bugs: each assumption the property rests on, put back.
 [
     tlc_test(
@@ -2834,6 +2851,7 @@ tlc_test(
         "ckpt_no_db_sync",
         "restart_keeps_salt",
         "no_ckpt_at_open",
+        "ckpt_after_failure",
     ]
 ]
 
@@ -2856,6 +2874,18 @@ tlc_test(
         "ext4_nojournal",
     ]
 ]
+
+# A start that trusts a WAL whose fsync may have failed: the code until row
+# F4192.
+tlc_test(
+    name = "limitation_cachefs_wal_killed_after_failure_test",
+    size = "small",
+    timeout = "short",
+    config = "limitations/cachefs_wal_killed_after_failure.cfg",
+    expect_violation = "Invariant CrashSound is violated",
+    resources = "small",
+    spec = "cachefs_wal.tla",
+)
 
 # Reach witness: StaleBlocks gives stale content to a WAL page grown over
 # again after a truncation, not only to one that read as zeros.
