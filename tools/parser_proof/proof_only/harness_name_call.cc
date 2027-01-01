@@ -48,6 +48,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/name_call_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
@@ -67,24 +68,30 @@ absl::Status Ask(Context &ctx, const Credentials &caller,
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   auto flags = static_cast<int>(g_calls.flags);
+  // (Only passed on here. Which one it is: the proof of the request.)
+  Storage<Mutation> mutation;
   switch (kCall) {
     case Call::kRename:
-      return RenameAt(ctx, state, caller, kParent, kName, g_calls.new_parent,
-                      kNewName, g_calls.flags);
+      return RenameAt(ctx, state, mutation.value, caller, kParent, kName,
+                      g_calls.new_parent, kNewName, g_calls.flags);
     case Call::kLink:
-      return LinkAt(ctx, state, caller, kSource, kParent, kName);
+      return LinkAt(ctx, state, mutation.value, caller, kSource, kParent,
+                    kName);
     case Call::kUnlink:
-      return UnlinkAt(ctx, state, caller, kParent, kName, flags);
+      return UnlinkAt(ctx, state, mutation.value, caller, kParent, kName,
+                      flags);
     case Call::kMkdir:
-      return MkdirAt(ctx, state, caller, given, kName, g_calls.mode);
+      return MkdirAt(ctx, state, mutation.value, caller, given, kName,
+                     g_calls.mode);
     case Call::kMknod:
-      return MknodAt(ctx, state, caller, given, kName, g_calls.mode,
-                     g_calls.device);
+      return MknodAt(ctx, state, mutation.value, caller, given, kName,
+                     g_calls.mode, g_calls.device);
     case Call::kSymlink:
-      return SymlinkAt(ctx, state, caller, given, kName, kTarget);
+      return SymlinkAt(ctx, state, mutation.value, caller, given, kName,
+                       kTarget);
     case Call::kCreate:
-      return DescriptorOf(
-          CreateAt(ctx, state, caller, given, kName, flags, g_calls.mode));
+      return DescriptorOf(CreateAt(ctx, state, mutation.value, caller, given,
+                                   kName, flags, g_calls.mode));
     case Call::kTmpfile:
       return DescriptorOf(
           TmpfileAt(ctx, state, caller, given, flags, g_calls.mode));

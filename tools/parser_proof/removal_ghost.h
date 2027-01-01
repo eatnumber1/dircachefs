@@ -98,7 +98,9 @@ struct RemovalGhost {
   // or another object (dcfs/backing.cc, ForgetStale), which says nothing of the
   // links.
   bool forgotten = false;
-  // The mutation: in flight, and whether no other overlapped it, by object.
+  // The mutation: whether it began, is in flight, and whether no other
+  // overlapped it, by object.
+  bool begun = false;
   bool in_flight = false;
   // One of BeginGuardsOnly is in flight too, which ends before that one.
   bool guards_only = false;
@@ -172,7 +174,7 @@ void Committed(bool durable);
 // later sync succeed.)
 void FailedCommit(const Database &before);
 // Before a call that takes the name out of `parent`, as `caller`.
-void CheckMayRemove(uint32_t caller, InodeId parent);
+void CheckMayRemove(const Mutation &mutation, uint32_t caller, InodeId parent);
 
 }  // namespace dcfs
 

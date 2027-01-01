@@ -74,14 +74,14 @@ EntryReply Entry(InodeId id) {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`. (`void *`: DirCacheFS, whose members these are.)
 Raw<NewChild>
-MakeChild(void *absl_nonnull, Request &, InodeId, std::string_view, absl::FunctionRef<absl::Status(const FileDescriptor &)>, const FuseRequest *absl_nullable, bool) __asm__(
+MakeChild(void *absl_nonnull, Request &, InodeId, std::string_view, absl::FunctionRef<absl::Status(const Mutation &, const FileDescriptor &)>, const FuseRequest *absl_nullable, bool) __asm__(
     "_ZN4dcfs10DirCacheFS11CreateChildERNS_7RequestElNSt3__117basic_string_v"
     "iewIcNS3_11char_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS9_6Sta"
-    "tusERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb");
-Raw<NewChild> MakeChild(void *absl_nonnull, Request &, InodeId,
-                        std::string_view,
-                        absl::FunctionRef<absl::Status(const FileDescriptor &)>,
-                        const FuseRequest *absl_nullable, bool writable) {
+    "tusERKNS_8MutationERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb");
+Raw<NewChild> MakeChild(
+    void *absl_nonnull, Request &, InodeId, std::string_view,
+    absl::FunctionRef<absl::Status(const Mutation &, const FileDescriptor &)>,
+    const FuseRequest *absl_nullable, bool writable) {
   g_make.said_writable = writable;
   if (OpenFails("create")) {
     return {Inlined(AnyErrno()), {}};
