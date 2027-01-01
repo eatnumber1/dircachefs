@@ -88,6 +88,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "tools/parser_proof/cleared.h"
@@ -312,6 +313,7 @@ void CheckTheStart(const Context &ctx, const RowsToRecover &rows,
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   AnyLastRun(g_start.db);
   for (size_t i = 0; i < kStartRows; ++i) {

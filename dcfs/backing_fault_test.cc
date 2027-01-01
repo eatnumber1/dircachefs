@@ -87,6 +87,7 @@
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/capabilities.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
@@ -553,7 +554,7 @@ class BackingFaultTest : public ::testing::Test {
   // ReadSymlinkFd, for a caller that is no coroutine.
   static absl::StatusOr<std::string> TargetOf(const FileDescriptor &link) {
     NoCache none;
-    Request request;
+    OwnRequest request;
     InlineIo io;
     co::Request<absl::StatusOr<std::string>> run(
         io, ReadSymlinkFd(none.ctx, request, link));
@@ -1213,7 +1214,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   // What a test passes to the functions that it calls itself.
-  Request request_;
+  OwnRequest request_;
   // The identity trace of IdentityResolvedTellsAnEpochZeroRowFromAnother,
   // declared before recorder_, which writes to it.
   std::string path_;
@@ -1506,7 +1507,7 @@ class StartFaultTest : public BackingFaultTest {
     ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
     MountFds mounts;
     Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
-    Request request;
+    OwnRequest request;
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
     ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx, request, source));
     ASSERT_THAT(Migrate(db, root), IsOk());
@@ -1635,7 +1636,7 @@ class StartFaultTest : public BackingFaultTest {
     ASSIGN_OR_RETURN(FileDescriptor no_atime, OpenSource());
     ctx.mounts.SetNoAtime(std::move(no_atime), /*id_map=*/"");
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    Request request;
+    OwnRequest request;
     return Startup(ctx, request, std::move(source), boot, kMount);
   }
 
@@ -1837,7 +1838,7 @@ TEST_F(StartFaultTest, AHandlesObjectIsRecordedWholeOrNotAtAll) {
   ASSERT_OK_AND_ASSIGN(InodeId link, id_of("dir/link"));
   ASSERT_OK_AND_ASSIGN(InodeId directory, id_of("clean/read/new"));
   auto lookups = [&](Context &ctx) -> absl::Status {
-    Request request;
+    OwnRequest request;
     FaultState &st = GetFaultState();
     st.sqlite_counting = false;
     RETURN_IF_ERROR(StartOn(ctx, kBoot));

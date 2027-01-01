@@ -24,6 +24,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/testonly/list_and_probe.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -72,7 +73,7 @@ TEST_F(NfsListingTest, AColdListingAsksForNothingInVain) {
   mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
-  Request request;
+  OwnRequest request;
   ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, request, root));
   ASSERT_THAT(Migrate(db, identity), IsOk());
   ASSERT_THAT(Startup(ctx, request, std::move(root), "boot", /*mount_id=*/1),

@@ -55,6 +55,7 @@
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/kernel_proof/name_calls.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -208,6 +209,7 @@ int64_t OfTheStandIn(NameTree &tree, NamedKind made, bool exclusive) {
 }
 
 absl::Status OfTheStub() {
+  AssertMayWaitForDisk();
   Request state;
   Storage<Context> ctx;
   Storage<Mutation> mutation;

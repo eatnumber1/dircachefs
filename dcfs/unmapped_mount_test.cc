@@ -35,6 +35,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/own_request.h"
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -167,7 +168,7 @@ class ObjectByNumberOnXfsTest : public UnmappedMountTest {
   absl::BitGen bitgen_{std::seed_seq{14, 5}};
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   // What a test passes to the functions that it calls itself.
-  Request request_;
+  OwnRequest request_;
   uint64_t ino_ = 0;
 };
 

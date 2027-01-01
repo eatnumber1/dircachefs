@@ -227,6 +227,7 @@ void Serve(Context &ctx, DirCacheFS &fs, bool) {
 }
 #elif defined(FILESYSTEM)
 void Serve(Context &ctx, DirCacheFS &fs, bool) {
+  AssertMayWaitForDisk();
   Request state{.unique = kUnique};
   OneWaits io;
   co::Request<absl::StatusOr<struct statvfs>> request(

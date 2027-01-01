@@ -75,6 +75,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
@@ -206,6 +207,7 @@ Row OpenedRow() {
 // (For SYMLINK.)
 [[maybe_unused]] absl::StatusOr<std::string> ReadSymlink(Context &ctx,
                                                          InodeId id) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx, state, id));
@@ -221,6 +223,7 @@ Row OpenedRow() {
 #ifdef ASK
 // Any InvalidateInode or MarkAttrsUnknown would change these.
 void ProveAsked(Context &ctx) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request own{.first_backing_call = "first"};
   constexpr size_t kLevel = LOWEST;
@@ -243,6 +246,7 @@ void ProveAsked(Context &ctx) {
 
 #ifndef ASK
 void ProveOpened(Context &ctx) {
+  AssertMayWaitForDisk();
 #ifndef SYMLINK
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};

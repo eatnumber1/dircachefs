@@ -38,6 +38,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/inline_io.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -142,6 +143,7 @@ void CheckAnswer(const Object &object, const Xattrs &answer) {
 }
 
 absl::StatusOr<Xattrs> ReadThem(Context &ctx) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   if constexpr (kWaiting) {

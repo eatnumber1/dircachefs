@@ -41,6 +41,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
 #include "ringwork/co.h"
@@ -98,6 +99,7 @@ Answer AnswerOf(co::Request<Answer> &run) {
 }
 
 void ProveSync(Context &ctx, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   g_calls.datasync = Either("datasync");
   Request request{.first_backing_call = "first"};
   // (An open and a sync.)
@@ -120,6 +122,7 @@ absl::StatusOr<std::string> AskedSymlink(Context &ctx) {
 }
 
 absl::StatusOr<std::string> AskedByFd(Context &ctx, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   Request request{.first_backing_call = "first"};
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> run(io,
@@ -183,6 +186,7 @@ void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
 }
 
 void ProveStatFd(Context &ctx, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   g_calls.every_attribute = true;
   g_calls.size = Any64("size");
   Request request{.first_backing_call = "first"};

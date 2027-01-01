@@ -92,6 +92,7 @@
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -991,7 +992,7 @@ class FaultIteration : public DirCacheFSTest {
     if (!db.ok()) return {db.status().ToString()};
     sqlite3::Connection &recovered = recovered_.emplace(*std::move(db));
     Context ctx{.db = recovered, .mounts = mounts, .rng = bitgen_};
-    Request request;
+    OwnRequest request;
     ctx.events = observers_.get();
     if (ctx_.hidden_files.has_value()) HideRemovedFilesIn(ctx, "boot");
     if (absl::Status set = SetNoAtime(mounts); !set.ok()) {
@@ -1486,7 +1487,7 @@ class CrashIteration : public FaultIteration {
     std::vector<std::string> found;
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-    Request request;
+    OwnRequest request;
     ctx.events = observers_.get();
     if (absl::Status set = SetNoAtime(mounts); !set.ok()) {
       return {set.ToString()};
@@ -1918,7 +1919,7 @@ class CrashIteration : public FaultIteration {
     observers_->Add(&points_);
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-    Request request;
+    OwnRequest request;
     ctx.events = observers_.get();
     if (!SetNoAtime(mounts).ok()) return false;
     absl::StatusOr<FileDescriptor> source = OpenSource();
