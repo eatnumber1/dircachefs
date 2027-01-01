@@ -29,20 +29,23 @@ main runs the rest. So a new finding of `osv` shows on main, not before.
 
 ## The presubmit
 
-`buildbuddy.yaml` has one action, whose check is called `//:presubmit` on
-GitHub. It decides whether a pull request may be submitted. It runs the
-presubmit that also judges a submission by hand (`tools/history_gate_main.cc`),
-whole: the checks of the range, the coverage of the changed lines and every
-test, over the commits that the pull request adds to main. So it runs more than
-a target of that name does. BuildBuddy runs it on [a machine of its
-own](https://www.buildbuddy.io/docs/workflows-config) and reports the result to
-GitHub, so it takes none of GitHub's runners. The builds and tests run on
-BuildBuddy's executors (`--config=remote`), so what an earlier presubmit,
-worktree or pull request built is served from the cache. The tests tagged
-`no-remote-exec` run on the machine, which has no KVM. One step analyzes a
-module that depends on this one (`test/non_root_module`). Another runs
-`@bedrock//tools/own_mistakes`, built from the base, to refuse any new unit test
-that catches no mistake missed by the existing tests and proofs.
+`buildbuddy.yaml` has two actions, whose checks are called `//:presubmit` and
+`//:own_mistakes` on GitHub. They decide whether a pull request may be
+submitted. `//:presubmit` runs the presubmit that also judges a submission by
+hand (`tools/history_gate_main.cc`), whole: the checks of the range, the
+coverage of the changed lines and every test, over the commits that the pull
+request adds to main. So it runs more than a target of that name does.
+BuildBuddy runs each action on [a machine of its
+own](https://www.buildbuddy.io/docs/workflows-config), at the same time, and
+reports the results to GitHub, so they take none of GitHub's runners. The builds
+and tests run on BuildBuddy's executors (`--config=remote`), so what an earlier
+presubmit, worktree or pull request built is served from the cache. The tests
+tagged `no-remote-exec` run on the machine, which has no KVM. One step analyzes
+a module that depends on this one (`test/non_root_module`). `//:own_mistakes`
+runs `@bedrock//tools/own_mistakes`, built from the base, to refuse any new unit
+test that catches no mistake missed by the existing tests and proofs. It is an
+action of its own for the time: BuildBuddy's free tier ends a run after 1h,
+which one run of both passed with a batch of the merge queue (2027-01-01).
 
 The machine is a saved one, with a Bazel server that has read the tree already,
 as main had it at the last scheduled run (once a day). A presubmit whose
@@ -61,8 +64,8 @@ no file, and judges its commits. Main stays one line.
 Mergify's queue (`.mergify.yml`) submits pull requests. Once a pull request is
 reviewed, ask [Mergify's
 API](https://docs.mergify.com/api/merge-queue/) to queue it (202: the request is
-recorded). It may still be waiting for `//:presubmit`: it enters the queue when
-that has passed.
+recorded). It may still be waiting for the two checks: it enters the queue when
+they have passed.
 
 ```bash
 curl -sS -w '%{http_code}\n' -X POST \
@@ -78,7 +81,7 @@ cloud threads do not reach a bot as written.
 
 If main has moved since, or others wait in the queue too, Mergify joins main,
 the pull requests ahead of it and a batch of up to seven in a draft pull
-request, and waits for `//:presubmit` there. If that fails, it splits the batch
+request, and waits for the checks there. If one fails, it splits the batch
 to find the one at fault. It submits the commits by a rebase: each keeps its
 message, but its id changes.
 
@@ -101,10 +104,13 @@ to be up to date" off, which would stop the parallel checks: the queue itself
 tests a pull request on top of what `main` will hold. `//:presubmit` is required
 from BuildBuddy's app alone, so that no other app can report it; GitHub offers
 that source once the check has run.
-`.mergify.yml` names `//:presubmit` twice, to enter the queue and to be
-submitted, so the queue asks for it whatever GitHub's settings say. The ruleset
-covers `main` only: other branches, `badges` among them, and release tags are
-pushed as before.
+`.mergify.yml` names `//:presubmit` and `//:own_mistakes` twice, to enter the
+queue and to be submitted, so the queue asks for them whatever GitHub's settings
+say. For the change-over, a pull request up to 800 also enters without
+`//:own_mistakes` while nothing reports it: an older branch's `//:presubmit` ran
+`own_mistakes` itself, and its batch has the new action and must pass it. The
+ruleset covers `main` only: other branches, `badges` among them, and release
+tags are pushed as before.
 
 The check runs once somebody has linked the repository to BuildBuddy
 (https://app.buildbuddy.io/workflows/, which installs its GitHub app).
