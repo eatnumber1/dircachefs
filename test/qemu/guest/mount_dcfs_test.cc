@@ -298,15 +298,18 @@ TEST_F(MountDcfsTest, TheOptionsLibmountAddsAreTaken) {
 }
 
 // The daemon keeps nothing of its caller's: not the output, the directory or
-// the session. Its log goes to syslog.
+// the session. Its log goes to syslog, and its descriptor 2 is the socket to
+// it.
 TEST_F(MountDcfsTest, TheDaemonLeavesItsCaller) {
   ASSERT_THAT(MountDcfs(WithCache("stderrthreshold=0")), Exits(0, ""));
   ASSERT_OK_AND_ASSIGN(Daemon daemon, TheDaemon());
   std::string proc = absl::StrCat("/proc/", daemon.pid);
-  for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+  for (int fd : {STDIN_FILENO, STDOUT_FILENO}) {
     EXPECT_THAT(syscalls::readlink(absl::StrCat(proc, "/fd/", fd)),
                 IsOkAndHolds("/dev/null"));
   }
+  EXPECT_THAT(syscalls::readlink(absl::StrCat(proc, "/fd/", STDERR_FILENO)),
+              IsOkAndHolds(StartsWith("socket:[")));
   EXPECT_THAT(syscalls::readlink(absl::StrCat(proc, "/cwd")),
               IsOkAndHolds("/"));
   ASSERT_OK_AND_ASSIGN(std::string stat,
