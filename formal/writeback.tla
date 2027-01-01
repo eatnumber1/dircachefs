@@ -152,6 +152,13 @@
 (* overwrite changes stay in memory until the inode is written for another *)
 (* reason, its expiry or its own fsync (I_DIRTY_TIME).                     *)
 (*                                                                         *)
+(* A new cache (rows F3151 and F3226, `Deletes`): the cache is deleted and *)
+(* made anew on the same boot, over a filesystem that may have told of its *)
+(* failure already (NewCache). No row then says what the kernel shows and  *)
+(* the disk has not, so the cache itself says that it is no older than the *)
+(* boot (`fresh`), and a start on another boot knows nothing it says       *)
+(* (DoubtsFresh).                                                          *)
+(*                                                                         *)
 (* The disk (disk.tla): each step does the I/O its state asks for, with    *)
 (* its cause; `Disk` FALSE leaves it out (the safety configurations).      *)
 (*                                                                         *)
@@ -235,7 +242,8 @@ VARIABLES
     ferr,     \* ... and no fsync of F has been told yet
     unseen,   \* who may store to F with no request
     db,       \* the cache: its dirty rows, what F's row needs (Needs), the
-              \* objects whose attributes and names it knows, F's hold
+              \* objects whose attributes and names it knows, F's hold, and
+              \* whether it was made on this boot (`fresh`)
     dbOpts,   \* the cache's states a power loss may leave
     at,       \* where the daemon is
     op,       \* ... its mutation, or its sync point's local state
@@ -326,7 +334,8 @@ TypeOK ==
     /\ \A d \in dbOpts \cup {db} :
          /\ d.rows \subseteq Rows /\ d.known \subseteq Rows
          /\ d.need \in {"created", "changed", "written", "failed"}
-         /\ d.hold \in BOOLEAN /\ ("F" \notin d.rows => d.need = "created")
+         /\ {d.hold, d.fresh} \subseteq BOOLEAN
+         /\ "F" \notin d.rows => d.need = "created"
          /\ d.dfail \subseteq d.rows \cap {"D", "E"}
     /\ db \in dbOpts
     /\ pend \subseteq db.rows \cup Tags \cup {Unrecorded} \cup DirsUnrecorded
@@ -732,14 +741,23 @@ Carries ==
 \* (PowerLoss) shows what the disk has.
 \* known_bugs/writeback_remount_trusted overrides it.
 RemountedNeed(need) == need
+\* A start on another boot, or over another mount, knows nothing of what a
+\* fresh cache says. known_bugs/writeback_fresh_trusted overrides it.
+DoubtsFresh == TRUE
+Kept(d) == IF d.fresh /\ DoubtsFresh THEN {} ELSE d.known \ d.rows
+\* Over another mount it stays fresh, as the kernel may show the same, and is
+\* asked again. known_bugs/writeback_fresh_until_remount overrides it.
+RemountedFresh(fresh) == fresh
 Remounts ==
     /\ DaemonDies /\ at = "idle" /\ unseen = "no"
     /\ pend \cap ({Unrecorded} \cup DirsUnrecorded) = {}
     /\ left' = {} /\ pend' = {} /\ flight' = "no"
-    /\ Commit([db EXCEPT !.known = @ \ db.rows,
+    /\ Commit([db EXCEPT !.known = Kept(db),
                          !.need = IF "F" \in db.rows THEN RemountedNeed(@)
-                                  ELSE @], TRUE)
+                                  ELSE @,
+                         !.fresh = RemountedFresh(@)], TRUE)
     /\ UNCHANGED <<backing, unseen, at, op, rest, diskVars>>
+
 \* What marks F as failed: committed, or refused and remembered.
 Marks(d) ==
     \/ Commit([d EXCEPT !.rows = @ \cup {"F"}, !.need = "failed"], FALSE)
@@ -791,8 +809,8 @@ DeadGone ==
 PowerLoss ==
     /\ ~Disk
     /\ \E d \in dbOpts :
-         LET k == (d.known \ d.rows) \ (IF d.hold THEN {"F"} ELSE {})
-             r == [d EXCEPT !.known = k, !.hold = FALSE,
+         LET k == Kept(d) \ (IF d.hold THEN {"F"} ELSE {})
+             r == [d EXCEPT !.known = k, !.hold = FALSE, !.fresh = FALSE,
                             !.dfail = {},
                             !.need = IF @ = "created" THEN @ ELSE "changed"]
          IN db' = r /\ dbOpts' = {r}
@@ -1165,6 +1183,39 @@ SweepsCreated ==
     /\ UNCHANGED <<backing, unseen, at, op, left, pend, flight, rest, diskVars>>
 
 -----------------------------------------------------------------------------
+(* A new cache.                                                            *)
+
+\* The configurations MC_writeback_new_cache_FS.cfg turn these two on. dcfs
+\* stopped or dead, the cache is deleted, and the next start makes one anew on
+\* the same boot: nothing known, no row. First it makes the sync that it owes
+\* (SyncIfOwed), which writes what can still be written. One that hears of a
+\* failure fails the start; the next may hear nothing (one step for both), or
+\* fails for as long as the filesystem does. (Not while F may be stored to
+\* with no request: its hold goes with the cache, cache_facts.txt, H6.)
+Deletes == FALSE
+NewCache ==
+    /\ Deletes /\ at \in {"idle", "down"} /\ unseen = "no"
+    /\ st' = IF ab = "ok" THEN Cleaned(Items) ELSE st
+    /\ born' = (born /\ ab # "ok") /\ told' = (ab # "ok") /\ ferr' = FALSE
+    /\ UNCHANGED <<names, ab, lost>>
+    /\ ab = "ok" \/ Says("syncfs")'
+    /\ Commit([rows |-> {}, need |-> "created", known |-> {}, hold |-> FALSE,
+               dfail |-> {}, fresh |-> TRUE], TRUE)
+    /\ at' = "idle" /\ op' = NoOp /\ left' = {} /\ pend' = {}
+    /\ flight' = "no"
+    /\ UNCHANGED <<unseen, rest, diskVars>>
+\* A read of an object that the cache knows nothing of records what the kernel
+\* shows.
+Fills ==
+    /\ Deletes /\ at = "idle"
+    /\ \E r \in Rows \ (db.known \cup db.rows) :
+         /\ r = "F" => unseen = "no" /\ ~db.hold
+         /\ Commit([db EXCEPT !.known = @ \cup {r}], FALSE)
+         /\ lost' = IF r = "F" THEN LostSeen ELSE lost
+    /\ UNCHANGED <<st, names, born, ab, told, ferr, unseen, at, op, left, pend,
+                   flight, rest, diskVars>>
+
+-----------------------------------------------------------------------------
 
 \* The first state: nothing to write, everything known.
 Init ==
@@ -1172,7 +1223,7 @@ Init ==
     /\ ab = "ok"
     /\ told = FALSE /\ lost = "no" /\ ferr = FALSE /\ unseen = "no"
     /\ db = [rows |-> {}, need |-> "created", known |-> Rows, hold |-> FALSE,
-             dfail |-> {}]
+             dfail |-> {}, fresh |-> FALSE]
     /\ dbOpts = {db} /\ at = "idle" /\ op = NoOp /\ left = {} /\ pend = {}
     /\ flight = "no"
     /\ inmem = (IF Disk THEN Rows ELSE {}) /\ chg = 0
@@ -1182,7 +1233,7 @@ Init ==
 Next ==
     \/ KWrite \/ KSizes \/ KWriteFails \/ KCommit \/ KCommitFails \/ KShutdown
     \/ KForgetsError \/ KDirFails \/ Records \/ RecordsDir \/ FsyncdirTold
-    \/ Remounts
+    \/ Remounts \/ NewCache \/ Fills
     \/ KNotices \/ OtherSync \/ KEvict \/ DiskIdle
     \/ Store \/ LastClose \/ DeadEnd
     \/ Phase1 \/ Syscall \/ Phase3 \/ Forget \/ FlightStart \/ FlightEnds
@@ -1206,15 +1257,17 @@ Synced(r) ==
 \* In every state of the cache a power loss may leave, a row that is not
 \* dirty has nothing of its object's not durable, but for an F the row says
 \* nothing of, with its hold there to say so (dcfs.tla, ClearedMeansSynced,
-\* WrittenHeld).
+\* WrittenHeld), and but for a fresh cache, which says it of every object
+\* (CrashSafe has what that is good for).
 ClearedMeansSynced ==
     \A d \in dbOpts : \A r \in Rows \ d.rows :
-        Synced(r) \/ (r = "F" /\ d.hold /\ "F" \notin d.known)
+        \/ Synced(r) \/ (r = "F" /\ d.hold /\ "F" \notin d.known)
+        \/ d.fresh
 
 \* What the recovered cache knows after a power loss is what the backing
 \* kept, whatever part of what was not durable that is.
 CrashSafe ==
-    \A d \in dbOpts : \A r \in d.known \ d.rows :
+    \A d \in dbOpts : \A r \in Kept(d) :
         Synced(r) \/ (r = "F" /\ d.hold)
 
 \* While stores may come with no request, nothing is known of F's

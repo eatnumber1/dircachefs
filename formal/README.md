@@ -5013,6 +5013,18 @@ the one all opens share, at the last writer's close (`UnheardWriteError`), which
 leaves a mapping that outlives the close, and a store through SOURCE on
 overlayfs, whose error stays with the file of the layer below.
 
+**A cache made anew on the same boot** (`Deletes`, rows F3151 and F3226) has no
+row that says any of this, and the sync that its first start owes may hear
+nothing: the kernel has told its error, or ext4's journal aborted with nothing
+running. So it says of itself that it was made on this boot (`fresh`), and a
+start on another boot knows nothing that it says (`DoubtsFresh`): one cold start
+in its life, also for a source that is only read, which never has a proof to
+wait for. A start over another mount in the same boot may see the same
+superblock, so it forgets too, and the cache stays `fresh`
+(`RemountedFresh`). `ClearedMeansSynced` leaves a fresh cache out, and
+`CrashSafe` holds of what the next boot keeps of it (`Kept`).
+`MC_writeback_new_cache_FS.cfg` holds with that.
+
 Outside the model too, each in README.md, "Limitations" ("Who is told of a
 failed write"): an error that dcfs alone was told is forgotten over another
 mount of SOURCE; the first `fsync` after a failed `O_SYNC` write is told once
@@ -5062,6 +5074,10 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_ext4_overlap.cfg` (`Overlap`) (2026-12-26) | 7,826 | 1 s with 4 workers |
 | `MC_writeback_ext4_data_error.cfg` (2026-12-26) | 2,877,693 | 69 s with 4 workers |
 | `MC_writeback_ext4_failures.cfg` (the commit may fail too) (2026-12-26) | 1,440,055 | 23 s with 4 workers |
+| `MC_writeback_new_cache_generic.cfg` (the cache deleted; a directory's write may fail too) (2027-01-01) | 10,917,221 | 227 s |
+| `MC_writeback_new_cache_xfs.cfg` (2027-01-01) | 1,384,365 | 25 s |
+| `MC_writeback_new_cache_btrfs.cfg` (2027-01-01) | 4,739,686 | 92 s |
+| `MC_writeback_new_cache_ext4.cfg` (the commit may fail too) (2027-01-01) | 6,911,716 | 113 s |
 
 **Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only
 takes away states a power loss may leave; every property quantifies over
@@ -5082,8 +5098,9 @@ calls of one point (`write_in_point`); a commit between the last call and
 (`failed_between`); a point before any kernel step (`point_first`) and
 after all (`point_last`).
 
-**Known bugs** (`known_bugs/writeback_*`, each `ClearedMeansSynced`): the
-plans that were written down first, and what only one phase catches.
+**Known bugs** (`known_bugs/writeback_*`, each `ClearedMeansSynced`, the two
+`fresh` ones `CrashSafe`): the plans that were written down first, and what only
+one phase catches.
 
 | Variant | What it does | The counterexample |
 |---|---|---|
@@ -5122,6 +5139,8 @@ plans that were written down first, and what only one phase catches.
 | `lazytime_no_fsync` | ext4 with `lazytime`: no `fsync` of a written file | an overwrite in place changes times in memory alone |
 | `lazytime_read` | the same: none of a file whose access time alone has changed | a read, the root's `fsync`, a change that proves it |
 | `unseen_no_bit`, `unseen_no_bit_btrfs` | row F3025: no written bit on a row made while a mapping may store | a row cleared, marked again by a chmod, and cleared by the root's `fsync` (the commit) with a store's size in memory |
+| `fresh_trusted` | ext4: a start on another boot believes a cache made on the last one (the code until row F3151) | the journal aborts with nothing running, the cache is deleted, and the sync it owes returns 0 |
+| `fresh_until_remount` | xfs: the first start that doubts a fresh cache, also over another mount in the same boot, ends the doubt | F's data was not written; after the remount the kernel still shows its size |
 | `trusts_expiry` | (never built) a row goes because the expiry has passed | a point before the kernel has written |
 | `trusts_write` | (never built) a row goes once the kernel has written its object | a point after the write and before the commit |
 
