@@ -39,6 +39,7 @@
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/btrfs_source_fixture.h"
 #include "dcfs/testonly/list_and_probe.h"
+#include "dcfs/testonly/own_request.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -188,7 +189,7 @@ TEST_F(BoundaryTest, BoundaryRefusalPersistsAcrossRestart) {
   ASSERT_OK_AND_ASSIGN(LookupResult before,
                        CachedLookup(ctx_, kRootInode, "boundary"));
   Context restarted{.db = db_, .mounts = mounts_, .rng = bitgen_};
-  Request first_request;
+  OwnRequest first_request;
   absl::StatusOr<LookupResult> after =
       LookupOrPopulate(restarted, first_request, kRootInode, "boundary");
   ASSERT_THAT(after, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));

@@ -39,6 +39,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/lifetime.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
@@ -89,6 +90,7 @@ void CheckAnswer(const absl::Status &answer, const AttrRow &before, bool on_nfs,
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_cache.id = static_cast<InodeId>(Any64("id"));

@@ -46,6 +46,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/inline_io.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -130,6 +131,7 @@ void CheckAsked(const AskedSizes &asked) {
 }
 
 void ProveRefresh(const Case &c) {
+  AssertMayWaitForDisk();
   AnObject(c);
   XattrContext ctx;
   // Its first call was made: the time of that is not asked for again.
@@ -178,6 +180,7 @@ bool IsTheSet(const Xattrs &set, const StoredXattr &stored) {
 }
 
 void ProveReleased(const Case &c) {
+  AssertMayWaitForDisk();
   AnObject(c);
   StoredXattr first = g_xattr.xattrs[0];
   XattrContext ctx;
@@ -215,6 +218,7 @@ void ProveReleased(const Case &c) {
 }
 
 void ProveList(const Case &c) {
+  AssertMayWaitForDisk();
   AnObject(c);
   XattrContext ctx;
   // Its first call was made: the time of that is not asked for again.

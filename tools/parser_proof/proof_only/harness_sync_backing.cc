@@ -49,6 +49,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "tools/parser_proof/durable_ghost.h"
@@ -85,6 +86,7 @@ ClockReading AnyClock() {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   DurableGhost &g = g_durable;
