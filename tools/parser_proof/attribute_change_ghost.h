@@ -22,6 +22,10 @@ struct AttributeWorld {
   // or 0.
   int64_t write_refusal = 0;
 
+  // Where the object's first data is, if it has any.
+  bool has_data = false;
+  int64_t data_at = 0;
+
   // The calls that change the object, whatever they answer.
   int changes = 0;
 
@@ -35,6 +39,11 @@ extern AttributeWorld g_attributes __asm__("proof_attribute_world");
 // What `object` refuses a write with, or 0, where its permission bits refuse
 // with `of_the_bits` (fs/namei.c:inode_permission).
 int64_t WriteRefusal(const AttributeObject &object, int64_t of_the_bits);
+
+// What a write by `caller`, without its data, leaves of `object`, and what it
+// is refused with, or 0. An append-only file takes it as any other does.
+int64_t KernelWritesRemoval(AttributeObject &object, AttributeCaller &caller,
+                            const AttributeFate &fate);
 
 // The daemon, as the kernel sees it: root, whom nothing is refused.
 AttributeCaller TheDaemon();
