@@ -26,7 +26,7 @@ namespace dcfs {
 
 class SpinupMonitor {
  public:
-  using ReadIos = absl::AnyInvocable<absl::StatusOr<DiskIos>()>;
+  using ReadIos = absl::AnyInvocable<absl::StatusOr<DiskIos>() const>;
 
   struct Report {
     absl::Time since;
