@@ -944,6 +944,13 @@ class NfsProofTest : public MigrateTest {
         {.boot_id = std::move(boot), .mount_id = mount_id, .look_at = look_at});
   }
 
+  // As a start that doubts every owner leaves it; and the root is dirty, so
+  // that it is no proof either.
+  void ForgetEveryRow() {
+    Sql("UPDATE inodes SET attrs_valid = 0;"
+        "INSERT INTO dirty (inode, seq) VALUES (1, 1)");
+  }
+
   // SOURCE's root as another server's: the same in all but its change time.
   RootIdentity Elsewhere() const {
     RootIdentity root = root_;
@@ -1055,13 +1062,58 @@ TEST_F(NfsProofTest, OnlyKnownRowsThatAreNotDirtyAreAskedAbout) {
   EXPECT_THAT(asked_, ElementsAre(Ino(2)));
 }
 
+// A start that doubts every owner leaves no row known (ForgetEveryOwner), and
+// the objects are where they were: one that is as its row has it still shows
+// whose the cache is.
+// No proof: it is which rows a statement finds. Tried: //tools/sqlite_proof has
+// what a start makes of an error, over a database without such rows.
+TEST_F(NfsProofTest, AnUnknownRowThatIsAsItWasIsEnoughWhereNoneIsKnown) {
+  constexpr int kRows = 2;
+  AddRows(kRows);
+  ForgetEveryRow();
+  EXPECT_THAT(Start(Elsewhere(), {Ino(1)}), IsOk());
+  EXPECT_THAT(asked_, ElementsAre(Ino(0), Ino(1)));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(kRows + 1)) << "kept";
+}
+
+// A cold cache in its place would end every NFS handle, and the server may only
+// be starting.
+// No proof: as the case above.
+// Tried: the same.
+TEST_F(NfsProofTest, AServerSilentOnUnknownRowsRefusesTheStart) {
+  constexpr int kRows = 2;
+  AddRows(kRows);
+  ForgetEveryRow();
+  otherwise_ = ObjectNow::kNoAnswer;
+  EXPECT_THAT(Start(Elsewhere()),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       AllOf(HasSubstr("says nothing of the 2 objects"),
+                             HasSubstr("start again"))));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(kRows + 1)) << "kept";
+}
+
+// A changed object may be why its row is unknown, so it does not show the cache
+// to be another source's.
+// No proof: as the case above.
+// Tried: the same.
+TEST_F(NfsProofTest, AChangedObjectOfAnUnknownRowIsNoSignOfAnotherSource) {
+  AddRows(2);
+  ForgetEveryRow();
+  EXPECT_THAT(Start(Elsewhere()), IsOk());
+  EXPECT_THAT(asked_, ElementsAre(Ino(0), Ino(1)));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1)) << "cold";
+}
+
 // A row that is damaged is no proof and no reason to ask the next.
 TEST_F(NfsProofTest, ADamagedRowIsADamagedDatabase) {
   AddRows(1);
   Sql("UPDATE inodes SET handle_type = 1 << 40 WHERE id > 1");
-  EXPECT_THAT(Start(Elsewhere(), {Ino(0)}),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("is damaged, or not dcfs's")));
+  auto damaged = StatusIs(absl::StatusCode::kFailedPrecondition,
+                          HasSubstr("is damaged, or not dcfs's"));
+  EXPECT_THAT(Start(Elsewhere(), {Ino(0)}), damaged);
+  EXPECT_THAT(asked_, IsEmpty());
+  ForgetEveryRow();
+  EXPECT_THAT(Start(Elsewhere(), {Ino(0)}), damaged);
   EXPECT_THAT(asked_, IsEmpty());
 }
 
@@ -1085,8 +1137,8 @@ TEST_F(NfsProofTest, TheSameMountOnTheSameBootNeedsNoProof) {
 }
 
 // With nothing to compare (the root dirty or its attributes unknown, and no
-// other row to ask about) nothing cached is known to be right: a cold cache in
-// its place, unless it may not be replaced
+// other row with a change time) nothing cached is known to be right: a cold
+// cache in its place, unless it may not be replaced
 // (known_bugs/ident_net_unproven_kept).
 TEST_F(NfsProofTest, ACacheWithNothingToCompareStartsCold) {
   for (std::string_view unknown :
@@ -1096,7 +1148,7 @@ TEST_F(NfsProofTest, ACacheWithNothingToCompareStartsCold) {
     ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
     AddRows(1);
     Sql(absl::StrCat(unknown,
-                     "; UPDATE inodes SET attrs_valid = 0 "
+                     "; UPDATE inodes SET attrs_valid = 0, ctime_s = 0 "
                      "WHERE id > 1"));
     auto refuse = [](std::string_view why) -> absl::Status {
       return FailedPreconditionErrorBuilder() << why;

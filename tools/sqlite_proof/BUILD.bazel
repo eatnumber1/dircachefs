@@ -2848,8 +2848,8 @@ _MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Stat
                 (
                     "one_row_alone",
                     "an-error-with-no-failure",
-                    "stmt->Bind(1, kMaxRowsToTry)",
-                    "stmt->Bind(1, kMaxRowsToTry - 15)",
+                    "stmt->BindAll(int64_t{known}, kMaxRowsToTry)",
+                    "stmt->BindAll(int64_t{known}, kMaxRowsToTry - 15)",
                 ),
                 (
                     "a_failed_read_starts_a_cold_cache",
@@ -2882,8 +2882,8 @@ _MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Stat
                 (
                     "no_row",
                     "a-cold-cache",
-                    "stmt->Bind(1, kMaxRowsToTry)",
-                    "stmt->Bind(1, kMaxRowsToTry - 16)",
+                    "stmt->BindAll(int64_t{known}, kMaxRowsToTry)",
+                    "stmt->BindAll(int64_t{known}, kMaxRowsToTry - 16)",
                 ),
             ],
         ),
