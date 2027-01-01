@@ -4119,10 +4119,11 @@ void NoteSide(MountpointNames &mountpoints, const AnswerMark &mark,
 
 // Whether directory `id` is at or below a mountpoint name, by its way to the
 // root as far as nothing is known of it. The directories on the way are then
-// noted. EIO if the way leads back to itself: a damaged cache.
+// noted. EIO if the way leads back to itself: a damaged cache. ESTALE if the
+// number of one of them went to another object before its side was known.
 absl::StatusOr<bool> FindSide(Context &ctx, Request &request, InodeId id) {
   MountpointNames &mountpoints = ctx.mountpoints;
-  absl::btree_set<InodeId> way;
+  absl::btree_map<InodeId, uint32_t> way;  // Each with its generation.
   std::optional<bool> below;
   for (InodeId at = id; !below.has_value();) {
     ASSIGN_OR_RETURN(bool outside, KnownOutside(ctx, at));
@@ -4130,15 +4131,25 @@ absl::StatusOr<bool> FindSide(Context &ctx, Request &request, InodeId id) {
       below = true;
     } else if (outside) {
       below = false;
-    } else if (!way.insert(at).second) {
-      return ProducedErrnoToStatus(
-          EIO,
-          absl::StrCat("Corrupt cache: directory ", at, " is below itself"));
     } else {
+      ASSIGN_OR_RETURN(uint32_t generation, GetGeneration(ctx, at));
+      if (!way.try_emplace(at, generation).second) {
+        return ProducedErrnoToStatus(
+            EIO,
+            absl::StrCat("Corrupt cache: directory ", at, " is below itself"));
+      }
       ASSIGN_OR_RETURN(at, ParentOf(ctx, request, at));
     }
   }
-  std::vector<InodeId> ids(way.begin(), way.end());
+  std::vector<InodeId> ids;
+  for (const auto &[dir, generation] : way) {
+    ASSIGN_OR_RETURN(uint32_t now, GetGeneration(ctx, dir));
+    if (now != generation) {
+      return ErrnoToStatus(
+          ESTALE, absl::StrCat("Inode ", dir, " is another object now"));
+    }
+    ids.push_back(dir);
+  }
   NoteSide(mountpoints, AnswerMark(ctx.answers, ids), ids, *below);
   return *below;
 }
