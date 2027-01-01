@@ -58,8 +58,16 @@ Workflow ParseWorkflow(std::string_view text);
 // The steps of a composite action (.github/actions/*/action.yml).
 std::vector<WorkflowStep> ParseActionSteps(std::string_view text);
 
-// The steps of a buildbuddy.yaml that has one action.
-std::vector<WorkflowStep> ParseBuildBuddySteps(std::string_view text);
+// One action of a buildbuddy.yaml: BuildBuddy reports each as a check of its
+// own, and gives it a machine of its own.
+struct BuildBuddyAction {
+  std::string name = {};
+  // Its lines after its name.
+  std::string text = {};
+  std::vector<WorkflowStep> steps = {};
+};
+
+std::vector<BuildBuddyAction> ParseBuildBuddyActions(std::string_view text);
 
 // The job `name`, or null.
 const WorkflowJob *absl_nullable FindJob(const Workflow &workflow,
