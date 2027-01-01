@@ -816,7 +816,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       // there.
       .mount_options = mount_options,
       .backing_stack_depth = backing_stack_depth,
-      // A copy: it shares the one descriptor.
+      // Borrowed: the request outlives `fs`.
       .proc_dir = request.dirs.proc,
   };
 
