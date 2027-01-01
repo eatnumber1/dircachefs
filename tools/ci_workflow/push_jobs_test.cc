@@ -155,8 +155,13 @@ TEST(RunnersTest, AJobOfAPushToMainAloneCounts) {
 TEST(RunnersTest, AScheduledRunLeavesRunnersToThePushes) {
   EXPECT_THAT(ScheduledRunnerProblems(WorkflowOf(kCi)), IsEmpty());
   EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
-                  "manual-nightly", {.old_text = "      max-parallel: 1\n",
-                                     .new_text = "      max-parallel: 2\n"})),
+                  "manual-nightly", {.old_text = "      max-parallel: 2\n",
+                                     .new_text = "      max-parallel: 3\n"})),
+              ElementsAre(HasSubstr("the nightly run holds 6 runners")));
+  EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
+                  "formal-nightly",
+                  {.old_text = "    needs: kernels-sanitizers-nightly\n",
+                   .new_text = ""})),
               ElementsAre(HasSubstr("the nightly run holds 6 runners")));
   EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
                   "sibylfs-weekly",
