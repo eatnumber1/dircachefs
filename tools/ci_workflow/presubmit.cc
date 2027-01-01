@@ -82,6 +82,8 @@ constexpr std::string_view kEachPullRequest =
     "        merge_with_base: false\n      schedule:\n";
 constexpr std::string_view kDailySchedule =
     "\n      schedule:\n        crons: [\"0 8 * * *\"]\n";
+constexpr std::string_view kServersStay =
+    R"re(echo "startup --max_idle_secs=0" >>"$HOME/.bazelrc")re";
 constexpr std::string_view kChecksTheRebase =
     R"(git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD)";
 
@@ -196,6 +198,20 @@ Problems UnpacksTwice(std::string_view buildbuddy) {
   return problems;
 }
 
+Problems ServerProblems(std::string_view buildbuddy) {
+  Problems problems;
+  bool stay = false;
+  for (const WorkflowStep &step : PresubmitSteps(buildbuddy)) {
+    if (absl::StrContains(step.script, "bazel ")) break;
+    stay = stay || absl::StripAsciiWhitespace(step.script) == kServersStay;
+  }
+  Require(stay,
+          "the Bazel servers of the saved machine end before a pull request "
+          "can use them",
+          problems);
+  return problems;
+}
+
 Problems DependentProblems(std::string_view buildbuddy) {
   std::vector<WorkflowStep> steps = PresubmitSteps(buildbuddy);
   size_t run = PlaceOf(steps, kRunsThePresubmit);
@@ -238,11 +254,13 @@ Problems RedundantTestsProblems(std::string_view buildbuddy,
           "the one job is not //:redundant_tests, which always runs", problems);
   // First the pull request's own commits and the key, which fails for a fork.
   // Then the presubmit's steps after its key up to the checkout of the base, so
-  // it judges the same commits, and then redundant_tests and nothing else.
+  // it judges the same commits, and then redundant_tests and nothing else. It
+  // leaves out the step for the servers, as GitHub's machines are not saved.
   std::vector<std::string_view> expected = {"", ""};
   size_t base = PlaceOf(steps, kChecksOutTheBase);
+  size_t servers = PlaceOf(steps, kServersStay);
   for (size_t at = 1; at <= base && at < steps.size(); ++at) {
-    expected.push_back(steps[at].script);
+    if (at != servers) expected.push_back(steps[at].script);
   }
   for (std::string_view step : {kWritesRedundantTestsRc, kBuildsRedundantTests,
                                 kChecksOutTheTip, kRunsRedundantTests}) {
