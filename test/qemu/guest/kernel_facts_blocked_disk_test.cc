@@ -2,13 +2,14 @@
 // What a signal does to a call that waits for a local disk (F3068). The wait
 // is a buffer read, an uninterruptible sleep (fs/buffer.c:__wait_on_buffer):
 // no signal ends it, a deadly one included; it acts once the disk answers. A
-// getdents64 with a signal pending stops after its first entry
-// (fs/readdir.c:filldir64), never with EINTR. The disks are under a
+// getdents64 stops after its first entry then (fs/readdir.c:filldir64), never
+// with EINTR, and a trim for a SIGKILL alone (F1485). The disks are under a
 // device-mapper device the test suspends (bedrock/testonly/dm_device.h), the
-// caches dropped first. The caller is SCHED_FIFO on the one CPU the test is
-// pinned to, so it has blocked in the read before the test runs on. Linux
-// v7.3-rc7; v6.18 and v6.12 the same.
+// caches dropped first. The caller is SCHED_FIFO on the test's one CPU, so it
+// has blocked in the read before the test runs on. Linux v7.3-rc7 and v6.18.
 #include <fcntl.h>
+#include <linux/falloc.h>
+#include <linux/fs.h>
 #include <linux/stat.h>
 #include <sched.h>
 // include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
@@ -29,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
@@ -38,7 +40,9 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/dirents.h"
@@ -56,12 +60,14 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/trim_label_probes.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::Lt;
 using ::testing::SizeIs;
 
 // The caller's exit status.
@@ -214,7 +220,7 @@ class BlockedDiskTest : public ::testing::Test {
 
   absl::Status Mount() {
     RETURN_IF_ERROR(BackingMount(dm_->path().c_str(), mount_point_,
-                                 fstype_.c_str(), 0, nullptr));
+                                 fstype_.c_str(), 0, options_.c_str()));
     mounted_ = true;
     return absl::OkStatus();
   }
@@ -296,6 +302,7 @@ class BlockedDiskTest : public ::testing::Test {
 
   absl_nonnull std::unique_ptr<DmDevice> dm_;
   std::string fstype_;
+  std::string options_;
   std::string mount_point_;
   bool mounted_ = false;
   pid_t caller_pid_ = 0;  // a caller still to be reaped
@@ -687,6 +694,169 @@ INSTANTIATE_TEST_SUITE_P(Cases, BlockedCallFilesystemTest,
                                          HeldDisk{"Xfs", "sdb", "xfs"},
                                          HeldDisk{"Btrfs", "sdc", "btrfs"}),
                          bedrock::CaseName());
+
+// How many discards the device-mapper disk `path` has completed: the twelfth
+// number of its stat (Documentation/block/stat.rst).
+absl::StatusOr<uint64_t> DiscardsOf(std::string_view path) {
+  constexpr size_t kDiscards = 11;
+  ASSIGN_OR_RETURN(
+      std::string stat,
+      ReadFileToString(absl::StrCat(
+          "/sys/block/", absl::StripPrefix(path, "/dev/"), "/stat")));
+  std::vector<std::string_view> numbers =
+      absl::StrSplit(stat, absl::ByAnyChar(" \n"), absl::SkipEmpty());
+  uint64_t discards = 0;
+  if (numbers.size() <= kDiscards ||
+      !absl::SimpleAtoi(numbers[kDiscards], &discards)) {
+    return InternalErrorBuilder() << "no count of discards: " << stat;
+  }
+  return discards;
+}
+
+class TrimTest : public BlockedDiskTest {
+ protected:
+  // The mount forgets what was trimmed before. nodiscard: btrfs discards in the
+  // background otherwise.
+  void SetUp() override { options_ = "nodiscard"; }
+
+  absl::StatusOr<FileDescriptor> MountAndOpen() {
+    RETURN_IF_ERROR(Mount());
+    return BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY);
+  }
+
+  // How many discards a trim of the whole filesystem makes that gets `signal`
+  // (0: none) in its first wait for the disk. How its program ended is in
+  // `status`.
+  absl::StatusOr<uint64_t> TrimWith(int signal, int &status) {
+    ASSIGN_OR_RETURN(FileDescriptor root, MountAndOpen());
+    RETURN_IF_ERROR(WriteStringToFile("/proc/sys/vm/drop_caches", "3\n"));
+    ASSIGN_OR_RETURN(uint64_t before, DiscardsOf(dm_->path()));
+    RETURN_IF_ERROR(dm_->Suspend());
+    ASSIGN_OR_RETURN(Caller caller, StartCaller(/*handles=*/true, [&] {
+                       return Fitrim(root, kWholeRange).status();
+                     }));
+    caller_pid_ = caller.pid;
+    ASSIGN_OR_RETURN(char state, StateOf(caller.pid));
+    if (state != 'D') {
+      return InternalErrorBuilder() << "not blocked on the disk: " << state;
+    }
+    if (signal != 0) {
+      RETURN_IF_ERROR(syscalls::pidfd_send_signal(caller.pidfd, signal));
+    }
+    RETURN_IF_ERROR(dm_->Resume());
+    RETURN_IF_ERROR(syscalls::waitpid(caller.pid, &status, 0).status());
+    caller_pid_ = 0;
+    RETURN_IF_ERROR(root.Close());
+    // xfs does not wait for its discards (fs/xfs/xfs_discard.c:
+    // xfs_discard_extents), but its unmount does.
+    RETURN_IF_ERROR(Unmount());
+    ASSIGN_OR_RETURN(uint64_t after, DiscardsOf(dm_->path()));
+    return after - before;
+  }
+};
+
+class SignalledTrimTest : public TrimTest,
+                          public testing::WithParamInterface<HeldDisk> {};
+
+// A trim looks for a SIGKILL that is pending on its thread, and for no other
+// signal, and ends there (fatal_signal_pending, in fs/ext4/mballoc.c:
+// ext4_trim_interrupted, fs/xfs/xfs_discard.c:xfs_trim_should_stop and
+// fs/btrfs/free-space-cache.h:btrfs_trim_interrupted). SIGQUIT ends the program
+// too, but only after the whole trim: the kernel makes no SIGKILL of a signal
+// that dumps core (kernel/signal.c:complete_signal).
+// No proof, and none tried: it is the kernel's answer.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SignalledTrimTest, OnlyAPendingSigkillEndsATrim) {
+  UseDisk(GetParam().disk, GetParam().fstype);
+  ASSERT_FALSE(HasFatalFailure());
+  int status = 0;
+  ASSERT_OK_AND_ASSIGN(uint64_t whole, TrimWith(0, status));
+  EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == kCallWorked)
+      << DescribeWaitStatus(status);
+  EXPECT_GT(whole, 1u);
+
+  EXPECT_THAT(TrimWith(SIGUSR1, status), IsOkAndHolds(whole));
+  EXPECT_TRUE(WIFEXITED(status) &&
+              WEXITSTATUS(status) == kCallWorkedAfterTheHandler)
+      << DescribeWaitStatus(status);
+
+  EXPECT_THAT(TrimWith(SIGQUIT, status), IsOkAndHolds(whole));
+  EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGQUIT)
+      << DescribeWaitStatus(status);
+
+  EXPECT_THAT(TrimWith(SIGKILL, status), IsOkAndHolds(Lt(whole)));
+  EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL)
+      << DescribeWaitStatus(status);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, SignalledTrimTest,
+                         testing::Values(HeldDisk{"Ext4", "sda", "ext4"},
+                                         HeldDisk{"Xfs", "sdb", "xfs"},
+                                         HeldDisk{"Btrfs", "sdc", "btrfs"}),
+                         bedrock::CaseName());
+
+// ext4 skips a group that it has trimmed, unless the trim's minlen is below
+// that of the last trim, which each trim sets as it ends (fs/ext4/mballoc.c:
+// ext4_trim_all_free, s_last_trim_minblks). So after a trim of the long extents
+// alone, one call for all of them trims the short ones of every group, and of
+// two calls for half of the disk each, the second skips its groups.
+// No proof, and none tried: it is the kernel's answer.
+TEST_F(TrimTest, Ext4TrimsLessInTwoHalvesThanInOneCall) {
+  constexpr off_t kHole = off_t{64} << 10;
+  constexpr off_t kFileBytes = off_t{20} << 20;
+  constexpr uint64_t kLong = uint64_t{1} << 20;
+  UseDisk("sda", "ext4");
+  ASSERT_FALSE(HasFatalFailure());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, MountAndOpen());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor file,
+      BackingOpenat(DirFd::kCwd, File(), O_RDWR | O_CREAT, 0600));
+  ASSERT_THAT(BackingFallocate(file, 0, 0, kFileBytes), IsOk());
+  for (off_t at = 0; at < kFileBytes; at += 2 * kHole) {
+    ASSERT_THAT(
+        BackingFallocate(file, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, at,
+                         kHole),
+        IsOk());
+  }
+  // Blocks are free once the journal has their end.
+  ASSERT_THAT(BackingSyncfs(root), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t sectors,
+                       DiskSectors(absl::StripPrefix(dm_->path(), "/dev/")));
+  constexpr uint64_t kSectorBytes = 512;
+  uint64_t half = sectors * kSectorBytes / 2;
+  struct fstrim_range long_ones = kWholeRange;
+  long_ones.minlen = kLong;
+
+  ASSERT_THAT(Fitrim(root, long_ones), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct fstrim_range once, Fitrim(root, kWholeRange));
+  ASSERT_THAT(Fitrim(root, long_ones), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct fstrim_range first,
+                       Fitrim(root, {.start = 0, .len = half, .minlen = 0}));
+  ASSERT_OK_AND_ASSIGN(struct fstrim_range second,
+                       Fitrim(root, {.start = half, .len = half, .minlen = 0}));
+  EXPECT_GT(first.len, 0u);
+  EXPECT_LT(first.len + second.len, once.len);
+}
+
+// btrfs ends each trim with all the space that no block group has, whatever the
+// range, and remembers till the unmount what it has discarded of it
+// (fs/btrfs/extent-tree.c:btrfs_trim_free_extents, CHUNK_TRIMMED). So the first
+// piece of a split trim would be about as long as the whole. Here the range
+// has no block group: the first of them begins at 1 MB.
+// No proof, and none tried: it is the kernel's answer.
+TEST_F(TrimTest, BtrfsTrimsAllUnallocatedSpaceWhateverTheRange) {
+  constexpr struct fstrim_range kShort = {.start = 0, .len = 4096, .minlen = 0};
+  UseDisk("sdc", "btrfs");
+  ASSERT_FALSE(HasFatalFailure());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, MountAndOpen());
+  ASSERT_OK_AND_ASSIGN(struct fstrim_range first, Fitrim(root, kShort));
+  ASSERT_OK_AND_ASSIGN(struct fstrim_range second, Fitrim(root, kShort));
+  // chosen: more than half of the disk's 320 MB, of which a new filesystem has
+  // given few to block groups.
+  EXPECT_GT(first.len, uint64_t{160} << 20);
+  EXPECT_EQ(second.len, 0u);
+}
 
 }  // namespace
 }  // namespace dcfs
