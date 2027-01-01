@@ -75,29 +75,54 @@ struct CountedCode {
 absl::StatusOr<OperationProfile> ParseCallgrindDump(std::string_view dump,
                                                     const CountedCode &code);
 
+// Instructions of an operation that a compiler could take away, and ours does
+// not yet: a coroutine's frame, a nested one's, resume and suspend code, a call
+// that could be inlined. What the program asks for is none of that, such as SQL
+// statements, transactions and locks. russ, 2027-01-01: "'Future LLVM pass'
+// becomes a valid exemption reason to the instruction ratchet. We note down
+// each one, and work on them later."
+struct FuturePass {
+  // What the pass would do, in a word: `no-frame-until-a-wait`.
+  std::string name;
+  // Measured in the build that the pins are of, for as many of the operation.
+  uint64_t count = 0;
+  // Whether the pass would be right and useful for any C++ program, and the
+  // place in the source. `general: PLACE`, or `russ DATE: PLACE` for one that
+  // is not and that he has reviewed: "If there's anything that sits in between
+  // (can be an LLVM pass but is not generic and without it it complicates the
+  // code), I want to review it" (russ, 2027-01-01).
+  std::string place;
+};
+
 // What the pins file keeps of an operation.
 struct Pin {
+  // The instructions less those of `future_passes`.
   uint64_t served = 0;
+  std::vector<FuturePass> future_passes = {};
   // Function and its own instructions, the most first.
   std::vector<std::pair<std::string, uint64_t>> top = {};
 };
 
 // The pins file: `op/NAME COUNT` lines (the rows of the ratchet that
-// //tools:grows_tool holds, `# shrink-only: count prefix=op/`) and
-// `fn/NAME`, tab, count, tab, function lines; `#` lines are comments.
+// //tools:grows_tool holds, `# shrink-only: count prefix=op/ prefix=pass/`),
+// `pass/NAME/PASS COUNT | PLACE` lines (FuturePass), each after the `op/` line
+// of its operation, and `fn/NAME`, tab, count, tab, function lines; `#` lines
+// are comments.
 absl::StatusOr<absl::btree_map<std::string, Pin>> ParsePins(
     std::string_view text);
 
 // The pins file of `measured` (the operations in `order`, those measured),
-// with the header comment `header`.
+// with the header comment `header` and the `future_passes` of `pins`.
 std::string RenderPins(
     std::string_view header, std::span<const std::string_view> order,
+    const absl::btree_map<std::string, Pin> &pins,
     const absl::btree_map<std::string, OperationProfile> &measured);
 
-// The failures of `measured` against `pins`, one report per operation that is
-// more than kInstructionPolicyPercent above or below its pin, or that has no
-// pin or no measurement; empty when every operation holds. A report of an
-// operation that moved has the functions that moved most.
+// The failures of `measured` against `pins`, one report per operation that,
+// less its `future_passes`, is more than kInstructionPolicyPercent of its pin
+// above or below it, or that has no pin or no measurement; empty when every
+// operation holds. A report of an operation that moved has the functions that
+// moved most.
 std::vector<std::string> ComparePins(
     const absl::btree_map<std::string, Pin> &pins,
     const absl::btree_map<std::string, OperationProfile> &measured);
