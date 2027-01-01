@@ -1115,14 +1115,20 @@ class NamesBelowTest : public DirCacheFSTest {
     EXPECT_EQ(reply.error, 0) << name;
     return static_cast<InodeId>(entry.nodeid);
   }
-  // An OPENDIR with `flags`: the open directory's handle.
-  absl::StatusOr<uint64_t> OpenAs(InodeId dir, uint32_t flags) {
+  // What an OPENDIR with `flags` is answered.
+  absl::StatusOr<struct fuse_open_out> OpenReplyAs(InodeId dir,
+                                                   uint32_t flags) {
     Reply reply = Opendir(dir, flags);
     struct fuse_open_out out{};
     if (reply.error != 0 || reply.payload.size() != sizeof(out)) {
       return ErrnoToStatus(-reply.error, "opendir reply");
     }
     ReadBytes(reply.payload, out);
+    return out;
+  }
+  // The open directory's handle.
+  absl::StatusOr<uint64_t> OpenAs(InodeId dir, uint32_t flags) {
+    ASSIGN_OR_RETURN(struct fuse_open_out out, OpenReplyAs(dir, flags));
     return out.fh;
   }
   Reply CloseDirectory(InodeId dir, uint64_t fh) {
@@ -1708,6 +1714,20 @@ TEST_F(NamesBelowTest, ANewNameOfAnUnnamedFileIsNotKeptByTheKernel) {
   EXPECT_EQ(static_cast<InodeId>(entry.nodeid), unnamed.id);
   EXPECT_EQ(entry.entry_valid, 0U);
   EXPECT_EQ(Release(unnamed.id, unnamed.fh).error, 0);
+}
+
+// An open of a set name's directory does not let the kernel keep its listing
+// (FOPEN_CACHE_DIR), be it a program's or the kernel's own walk. Of any other
+// directory //tools/parser_proof:request_opendir proves it. No proof of this:
+// tried there, but the set names are a B-tree and the walks a hash table, which
+// the prover does not run.
+TEST_F(NamesBelowTest, TheKernelKeepsNoListingOfASetName) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  for (uint32_t flags : {kProgramOpen, 0U}) {
+    SCOPED_TRACE(flags);
+    ASSERT_OK_AND_ASSIGN(struct fuse_open_out out, OpenReplyAs(mp_, flags));
+    EXPECT_EQ(out.open_flags, 0U);
+  }
 }
 
 // To open a directory by its handle, the kernel reads its parent for its name
