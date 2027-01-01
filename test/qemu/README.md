@@ -3158,6 +3158,18 @@ rows had caught no regression in 21 commits, and 14 of the 20 re-pastes touched
 only them, all artifacts: binary layout, F4004, and the coverage profile's tar,
 F4009.) A configuration that is none of the four is still refused.
 
+Each test runs on 6.18 and on the newest kernel, and has rows for each
+(`guest/cancel_latest.expected`, `guest/cancel_inventory_latest.expected`): a
+count is exact only for one kernel. The second has half as many `READDIRPLUS`
+again. In both kernels `fs/fuse/readdir.c:fuse_readdir_alloc_buf` asks
+`alloc_pages_bulk` for the pages of the buffer and goes on with what it gets.
+In Linux 7.3.9 `mm/page_alloc.c` makes `pcp_spin_trylock` fail always without
+`CONFIG_SMP`, which UML does not have, so the call gives one page: 25 names a
+request and not the 200 of a buffer of 32 KiB. The `steps` are fewer, since a
+request reads no more rows of the cache than its buffer has room for. With SMP
+the two kernels ask alike: `cancel_test` in a QEMU guest had 1354
+`READDIRPLUS` and 942558 `steps` on both (2027-01-01).
+
 - `plain`: exact: the rows of the next two bullets, but the daemon's;
 - `cost`: exact, checked in the plain build: every count of the daemon's
   `COST-DAEMON` line (`daemon | steps`, `transactions`, `backing_calls`,
