@@ -45,6 +45,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_files.h"
@@ -518,11 +519,19 @@ void HiddenFiles::KeepPrior(const HiddenName &hidden) {
   directory.prior = true;
 }
 
-void HiddenFiles::Suspect(int64_t directory, std::span<const int64_t> files) {
+void HiddenFiles::Suspect(const AnswerMark &mark, int64_t directory,
+                          std::span<const int64_t> files) {
+  Check(mark.Names(directory), "not-marked");
   Check(files.empty(), "files-suspected");
   DirectoryOf(directory).suspect = true;
 }
-absl::btree_set<int64_t> HiddenFiles::EndSuspicion(int64_t directory) {
+AnswerMark HiddenFiles::MarkSuspected(ChangeClock &answers,
+                                      int64_t directory) const {
+  return {answers, directory};
+}
+absl::btree_set<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
+                                                   int64_t directory) {
+  Check(mark.Names(directory), "not-marked");
   EarlierDirectory &suspected = DirectoryOf(directory);
   Check(suspected.told_gone, "suspicion-ended-though-there");
   suspected.suspect = false;

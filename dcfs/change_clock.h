@@ -57,7 +57,8 @@ struct ChangeClock {
 // formal/cached_answer.tla). Made before the first of the transaction and the
 // change of the sets, it ends after the last of both, and after what a failure
 // changes back. Each function that changes such a set takes it, so that no
-// change is made without one. Move-only.
+// change is made without one. It may end before a caller's commit if the change
+// only adds doubt (point 7). Move-only.
 class AnswerMark {
  public:
   // Marks each of `ids` (one named twice, once). `answers` must outlive it.

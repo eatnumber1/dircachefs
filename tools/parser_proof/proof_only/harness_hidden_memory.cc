@@ -13,7 +13,7 @@
 //   may be open by each, until the kernel forgets it.
 // - A directory that may have a name of the client's, and its files: they are
 //   suspect until the suspicion of each such directory ends, whose files that
-//   call gives.
+//   call gives, and its mark names it and them, and no other.
 // - The late objects: an object is late once its nodeid was told with the
 //   handle of one of them (NoteHandle), and may get a name there if that one
 //   was of the change then. After a refused note nothing is added.
@@ -38,6 +38,7 @@
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "bedrock/span_of.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/silly_renames.h"
@@ -212,14 +213,14 @@ struct Suspected {
   bool named = false;
 };
 
-void Suspect(HiddenFiles &files, int64_t directory,
+void Suspect(HiddenFiles &files, const AnswerMark &mark, int64_t directory,
              const Suspected &suspected) {
   if (!suspected.is) return;
-  files.Suspect(directory, {});
+  files.Suspect(mark, directory, {});
   for (size_t i = 0; i < kTwo; ++i) {
-    if (suspected.has[i]) files.Suspect(directory, {{kFiles[i]}});
+    if (suspected.has[i]) files.Suspect(mark, directory, {{kFiles[i]}});
   }
-  if (suspected.named) files.FoundClientsName(directory, kClientsName);
+  if (suspected.named) files.FoundClientsName(mark, directory, kClientsName);
 }
 
 // The second directory has one of the files, and a name with the first: that is
@@ -240,15 +241,22 @@ std::array<Suspected, kTwo> AnySuspected() {
   return suspected;
 }
 
-void CallOnSuspicion(HiddenFiles &files, int64_t id, Suspected &suspected) {
+void CallOnSuspicion(HiddenFiles &files, ChangeClock &answers, int64_t id,
+                     Suspected &suspected) {
   if constexpr (kStep == Step::kSuspect) {
-    files.Suspect(id, {{kFiles[0]}});
+    AnswerMark mark(answers, std::to_array({id, kFiles[0]}));
+    files.Suspect(mark, id, {{kFiles[0]}});
     suspected.is = suspected.has[0] = true;
   } else if constexpr (kStep == Step::kFoundClientsName) {
-    files.FoundClientsName(id, kClientsName);
+    files.FoundClientsName(AnswerMark(answers, id), id, kClientsName);
     suspected.is = suspected.named = true;
   } else {
-    absl::btree_set<int64_t> ended = files.EndSuspicion(id);
+    AnswerMark mark = files.MarkSuspected(answers, id);
+    Check(mark.Names(id), "not-marked");
+    for (size_t i = 0; i < kTwo; ++i) {
+      Check(mark.Names(kFiles[i]) == suspected.has[i], "not-marked");
+    }
+    absl::btree_set<int64_t> ended = files.EndSuspicion(mark, id);
     size_t count = 0;
     for (size_t i = 0; i < kTwo; ++i) {
       Check(ended.contains(kFiles[i]) == suspected.has[i], "ended");
@@ -262,12 +270,15 @@ void CallOnSuspicion(HiddenFiles &files, int64_t id, Suspected &suspected) {
 bool ProveSuspicions(HiddenFiles &files) {
   std::array<int64_t, kTwo> directories = AnyIds();
   std::array<Suspected, kTwo> suspected = AnySuspected();
+  ChangeClock answers;
   for (size_t i = 0; i < kTwo; ++i) {
-    Suspect(files, directories[i], suspected[i]);
+    AnswerMark mark(answers,
+                    std::to_array({directories[i], kFiles[0], kFiles[1]}));
+    Suspect(files, mark, directories[i], suspected[i]);
   }
   bool was_suspect = suspected[0].is;
 
-  CallOnSuspicion(files, directories[0], suspected[0]);
+  CallOnSuspicion(files, answers, directories[0], suspected[0]);
 
   absl::btree_set<int64_t> marked = files.Marked();
   for (size_t i = 0; i < kTwo; ++i) {
@@ -304,6 +315,11 @@ LateObject ObjectOf(int64_t id) {
   return {.object = {.handle_type = 1, .bytes = {static_cast<uint8_t>(id)}}};
 }
 
+void NoteHandle(HiddenFiles &files, int64_t id, const LateObject &object) {
+  ChangeClock answers;
+  files.NoteHandle(AnswerMark(answers, id), id, object.object);
+}
+
 Late AnyLate(HiddenFiles &files, int64_t id) {
   Late late;
   late.is = Either("late");
@@ -313,14 +329,14 @@ Late AnyLate(HiddenFiles &files, int64_t id) {
   Check(AddLate(files, object).ok(), "add");
   late.told = Either("told");
   late.told_changed = late.told && late.changed;
-  if (late.told) files.NoteHandle(id, object.object);
+  if (late.told) NoteHandle(files, id, object);
   return late;
 }
 
 void CallOnLate(HiddenFiles &files, int64_t id, Late &late) {
   LateObject object = ObjectOf(id);
   if constexpr (kStep == Step::kNoteHandle) {
-    files.NoteHandle(id, object.object);
+    NoteHandle(files, id, object);
     late.told = late.is;
     late.told_changed = late.changed;
     return;

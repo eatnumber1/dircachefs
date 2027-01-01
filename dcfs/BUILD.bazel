@@ -363,6 +363,7 @@ cc_library(
         "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
+        ":change_clock",
         ":file_handle",
         ":hidden_name_notes",
         ":hidden_names",
@@ -385,6 +386,7 @@ cc_test(
     timeout = "short",
     srcs = ["hidden_files_test.cc"],
     deps = [
+        ":change_clock",
         ":file_handle",
         ":hidden_files",
         ":hidden_name_notes",
