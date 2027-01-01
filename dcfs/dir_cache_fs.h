@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "absl/base/attributes.h"
+#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
@@ -62,6 +63,12 @@
 
 namespace dcfs {
 
+// None opened (ProcDir's default). Stateless.
+inline const ProcDir &NoProcDir() {
+  static absl::NoDestructor<ProcDir> none;
+  return *none;
+}
+
 // The daemon's lifetime table: its descriptors and its removed rows.
 using DaemonLifetimes = LifetimeTable<FileDescriptor, CachedAttr>;
 
@@ -100,7 +107,7 @@ class DirCacheFS : private Bookkeeping {
     // main.cc runs before the mount): where a request's caller credentials
     // are read (FuseRequest::Caller). By default none, which leaves every
     // caller without supplementary groups and capabilities.
-    ProcDir proc_dir;
+    const ProcDir &proc_dir = NoProcDir();
   };
 
   // The default Options::max_held_fds for a soft descriptor limit: what

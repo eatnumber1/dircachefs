@@ -2107,7 +2107,9 @@ TEST_F(ClockTest, AnUnsupportedOpcodeIsAnsweredEnosysInNoFrame) {
   observers_->Add(&recorder);
   // chosen: an opcode above every one the protocol names.
   constexpr uint32_t kUnknownOpcode = 9999;
-  EXPECT_EQ(Send(FUSE_POLL, static_cast<uint64_t>(kRootInode), "").error,
+  EXPECT_EQ(Send(FUSE_POLL, static_cast<uint64_t>(kRootInode),
+                 std::string(sizeof(struct fuse_poll_in), '\0'))
+                .error,
             -ENOSYS);
   EXPECT_EQ(Send(kUnknownOpcode, static_cast<uint64_t>(kRootInode), "").error,
             -ENOSYS);

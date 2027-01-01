@@ -9,13 +9,13 @@
       "osv": "no-records"
     },
     "fusewire": {
-      "version": "1f565860b99469238c963a619ab02c5e1e7f5d46",
+      "version": "4fe072951ee4dd379ca2c694b3821bbfc19bfa54",
       "repo": "https://github.com/eatnumber1/fusewire",
       "tag": "",
-      "commit": "1f565860b99469238c963a619ab02c5e1e7f5d46",
+      "commit": "4fe072951ee4dd379ca2c694b3821bbfc19bfa54",
       "osv": "no-records"
     },
-    "ringwork": {"version": "d593d9492884c55236bcd55c0af087a8c29c7169", "repo": "https://github.com/eatnumber1/ringwork", "tag": "", "commit": "d593d9492884c55236bcd55c0af087a8c29c7169", "osv": "no-records"},
+    "ringwork": {"version": "026772bed031fc4bb0130ec74a5cf28bf8621b8c", "repo": "https://github.com/eatnumber1/ringwork", "tag": "", "commit": "026772bed031fc4bb0130ec74a5cf28bf8621b8c", "osv": "no-records"},
     "liburing": {"version": "2.15", "repo": "https://github.com/axboe/liburing", "tag": "liburing-2.15", "commit": "d41bf9220ec39277ff235379e9089d9e0fd6c2a5", "osv": "no-records"},
     "abseil-cpp": {"version": "20260817.0", "repo": "https://github.com/abseil/abseil-cpp", "tag": "20260817.0", "commit": "2065f4ded0558c6f89fee67c8e5228feb4eb960e", "osv": "records"},
     "gloop": {"version": "20260708.rc1", "repo": "https://github.com/abseil/gloop", "tag": "20260708.rc1", "commit": "c7c43eea388b9ec2c79daf41517d1b07df95d0df", "osv": "no-records"},
@@ -65,6 +65,7 @@
     "tla_community_modules": {"purl": "pkg:github/tlaplus/CommunityModules", "kind": "tool", "version": "url:/download/([^/]+)/"},
     "act": {"purl": "pkg:github/nektos/act", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "pandoc": {"purl": "pkg:github/jgm/pandoc", "kind": "tool", "version": "url:/download/([^/]+)/"},
+    "fuse_table_of_the_loop": {"purl": "pkg:github/eatnumber1/fusewire", "kind": "tool", "version": "url:/fusewire/([0-9a-f]+)/"},
     "dcfs_v0_3_0": {"purl": "pkg:github/eatnumber1/dircachefs", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "dcfs_v0_4_0": {"purl": "pkg:github/eatnumber1/dircachefs", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "buildozer": {"purl": "pkg:github/bazelbuild/buildtools", "kind": "tool", "version": "url:/download/v([^/]+)/"},

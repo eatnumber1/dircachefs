@@ -72,6 +72,7 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/fuse_request.h"
+#include "dcfs/read_buffer.h"
 #include "dcfs/session_loop.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
@@ -735,8 +736,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
     ScriptSink sink(script);
     FakeStatfs statfs(script);
     ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
-    SessionLoop loop(source, script.slot, sink, statfs, termination,
-                     std::move(proc));
+    SessionLoop loop(source, script.slot, sink, statfs, termination, proc);
     script.loop = &loop;
     if (set_callback) {
       loop.SetOnInit([&script, fails = before.on_init_fails] {
