@@ -35,6 +35,8 @@
 // - the kernel may keep the attributes only if they were read after the change,
 //   and no change of them can go unseen; where it is not told them after a
 //   change, those that it has are dropped;
+// - whether the owner is mapped is forgotten before the syscall, also what
+//   another request learnt of it right before phase 1;
 // - the access time that dcfs keeps for a directory goes exactly if the request
 //   sets another and the backing filesystem took it, or may have;
 // - the cache's invariant (cache_invariant.h) holds after it, if it did before,
@@ -73,8 +75,8 @@
 // fails but is durable; other times than the ones here; the access time in a
 // reply for which nothing could be read; that of a removed object where the set
 // of it failed and the look after it too; that the reply arrives (one that
-// fails counts as told, and the kernel's attributes are not dropped then); that
-// a chown forgets whether the owner is mapped; what else is logged.
+// fails counts as told, and the kernel's attributes are not dropped then); what
+// else is logged.
 
 #include <asm-generic/errno.h>
 #include <sys/stat.h>
@@ -579,6 +581,9 @@ void ProveRequest(const Case &c) {
             c.failing == Step::kCaller,
         "capability-removed-kept");
   bool cached = c.object != Object::kStub && !IsRemoved(c);
+  Check(!cached || !g_request.asked ||
+            !ctx.get().owner_is_mapped.contains(kRequestInode),
+        "owner-not-forgotten");
   if (cached && c.owns && c.failing == Step::kNone) CheckAllIsRecorded(c);
 #ifdef ON_NFS
   Check(g_setattr.kept_time_dropped ==
