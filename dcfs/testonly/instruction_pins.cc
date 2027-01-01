@@ -23,6 +23,8 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/status.h"
+#include "re2/re2.h"
 
 namespace dcfs {
 namespace {
@@ -32,10 +34,14 @@ constexpr std::string_view kTotalsPrefix = "totals: ";
 constexpr std::string_view kFunctionPrefix = "fn=";
 constexpr std::string_view kCalleePrefix = "cfn=";
 constexpr std::string_view kCallsPrefix = "calls=";
-// The rows of the pins file: `op/NAME COUNT` (two fields, which
-// //tools:grows_tool reads as a count) and `fn/NAME`, count and function
-// (three, tab-separated).
+// The rows of the pins file: `op/NAME COUNT` and `pass/NAME/PASS COUNT | PLACE`
+// (which //tools:grows_tool reads as counts) and `fn/NAME`, count and function
+// (three fields, tab-separated).
 constexpr std::string_view kOperationRow = "op/";
+constexpr std::string_view kPassRow = "pass/";
+constexpr std::string_view kBeforePlace = " | ";
+// How the place begins (FuturePass::place).
+constexpr std::string_view kPlace = R"((general|russ \d{4}-\d{2}-\d{2}): \S.*)";
 constexpr std::string_view kFunctionRow = "fn/";
 constexpr size_t kOperationFields = 2;
 constexpr size_t kFunctionFields = 3;
@@ -253,6 +259,13 @@ class DumpReader {
   bool has_total_ = false;
 };
 
+// The instructions that `pin` leaves to future passes.
+uint64_t Exempt(const Pin &pin) {
+  return absl::c_accumulate(
+      pin.future_passes, uint64_t{0},
+      [](uint64_t sum, const FuturePass &pass) { return sum + pass.count; });
+}
+
 // The report of an operation that is not within the policy of its pin; none
 // if it is.
 std::optional<std::string> Judge(const std::string &name, const Pin &pin,
@@ -292,20 +305,27 @@ std::optional<std::string> Judge(const std::string &name, const Pin &pin,
                                  const OperationProfile &run) {
   uint64_t pinned = pin.served;
   uint64_t counted = run.served;
-  bool above = counted * kPercentBase >
-               pinned * (kPercentBase + kInstructionPolicyPercent);
-  bool below = counted * kPercentBase <
-               pinned * (kPercentBase - kInstructionPolicyPercent);
+  uint64_t exempt = Exempt(pin);
+  uint64_t hundredfold = counted * kPercentBase;
+  uint64_t middle = (pinned + exempt) * kPercentBase;
+  uint64_t allowed = pinned * kInstructionPolicyPercent;
+  bool above = hundredfold > middle + allowed;
+  bool below = hundredfold < middle - allowed;
   if (!above && !below) return std::nullopt;
+  std::string passes;
+  if (exempt > 0) {
+    passes = absl::StrCat(" and ", exempt, " for future LLVM passes");
+  }
   return absl::StrCat(name, ": ", counted, " instructions against the pin of ",
-                      pinned, " (", Percent(counted, pinned), "), more than ",
-                      kInstructionPolicyPercent, "% ",
+                      pinned, passes, " (", Percent(counted, pinned + exempt),
+                      "), more than ", kInstructionPolicyPercent, "% ",
                       above ? "above: explain the added work or remove it "
                               "(a change that clearly simplifies the code "
                               "may cost up to 2% more per operation if its "
                               "commit says so; raise the pin with its Grows "
                               "line)"
-                            : "below: lower the pin to keep the gain",
+                            : "below: lower the pin to keep the gain (or "
+                              "take out the pass/ row, if its pass came)",
                       MovedFunctions(pin, run));
 }
 
@@ -336,6 +356,32 @@ absl::Status ReadOperationRow(std::string_view line,
   return absl::OkStatus();
 }
 
+// The `pass/` row `line` (without its prefix) says, into `pins`, which has
+// its operation already.
+absl::Status ReadPassRow(std::string_view line,
+                         absl::btree_map<std::string, Pin> &pins) {
+  std::pair<std::string_view, std::string_view> row =
+      absl::StrSplit(line, absl::MaxSplits(kBeforePlace, 1));
+  std::pair<std::string_view, std::string_view> fields =
+      absl::StrSplit(row.first, absl::MaxSplits(' ', 1));
+  std::pair<std::string_view, std::string_view> names =
+      absl::StrSplit(fields.first, absl::MaxSplits('/', 1));
+  auto pin = pins.find(names.first);
+  uint64_t count = 0;
+  if (pin == pins.end() || names.second.empty() ||
+      !RE2::FullMatch(row.second, kPlace) ||
+      !absl::SimpleAtoi(fields.second, &count) ||
+      absl::c_any_of(pin->second.future_passes, [&](const FuturePass &other) {
+        return other.name == names.second;
+      })) {
+    return InvalidArgumentErrorBuilder() << "bad pins line: pass/" << line;
+  }
+  pin->second.future_passes.push_back({.name = std::string(names.second),
+                                       .count = count,
+                                       .place = std::string(row.second)});
+  return absl::OkStatus();
+}
+
 // The `fn/` row `line` (without its prefix) says, into `pins`.
 absl::Status ReadFunctionRow(std::string_view line,
                              absl::btree_map<std::string, Pin> &pins) {
@@ -359,6 +405,8 @@ absl::StatusOr<absl::btree_map<std::string, Pin>> ParsePins(
     absl::Status read = absl::OkStatus();
     if (absl::ConsumePrefix(&line, kOperationRow)) {
       read = ReadOperationRow(line, pins);
+    } else if (absl::ConsumePrefix(&line, kPassRow)) {
+      read = ReadPassRow(line, pins);
     } else if (absl::ConsumePrefix(&line, kFunctionRow)) {
       read = ReadFunctionRow(line, pins);
     } else {
@@ -371,12 +419,21 @@ absl::StatusOr<absl::btree_map<std::string, Pin>> ParsePins(
 
 std::string RenderPins(
     std::string_view header, std::span<const std::string_view> order,
+    const absl::btree_map<std::string, Pin> &pins,
     const absl::btree_map<std::string, OperationProfile> &measured) {
   std::string out(header);
   for (std::string_view name : order) {
     auto found = measured.find(std::string(name));
     if (found == measured.end()) continue;
-    absl::StrAppend(&out, kOperationRow, name, " ", found->second.served, "\n");
+    auto before = pins.find(name);
+    Pin pin = before == pins.end() ? Pin{} : before->second;
+    uint64_t served = found->second.served;
+    absl::StrAppend(&out, kOperationRow, name, " ",
+                    served - std::min(served, Exempt(pin)), "\n");
+    for (const FuturePass &pass : pin.future_passes) {
+      absl::StrAppend(&out, kPassRow, name, "/", pass.name, " ", pass.count,
+                      kBeforePlace, pass.place, "\n");
+    }
   }
   for (std::string_view name : order) {
     auto found = measured.find(std::string(name));

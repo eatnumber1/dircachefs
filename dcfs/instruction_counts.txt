@@ -6,8 +6,12 @@
 # the 20 functions with the most instructions of their own, to say
 # what moved; a name longer than kPinnedNameBytes is cut ("...").
 # Rewrite with the command the failure prints.
-# shrink-only: count prefix=op/
-# op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION
+# A `pass/` row has the instructions that a future LLVM pass would take
+# away (FuturePass says what may be one). They are beside the pin, not in
+# it: the rest is held to its 1%. The row goes when its pass comes.
+# shrink-only: count prefix=op/ prefix=pass/
+# op/NAME COUNT, pass/NAME/PASS COUNT | general: PLACE,
+# fn/NAME<TAB>COUNT<TAB>FUNCTION
 op/lookup 2269100
 op/getattr 1136003
 op/create 52136690
