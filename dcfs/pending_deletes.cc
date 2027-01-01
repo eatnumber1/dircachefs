@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -15,6 +16,7 @@
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sorted_keys.h"
@@ -27,7 +29,8 @@ namespace {
 // a sweep of failures tells the callers apart.
 absl::StatusOr<struct statx> StatHeld(
     Context &ctx, Request &request, const FileDescriptor &held,
-    absl::SourceLocation site = absl::SourceLocation::current()) {
+    absl::SourceLocation site = absl::SourceLocation::current())
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ctx.NoteBackingCall(request, "StatFd");
   ctx.events->BackingCall(ctx, "StatFd", site);
   return StatFd(ctx, request, held);
@@ -65,10 +68,9 @@ bool PendingDeletes::IsRowOf(InodeId id, const Refused &refused) {
   return !row.ok() || std::cmp_equal(row->fuse_gen, refused.fuse_gen);
 }
 
-void PendingDeletes::Retry(
-    Request &request, absl::FunctionRef<bool(InodeId)> is_open,
-    absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-        retire) {
+void PendingDeletes::Retry(Request &request,
+                           absl::FunctionRef<bool(InodeId)> is_open,
+                           Retire retire) {
   for (InodeId id : SortedKeys(unread_)) {
     auto unread = unread_.find(id);
     // (Of an open one the last release sees to the row.)
@@ -86,10 +88,7 @@ void PendingDeletes::Retry(
   for (InodeId id : SortedKeys(refused_)) RetryRefused(request, id, retire);
 }
 
-void PendingDeletes::RetryRefused(
-    Request &request, InodeId id,
-    absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-        retire) {
+void PendingDeletes::RetryRefused(Request &request, InodeId id, Retire retire) {
   Refused &refused = refused_.at(id);
   if (!IsRowOf(id, refused)) {
     refused_.erase(id);
