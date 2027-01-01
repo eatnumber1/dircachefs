@@ -40,6 +40,7 @@
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/removal_ghost.h"
 
@@ -227,7 +228,12 @@ void MayForget(InodeId id) {
   CheckTheDatabaseIsTrue();
 }
 
-void CheckMayRemove(uint32_t caller, InodeId parent) {
+void CheckMayRemove(const Mutation &mutation, uint32_t caller, InodeId parent) {
+  // (Else it is compared with the kernel's.)
+  if (g_removal.begun) {
+    CheckNames(mutation, g_removal.parent);
+    CheckNames(mutation, g_removal.child);
+  }
   Check(caller == g_removal.caller, "unlink-caller");
   Check(parent == g_removal.parent, "unlink-parent");
   Check(g_removal.transactions == 0, "unlink-in-a-transaction");
@@ -481,7 +487,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
   // Two that are durably dirty already need no sync: a power cut may then leave
   // what was known of them, which the dirty rows say not to trust.
   Committed(!(g_removal.on_disk.parent_dirty && g_removal.on_disk.child_dirty));
-  g_removal.in_flight = true;
+  g_removal.begun = g_removal.in_flight = true;
   Mutation mutation(&ctx);
   for (InodeId id : ids) mutation.ids_.emplace_back(id, 1);
   return mutation;
@@ -541,9 +547,10 @@ absl::Status CheckInterrupted(Context &, const Request &, InterruptionPoint) {
 // Phase 2. What the database says now is what a power cut leaves beside
 // whatever the syscall did. That this may do all that the kernel's unlinkat
 // does is proved (harness_unlink_step.cc).
-absl::Status UnlinkAt(Context &, Request &, const Credentials &caller,
-                      InodeId parent, std::string_view, int flags) {
-  CheckMayRemove(caller.uid, parent);
+absl::Status UnlinkAt(Context &, Request &, const Mutation &mutation,
+                      const Credentials &caller, InodeId parent,
+                      std::string_view, int flags) {
+  CheckMayRemove(mutation, caller.uid, parent);
   // The kernel has judged it by the groups that dcfs does not know.
   CapabilitySet judged;
   if (g_removal.groups_unknown && !g_removal.server_judges && caller.uid != 0) {

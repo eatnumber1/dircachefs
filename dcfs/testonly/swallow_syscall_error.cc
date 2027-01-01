@@ -22,28 +22,31 @@ namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
 absl::Status
-RealUnlinkAt(Context &ctx, Request &request, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
-    "__real__ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock"
-    "11CredentialsElNSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEi");
+RealUnlinkAt(Context &ctx, Request &request, const Mutation &mutation, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
+    "__real__ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKNS_8MutationE"
+    "RKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNSB_11char_"
+    "traitsIcEEEEi");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::Status
-WrapUnlinkAt(Context &ctx, Request &request, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
-    "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock"
-    "11CredentialsElNSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEi");
+WrapUnlinkAt(Context &ctx, Request &request, const Mutation &mutation, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
+    "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKNS_8MutationE"
+    "RKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNSB_11char_"
+    "traitsIcEEEEi");
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status WrapUnlinkAt(Context &ctx, Request &request,
-                          const Credentials &caller, InodeId parent,
-                          std::string_view name, int flags) {
+                          const Mutation &mutation, const Credentials &caller,
+                          InodeId parent, std::string_view name, int flags) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock"
-          "11CredentialsElNSt3__117basic_string_viewIcNS8_11char_"
-          "traitsIcEEEEi"){WrapperScope::kScenario, ""};
+          "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKNS_8MutationE"
+          "RKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNSB_11"
+          "char_traitsIcEEEEi"){WrapperScope::kScenario, ""};
   calls.Fired();
-  absl::Status status = RealUnlinkAt(ctx, request, caller, parent, name, flags);
+  absl::Status status =
+      RealUnlinkAt(ctx, request, mutation, caller, parent, name, flags);
   // The error the syscall reported, which the request then ignores.
   ctx.events->MutationSyscall(ctx, ErrnoToStatus(EBUSY, "unlinkat"));
   return status;

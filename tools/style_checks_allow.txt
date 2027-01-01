@@ -76,7 +76,6 @@ dcfs/backing.cc|ApplyXattrOpOn|pointer_without_nullability|1
 dcfs/backing.cc|BackingId::Register|change_without_mutation|1
 dcfs/backing.cc|BackingId::~BackingId|change_without_mutation|1
 dcfs/backing.cc|CopyFileRangeFd|change_without_mutation|1
-dcfs/backing.cc|CreateAt|change_without_mutation|1
 dcfs/backing.cc|DecideReleaseRecord|pointer_without_nullability|2
 dcfs/backing.cc|FallocateFd|change_without_mutation|1
 dcfs/backing.cc|FilesystemIoctlFd|change_without_mutation|1
@@ -91,13 +90,10 @@ dcfs/backing.cc|GetXattrOPath|const_local_value|1
 dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|IoctlFd|change_without_mutation|1
 dcfs/backing.cc|LearnAtimeFlag|change_without_mutation|1
-dcfs/backing.cc|LinkFd|change_without_mutation|1
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
 dcfs/backing.cc|LogXattrNotCached|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
-dcfs/backing.cc|MkdirAt|change_without_mutation|1
-dcfs/backing.cc|MknodAt|change_without_mutation|1
 dcfs/backing.cc|OpenRoot|change_without_mutation|1
 dcfs/backing.cc|OpenToResolve|pointer_without_nullability|1
 dcfs/backing.cc|ParentOf|const_local_value|2
@@ -118,16 +114,13 @@ dcfs/backing.cc|RefreshAttrs|const_local_value|1
 dcfs/backing.cc|RefreshAttrsFromFd|const_local_value|1
 dcfs/backing.cc|RefreshXattrs|const_local_value|2
 dcfs/backing.cc|RefreshXattrs|pointer_without_nullability|1
-dcfs/backing.cc|RenameAt|change_without_mutation|1
 dcfs/backing.cc|ReopenFd|change_without_mutation|1
 dcfs/backing.cc|ResolveName|pointer_without_nullability|1
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|StopFilesystemFd|change_without_mutation|1
-dcfs/backing.cc|SymlinkAt|change_without_mutation|1
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
 dcfs/backing.cc|TmpfileAt|change_without_mutation|1
-dcfs/backing.cc|UnlinkAt|change_without_mutation|1
 dcfs/backing.cc|WriteAt|change_without_mutation|2
 dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|12

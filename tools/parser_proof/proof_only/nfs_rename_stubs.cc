@@ -31,7 +31,6 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 #include "tools/parser_proof/nfs_names_ghost.h"
-#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
@@ -76,16 +75,14 @@ absl::Status ReplaceAt(Context &ctx, Request &request, const Mutation &mutation,
                        HiddenFiles &hidden_files, const Credentials &caller,
                        const RenamedNames &names, const FileLosingName &file) {
   Object &replaced = g_names.objects[kDestination];
-  for (InodeId id : {names.parent, names.newparent, file.id}) {
-    CheckNames(mutation, id);
-  }
+  CheckIsUnder(mutation, {names.parent, names.newparent, file.id});
   Check(hidden_files.Changing(), "hidden-unannounced");
   CheckIsReplaced(file.id);
   Check(!replaced.is_dir && file.is_open == replaced.open, "hides-another");
   g_nfs_names.hides = true;
   absl::Status renamed =
-      RenameAt(ctx, request, caller, names.parent, names.name, names.newparent,
-               names.newname, 0);
+      RenameAt(ctx, request, mutation, caller, names.parent, names.name,
+               names.newparent, names.newname, 0);
   if (!g_nfs_names.hides_as_chosen) {
     g_nfs_names.hidden = Any(g_nfs_names.hidden, Either("hidden"));
   }

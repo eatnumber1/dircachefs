@@ -3443,7 +3443,10 @@ BEGIN_SYNC = "_ZN4dcfs9BeginSyncERNS_7ContextE"
 
 BEGIN_CREATE = "_ZN4dcfs11BeginCreateERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char_traitsIcEEEE"
 
-UNLINK_AT = "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEi"
+UNLINK_AT = (
+    "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock" +
+    "11CredentialsElNSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEi"
+)
 
 CHECK_INTERRUPTED = "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE"
 

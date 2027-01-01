@@ -210,20 +210,23 @@ int64_t OfTheStandIn(NameTree &tree, NamedKind made, bool exclusive) {
 absl::Status OfTheStub() {
   Request state;
   Storage<Context> ctx;
+  Storage<Mutation> mutation;
   Credentials caller = {};
   caller.uid = g_names.caller;
   InodeId first = kIds[kOldDirectory];
   switch (kCall) {
     case Call::kRename:
-      return RenameAt(ctx.value, state, caller, first, "a",
+      return RenameAt(ctx.value, state, mutation.value, caller, first, "a",
                       kIds[g_names.directory[1]], "b", g_names.flags);
     case Call::kLink:
-      return LinkAt(ctx.value, state, caller, kIds[kDestination], first, "a");
+      return LinkAt(ctx.value, state, mutation.value, caller,
+                    kIds[kDestination], first, "a");
     case Call::kMake:
-      return MakeObject(caller, "a");
+      return MakeObject(mutation.value, caller, "a");
     case Call::kCreate:
-      return CreateAt(ctx.value, state, caller, FileDescriptor(), "a",
-                      static_cast<int>(g_names.flags), S_IFREG | g_names.mode)
+      return CreateAt(ctx.value, state, mutation.value, caller,
+                      FileDescriptor(), "a", static_cast<int>(g_names.flags),
+                      S_IFREG | g_names.mode)
           .status();
   }
   __builtin_unreachable();

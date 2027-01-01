@@ -40,9 +40,11 @@
 #include "bedrock/credentials.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/metadata_cache.h"
 #include "tools/kernel_proof/name_calls.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/removal_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 
 namespace dcfs {
 namespace {
@@ -60,17 +62,6 @@ constexpr size_t kChild = 2;
 
 // (As in io_stubs.cc, AnyErrno.)
 constexpr int32_t kMaxErrno = 4095;
-
-union NoContext {
-  NoContext() : none() {}
-  NoContext(const NoContext &) = delete;
-  NoContext &operator=(const NoContext &) = delete;
-  NoContext(NoContext &&) = delete;
-  NoContext &operator=(NoContext &&) = delete;
-  ~NoContext() {}
-  char none;
-  Context value;
-};
 
 NameTree AnyTree() {
   constexpr uint32_t kFewerThan = std::numeric_limits<int32_t>::max();
@@ -120,10 +111,11 @@ void Prove() {
   bool done = answer == 0;
 
   g_removal.unlink.fails = !done;
-  NoContext ctx;
+  Storage<Context> ctx;
+  Storage<Mutation> mutation;
   Credentials caller = {};
-  absl::Status of_the_stub =
-      UnlinkAt(ctx.value, state, caller, kRemovedParent, "a", kFlags);
+  absl::Status of_the_stub = UnlinkAt(ctx.value, state, mutation.value, caller,
+                                      kRemovedParent, "a", kFlags);
   const Backing &backing = g_removal.backing;
 
   Check(of_the_stub.ok() == done && backing.removed == done, "answer");
