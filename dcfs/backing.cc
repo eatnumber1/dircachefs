@@ -2001,7 +2001,8 @@ absl::StatusOr<DirectoryToList> OpenToList(Context &ctx, Request &request,
 }  // namespace
 
 void LearnAtimeFlag(Context &ctx, Request &request, InodeId id,
-                    const FileDescriptor &fd) {
+                    const FileDescriptor &fd,
+                    absl::FunctionRef<bool()> still_so) {
   BackingCall(ctx, request, "ioctl");
   int flags = 0;
   absl::Status asked = BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status();
@@ -2013,6 +2014,7 @@ void LearnAtimeFlag(Context &ctx, Request &request, InodeId id,
                  "could not read the flags of a directory, whose access time a "
                  "listing moves now even if it is chattr +A");
   }
+  if (!still_so()) return;
   if ((flags & FS_NOATIME_FL) != 0) {
     ctx.keeps_atime.insert(id);
   } else {
@@ -2027,18 +2029,48 @@ absl::Time AtimeOf(const struct statx &stx) {
          absl::Nanoseconds(stx.stx_atime.tv_nsec);
 }
 
+// StampOnSource, in `mutation`, which names `id`.
+absl::Status StampWithin(Context &ctx, Request &request,
+                         const Mutation & /*mutation*/, InodeId id) {
+  ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
+  if (S_ISLNK(attr.st.st_mode)) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW));
+    InlineIo io;
+    co::Request<absl::StatusOr<std::string>> run(
+        io, ReadSymlinkFd(ctx, request, fd));
+    return AnswerAtOnce(io, run).status();
+  }
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   OpenNode(ctx, request, id, O_RDONLY | O_DIRECTORY));
+  // Room for one name, and more. What is read is dropped: the names that dcfs
+  // records come from ReadNames alone.
+  constexpr size_t kRoomForNames = 1024;  // chosen
+  std::array<uint64_t, kRoomForNames / sizeof(uint64_t)> names = {};
+  BackingCall(ctx, request, "getdents64");
+  return BackingGetdents64(fd, names.data(), sizeof(names)).status();
+}
+
 // Reads `id` as the program did, so that the source stamps it if it does, takes
 // the source's time into the row and learns whether it stamps such a
-// read at `now`, the clock's time before it (Context::owner_is_mapped).
+// read at `now`, the clock's time before it (Context::owner_is_mapped), unless
+// anything else changed `id` meanwhile: that may be a chown.
 absl::Status LetSourceStamp(Context &ctx, Request &request, InodeId id,
                             absl::Time now) {
+  InodeId ids[] = {id};
+  Mutation mutation = BeginGuardsOnly(ctx, ids);
   ASSIGN_OR_RETURN(struct statx before, StatNode(ctx, request, id));
   // By the source's own times: the row's access time may be another.
   ASSIGN_OR_RETURN(std::optional<struct timespec> due,
                    DueAtime(ctx, RawTimesOf(before), absl::ToTimespec(now)));
-  RETURN_IF_ERROR(StampOnSource(ctx, request, id));
+  RETURN_IF_ERROR(StampWithin(ctx, request, mutation, id));
+  bool same = mutation.Owns(id);
+  // (Or the refresh could not record what it reads.)
+  mutation.End();
+  CacheFill since = BeginFill(ctx);
   struct statx after{};
   RETURN_IF_ERROR(RefreshAttrs(ctx, request, id, &after));
+  if (!same || !NoMutationSince(ctx, since, id)) return absl::OkStatus();
   absl::Time had = AtimeOf(before);
   bool moved = AtimeOf(after) != had;
   // One that stayed says something only where a mapped one would have moved:
@@ -3726,7 +3758,9 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
                    LooksForNamesOfClient(ctx, request, dir, names.fd()));
   Populated result;
   ASSIGN_OR_RETURN(result.waits, ReadPart(ctx, request, names));
-  LearnAtimeFlag(ctx, request, dir, names.fd());
+  // (Whoever changed the flags since has told of them.)
+  LearnAtimeFlag(ctx, request, dir, names.fd(),
+                 [&] { return NoMutationSince(ctx, snapshot, dir); });
   VLOG(1) << "populating directory " << dir << ": " << names.bytes()
           << " bytes of names, more to read: " << result.waits;
   // Model: PopulateRead (the snapshot, the epoch and getdents64, as one step:
@@ -6090,28 +6124,11 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
 }
 
 absl::Status StampOnSource(Context &ctx, Request &request, InodeId id) {
-  ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
   // The read moves the source's access time, so a fill that read the times
   // before may not record them. Guards only: the row is left as it is
   // (DirCacheFS::StampAtime).
   InodeId ids[] = {id};
-  Mutation mutation = BeginGuardsOnly(ctx, ids);
-  if (S_ISLNK(attr.st.st_mode)) {
-    ASSIGN_OR_RETURN(FileDescriptor fd,
-                     OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW));
-    InlineIo io;
-    co::Request<absl::StatusOr<std::string>> run(
-        io, ReadSymlinkFd(ctx, request, fd));
-    return AnswerAtOnce(io, run).status();
-  }
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   OpenNode(ctx, request, id, O_RDONLY | O_DIRECTORY));
-  // Room for one name, and more. What is read is dropped: the names that dcfs
-  // records come from ReadNames alone.
-  constexpr size_t kRoomForNames = 1024;  // chosen
-  std::array<uint64_t, kRoomForNames / sizeof(uint64_t)> names = {};
-  BackingCall(ctx, request, "getdents64");
-  return BackingGetdents64(fd, names.data(), sizeof(names)).status();
+  return StampWithin(ctx, request, BeginGuardsOnly(ctx, ids), id);
 }
 
 absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {

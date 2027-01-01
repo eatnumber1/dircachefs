@@ -15,6 +15,8 @@
 //   attributes before the reply, and after a failure too; the same of an xattr
 //   that a set of the flags may change (btrfs.compression); a FS_IOC_SETFLAGS
 //   never changes the casefold flag;
+// - of a directory no flag is known from before a set, and a new one only if no
+//   other change overlaps;
 // - the bytes and the errno told are the filesystem's; those of a failure only
 //   if it wrote them;
 // - the flag of a stop is read only for a caller with CAP_SYS_ADMIN, and goes
@@ -197,6 +199,7 @@ void Prove() {
     world.FlagsChangeTheXattr();
   }
   DirCacheFS &fs = world.MayBeClosed().Start(/*two=*/false);
+  if (kKind == Kind::kSetsFlags) world.context().keeps_atime.insert(kDataFile);
   g_ioctl.cmd = AnyCommand();
   g_ioctl.arg = Any64("arg");
   for (char &byte : g_ioctl.input) byte = static_cast<char>(Any32("input"));

@@ -675,6 +675,8 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/dir_cache_fs.cc` | `if (writable && --file.writable_refs == 0) {` | GiveBackFailedOpen beside another writer: proved (`//tools/parser_proof:create_beside_others_proof_test`, planted mistakes write_descriptor_left and writes_not_ended are this line's) |
 | `dcfs/dir_cache_fs.cc` | `if (absl::Status ended = holds_.Reconcile(mark, id); !ended.ok()) {` | GiveBackFailedOpen: a hold's row that cannot be ended is proved (`//tools/parser_proof:create_first_proof_test`, planted mistake failed_ones_row_left); tests cover the same line of EndLastOpen |
 | `dcfs/dir_cache_fs.cc` | `holds_.Hold(mark, id);` | what the failure of the row above does; EndLastOpen's are proved too (`//tools/parser_proof:release_file_proof_test`, planted mistakes a_failed_ends_hold_let_go and a_failed_records_hold_let_go) |
+| `dcfs/dir_cache_fs.cc` | `return (mutation.has_value() && mutation->Owns(id)) \|\|` | LearnFlagsSet: that the flag is kept only if no other change overlaps, also of a directory that is removed and open, is proved (`//tools/parser_proof:ioctl_set_flags_proof_test`, planted mistakes flags_of_another_change_kept and flags_of_a_removed_ones_change_kept); in no test does another change overlap a set |
+| `dcfs/dir_cache_fs.cc` | `(of_removed.has_value() && of_removed->Owns(id));` | LearnFlagsSet, of a directory that is removed and open: proved as the row above says |
 
 ## Known coverage artifacts
 

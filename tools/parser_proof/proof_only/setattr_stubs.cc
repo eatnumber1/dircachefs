@@ -305,6 +305,8 @@ void AnswerUnrecorded(Context &, InodeId, std::string_view,
 // that it can only take away too, unless the cache holds them absent.
 absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
                                          const SideEffectXattrs &xattrs) {
+  // (Another request may learn it until here.)
+  ctx.owner_is_mapped[id] = true;
   return BeginMutation(ctx, std::to_array({id}), [&] {
     for (std::string_view name : xattrs.changed) {
       Check(name == kAccessAcl, "phase-1-of-another-xattr");

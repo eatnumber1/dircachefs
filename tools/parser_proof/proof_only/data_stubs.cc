@@ -414,7 +414,8 @@ Mutation::~Mutation() {
 void Mutation::End() { g_data.in_flight = false; }
 bool Mutation::Owns(InodeId id) const {
   Check(id == kDataFile, "owns-another");
-  return g_data.in_flight && g_data.owns;
+  // (Of a removed file it is one that only moves the guards.)
+  return (g_data.in_flight || g_data.removed) && g_data.owns;
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
 
