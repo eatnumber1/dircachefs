@@ -524,9 +524,6 @@ class DirCacheFSTest : public ::testing::Test {
     // other models' backs (a step that dcfs.tla, lifetime.tla and reval.tla
     // lack) would end theirs.
     kIdentities,
-    // For a relink that fails to record, which the other models' trace specs
-    // refuse (row F3291).
-    kLifetimes,
   };
 
   // Records this test's protocol events from here on (see the top of this
@@ -542,7 +539,7 @@ class DirCacheFSTest : public ::testing::Test {
     recorder_ = std::make_unique<TraceRecorder>(
         stdout_fd_.get(),
         absl::StrCat(info->test_suite_name(), ".", info->name()),
-        /*files=*/all, /*lifetimes=*/all || traced == Traced::kLifetimes,
+        /*files=*/all, /*lifetimes=*/all,
         /*identities=*/all || traced == Traced::kIdentities,
         /*directories=*/all);
     observers_->Add(recorder_.get());
