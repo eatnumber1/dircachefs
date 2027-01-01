@@ -24,7 +24,7 @@
 //   where it is shown to;
 // - a truncate(2) is told apart from an ftruncate(2), which goes through the
 //   write descriptor that dcfs holds, if any, and, but on a server, from what
-//   may be an open(2) with O_TRUNC;
+//   may be an open(2) with O_TRUNC and from nfsd's, which sets the times;
 // - the caller is told of a change exactly if the syscall said that there was
 //   one, with the attributes read after it, and else the error of the step that
 //   failed. What phase 3 cannot read or record is no error; nothing looks for
@@ -60,22 +60,21 @@
 //
 // Not covered: how the backing filesystem is asked (SetAttr and SetAttrFd in
 // dcfs/backing.cc); that a request that sets no size says no write descriptor,
-// which nothing reads then; a request that sets several things, a time to now,
-// or none of what dcfs knows; two failures, but for those of the read for the
-// reply; a step that fails for a server, or where a dead mount may write; an
-// object with an ACL of two names, or a row with no times; that the
-// record of the capability may be one that a store unseen took away; a
-// subvolume; on NFS, a cache that missed removals (HiddenNameNotes::Before); a
-// read of the owner before the
-// change that succeeds but is not recorded (AnswerUnrecorded), or after which
-// the row is gone (ESTALE); a directory that dcfs is mounted
-// over; how a stub is refused; what the database does with a phase 1
-// (metadata_cache.cc); a commit that fails but is durable; other times than the
-// ones here; the access time in a reply for which nothing could be read; that
-// of a removed object where the set of it failed and the look after it too;
-// that the reply arrives (one that fails counts as told, and the kernel's
-// attributes are not dropped then); that a chown forgets whether the owner is
-// mapped; what else is logged.
+// which nothing reads then; a request that sets several things, but for nfsd's
+// truncate, a time alone to now, or none of what dcfs knows; two failures, but
+// for those of the read for the reply; a step that fails for a server, or where
+// a dead mount may write; an object with an ACL of two names, or a row with no
+// times; that the record of the capability may be one that a store unseen took
+// away; a subvolume; on NFS, a cache that missed removals
+// (HiddenNameNotes::Before); a read of the owner before the change that
+// succeeds but is not recorded (AnswerUnrecorded), or after which the row is
+// gone (ESTALE); a directory that dcfs is mounted over; how a stub is refused;
+// what the database does with a phase 1 (metadata_cache.cc); a commit that
+// fails but is durable; other times than the ones here; the access time in a
+// reply for which nothing could be read; that of a removed object where the set
+// of it failed and the look after it too; that the reply arrives (one that
+// fails counts as told, and the kernel's attributes are not dropped then); that
+// a chown forgets whether the owner is mapped; what else is logged.
 
 #include <asm-generic/errno.h>
 #include <sys/stat.h>
@@ -190,6 +189,9 @@ struct Case {
   bool capability_absent = false;
   // The request says the handle of an open, as an ftruncate(2)'s does.
   bool says_a_handle = true;
+  // The request sets the modification time to now too, as nfsd's of a size
+  // does.
+  bool of_nfsd = false;
   // dcfs holds a write descriptor of the open file.
   bool write_fd = false;
   bool may_record_capability = true;
@@ -248,7 +250,8 @@ SetattrRequest ARequest(const Case &c) {
   set.gid = kWhat == What::kOwner && !c.root;
   set.size = kWhat == What::kSize;
   set.atime = kWhat == What::kAtime;
-  set.mtime = kWhat == What::kMtime;
+  set.mtime = kWhat == What::kMtime || c.of_nfsd;
+  set.mtime_now = c.of_nfsd;
   set.kill_suidgid = c.kill_suidgid;
   request.mode = Any32("new-mode");
   request.uid = Any32("new-owner");
@@ -276,13 +279,14 @@ Attributes AnyAttributes(bool directory) {
 // How the size of `request` must be set. One with no handle is a truncate(2)'s,
 // or an open(2)'s with O_TRUNC, which sets the times where a truncate(2) may
 // not: never by the path if it can be that, but on a server, which must know
-// the caller. The write descriptor is for an ftruncate(2) alone: a truncate(2)
-// of a file that takes no open for writing is refused.
+// the caller. nfsd's sets the times too. The write descriptor is for an
+// ftruncate(2) alone: a truncate(2) of a file that takes no open for writing is
+// refused.
 void HowItMustTruncate(const Case &c, const SetattrRequest &request) {
   if (kWhat != What::kSize) return;
   bool may_be_an_open = IsOpen(c) && request.size == 0;
   g_setattr.truncates_by_path =
-      !c.says_a_handle && (c.server || !may_be_an_open);
+      !c.says_a_handle && (c.server || (!may_be_an_open && !c.of_nfsd));
   g_setattr.through_the_writers = c.says_a_handle && c.write_fd;
 }
 
@@ -625,6 +629,11 @@ void ProveTheWaysToTruncate() {
   for (Object object : kObjects) {
     ProveRequest({.object = object, .says_a_handle = false});
     ProveRequest({.object = object, .server = true, .says_a_handle = false});
+    ProveRequest({.object = object, .says_a_handle = false, .of_nfsd = true});
+    ProveRequest({.object = object,
+                  .server = true,
+                  .says_a_handle = false,
+                  .of_nfsd = true});
   }
   for (Object object : {Object::kWriter, Object::kRemovedWriter}) {
     for (bool says_a_handle : {false, true}) {

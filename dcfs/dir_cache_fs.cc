@@ -2714,20 +2714,21 @@ bool TruncateKillsSuidgid(const BackingFilesystem &filesystem,
   return update.request.changes.size && update.request.changes.kill_suidgid;
 }
 
-// Whether `request`, which sets a size, is a truncate(2) and not an
-// ftruncate(2) or an open(2) with O_TRUNC. An ftruncate says its handle. An
-// O_TRUNC does not (fs/fuse/dir.c:fuse_do_setattr, Linux v6.18), but its size
-// is 0 and its OPEN came before (`is_open`): a truncate(2) to 0 of a file that
-// is open looks the same, and is taken for one, so that no O_TRUNC leaves the
-// times. Not where the server decides (`filesystem_checks_caller`): it is asked
-// as the caller, which a descriptor of root's is not.
+// Whether `request`, which sets a size, is made as a truncate(2). Else it is an
+// ftruncate(2), which moves the mtime of a size that stays too: one with a
+// handle, nfsd's, with an mtime of now (fs/nfsd/vfs.c:__nfsd_setattr, Linux
+// v6.18), and one to 0 of an open file, maybe an O_TRUNC's. Not where the
+// server decides (`filesystem_checks_caller`), which is asked as the caller.
+// Pinned: NfsFactsTest.AWriterWhoIsNotTheOwnerTruncatesAndSetsTheMtimeToNow
+// Pinned: NameCallsFactsTest.AnFtruncateToTheSizeThatAFileHasSetsItsMtime
 // Read, not pinned: if an O_TRUNC came before its OPEN or said a size, it would
 // leave the times of a file that has that size (per_open_flags_test, through
 // dcfs, would then fail).
 bool IsTruncateByPath(const SetattrRequest &request,
                       bool filesystem_checks_caller, bool is_open) {
   if (!request.changes.size || request.fh.has_value()) return false;
-  return filesystem_checks_caller || request.size != 0 || !is_open;
+  if (filesystem_checks_caller) return true;
+  return !request.changes.mtime_now && (request.size != 0 || !is_open);
 }
 
 // The write descriptor that `file`, if it is open, has for an ftruncate(2),
