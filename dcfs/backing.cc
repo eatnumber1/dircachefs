@@ -801,6 +801,9 @@ uint64_t HiddenLinksOf(const Context &ctx, uint64_t ino) {
 
 // What PopulateDirectory learns about one child in its I/O phase.
 struct ChildRecord {
+  // The object, held until its row is in the cache (UpsertInode says why). Not
+  // open if it is the caller's who probed it (ProbeObject).
+  FileDescriptor held;
   std::string name;
   FileHandle handle;
   struct statx stx{};
@@ -1067,7 +1070,9 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
   }
   on_read(ProbeOf(stx));
 
-  return ProbeObject(ctx, *child, name, stx);
+  ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, *child, name, stx));
+  record.held = *std::move(child);
+  return record;
 }
 
 // The change time `stx` gives, if it gives one. One in second 0 is made up, by
@@ -3932,6 +3937,8 @@ absl::StatusOr<bool> IsWholeFilesystem(Context &ctx, const ProcDir &proc,
 
 // What RecordByNumber found at the number.
 struct FoundByNumber {
+  // The object, held until its row is in the cache (UpsertInode says why).
+  FileDescriptor held;
   FileHandle handle;
   struct statx stx = {};
   uint64_t backing_gen = 0;
@@ -3967,8 +3974,9 @@ absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, Request &request,
   }
   ASSIGN_OR_RETURN(FileHandle made, MakeHandle(format, wanted));
   // ESTALE if no object has the number.
-  ASSIGN_OR_RETURN(FileDescriptor fd, made.OpenQuietly(ctx.mounts, O_PATH));
   FoundByNumber found;
+  ASSIGN_OR_RETURN(found.held, made.OpenQuietly(ctx.mounts, O_PATH));
+  const FileDescriptor &fd = found.held;
   ASSIGN_OR_RETURN(found.stx, BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
   if (found.stx.stx_nlink == 0) return NoSuchObject(id, "is removed");
   // The handle was made without the object's generation, or with one that may
@@ -7228,10 +7236,11 @@ int64_t RereadXattrs(Context &ctx, Request &request, InodeId id) {
 }
 
 // The most names whose rows a start records in one commit: what it holds of
-// them until then (a name's xattrs are 64 KiB at most) is bounded so. chosen: a
-// commit writes some ten pages however little it records, so that more names in
-// one gain nothing.
-constexpr size_t kNamesOfOneCommit = 1024;
+// them until then (a name's xattrs are 64 KiB at most, and its object is open)
+// is bounded so. chosen: a commit writes some ten pages however little it
+// records, so that more names in one gain nothing, and half the descriptors
+// that a process gets by default (1024) are enough for them.
+constexpr size_t kNamesOfOneCommit = 512;
 
 // ResolveNames for each of the unknown `names` of `dir`, whose names are read.
 // Counts those that failed (logged) in `failed`. One that fails keeps none of
