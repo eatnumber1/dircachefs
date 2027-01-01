@@ -208,7 +208,7 @@ std::vector<std::string> BuildArguments(const CheckPlan &plan) {
       "build",
       // .bazelrc would leave what this tool reads on BuildBuddy.
       "--remote_download_outputs=toplevel",
-      "--aspects=//tools:style_checks.bzl%style_aspect",
+      "--aspects=@bedrock//tools:style_checks.bzl%style_aspect",
       "--aspects_parameters=tidy=yes",
       absl::StrCat("--output_groups=",
                    absl::StrJoin(plan.units, ",",
