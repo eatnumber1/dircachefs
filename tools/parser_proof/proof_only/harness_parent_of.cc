@@ -77,7 +77,9 @@ void AnyWorld() {
   g_parent.ino = Any64("ino");
   g_parent.derived = Either("derived");
   g_parent.has_generations = Either("has-generations");
-  g_parent.gen = g_parent.has_generations ? Any64("gen") : 0;
+  // A handle that holds it has 32 bits of it (HandleIdentity), as Linux does.
+  uint64_t gen = g_parent.derived ? Any32("gen-in-handle") : Any64("gen");
+  g_parent.gen = g_parent.has_generations ? gen : 0;
   g_parent.is_the_root = g_parent.ino == g_parent.root_ino;
   g_parent.attributes = Any64("attributes");
   g_parent.flags = static_cast<int>(Any32("inode-flags"));

@@ -43,6 +43,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/metadata_cache.h"
@@ -145,6 +146,16 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &fd, mode_t mode) {
   Check(S_ISDIR(mode), "generation-mode");
   if (Either("generation")) return AnyErrno();
   return g_parent.gen;
+}
+
+// (Of a handle that holds it.)
+absl::StatusOr<HandleIdentity> ReadHandle(HandleFormat,
+                                          const FileHandle &handle) {
+  Check(g_parent.derived, "generation-in-no-handle");
+  Check(handle.handle_type == kHandleType && handle.bytes.size() == 1 &&
+            handle.bytes.front() == kHandleByte,
+        "generation-of-another");
+  return HandleIdentity{.generation = static_cast<uint32_t>(g_parent.gen)};
 }
 
 template <>

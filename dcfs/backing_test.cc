@@ -70,6 +70,8 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
+#include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -534,6 +536,38 @@ TEST_F(BackingTest, ReadGenerationOnTmpfsFileIsZero) {
 
   EXPECT_THAT(GenerationOfBoth(file, S_IFREG), IsOkAndHolds(0u));
   EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, path, 0), IsOk());
+}
+
+// What GenerationOf says of a `mode` whose handle is `handle`, and
+// CoGenerationOf too. Neither may ask: there is no descriptor.
+absl::StatusOr<uint64_t> GenerationUnasked(const BackingFilesystem &filesystem,
+                                           const FileHandle &handle,
+                                           mode_t mode) {
+  FileDescriptor none;
+  InlineIo io;
+  co::Request<absl::StatusOr<uint64_t>> request(
+      io, CoGenerationOf(filesystem, handle, none, mode));
+  absl::StatusOr<uint64_t> waited_for = AnswerAtOnce(io, request);
+  absl::StatusOr<uint64_t> read = GenerationOf(filesystem, handle, none, mode);
+  EXPECT_EQ(waited_for, read);
+  return read;
+}
+
+// No proof, and none tried: the proofs of the opens (tools/parser_proof) say
+// what is made of a generation, with a stand-in for the bytes of a handle.
+TEST_F(BackingTest, AGenerationThatTheHandleHoldsIsNotAskedFor) {
+  constexpr uint32_t kGeneration = 7;
+  ASSERT_OK_AND_ASSIGN(
+      FileHandle handle,
+      MakeHandle(HandleFormat::kExt4, {.ino = 12, .generation = kGeneration}));
+  BackingFilesystem filesystem = {.handle_format = HandleFormat::kExt4};
+  EXPECT_THAT(GenerationUnasked(filesystem, handle, S_IFREG),
+              IsOkAndHolds(kGeneration));
+  EXPECT_THAT(GenerationUnasked(filesystem, handle, S_IFLNK), IsOkAndHolds(0u));
+  EXPECT_THAT(GenerationUnasked(filesystem, FileHandle(), S_IFREG),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  filesystem.has_generations = false;
+  EXPECT_THAT(GenerationUnasked(filesystem, handle, S_IFREG), IsOkAndHolds(0u));
 }
 
 // (Who else counts, a mapping above all: kernel_facts_lease_test.)

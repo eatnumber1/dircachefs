@@ -42,6 +42,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "ringwork/co.h"
@@ -542,6 +543,13 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &fd, mode_t) {
   const Level &of = g_identities.levels[level];
   if (ReachesAnother(level)) return of.another.gen;
   return Either("generation-read") ? of.row.gen : 0;
+}
+
+// (Of a handle that holds it.)
+absl::StatusOr<HandleIdentity> ReadHandle(HandleFormat,
+                                          const FileHandle &handle) {
+  return HandleIdentity{.generation =
+                            g_identities.levels[handle.bytes.front()].row.gen};
 }
 
 co::Co<absl::StatusOr<uint64_t>> CoReadGeneration(const FileDescriptor &fd,

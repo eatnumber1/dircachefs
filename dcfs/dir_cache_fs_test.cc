@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>
+#include <linux/magic.h>
 #include <linux/stat.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mman.h>
@@ -1383,9 +1384,11 @@ TEST_F(DirCacheFSTest, AStaleRootRepliesEio) {
   EXPECT_THAT(GetAttr(ctx_, kRootInode), IsOk());
 }
 
-// An ESTALE of the generation's ioctl is one of the handle's as well.
+// An ESTALE of the generation's ioctl, where that is asked, is one of the
+// handle's as well.
 TEST_F(DirCacheFSTest, EstaleOfTheGenerationKeepsTheRow) {
   WriteFile(Path("f"));
+  counted_nodeids_ = true;
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
@@ -3174,16 +3177,25 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
 }
 
 // A generation that cannot be read is an error, of the start and of the look
-// for a directory's parent, not one that is unknown.
+// for a directory's parent, not one that is unknown, where dcfs cannot read the
+// handles, and so asks for it.
 TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+  counted_nodeids_ = true;
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  FakeFilesystemType() = TMPFS_MAGIC;
   ReadReopenFailure() = EIO;
   EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, request_, source).status()), EIO);
+  FakeFilesystemType() = std::nullopt;
+  ReadReopenFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(OpenNode(ctx_, request_, d, O_PATH).status()), EIO);
+  WriteFile(Path("new"));
+  ReadReopenFailure() = EIO;
+  EXPECT_EQ(Lookup(kRootInode, "new").first.error, -EIO);
   std::string name = "e";
   ASSERT_THAT(MarkUnknown(ctx_, d, {&name, 1}), IsOk());
   AtBackingCall fail("FileHandle::FromFd, ReadGeneration",
@@ -3199,6 +3211,20 @@ TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
                 CheckMountpointsOnBacking(ctx_.filesystem, source, {&name, 1})
                     .status()),
             EIO);
+}
+
+// A handle that holds its object's generation opens no other, so the open asks
+// for none: that would open the file once more, at which ext4 writes its
+// superblock (row F3045).
+// No proof, and none tried: that nothing is opened is a count of the calls,
+// and the proofs of the opens (tools/parser_proof) say what is answered.
+TEST_F(DirCacheFSTest, AnOpenByHandleAsksForNoGeneration) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ReadReopenFailure() = EIO;
+  EXPECT_THAT(OpenNode(ctx_, request_, f, O_RDONLY), IsOk());
+  EXPECT_EQ(ReadReopenFailure(), EIO) << "the file was opened again";
 }
 
 // --- Nodeids' lifetimes (formal/lifetime.tla) ------------------------------

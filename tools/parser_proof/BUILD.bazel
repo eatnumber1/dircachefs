@@ -14697,6 +14697,10 @@ cc_library(
     alwayslink = True,
 )
 
+# Of a coroutine's frame clang would make vectors of pointers, which crux does
+# not read.
+ASK_FLAGS = ["-fno-slp-vectorize"]
+
 READ_CALLS_NOT_INLINED = [
     "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
@@ -14802,6 +14806,7 @@ call_proof(
     name = "call_ask_symlink",
     src = "backing.cc",
     defines = ["CALL=kAskSymlink"],
+    flags = ASK_FLAGS,
     last = [":exact_memory_stubs"],
     not_inlined = READ_CALLS_NOT_INLINED,
     plants = [
@@ -14960,6 +14965,7 @@ call_proof(
     name = "call_read_removed_symlink",
     src = "backing.cc",
     defines = ["CALL=kReadSymlinkFd"],
+    flags = ASK_FLAGS,
     last = [":exact_memory_stubs"],
     not_inlined = READ_CALLS_NOT_INLINED,
     plants = [
@@ -32631,6 +32637,7 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:file_handle",
+        "//dcfs:handle_identity",
         "//dcfs:metadata_cache",
         "//dcfs:mount_fds",
         "@absl//absl/base:nullability",
@@ -32674,6 +32681,7 @@ OPEN_NODE_STUBS = [
     "3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10KnownBtimeERK5statx",
+    "_ZN4dcfs10ReadHandleENS_12HandleFormatERKNS_10FileHandleE",
     "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
     "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEE" +
     "E",
@@ -32714,6 +32722,7 @@ OPEN_NODE_DEPS = [
     ":names_ghost",
     "@bedrock//bedrock:status",
     "//dcfs:context",
+    "//dcfs:handle_identity",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
     "@bedrock//bedrock:sqlite",
@@ -32976,6 +32985,7 @@ OPEN_NODE_PLANTS = {
             "LOWEST=%d" % lowest,
             "STALE_LEVELS=%d" % stale,
         ] + defines,
+        flags = ASK_FLAGS,
         not_inlined = ["_ZN4dcfs16CoReadGenerationERKN7bedrock14FileDescriptorEj"],
         plants = OPEN_NODE_PLANTS.get(name, []),
         replaced = OPEN_NODE_STUBS,
@@ -33582,6 +33592,7 @@ cc_library(
         "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:file_handle",
+        "//dcfs:handle_identity",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:mount_fds",
@@ -33625,6 +33636,7 @@ PARENT_OF_STUBS = [
     "3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10KnownBtimeERK5statx",
+    "_ZN4dcfs10ReadHandleENS_12HandleFormatERKNS_10FileHandleE",
     "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEE" +
     "E",
     "_ZN4dcfs11BtimeOrZeroERKNS_10CachedAttrE",

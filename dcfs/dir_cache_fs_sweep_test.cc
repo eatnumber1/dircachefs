@@ -341,49 +341,49 @@ struct InterruptCase {
   int error = 0;
 };
 
-// The runs, in hooks (an OpenNode is three: open_by_handle_at, its identity
-// statx and ReadGeneration; a refresh is an OpenNode): the code's form of the
+// The runs, in hooks (an OpenNode is two: open_by_handle_at and its identity
+// statx; a refresh is an OpenNode): the code's form of the
 // model's Run(kind). A lookup resolves its one name (an OpenNode and a statx).
 // A population's are its OpenNode and statx, and the volume's mark, and it asks
 // for its maximum name length; a readdirplus resolves one name before that if
 // it has none to answer with. A readdirplus refreshes its first entry. Every
 // other request makes each call that it makes uninterrupted.
 const InterruptCase kInterruptCases[] = {
-    {.scenario = "lookup", .run = 4},
-    {.scenario = "lookup_refresh", .run = 3},
+    {.scenario = "lookup", .run = 3},
+    {.scenario = "lookup_refresh", .run = 2},
     // Of an object that an NFS client's handle names and the cache has lost.
-    {.scenario = "lookup_handle", .run = 4},
-    {.scenario = "readdir_uncached", .run = 6, .reads = 2},
+    {.scenario = "lookup_handle", .run = 3},
+    {.scenario = "readdir_uncached", .run = 5, .reads = 2},
     // Its names' end, too: there is no name to give before it.
-    {.scenario = "readdir_empty", .run = 6, .reads = 2},
-    {.scenario = "readdir_large", .run = 6},
-    {.scenario = "readdirplus", .run = 3},
-    {.scenario = "readdirplus_parent", .run = 3},
+    {.scenario = "readdir_empty", .run = 5, .reads = 2},
+    {.scenario = "readdir_large", .run = 5},
+    {.scenario = "readdirplus", .run = 2},
+    {.scenario = "readdirplus_parent", .run = 2},
     // The first unknown name's end is at the directory's OpenNode: then "."'s
     // refresh follows it, as the reply has no entry before that.
-    {.scenario = "readdirplus_partly", .run = 6},
-    {.scenario = "getattr", .run = 3},
+    {.scenario = "readdirplus_partly", .run = 4},
+    {.scenario = "getattr", .run = 2},
     {.scenario = "getattr_held", .run = 1},
-    {.scenario = "opendir", .run = 3},
+    {.scenario = "opendir", .run = 2},
     {.scenario = "create", .run = 5},
-    {.scenario = "create_file", .run = 10},
+    {.scenario = "create_file", .run = 9},
     {.scenario = "unlink", .run = 5},
-    {.scenario = "rename", .run = 8},
-    {.scenario = "rename_whiteout", .run = 8},
-    {.scenario = "setattr", .run = 11},
+    {.scenario = "rename", .run = 7},
+    {.scenario = "rename_whiteout", .run = 7},
+    {.scenario = "setattr", .run = 8},
     {.scenario = "write", .run = 1},
     {.scenario = "release", .run = 1},
     {.scenario = "fsyncdir", .run = 2},
     // Of names in a directory that is not listed yet. A request that needs a
     // name resolves it alone; a rename does so for each of its two. A create
     // needs none unless it fails, and then after its syscall.
-    {.scenario = "readdirplus_unlisted", .run = 10, .reads = 2},
-    {.scenario = "create_unlisted", .run = 7},
-    {.scenario = "create_unlisted_exists", .run = 11, .error = EEXIST},
-    {.scenario = "create_file_unlisted", .run = 12},
-    {.scenario = "unlink_unlisted", .run = 12},
-    {.scenario = "rename_unlisted", .run = 24},
-    {.scenario = "rename_unlisted_over", .run = 25},
+    {.scenario = "readdirplus_unlisted", .run = 8, .reads = 2},
+    {.scenario = "create_unlisted", .run = 6},
+    {.scenario = "create_unlisted_exists", .run = 8, .error = EEXIST},
+    {.scenario = "create_file_unlisted", .run = 10},
+    {.scenario = "unlink_unlisted", .run = 9},
+    {.scenario = "rename_unlisted", .run = 17},
+    {.scenario = "rename_unlisted_over", .run = 18},
 };
 
 // What `c`'s request did after an interrupt that arrived at its `at`-th

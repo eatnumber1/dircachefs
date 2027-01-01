@@ -676,9 +676,10 @@ absl::Status Comparison::CompareWhatIsThere(const DirectoryToRead &dir,
                                             const struct statx &stx) {
   absl::StatusOr<FileHandle> handle = FileHandle::FromFd(fd);
   absl::StatusOr<uint64_t> generation =
-      GenerationOf(ctx_.filesystem, fd, stx.stx_mode);
-  if (!handle.ok() || !generation.ok()) {
-    Unread(path, handle.ok() ? generation.status() : handle.status());
+      handle.ok() ? GenerationOf(ctx_.filesystem, *handle, fd, stx.stx_mode)
+                  : handle.status();
+  if (!generation.ok()) {
+    Unread(path, generation.status());
     return absl::OkStatus();
   }
   ASSIGN_OR_RETURN(std::optional<InodeId> row,
