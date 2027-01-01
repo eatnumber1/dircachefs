@@ -22,7 +22,9 @@
 // - "." and ".." are left out only if such a reading ended before it had them.
 // - A reply gives each name once, in the order of the rows, from where the
 //   request goes on, passes over none that is there, and says where the next
-//   goes on. It is empty only if no name is left.
+//   goes on. It is empty only if no name is left. So too where another request
+//   begins to read the names meanwhile, which makes them unknown again, and
+//   where the cache cannot record that a name is gone.
 // - It has the number and the type of each object, fits the room that the
 //   kernel gave, and with PLUS says what object a name leads to only if that
 //   object's attributes were had for this reply.

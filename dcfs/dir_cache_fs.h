@@ -1079,9 +1079,11 @@ class DirCacheFS : private Bookkeeping {
   // How far a request has come with the unknown names of its listing.
   struct Resolved {
     ListingOf of = ListingOf::kObjects;
-    // The row of the last one resolved, which the listing may go past: it is
-    // known now, or was just found gone.
-    int64_t asked = 0;
+    // Those that it found gone, sorted. The listing goes past them, though the
+    // row of one that could not be recorded still says that it is unknown. (Not
+    // past every one that it probed: another request may have made the row of
+    // one that is there unknown again.)
+    std::vector<std::string> gone = {};
     // Why it resolves no more.
     absl::Status stopped = absl::OkStatus();
     // The directory's epoch, if the reading of its names waits: while it
@@ -1092,6 +1094,15 @@ class DirCacheFS : private Bookkeeping {
     // Whether it has read a part of the names.
     bool has_read = false;
   };
+  // The first unknown names of `dir` from `cursor` on, `limit` or more, but
+  // those that `resolved` has as gone.
+  absl::StatusOr<std::vector<UnknownRow>> UnknownFrom(InodeId dir,
+                                                      int64_t cursor,
+                                                      int64_t limit,
+                                                      const Resolved &resolved);
+  // The state of the listing of `dir` from `cursor` on, with the same left out.
+  absl::StatusOr<ListingState> StateFrom(InodeId dir, int64_t cursor,
+                                         const Resolved &resolved);
   // ListUntilComplete, for the listing that has `resolved`.
   absl::Status ReadOn(Request &request, InodeId dir, Resolved &resolved);
   // The state of the listing from `cursor` on once it has read on.
