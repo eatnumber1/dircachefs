@@ -80,7 +80,6 @@ if [[ ${command[*]} =~ ^(build|coverage|run|test)$ ]]; then
 	[[ -z ${CLAUDE_CODE_REMOTE:-} ]] || source=cloud
 	[[ -z ${HISTORY_GATE_JUDGE:-} ]] || source=gate
 	[[ -z ${GITHUB_ACTIONS:-} ]] || source=github
-	[[ -z ${BUILDBUDDY_ACTION_NAME:-} ]] || source=buildbuddy # buildbuddy.yaml
 	added+=("--build_metadata=TAGS=$source")
 	# On GitHub, BuildBuddy reads both from the environment.
 	if [[ $source != github ]] && commit=$(git rev-parse HEAD 2>/dev/null); then

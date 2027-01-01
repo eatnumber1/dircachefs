@@ -83,7 +83,7 @@ TEST(StepsOfSeveralStatementsTest, AProgramBuiltAndThenRunIsNone) {
 TEST(StepsOfSeveralStatementsTest, AreTheKnownOnes) {
   std::vector<std::string> found;
   for (std::string_view variable :
-       {kCi, kRotation, kBackfill, kRedundantTests}) {
+       {kCi, kRotation, kBackfill, kRedundantTests, kPresubmit}) {
     for (const std::string &step : StepsOfSeveralStatements(
              RequiredVariable(variable), WorkflowOf(variable).steps)) {
       found.push_back(step);
@@ -93,13 +93,6 @@ TEST(StepsOfSeveralStatementsTest, AreTheKnownOnes) {
        {"DROP_ACTION", "KEY_ACTION", "RESTORE_ACTION", "SAVE_ACTION"}) {
     for (const std::string &step : StepsOfSeveralStatements(
              RequiredVariable(variable), ParseActionSteps(FileOf(variable)))) {
-      found.push_back(step);
-    }
-  }
-  for (const BuildBuddyAction &action :
-       ParseBuildBuddyActions(FileOf("BUILDBUDDY"))) {
-    for (const std::string &step : StepsOfSeveralStatements(
-             RequiredVariable("BUILDBUDDY"), action.steps)) {
       found.push_back(step);
     }
   }

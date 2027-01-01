@@ -243,7 +243,7 @@
 # by itself.
 #
 # Pull requests: one from a branch of this repository is judged by the check
-# `//:presubmit` of buildbuddy.yaml, on BuildBuddy, and no job here runs for it.
+# `//:presubmit` (presubmit.yml), and no job here runs for it.
 # One from a fork gets no BuildBuddy key, so the jobs of a push run for it here
 # (the `if:` of `kernels`, which the other test jobs wait for, and of the jobs
 # that wait for nothing).
@@ -359,7 +359,7 @@ jobs:
       - name: Take builds from BuildBuddy's cache
         # What the presubmit built there. Without the key the job builds
         # everything itself. No pull request that starts this job gets the key
-        # (buildbuddy.yaml).
+        # (presubmit.yml).
         if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
         continue-on-error: true
         uses: ./.github/actions/buildbuddy-key

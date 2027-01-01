@@ -51,7 +51,7 @@ queue_rules:
     # No fork: the queue tests a pull request on a branch of this repository,
     # where the fork's code could read the secret BUILDBUDDY_API_KEY.
     # `//:presubmit` fails for a fork, but a fork can change that in its own
-    # buildbuddy.yaml.
+    # workflow.
     queue_conditions:
       - base = main
       - -draft

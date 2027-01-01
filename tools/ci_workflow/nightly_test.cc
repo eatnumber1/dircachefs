@@ -109,7 +109,7 @@ TEST(JobOrderTest, TheWeeklyScheduleSkipsTheJobsOfAPush) {
   }
 }
 
-// buildbuddy.yaml judges a pull request from a branch of this repository. One
+// presubmit.yml judges a pull request from a branch of this repository. One
 // from a fork gets no BuildBuddy key, so it is tested here.
 TEST(JobOrderTest, APullRequestRunsTheJobsOfAPushOnlyFromAFork) {
   Workflow ci = WorkflowOf(kCi);

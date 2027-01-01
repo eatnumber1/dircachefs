@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The check `//:presubmit`: the presubmit (tools/history_gate_main.cc), whole,
+# over the commits that a pull request adds to main (docs/ci.md, "The
+# presubmit"). It is one of the two checks that decide whether the pull request
+# may be submitted; the other is redundant_tests.yml. The builds and tests are on
+# BuildBuddy's executors.
+#
+# It runs on a pull request, and on the one that a merge queue makes of several
+# to test them together. A queue may join them with merge commits and then
+# submit their own commits by a rebase. The presubmit takes no merge commit, so
+# these steps make that rebase first and judge the commits that will be on main.
+#
+# A change of the base alone starts nothing. GitHub calls it `edited`, as it
+# calls a change of the text, which would then cancel the run. So change the base
+# to main first and push then, or else close the pull request and reopen it.
+#
+# Never `pull_request_target`, which would give the key to a fork's code.
+name: presubmit
+
+on:
+  pull_request:
+    branches: [main]
+
+# A push ends the run for the commits before it.
+concurrency:
+  group: presubmit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  presubmit:
+    # No `if:` here: GitHub counts a job that is skipped as passed.
+    name: //:presubmit
+    runs-on: ubuntu-24.04
+    # Only to end a hang.
+    timeout-minutes: 180
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      # The pull request's own commits, not GitHub's merge of them with main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      # A pull request from a fork gets no key, so it fails here.
+      - uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+        env:
+          # The presubmit has two Bazel servers (the coverage stages' is the
+          # second), each with an output base: the contents cache lets them
+          # share what one of them unpacked. prepare.sh turns it off for the jobs
+          # that save the LLVM toolchain; this one saves nothing. `common` is for
+          # `bazel query`, which takes no `build` line.
+          DCFS_CI_BAZELRC: "common --repository_cache=~/.cache/bazel-repo-cache --repo_contents_cache=~/.cache/bazel-repo-contents"
+      # What ci.yml's jobs saved on main. Without the two the job takes 5 minutes
+      # longer (2027-01-01).
+      - name: Restore the repository cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        id: llvm
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
+      # Its server unpacked LLVM again, 73 s with nothing beside it. Hard
+      # links, before a Bazel runs: Bazel fetches a repository again whose
+      # files changed under a running server. Nothing to link after a miss.
+      - name: Make the output base of the coverage stages' Bazel
+        run: mkdir -p "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external"
+      - name: Give the coverage stages' Bazel the toolchain too
+        if: ${{ steps.llvm.outputs.cache-matched-key != '' }}
+        run: cp -al "$DCFS_BAZEL_EXTERNAL/bedrock++toolchain+llvm_release" "$DCFS_BAZEL_EXTERNAL/@bedrock++toolchain+llvm_release.marker" "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external/"
+      - run: git fetch origin main
+      # Leaves commits that already stand in one line as they are.
+      - run: git -c user.name=presubmit -c user.email=presubmit@localhost rebase --keep-base --no-fork-point origin/main
+      # The rebase changed no file.
+      - run: git diff --exit-code --stat "$HEAD_SHA" HEAD
+      - run: git update-ref refs/presubmit/tip HEAD
+      - run: git update-ref refs/presubmit/base "$(git merge-base origin/main HEAD)"
+      # The presubmit that judges is the base's own: a change may not loosen
+      # what judges it. --script_path builds it without holding Bazel's lock,
+      # which the presubmit's own Bazel commands need. The range is given here,
+      # since the script drops its own arguments (.bazelrc's --run_under puts
+      # the command into a `bash -c`).
+      - run: git checkout -q --detach refs/presubmit/base
+      - run: tools/bazel run --config=remote --script_path="$HOME/history_gate" //tools:history_gate -- "$(git rev-parse refs/presubmit/base)" "$(git rev-parse refs/presubmit/tip)"
+      - run: git checkout -q --detach refs/presubmit/tip
+      # The analysis of a module that depends on this one
+      # (test/non_root_module/README.md). No test can do this: Bazel runs none
+      # in another module. First, so that it runs whether or not the tests pass.
+      # The override is the compiler that the step before the last has unpacked:
+      # the module has an output base of its own.
+      - run: env -C test/non_root_module ../../tools/bazel build --nobuild --color=no --curses=no --repository_cache="$HOME/.cache/bazel-repo-cache" --repo_contents_cache="$HOME/.cache/bazel-repo-contents" --override_repository=bedrock++toolchain+llvm_release="$DCFS_BAZEL_EXTERNAL/bedrock++toolchain+llvm_release" --target_pattern_file=targets.txt
+      # Every test.
+      - run: '"$HOME/history_gate"'

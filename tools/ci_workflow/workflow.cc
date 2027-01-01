@@ -192,22 +192,6 @@ std::vector<WorkflowStep> ParseActionSteps(std::string_view text) {
   return StepsAfter(text, "\n  steps:\n", kActionStepIndent);
 }
 
-std::vector<BuildBuddyAction> ParseBuildBuddyActions(std::string_view text) {
-  std::vector<std::string_view> parts = absl::StrSplit(text, "\n  - name: ");
-  std::vector<BuildBuddyAction> actions;
-  // The first part is what comes before the actions.
-  for (size_t at = 1; at < parts.size(); ++at) {
-    std::pair<std::string_view, std::string_view> lines =
-        absl::StrSplit(parts[at], absl::MaxSplits('\n', 1));
-    std::string body = absl::StrCat("\n", lines.second);
-    actions.push_back(
-        {.name = std::string(lines.first),
-         .text = body,
-         .steps = StepsAfter(body, "\n    steps:\n", kWorkflowStepIndent)});
-  }
-  return actions;
-}
-
 const WorkflowJob *absl_nullable FindJob(const Workflow &workflow,
                                          std::string_view name) {
   auto job = absl::c_find_if(

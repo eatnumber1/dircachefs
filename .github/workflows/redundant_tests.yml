@@ -34,8 +34,7 @@ jobs:
     # Only to end a hang. It is the most that GitHub allows.
     timeout-minutes: 360
     env:
-      # BuildBuddy's name for it, as the steps are those of buildbuddy.yaml.
-      GIT_COMMIT: ${{ github.event.pull_request.head.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       # The pull request's own commits, not GitHub's merge of them with main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,14 +46,14 @@ jobs:
       - uses: ./.github/actions/buildbuddy-key
         with:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
-      # From here to the checkout of the base these are the presubmit's steps,
-      # and the comments in buildbuddy.yaml hold here.
       - run: printf '%s\n' "common --color=no --curses=no --show_progress_rate_limit=30" "common --repository_cache=~/.cache/bazel-repo-cache --repo_contents_cache=~/.cache/bazel-repo-contents" >user.bazelrc
+      # From here to the checkout of the base these are the presubmit's steps,
+      # and the comments in presubmit.yml hold here.
       - run: git fetch origin main
       - run: git -c user.name=presubmit -c user.email=presubmit@localhost rebase --keep-base --no-fork-point origin/main
-      - run: git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD
+      - run: git diff --exit-code --stat "$HEAD_SHA" HEAD
       - run: git update-ref refs/presubmit/tip HEAD
-      - run: git update-ref refs/presubmit/base "$(git merge-base origin/main HEAD^)"
+      - run: git update-ref refs/presubmit/base "$(git merge-base origin/main HEAD)"
       - run: git checkout -q --detach refs/presubmit/base
       # The check's tool is the base's own too, so a pull request cannot loosen
       # what judges its new tests. Its own rc file turns on --config=remote

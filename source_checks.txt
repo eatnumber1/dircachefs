@@ -593,7 +593,6 @@ tools/ci_program.cc | to be removed: passes DCFS_CI_KVM, DCFS_CI_EXECUTORS and D
 tools/ci_signal_child.cc | to be removed: CI_SIGNAL_CHILD_DIES | environment_variables | 1
 tools/ci_system_host.cc | to be removed: DCFS_CI_KVM, DCFS_CI_EXECUTORS, DCFS_CI_PROFILE | environment_variables | 3
 tools/ci_workflow/kernel_cache_test.cc | to be removed: CACHED_KERNELS | environment_variables | 1
-tools/ci_workflow/statements_test.cc | to be removed: BUILDBUDDY | environment_variables | 1
 tools/clang_tidy_inventory_test.cc | to be removed: CLANG_TIDY, CONFIG, INVENTORY | environment_variables | 4
 tools/commit_msg_hook.cc | third party: git is found by PATH | environment_variables | 1
 tools/commit_subjects_main.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1

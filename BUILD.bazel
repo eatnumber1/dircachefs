@@ -30,8 +30,8 @@ exports_files([
     ".github/workflows/mutation-drop-branch-backfill.yml",  # //tools/ci_workflow
     ".github/workflows/mutation.yml",  # //tools/ci_workflow
     ".github/workflows/redundant_tests.yml",  # //tools/ci_workflow
+    ".github/workflows/presubmit.yml",  # //tools/ci_workflow
     ".mergify.yml",  # //tools/ci_workflow
-    "buildbuddy.yaml",  # //tools/ci_workflow
     ".gitignore",  # //tools:gitignore_test
     "docs/coverage.md",  # //tools/diff_coverage:check_test (25.39a)
     "docs/limitations.md",  # //man:dcfs_8, //tools:repo_shape_test

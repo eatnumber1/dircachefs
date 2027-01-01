@@ -29,39 +29,35 @@ main runs the rest. So a new finding of `osv` shows on main, not before.
 
 ## The presubmit
 
-Two checks decide whether a pull request may be submitted: `//:presubmit`
-(`buildbuddy.yaml`) and `//:redundant_tests`
-(`.github/workflows/redundant_tests.yml`). `//:presubmit` runs the presubmit
-that also judges a submission by hand (`tools/history_gate_main.cc`), whole:
-the checks of the range, the coverage of the changed lines and every test, over
-the commits that the pull request adds to main. So it runs more than a target
-of that name does. BuildBuddy runs it on [a machine of its
-own](https://www.buildbuddy.io/docs/workflows-config) and reports the result to
-GitHub, so it takes none of GitHub's runners. The builds and tests run on
-BuildBuddy's executors (`--config=remote`), so what an earlier presubmit,
-worktree or pull request built is served from the cache. The tests tagged
-`no-remote-exec` run on the machine, which has no KVM. One step analyzes a
-module that depends on this one (`test/non_root_module`).
+Two checks decide whether a pull request may be submitted: `//:presubmit` and
+`//:redundant_tests` (`presubmit.yml` and `redundant_tests.yml` in
+`.github/workflows`). `//:presubmit` runs the presubmit that also judges a
+submission by hand (`tools/history_gate_main.cc`), whole: the checks of the
+range, the coverage of the changed lines and every test, over the commits that
+the pull request adds to main. So it runs more than a target of that name does.
+Each is a job on a runner of GitHub's. The builds and tests run on BuildBuddy's
+executors (`--config=remote`), so what an earlier presubmit, worktree or pull
+request built is served from the cache. The tests tagged `no-remote-exec` run on
+the runner. One step analyzes a module that depends on this one
+(`test/non_root_module`).
 
 `//:redundant_tests` runs the target of that name, bedrock's tool, built from
 the base, to refuse any new unit test that catches no mistake missed by the
-existing tests and proofs. It judges the commits that `//:presubmit` judges,
-with the builds and tests on BuildBuddy's executors too, but it is a job on a
-runner of GitHub's: BuildBuddy's free tier ends a run after 1h, and has a quota
-for its machines, while GitHub allows 6 hours. Its Bazel starts cold, which
-takes 2 minutes of it; a cache of GitHub's saved nothing (2027-01-01). A change
-of a pull request's base alone does not start it. If a pull request is based on
-another one, change its base to `main` first and push then. If it is pushed
-already, close it and reopen it.
+existing tests and proofs. It judges the commits that `//:presubmit` judges.
 
-The presubmit's machine is a saved one, with a Bazel server that has read the
-tree already, as main had it at the last scheduled run (once a day). A presubmit
-whose builds were all in the cache took 2.5 to 3 minutes from a saved machine, 6
-on a new one and 8 to 10 on GitHub's runners (2026-12-28). It starts from main's
-machine or from its own branch's, never from another branch's. Its coverage
+The Bazel of each job starts cold. The presubmit restores two caches that
+ci.yml's jobs saved on main. A presubmit whose builds were all in BuildBuddy's
+cache took 13 to 14 minutes with them and 17.5 without; `//:redundant_tests`
+takes 2 minutes to start with or without them (2027-01-01). The presubmit's coverage
 stages have a Bazel server and an output base of their own, so that they run
-beside the tests, and Bazel's repo contents cache lets the two share what one of
-them unpacked.
+beside the tests. Bazel's repo contents cache lets the two share what one of
+them unpacked, and hard links let them share LLVM, which that cache does not
+hold. Until 2027-01-01 BuildBuddy ran both checks on machines of its own, which
+it ends after an hour and gives up to a quota.
+
+A change of a pull request's base alone starts neither check. If a pull request
+is based on another one, change its base to `main` first and push then. If it is
+pushed already, close it and reopen it.
 
 A merge queue tests pull requests together before it submits them. It may join
 them with merge commits, which the presubmit refuses, and then submit the
@@ -109,7 +105,7 @@ commit that has passed. No deploy key and no role is on the bypass list.
 It also restricts deletions and blocks force pushes. It leaves "Require branches
 to be up to date" off, which would stop the parallel checks: the queue itself
 tests a pull request on top of what `main` will hold. `//:presubmit` is required
-from BuildBuddy's app alone, so that no other app can report it; GitHub offers
+from GitHub Actions alone, so that no other app can report it; GitHub offers
 that source once the check has run.
 `.mergify.yml` names `//:presubmit` and `//:redundant_tests` twice, to enter
 the queue and to be submitted, so the queue asks for them whatever GitHub's
@@ -120,25 +116,20 @@ ran the tool itself, and its batch has the check and must pass it. The ruleset
 covers `main` only: other branches, `badges` among them, and release tags are
 pushed as before.
 
-`//:presubmit` runs once somebody has linked the repository to BuildBuddy
-(https://app.buildbuddy.io/workflows/, which installs its GitHub app).
-BuildBuddy hands the app's token to each step, and with the read-write app that
-token can push a branch, as whoever may change the steps can too. BuildBuddy
-gives the steps its key too, and shows their log to everyone. The first step
-writes the key to `~/.bazelrc`, and no other names it. A pull request from a
-fork gets no key: the check fails there at its first step. To submit it, push
-its commits to a branch of this repository. `//:redundant_tests` and the jobs of
-ci.yml take the key from the secret `BUILDBUDDY_API_KEY` of the repository
+GitHub gives a pull request from a fork no secret, so both checks fail there at
+the step that needs the BuildBuddy key. They must fail, not be skipped: GitHub
+counts a skipped job as passed. To submit it, push its commits to a branch of
+this repository. The key is the secret `BUILDBUDDY_API_KEY` of the repository
 (Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
-cache and run actions. Only `.github/actions/buildbuddy-key` gets it.
-`//tools/ci_workflow:ci_workflow_test` holds `buildbuddy.yaml`, the workflows
+cache and run actions. Only `.github/actions/buildbuddy-key` gets it, and writes
+it to `~/.bazelrc`. `//tools/ci_workflow:ci_workflow_test` holds the workflows
 and the key's use to this.
 
 A push to a branch ends the check of the push before it. Closing a pull request
 does not: its check runs to its end.
 
-A pull request runs its own version of `buildbuddy.yaml`, so whoever queues one
-reads what it changes there and under `.github` first. The queue takes no pull
+A pull request runs its own version of the workflows, so whoever queues one
+reads what it changes under `.github` first. The queue takes no pull
 request from a fork (`-from-fork` in `.mergify.yml`), because it would test it
 on a branch of this repository, with the key.
 

@@ -83,7 +83,7 @@ Problems ScheduledRunnerProblems(const Workflow &ci);
 
 // Which jobs run on a pull request from a branch of this repository, the merge
 // queue's own among them. None may: `//:presubmit` alone judges it
-// (buildbuddy.yaml), the push to main runs every job over the same commits, and
+// (presubmit.yml), the push to main runs every job over the same commits, and
 // each job would take one of the account's runners.
 Problems OwnPullRequestProblems(const Workflow &ci);
 

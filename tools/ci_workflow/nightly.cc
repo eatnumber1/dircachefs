@@ -30,7 +30,7 @@ constexpr std::string_view kDriver = "ci_test_driver";
 constexpr std::string_view kShardFlag = "--shard=${{ matrix.shard }}/";
 constexpr std::string_view kPushKernelTag = "dcfs-kernel-push";
 constexpr std::string_view kNotOnASchedule = "github.event_name != 'schedule'";
-// A push and a pull request from a fork; buildbuddy.yaml judges the others.
+// A push and a pull request from a fork; presubmit.yml judges the others.
 constexpr std::string_view kOnAChange =
     "github.event_name != 'schedule' && (github.event_name != 'pull_request' "
     "|| github.event.pull_request.head.repo.full_name != github.repository)";
