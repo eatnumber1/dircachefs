@@ -89,8 +89,8 @@ def fs_tables(fs, name):
 DCFS = guest_filesystem(
     name = "dcfs",
     daemons = {
-        "plain": own("//dcfs:main_static"),
-        "checked": own("//dcfs:main_static_checked"),
+        "plain": own("//test/qemu:daemon_plain"),
+        "checked": own("//test/qemu:daemon_checked"),
     },
     images = {
         "plain": own("//test/qemu:initramfs"),
