@@ -141,3 +141,7 @@ indexes to read for which task.
 - dcfs never unmounts itself: on a backing failure or a signal it leaves a dead
   mount until the administrator's umount, and a start that fails leaves no mount
   (russ, 2026-12-11). [design](/docs/rules/design/dcfs-never-unmounts.md)
+- Prefer a general-purpose LLVM pass over an optimization that complicates the
+  code; russ reviews what only a special-purpose pass could do (russ,
+  2027-01-01). [style
+  llvm-passes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/llvm-passes.md)

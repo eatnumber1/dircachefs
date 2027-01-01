@@ -135,9 +135,12 @@ bool HasTheUnread(ssize_t count, off64_t offset) {
 
 // Whether a statement of the text `sql` is SQLite's own, stepped inside another
 // call, which takes its error from elsewhere (sqlite3.c, sqlite3_exec): one
-// with no text, and its read of the schema (sqlite3InitOne).
+// with no text, its read of the schema (sqlite3InitOne), and the PRAGMA that
+// its table pragma_journal_mode steps for bedrock's look at the journal mode
+// (pragmaVtabNext in pragma.c, which takes the error from sqlite3_finalize).
 bool IsSqlitesOwn(std::string_view sql) {
-  return sql.empty() || sql.starts_with("SELECT*FROM");
+  return sql.empty() || sql.starts_with("SELECT*FROM") ||
+         sql == "PRAGMA journal_mode";
 }
 
 bool Fails(Fault &fault) {

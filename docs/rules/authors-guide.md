@@ -525,6 +525,8 @@ rules that have one are in
   source](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/numbers-cite-their-source.md)
 - [Mechanize every rule you
   can](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/mechanize-rules.md)
+- [LLVM passes instead of complicated
+  code](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/llvm-passes.md)
 
 ## 1.2 Narrowing Google's rules
 
