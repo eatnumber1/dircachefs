@@ -1676,8 +1676,9 @@ class DirCacheFS : private Bookkeeping {
   // (Flush): `writable`, whether the open may write.
   bool CloseCanFail(bool writable) const;
 
-  // The reply to an OPEN, CREATE or TMPFILE, but for its handle: a passthrough
-  // one, of `backing_id`, asks for no FLUSH where Flush would do nothing.
+  // The reply to an OPEN, CREATE or TMPFILE, but for its handle: a reader's
+  // asks for no FLUSH, nor does a passthrough one, of `backing_id`, where Flush
+  // would do nothing.
   OpenReply OpenReplyOf(absl::optional_ref<const int32_t> backing_id,
                         bool writable) const;
 
