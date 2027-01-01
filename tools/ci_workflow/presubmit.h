@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The rules of the two checks that decide whether a pull request may be
-// submitted, `//:presubmit` (buildbuddy.yaml) and `//:own_mistakes`
-// (.github/workflows/own_mistakes.yml), of who may use the BuildBuddy key, and
+// submitted, `//:presubmit` (buildbuddy.yaml) and `//:redundant_tests`
+// (.github/workflows/redundant_tests.yml), of who may use the BuildBuddy key,
+// and
 // of Mergify's queue, which waits for both.
 #ifndef DCFS_TOOLS_CI_WORKFLOW_PRESUBMIT_H_
 #define DCFS_TOOLS_CI_WORKFLOW_PRESUBMIT_H_
@@ -42,15 +43,15 @@ Problems UnpacksTwice(std::string_view buildbuddy);
 // presubmit, whose failure ends the check.
 Problems DependentProblems(std::string_view buildbuddy);
 
-// What is wrong with the workflow of the check //:own_mistakes, which runs
-// @bedrock//tools/own_mistakes to refuse new duplicate unit tests. It must run
-// for each pull request to main, with a token that may only read, and fail for
-// one from a fork. It is built at refs/presubmit/base with its own
+// What is wrong with the workflow of the check //:redundant_tests, which runs
+// the target of that name, bedrock's tool, to refuse new duplicate unit tests.
+// It must run for each pull request to main, with a token that may only read,
+// and fail for one from a fork. It is built at refs/presubmit/base with its own
 // --config=remote rc file and runs at refs/presubmit/tip, on the commits that
 // `buildbuddy`, the text of buildbuddy.yaml, makes //:presubmit judge, which
 // does not run it as well.
-Problems OwnMistakesProblems(std::string_view buildbuddy,
-                             const Workflow &workflow);
+Problems RedundantTestsProblems(std::string_view buildbuddy,
+                                const Workflow &workflow);
 
 // What in the text of buildbuddy.yaml could give the BuildBuddy key away.
 // BuildBuddy hands it to every step, and shows the log to everyone.
@@ -66,8 +67,9 @@ Problems KeyProblems(const Workflow &workflow);
 Problems KeyActionProblems(std::string_view action);
 
 // What is wrong with the text of .mergify.yml: each queue must wait for the
-// checks `//:presubmit` and `//:own_mistakes` before a pull request enters and
-// before it is submitted, and submit each commit as it is, in one line. Only a
+// checks `//:presubmit` and `//:redundant_tests` (or, by its old name,
+// `//:own_mistakes`) before a pull request enters and before it is submitted,
+// and submit each commit as it is, in one line. Only a
 // request may let one in, since nobody asks for a pull request that no reviewer
 // read: the keys `auto_merge_conditions`, `autoqueue` and `pull_request_rules`
 // would queue one without, so none may be there.
