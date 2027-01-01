@@ -369,7 +369,9 @@ text. An author must resolve each surviving mutant with a test or a deletion. [d
 - A timeout must carry a comment.
 - Only russ may approve a timer of dcfs.
 - The correctness of a design must not depend on a time bound.
-- The efficiency of a design may depend on a time bound. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
+- The efficiency of a design may depend on a time bound.
+- A hang guard may use a timer.
+- The correctness of a program must not depend on a hang guard. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
 
 Uncommitted code may break a style rule. A commit must follow each style rule. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/anything-goes-while-working.md)
 
