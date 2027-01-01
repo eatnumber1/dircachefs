@@ -339,8 +339,8 @@ bool DirCacheFS::SettleReinstated(Request &) {
 void DirCacheFS::ReconcileUnmarked() { ++g_dispatch.reconciled; }
 
 void SpinupMonitor::Begins(ClockReading) { ++g_dispatch.spinups_begun; }
-void SpinupMonitor::Answered(const ProtocolRequest &request, bool, int errnum,
-                             ClockReading) {
+void SpinupMonitor::Answered(const ProtocolRequest &request, bool, bool,
+                             int errnum, ClockReading) {
   ++g_dispatch.spinups_answered;
   g_dispatch.spinups_request = request;
   g_dispatch.spinups_errnum = errnum;

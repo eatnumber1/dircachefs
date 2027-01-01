@@ -64,12 +64,11 @@ ClockReading AnyReading() {
   return AnyTime();
 }
 
-// What the monitor is to do, said again of its five calls.
+// What the monitor is to do, said again of its four calls.
 struct Model {
   bool watches = false;
   absl::Time last_look;
   uint64_t completed = 0;
-  bool kernel_has_name = false;
   uint64_t backing_calls = 0;
   bool let_go = false;
   bool has_listing = false;
@@ -139,8 +138,8 @@ void Answer(SpinupMonitor &monitor, Model &model, Told &told) {
                              .ino = kObject};
   bool reached = Either("reached the source");
   auto errnum = static_cast<int>(Any32("errno"));
-  monitor.Answered(request, reached, errnum, now);
-  bool had_name = std::exchange(model.kernel_has_name, false);
+  bool had_name = Either("has the name");
+  monitor.Answered(request, reached, had_name, errnum, now);
   if (!IsForMetadata(request.op)) return;
   ++model.requests;
   if (!reached) ++model.from_cache;
@@ -206,8 +205,8 @@ void Reach(SpinupMonitor &monitor, Model &model) {
 #pragma clang loop unroll(full)
   for (Op op : kReads) {
     if (!Either("read before")) continue;
-    monitor.Answered({.op = op, .ino = kObject}, /*reached_backing=*/true, 0,
-                     kStart);
+    monitor.Answered({.op = op, .ino = kObject}, /*reached_backing=*/true,
+                     /*kernel_has_name=*/false, 0, kStart);
     ++model.requests;
     if (model.watches) model.Reads(op);
   }
@@ -216,10 +215,6 @@ void Reach(SpinupMonitor &monitor, Model &model) {
   if (Either("let go before")) {
     monitor.Forgot(kOther);
     model.let_go = true;
-  }
-  if (Either("has the name")) {
-    monitor.KernelHasName();
-    model.kernel_has_name = true;
   }
 }
 

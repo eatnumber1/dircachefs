@@ -67,9 +67,8 @@ bool SpinupMonitor::NeedsDisks(const ProtocolRequest &request) {
 }
 
 void SpinupMonitor::Answered(const ProtocolRequest &request,
-                             bool reached_backing, int errnum,
-                             ClockReading now) {
-  bool had_name = std::exchange(kernel_has_name_, false);
+                             bool reached_backing, bool kernel_has_name,
+                             int errnum, ClockReading now) {
   if (!AsksForMetadata(request.op)) return;
   ++metadata_requests_;
   if (!reached_backing) ++from_cache_;
@@ -78,7 +77,7 @@ void SpinupMonitor::Answered(const ProtocolRequest &request,
   // An answer that something is not there needs the disks as well.
   if (errnum != 0 && errnum != ENOENT && errnum != ENODATA) return;
   // Asked also of a request that dcfs passed on: the kernel has read it now.
-  bool needs_disks = NeedsDisks(request) && !had_name;
+  bool needs_disks = NeedsDisks(request) && !kernel_has_name;
   if (reached_backing || !needs_disks || !now.ok()) return;
   estimate.AnsweredFromCache(*now);
 }

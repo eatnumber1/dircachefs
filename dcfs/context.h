@@ -346,6 +346,9 @@ struct Request {
   uint64_t backing_calls = 0;
   std::string_view first_backing_call = {};
   ClockReading first_backing_at = absl::InfinitePast();
+  // Whether it asks for a name that the kernel has, and asks for again only
+  // because dcfs has it do so (SpinupMonitor::Answered).
+  bool kernel_has_name = false;
 };
 
 // Everything a dcfs operation may touch, passed explicitly as the first
