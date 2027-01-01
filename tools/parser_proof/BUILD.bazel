@@ -13109,9 +13109,9 @@ LISTING_PLANTS = {
         (
             "names_before_the_failure_given_twice",
             "a-name-twice",
-            "    entries.clear();\n" +
-            "    return ListNames(",
-            "    return ListNames(",
+            "        entries.clear();\n" +
+            "        return ListNames(",
+            "        return ListNames(",
         ),
     ],
     "list_one_backing_from_23": [
@@ -20186,24 +20186,22 @@ call_proof(
         (
             "open_file_asked_about",
             "asked",
-            "    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) " +
-            "return;\n",
-            "    if (ctx_.dead_held.contains(id)) return;\n",
+            "if (holds_.Holds(id) || ctx_.dead_held.contains(id))",
+            "if (ctx_.dead_held.contains(id))",
         ),
         (
             "dead_connections_file_asked_about",
             "asked",
-            "    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) " +
-            "return;\n",
-            "    if (holds_.Holds(id)) return;\n",
+            "if (holds_.Holds(id) || ctx_.dead_held.contains(id))",
+            "if (holds_.Holds(id))",
         ),
         (
             "asks_of_a_gone_mount",
             "asked",
-            "    if (mount_gone_) {\n" +
-            "      ended.push_back(id);\n" +
-            "      return;\n" +
-            "    }\n",
+            "if (mount_gone_) {\n" +
+            "                           ended.push_back(id);\n" +
+            "                           return;\n" +
+            "                         }\n",
             "",
         ),
         (
@@ -20236,10 +20234,10 @@ call_proof(
         (
             "read_before_the_answer",
             "read-though-held",
-            "    BackingCall(request, \"NoOpenFileLeft\");\n" +
-            "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
-            "    StatFd(ctx_, request, *held).status().IgnoreError();\n" +
-            "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
+            "BackingCall(request, \"NoOpenFileLeft\");\n" +
+            "                         if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
+            "StatFd(ctx_, request, *held).status().IgnoreError();\n" +
+            "                         if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
         ),
         (
             "read_again",
@@ -29689,30 +29687,20 @@ MAKE_PLANTS = {
         (
             "made_as_another",
             "make-caller",
-            "return MknodAt(ctx_, request, caller,\n" +
-            "                                                        parent_f" +
-            "d,",
-            "return MknodAt(ctx_, request,\n" +
-            "                                                        Credenti" +
-            "als{}, parent_fd,",
+            "return MknodAt(ctx_, request, caller, parent_fd,",
+            "return MknodAt(ctx_, request, Credentials{}, parent_fd,",
         ),
         (
             "made_with_another_mode",
             "make-mode",
-            "name, mode,\n" +
-            "                                                        rdev);",
-            "name,\n" +
-            "                                                        S_IFREG," +
-            " rdev);",
+            "name, mode, rdev);",
+            "name, S_IFREG, rdev);",
         ),
         (
             "made_with_another_device",
             "make-device",
-            "name, mode,\n" +
-            "                                                        rdev);",
-            "name,\n" +
-            "                                                        mode, " +
-            "rdev + 1);",
+            "name, mode, rdev);",
+            "name, mode, rdev + 1);",
         ),
         (
             "object_not_recorded",
@@ -29856,9 +29844,9 @@ MAKE_PLANTS = {
             "another_flag",
             "create-flags",
             "open_flags, request.mode)\n" +
-            "                                  .status();",
+            "                                      .status();",
             "open_flags | O_TRUNC, request.mode)\n" +
-            "                                  .status();",
+            "                                      .status();",
         ),
         (
             "not_opened_but_another_error",
@@ -29939,13 +29927,13 @@ MAKE_PLANTS = {
         (
             "the_open_of_what_is_there_not_told",
             "another-errno",
-            "        return OpenFileAt(ctx_, state, caller, parent_fd, name, " +
+            "            return OpenFileAt(ctx_, state, caller, parent_fd, " +
+            "name, open_flags)\n" +
+            "                .status();\n",
+            "            OpenFileAt(ctx_, state, caller, parent_fd, name, " +
             "open_flags)\n" +
-            "            .status();\n",
-            "        OpenFileAt(ctx_, state, caller, parent_fd, name, " +
-            "open_flags)\n" +
-            "            .IgnoreError();\n" +
-            "        return status;\n",
+            "                .IgnoreError();\n" +
+            "            return status;\n",
         ),
         (
             "a_new_file_asked_for_and_another_opened",
