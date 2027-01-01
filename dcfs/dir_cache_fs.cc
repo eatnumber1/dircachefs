@@ -2380,9 +2380,10 @@ void DirCacheFS::DropKernelAttrs(std::span<const InodeId> ids,
             ctx_.kernel_cache->DropAttributes(static_cast<uint64_t>(id));
         !dropped.ok()) {
       // A handler runs only after INIT, and an inode the kernel does not
-      // hold is no failure (SessionLoop::DropAttributes), so the one cause
-      // is a connection aborted (EINVAL), which fails every later request
-      // too; any failure is still an error dcfs produced, at ERROR, as a
+      // hold is no failure (SessionLoop::DropAttributes). A connection aborted
+      // (EINVAL) fails every later request too, and after any other error the
+      // loop ends the connection, and with it what the kernel has kept. Any
+      // failure is still an error dcfs produced, at ERROR, as a
       // failed reply is (FuseRequest::ReplyFailureAndLogIfNotOk).
       LOG(ERROR) << op << ": the drop of inode " << id
                  << "'s cached attributes failed with " << dropped
