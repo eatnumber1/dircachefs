@@ -66,6 +66,7 @@ def xfstests_test(
         cpus = 1,
         sanitized = False,
         journal = True,
+        test_disk = "1G",
         **kwargs):
     """A qemu_test of xfstests in a guest, on a backing file system.
 
@@ -84,6 +85,8 @@ def xfstests_test(
         journal: False makes both disks of an ext4 without a journal and
             tells the guest, for the file systems it makes itself
             (dcfs_ext4_mkfs=, guest/dcfs_xfstests_plan.h).
+        test_disk: the size of the test file system's disk (TEST_DIR), where
+            a shard needs more than the scratch disk's 1G.
         **kwargs: for qemu_test (cmdline, `uml`, ...).
     """
     cmdline = kwargs.pop("cmdline", "")
@@ -96,7 +99,7 @@ def xfstests_test(
         kernel_series = kwargs.pop("kernel_series", XFSTESTS_KERNEL_SERIES),
         sanitized = sanitized,
         disks = [
-            fs_disk(("vda", fstype, "1G"), journal),
+            fs_disk(("vda", fstype, test_disk), journal),
             fs_disk(("vdb", fstype, "1G"), journal),
         ],
         cpus = cpus,
