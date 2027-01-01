@@ -45,13 +45,13 @@ constexpr uint64_t kRequired =
 // of a later kernel too (docs/rules/design/older-build-newer-kernel.md), may
 // change what the kernel sends (SETXATTR_EXT makes a request longer,
 // SECURITY_CTX and CREATE_SUPP_GROUP add extensions), leave out (an open, with
-// NO_OPEN_SUPPORT), keep to itself (WRITEBACK_CACHE) or send at once
-// (PARALLEL_DIROPS), and dcfs would not know.
+// NO_OPEN_SUPPORT), keep to itself (WRITEBACK_CACHE), send at once
+// (PARALLEL_DIROPS) or make of an answer (ASYNC_DIO, EIO of a short write), and
+// dcfs would not know.
 constexpr uint64_t kWrittenFor =
     kRequired | FUSE_ASYNC_READ | FUSE_EXPORT_SUPPORT | FUSE_BIG_WRITES |
     FUSE_AUTO_INVAL_DATA | FUSE_DO_READDIRPLUS | FUSE_READDIRPLUS_AUTO |
-    FUSE_ASYNC_DIO | FUSE_MAX_PAGES | FUSE_CACHE_SYMLINKS | FUSE_INIT_EXT |
-    FUSE_PASSTHROUGH;
+    FUSE_MAX_PAGES | FUSE_CACHE_SYMLINKS | FUSE_INIT_EXT | FUSE_PASSTHROUGH;
 
 InitOffer Offer(uint64_t flags, uint32_t max_readahead) {
   // SessionLoop::AnswerInit has checked major and minor before (ChooseInit
