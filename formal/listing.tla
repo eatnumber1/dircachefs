@@ -101,6 +101,9 @@ CONSTANTS
                  \*    of a change of names (the code before)
                  \*  "others_go_on": a completed listing leaves the other
                  \*    readings of D (listing_two.tla)
+                 \*  "asked_is_known": a request looks for no unknown row before
+                 \*    the last that it probed (the code before;
+                 \*    listing_two.tla)
 
 VARIABLES
     there,     \* the names in D, on the backing filesystem
@@ -207,12 +210,13 @@ NoFill == fill' = "none" /\ listed' = {} /\ ahead' = {} /\ mine' = {}
 \* A request needs what is not recorded: the names are read, from the start or
 \* from where the last request left off. With the listing complete, only
 \* unknown rows are left to probe, and no name is read.
-FillStart ==
+FillStarts ==
     /\ ~Listable /\ fill # "on"
     /\ fill' = "on" /\ mine' = {} /\ got' = FALSE
     /\ IF fill = "waits" THEN UNCHANGED <<listed, ahead>>
        ELSE listed' = {} /\ ahead' = IF complete THEN {} ELSE there
-    /\ UNCHANGED <<there, rowv, readv, changes, forgets>>
+    /\ UNCHANGED <<there, readv, changes, forgets>>
+FillStart == FillStarts /\ UNCHANGED rowv
 
 \* A name read. (A part has more: that is this, with nothing in between.) Which
 \* is next is fixed, for fewer states: with the names exchanged, one order is
@@ -439,9 +443,10 @@ ReadStart ==
 
 \* The rows a reply may give: the known ones after the offset and below the
 \* lowest unknown one after it. To a reader with a reading of its own, the
-\* known and the unknown ones that this has, and none is waited for.
-Limit ==
-    LET after == {num[n] : n \in {m \in Unprobed(Now) : num[m] > off}}
+\* known and the unknown ones that this has, and none is waited for. (Nor is one
+\* of `past`, which only listing_two.tla has.)
+LimitPast(past) ==
+    LET after == {num[n] : n \in {m \in Unprobed(Now) \ past : num[m] > off}}
     IN IF \/ after = {} \/ alone # "no"
           \/ Bugs \cap {"passes_unknown", "gives_unknown"} # {}
        THEN MaxNum + 1
@@ -452,15 +457,16 @@ Listed ==
            \cup IF "alone_gives_known" \in Bugs THEN Present(Now) ELSE {}
     ELSE (Present(Now) \ Unprobed(Now))
            \cup IF "gives_unknown" \in Bugs THEN In(Now, "unknown") ELSE {}
-Ready == {n \in Listed : num[n] > off /\ num[n] < Limit}
+ReadyPast(past) == {n \in Listed : num[n] > off /\ num[n] < LimitPast(past)}
 
 \* One reply with names: the first of Ready, up to MaxGiven.
-ReadSome ==
-    /\ reader = "on" /\ Ready # {}
+ReadSomePast(past) ==
+    /\ reader = "on" /\ ReadyPast(past) # {}
     /\ \E k \in 1..MaxGiven :
-         /\ k <= Cardinality(Ready)
-         /\ LET part == {n \in Ready :
-                          Cardinality({m \in Ready : num[m] < num[n]}) < k}
+         /\ k <= Cardinality(ReadyPast(past))
+         /\ LET ready == ReadyPast(past)
+                part == {n \in ready :
+                          Cardinality({m \in ready : num[m] < num[n]}) < k}
             IN /\ given' = [n \in Names |->
                               IF n \in part /\ given[n] < 2 THEN given[n] + 1
                               ELSE given[n]]
@@ -471,14 +477,17 @@ ReadSome ==
 \* The empty reply: the listing is complete, and nothing after the offset is
 \* undecided. With neither, the request goes on filling. After a reading for
 \* the reader alone, it is the end of that, or its error.
-ReadEnd ==
-    /\ reader = "on" /\ Ready = {}
-    /\ Limit = MaxNum + 1
+ReadEndPast(past) ==
+    /\ reader = "on" /\ ReadyPast(past) = {}
+    /\ LimitPast(past) = MaxNum + 1
     /\ complete \/ alone # "no" \/ "ends_early" \in Bugs
     /\ reader' = IF alone = "cut" /\ "cut_is_end" \notin Bugs THEN "error"
                  ELSE "end"
     /\ UNCHANGED <<there, rowv, fillv, off, alone, seen, given, always, ever,
                    changes, forgets>>
+
+ReadSome == ReadSomePast({})
+ReadEnd == ReadEndPast({})
 
 -----------------------------------------------------------------------------
 Next ==
