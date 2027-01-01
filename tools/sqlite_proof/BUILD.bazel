@@ -20,6 +20,7 @@ load("//tools/parser_proof:proofs.bzl", "heap_canaries")
 load(
     ":snapshot_proof.bzl",
     "SQLITE_COPTS",
+    "SQLITE_HEADERS",
     "STUB_COPTS",
     "replacement",
     "snapshot_proof",
@@ -138,12 +139,14 @@ cc_test(
     ],
 )
 
-# dcfs's own SQLite (@sqlite), its source unchanged.
+# dcfs's own SQLite (@sqlite), its source as it is shipped: with bedrock's
+# patches (third_party/sqlite).
 cc_library(
     name = "sqlite",
     srcs = ["@sqlite//:sqlite3.c"],
     copts = SQLITE_COPTS,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    textual_hdrs = SQLITE_HEADERS,
 )
 
 cc_library(

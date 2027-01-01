@@ -39,7 +39,7 @@
 | [No reset hard dirty](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-reset-hard-dirty.md) | `//tools/agents:hook_test` |
 | [Test weakening](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/test-weakening.md) | `groundrules:shrink_only_markers` |
 | [Git worktrees](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/worktrees.md) | `//tools/agents:hook_test` |
-| [Abseil logging, nothing on top](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/abseil-logging.md) | `groundrules:debug_logging`, `style_matcher:log_sink_outside_main` |
+| [Abseil logging, nothing on top](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/abseil-logging.md) | `groundrules:debug_logging`, `style_matcher:log_sink_outside_main`, `style_matcher:main_without_init` |
 | [Abseil container algorithms](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/absl-container-algorithms.md) | `style_matcher:iterator_pair_algorithm` |
 | [ADL hooks are hidden friends](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/adl-hooks-hidden-friends.md) | `style_matcher:adl_hook_not_hidden` |
 | [ASCII only](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ascii-only.md) | `groundrules:ascii_only` |
