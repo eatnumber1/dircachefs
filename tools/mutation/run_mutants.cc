@@ -226,6 +226,38 @@ class MutantRunner {
     return attempt;
   }
 
+  struct Judged {
+    Attempt attempt;
+    Verdict verdict;
+  };
+
+  // What the killer of the last run says alone, if it kills the mutant again.
+  absl::StatusOr<std::optional<Judged>> KilledAgain(
+      const PlannedMutant &planned) {
+    auto last = options_.last_killers.find(IdentityOf(planned));
+    if (last == options_.last_killers.end()) return std::nullopt;
+    Judged judged;
+    std::vector<KillerPhase> alone = {{last->second}};
+    ASSIGN_OR_RETURN(judged.attempt.outcome,
+                     killers_.Run(alone, options_.time_limit));
+    ASSIGN_OR_RETURN(judged.verdict, Judge(planned, judged.attempt.outcome));
+    Verdict again = {.status = MutantStatus::kKilled, .killer = last->second};
+    if (judged.verdict != again) return std::nullopt;
+    return judged;
+  }
+
+  absl::StatusOr<Judged> RunAndJudge(const PlannedMutant &planned,
+                                     const LibraryTests *absl_nullable tests) {
+    if (tests == nullptr) {
+      ASSIGN_OR_RETURN(std::optional<Judged> again, KilledAgain(planned));
+      if (again.has_value()) return *std::move(again);
+    }
+    Judged judged;
+    ASSIGN_OR_RETURN(judged.attempt, RunTests(planned, tests));
+    ASSIGN_OR_RETURN(judged.verdict, Judge(planned, judged.attempt.outcome));
+    return judged;
+  }
+
   absl::StatusOr<Attempt> RunTests(const PlannedMutant &planned,
                                    const LibraryTests *absl_nullable tests) {
     if (tests == nullptr) {
@@ -293,8 +325,8 @@ class MutantRunner {
     ASSIGN_OR_RETURN(absl::Time start, input_.surroundings.clock());
     std::vector<PlannedMutant> alone = {planned};
     RETURN_IF_ERROR(input_.tree.Write(alone));
-    ASSIGN_OR_RETURN(Attempt attempt, RunTests(planned, tests));
-    ASSIGN_OR_RETURN(Verdict verdict, Judge(planned, attempt.outcome));
+    ASSIGN_OR_RETURN(Judged judged, RunAndJudge(planned, tests));
+    const auto &[attempt, verdict] = judged;
     MutantResult result = {
         .planned = planned, .status = verdict.status, .killer = verdict.killer};
     if (tests != nullptr) {

@@ -136,7 +136,8 @@ ABSL_FLAG(std::string, bep, "", "Its --build_event_json_file.");
 ABSL_FLAG(std::string, shards_dir, "",
           "The rotation-LANG-KofN[.manifest].json files of one run.");
 ABSL_FLAG(std::string, groups_dir, "",
-          "K/group.json, the latest results of each group.");
+          "K/group.json, the latest results of each group. With run and "
+          "--group: the test that killed a mutant in them runs first.");
 ABSL_FLAG(std::string, previous_label, "", "Which run the last one was.");
 ABSL_FLAG(std::string, plan_problems, "", "What --problems_out wrote.");
 ABSL_FLAG(std::string, plan_skipped, "", "What --skipped_out wrote.");
