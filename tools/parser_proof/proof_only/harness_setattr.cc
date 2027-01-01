@@ -105,6 +105,8 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/noted_opens.h"
+#include "tools/parser_proof/part.h"
+#include "tools/parser_proof/read_attrs_ghost.h"
 #include "tools/parser_proof/setattr_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
@@ -126,18 +128,6 @@ constexpr What kWhat = What::WHAT;
 constexpr bool kTheReply = true;
 #else
 constexpr bool kTheReply = false;
-#endif
-// ... and of how the size is set, of who sets it, or of all else. A mistake in
-// one of the first two takes crux many times as long to find among all else.
-#ifdef THE_WAYS
-constexpr bool kTheWays = true;
-#else
-constexpr bool kTheWays = false;
-#endif
-#ifdef THE_CALLERS
-constexpr bool kTheCallers = true;
-#else
-constexpr bool kTheCallers = false;
 #endif
 // Whether one of its requests asks the caller's rights over the owner.
 constexpr bool kReadsTheOwner =
@@ -524,6 +514,7 @@ void CheckAllIsRecorded(const Case &c) {
 }
 
 void ProveRequest(const Case &c) {
+  if (!IsOfPart<PART, PARTS>()) return;
   AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
@@ -579,6 +570,7 @@ void ProveRequest(const Case &c) {
   CheckTheInvariant();
   CheckWhatIsNoted(IsNotedAsReleased(fs.value, kRequestInode));
   CheckAnswer(c, answer);
+  Check(g_attrs_read_parts == 0, "attributes-read-left-open");
   Check(!record.value.second.capability_removed || !IsOpen(c) ||
             c.failing == Step::kCaller,
         "capability-removed-kept");
@@ -588,8 +580,9 @@ void ProveRequest(const Case &c) {
         "owner-not-forgotten");
   if (cached && c.owns && c.failing == Step::kNone) CheckAllIsRecorded(c);
 #ifdef ON_NFS
+  bool sets_mtime = kWhat == What::kMtime || c.of_nfsd;
   Check(g_setattr.kept_time_dropped ==
-            (kWhat == What::kMtime && cached && g_request.succeeded),
+            (sets_mtime && cached && g_request.succeeded),
         "kept-time");
 #endif
 #ifdef VACUITY_ACCEPT
@@ -714,15 +707,9 @@ void Prove() {
     }
     return;
   }
-  if (kTheWays) {
+  if (kWhat == What::kSize) {
     ProveTheWaysToTruncate();
-    return;
-  }
-  if (kTheCallers) {
-    ProveTheCallers(Object::kClosed);
-    ProveTheCallers(Object::kRemoved);
     ProveRequest({.failing = Step::kSyscall, .kill_suidgid = true});
-    return;
   }
   for (Object object : kObjects) {
     ProveRequest({.object = object});
@@ -739,11 +726,8 @@ void Prove() {
        {Step::kRecord, Step::kRecordAttributes, Step::kRecordOther}) {
     ProveRequest({.failing = step, .ends = true});
   }
-  // (Of a size in a run of its own: kTheCallers.)
-  if (kWhat != What::kSize) {
-    for (Object object : {Object::kClosed, Object::kRemoved}) {
-      ProveTheCallers(object);
-    }
+  for (Object object : {Object::kClosed, Object::kRemoved}) {
+    ProveTheCallers(object);
   }
   if (kWhat == What::kNothing) {
     ProveTheWrites(Object::kWriter);
