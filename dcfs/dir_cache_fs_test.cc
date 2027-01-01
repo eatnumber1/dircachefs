@@ -1489,6 +1489,8 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   ASSERT_EQ(ro.error, 0);
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   EXPECT_EQ(CopyFileRange(src, in_fh, dst, ro_fh, 100), -EBADF);
+  // That of an fallocate as well.
+  EXPECT_EQ(Fallocate(dst, ro_fh, 0, 0, 100).error, -EBADF);
   EXPECT_EQ(FileSize(Path("dst")).value_or(-1), 10);
   EXPECT_EQ(Release(dst, ro_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);

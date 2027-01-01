@@ -1709,6 +1709,14 @@ RUN_AS_CALLER = (
     "SetENS_16RootCapabilitiesENS_7DiskRefIFvvEEE"
 )
 
+WRITE_FILE_DEPS = [
+    ":xattr_context",
+    "//dcfs:disk_wait",
+    "//dcfs:metadata_cache",
+    "//dcfs/testonly:assert_may_wait_for_disk",
+    "@bedrock//bedrock:status",
+]
+
 # The copy of CopyFileRangeFd.
 COPIED = "BackingCopyFileRange(fd_in, off_in, fd_out, off_out, len, flags)"
 
@@ -1723,11 +1731,12 @@ STD_ALIGN = "_ZNSt3__114__align_inline5alignB9nqn230108EmmRPvRm"
 
 # What WriteFile does for direct I/O.
 DIRECT_ANSWER = (
-    "        caller, [&] { return WriteAt(fd, bounce.bytes(), offset); });\n"
+    "        caller, [&] { return WriteAt(mutation, fd, " +
+    "bounce.bytes(), offset); });\n"
 )
 
 # What WriteFile ends with, for a buffered write.
-BUFFERED_ANSWER = " : WriteAt(fd, buf, offset);\n  });"
+BUFFERED_ANSWER = " : WriteAt(mutation, fd, buf, offset);\n  });"
 
 call_proof(
     name = "write_buffered",
@@ -1791,11 +1800,7 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
-    deps = [
-        "//dcfs:disk_wait",
-        "//dcfs/testonly:assert_may_wait_for_disk",
-        "@bedrock//bedrock:status",
-    ],
+    deps = WRITE_FILE_DEPS,
 )
 
 call_proof(
@@ -1853,11 +1858,7 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
-    deps = [
-        "//dcfs:disk_wait",
-        "//dcfs/testonly:assert_may_wait_for_disk",
-        "@bedrock//bedrock:status",
-    ],
+    deps = WRITE_FILE_DEPS,
 )
 
 call_proof(
@@ -1906,11 +1907,7 @@ call_proof(
         ":align_stub",
         ":run_as_caller_stub",
     ],
-    deps = [
-        "//dcfs:disk_wait",
-        "//dcfs/testonly:assert_may_wait_for_disk",
-        "@bedrock//bedrock:status",
-    ],
+    deps = WRITE_FILE_DEPS,
 )
 
 # A read and a write on the stand-ins that are proved against the kernel
@@ -1963,7 +1960,9 @@ cc_library(
         source = "proof_only/harness_io_change.cc",
         deps = [
             ":io_change_ghost",
+            ":xattr_context",
             "//dcfs:disk_wait",
+            "//dcfs:metadata_cache",
             "//dcfs/testonly:assert_may_wait_for_disk",
             "//tools/kernel_proof:io_calls",
             "@absl//absl/base:nullability",
@@ -2012,7 +2011,8 @@ cc_library(
                     "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
                     "    return io == FileIo::kWriteback",
                     "  if (io != FileIo::kWriteback) {\n" +
-                    "    return WriteAt(fd, buf, offset);\n  }\n" +
+                    "    return WriteAt(mutation, fd, buf, " +
+                    "offset);\n  }\n" +
                     "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
                     "    return io == FileIo::kWriteback",
                 ),
@@ -2081,7 +2081,9 @@ cc_library(
         stubs = [":space_change_stubs"],
         deps = [
             ":space_change_ghost",
+            ":xattr_context",
             "//dcfs:disk_wait",
+            "//dcfs:metadata_cache",
             "//dcfs/testonly:assert_may_wait_for_disk",
             "//tools/kernel_proof:space_calls",
             "@absl//absl/base:nullability",
@@ -27169,6 +27171,7 @@ cc_library(
     deps = [
         ":data_ghost",
         ":io_ghost",
+        ":mutation_names",
         ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
@@ -27237,7 +27240,8 @@ DATA_STUBS = [
     "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
     "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
     "IcEEEE",
-    "_ZN4dcfs11FallocateFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorEill",
+    "_ZN4dcfs11FallocateFdERKNS_8MutationERKN7bedrock11CredentialsERKNS3_" +
+    "14FileDescriptorEill",
     "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
     "_ZN4dcfs11FuseRequest10ReplyLseekEl",
     "_ZN4dcfs11FuseRequest10ReplyWriteEm",
@@ -27250,8 +27254,8 @@ DATA_STUBS = [
     "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
     "_ZN4dcfs14TellWriteErrorERNS_7ContextElRm",
     "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
-    "_ZN4dcfs15CopyFileRangeFdERKN7bedrock11CredentialsERKNS0_14FileDescrip" +
-    "torElS6_lmj",
+    "_ZN4dcfs15CopyFileRangeFdERKNS_8MutationERKN7bedrock11CredentialsERK" +
+    "NS3_14FileDescriptorElS9_lmj",
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs15ReadPhase3XattrERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIcNS4_" +
@@ -27284,8 +27288,8 @@ DATA_STUBS = [
     "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_",
     "_ZN4dcfs9BackingIdD1Ev",
     "_ZN4dcfs9ReadAheadERKN7bedrock14FileDescriptorEml",
-    "_ZN4dcfs9WriteFileERKN7bedrock11CredentialsERKNS0_14FileDescriptorENSt" +
-    "3__14spanIKcLm18446744073709551615EEElNS_6FileIoE",
+    "_ZN4dcfs9WriteFileERKNS_8MutationERKN7bedrock11CredentialsERKNS3_14F" +
+    "ileDescriptorENSt3__14spanIKcLm18446744073709551615EEElNS_6FileIoE",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZNK7bedrock7sqlite310Connection13InTransactionEv",
     "_ZNK7bedrock7sqlite310Connection14StorageFailureEv",
@@ -27301,18 +27305,23 @@ call_proof(
         (
             "no_phase_1",
             "asked-before-phase-1",
-            "  if (!removed_.Contains(id)) {\n" +
-            "    ASSIGN_OR_RETURN(\n" +
-            "        Mutation begun,\n" +
-            "        BeginAttrChange(\n" +
-            "            ctx_, id,\n" +
-            "            SideEffectXattrs{.changed",
-            "  if (!removed_.Contains(id) && request.offset != 0) {\n" +
-            "    ASSIGN_OR_RETURN(\n" +
-            "        Mutation begun,\n" +
-            "        BeginAttrChange(\n" +
-            "            ctx_, id,\n" +
-            "            SideEffectXattrs{.changed",
+            "          ctx_, id, removed_.Contains(id),\n",
+            "          ctx_, id, removed_.Contains(id) || " +
+            "request.offset == 0,\n",
+        ),
+        (
+            "ended_before_the_syscall",
+            "under-no-mutation",
+            "  BackingCall(state, \"WriteFile\");\n",
+            "  mutation.End();\n" +
+            "  BackingCall(state, \"WriteFile\");\n",
+        ),
+        (
+            "a_removed_files_ended_before_the_syscall",
+            "under-no-mutation",
+            "  BackingCall(state, \"WriteFile\");\n",
+            "  if (removed_.Contains(id)) mutation.End();\n" +
+            "  BackingCall(state, \"WriteFile\");\n",
         ),
         (
             "capability_not_forgotten",
@@ -27339,15 +27348,15 @@ call_proof(
         (
             "another_errno_told",
             "another-errno",
-            "  ASSIGN_OR_RETURN(size_t n, WriteFile(caller, fd.get(), " +
-            "request.data,\n" +
+            "  ASSIGN_OR_RETURN(size_t n, WriteFile(mutation, caller, " +
+            "fd.get(), request.data,\n" +
             "                                       static_cast<off_t>(request.offset),\n" +
             "                                       request.cache ? " +
             "FileIo::kWriteback\n" +
             "                                                     : " +
             "FileIoOf(open_flags)));\n",
             "  absl::StatusOr<size_t> wrote = WriteFile(\n" +
-            "      caller, fd.get(), request.data, " +
+            "      mutation, caller, fd.get(), request.data, " +
             "static_cast<off_t>(request.offset),\n" +
             "      request.cache ? FileIo::kWriteback : " +
             "FileIoOf(open_flags));\n" +
@@ -27401,8 +27410,8 @@ call_proof(
             "                                                     : " +
             "FileIoOf(open_flags)));\n" +
             "  if (n < request.data.size()) {\n" +
-            "    ASSIGN_OR_RETURN(n, WriteFile(caller, fd.get(), " +
-            "request.data,\n" +
+            "    ASSIGN_OR_RETURN(n, WriteFile(mutation, caller, " +
+            "fd.get(), request.data,\n" +
             "                                  static_cast<off_t>(request.offset),\n" +
             "                                  FileIoOf(open_flags)));\n" +
             "  }\n" +
@@ -27435,8 +27444,8 @@ call_proof(
             "known_before_the_call",
             "asked-with-known-attributes",
             "  BackingCall(state, \"FallocateFd\");\n",
-            "  if (mutation.has_value()) {\n" +
-            "    AttrChangePhase3(state, *mutation, id, fd, read_back, " +
+            "  if (!removed) {\n" +
+            "    AttrChangePhase3(state, mutation, id, fd, read_back, " +
             "\"Fallocate\",\n" +
             "                     [] { return absl::OkStatus(); });\n" +
             "  }\n" +
@@ -27445,21 +27454,23 @@ call_proof(
         (
             "attributes_read_before_the_call",
             "attributes-old",
-            "  absl::Status status = FallocateFd(caller, fd, " +
+            "  absl::Status status = FallocateFd(\n" +
+            "      mutation, caller, fd, " +
             "static_cast<int>(request.mode),\n" +
-            "                                    static_cast<off_t>(request.offset),\n" +
-            "                                    static_cast<off_t>(request.length));\n",
+            "      static_cast<off_t>(request.offset), " +
+            "static_cast<off_t>(request.length));\n",
             "  std::vector<AttrsRead> early;\n" +
-            "  if (mutation.has_value()) ReadAttrs(state, id, fd, " +
+            "  if (!removed) ReadAttrs(state, id, fd, " +
             "\"Fallocate\", early);\n" +
-            "  absl::Status status = FallocateFd(caller, fd, " +
+            "  absl::Status status = FallocateFd(\n" +
+            "      mutation, caller, fd, " +
             "static_cast<int>(request.mode),\n" +
-            "                                    static_cast<off_t>(request.offset),\n" +
-            "                                    static_cast<off_t>(request.length));\n" +
-            "  if (mutation.has_value()) {\n" +
+            "      static_cast<off_t>(request.offset), " +
+            "static_cast<off_t>(request.length));\n" +
+            "  if (!removed) {\n" +
             "    NoteBestEffort(\"Fallocate\", ctx_.db.Transaction([&] " +
             "{\n" +
-            "      return RecordAttrs(*mutation, early, " +
+            "      return RecordAttrs(mutation, early, " +
             "\"Fallocate\");\n" +
             "    }));\n" +
             "  }\n",
@@ -27467,18 +27478,20 @@ call_proof(
         (
             "synced_before_the_call",
             "synced-before-the-change",
-            "  absl::Status status = FallocateFd(caller, fd, " +
+            "  absl::Status status = FallocateFd(\n" +
+            "      mutation, caller, fd, " +
             "static_cast<int>(request.mode),\n" +
-            "                                    static_cast<off_t>(request.offset),\n" +
-            "                                    static_cast<off_t>(request.length));\n",
+            "      static_cast<off_t>(request.offset), " +
+            "static_cast<off_t>(request.length));\n",
             "  absl::Status synced =\n" +
             "      SyncIfAsked(state, found, found.open.sync_flags);\n" +
-            "  absl::Status status = FallocateFd(caller, fd, " +
+            "  absl::Status status = FallocateFd(\n" +
+            "      mutation, caller, fd, " +
             "static_cast<int>(request.mode),\n" +
-            "                                    static_cast<off_t>(request.offset),\n" +
-            "                                    static_cast<off_t>(request.length));\n" +
+            "      static_cast<off_t>(request.offset), " +
+            "static_cast<off_t>(request.length));\n" +
             "  if (status.ok()) {\n" +
-            "    if (mutation.has_value()) mutation->End();\n" +
+            "    mutation.End();\n" +
             "    for_this_call.reset();\n" +
             "    RETURN_IF_ERROR(synced);\n" +
             "    return req.ReplyErrno(0);\n" +
@@ -27487,8 +27500,8 @@ call_proof(
         (
             "as_root",
             "not-as-the-caller",
-            "FallocateFd(caller, fd, static_cast<int>(request.mode),",
-            "FallocateFd({}, fd, static_cast<int>(request.mode),",
+            "mutation, caller, fd, static_cast<int>(request.mode),",
+            "mutation, {}, fd, static_cast<int>(request.mode),",
         ),
         (
             "another_mode",
@@ -27500,19 +27513,29 @@ call_proof(
             "a_removed_files_row",
             "row-of-a-removed-file",
             "const bool removed = removed_.Contains(id);\n" +
-            "  std::optional<Mutation> mutation;\n" +
-            "  std::optional<Mutation> of_removed;\n" +
             "  // The side",
             "const bool removed = !removed_.Contains(id) && " +
             "request.mode == 0;\n" +
-            "  std::optional<Mutation> mutation;\n" +
-            "  std::optional<Mutation> of_removed;\n" +
             "  // The side",
+        ),
+        (
+            "ended_before_the_syscall",
+            "under-no-mutation",
+            "  BackingCall(state, \"FallocateFd\");\n",
+            "  mutation.End();\n" +
+            "  BackingCall(state, \"FallocateFd\");\n",
+        ),
+        (
+            "a_removed_files_ended_before_the_syscall",
+            "under-no-mutation",
+            "  BackingCall(state, \"FallocateFd\");\n",
+            "  if (removed) mutation.End();\n" +
+            "  BackingCall(state, \"FallocateFd\");\n",
         ),
         (
             "refreshed_in_the_mutation",
             "refresh-before-the-end",
-            "      mutation->End();\n" +
+            "      mutation.End();\n" +
             "      NoteBestEffort(\"refresh after a failed fallocate\",",
             "      NoteBestEffort(\"refresh after a failed fallocate\",",
         ),
@@ -27540,9 +27563,9 @@ call_proof(
         (
             "phase_3s_failure_told",
             "done-but-an-error",
-            "    AttrChangePhase3(state, *mutation, id, fd, read_back, " +
+            "    AttrChangePhase3(state, mutation, id, fd, read_back, " +
             "\"Fallocate\");\n",
-            "    if (AttrChangePhase3(state, *mutation, id, fd, read_back, " +
+            "    if (AttrChangePhase3(state, mutation, id, fd, read_back, " +
             "\"Fallocate\").stx_mask ==\n" +
             "        0) {\n" +
             "      return ErrnoToStatus(EIO, \"Fallocate\");\n" +
@@ -27627,7 +27650,7 @@ call_proof(
         (
             "refreshed_in_the_mutation",
             "refresh-before-the-end",
-            "      mutation->End();\n" +
+            "      mutation.End();\n" +
             "      NoteBestEffort(\"refresh after a failed " +
             "copy_file_range\",",
             "      NoteBestEffort(\"refresh after a failed " +
@@ -27636,13 +27659,31 @@ call_proof(
         (
             "capability_not_forgotten",
             "asked-with-a-known-capability",
-            "        BeginAttrChange(ctx_, out,\n" +
-            "                        SideEffectXattrs{.changed = {},\n" +
-            "                                         .removed = " +
+            "      BeginDataChange(ctx_, out, removed,\n" +
+            "                      SideEffectXattrs{.changed = {},\n" +
+            "                                       .removed = " +
             "kXattrsRemovedByWrite,",
-            "        BeginAttrChange(ctx_, out,\n" +
-            "                        SideEffectXattrs{.changed = {},\n" +
-            "                                         .removed = {},",
+            "      BeginDataChange(ctx_, out, removed,\n" +
+            "                      SideEffectXattrs{.changed = {},\n" +
+            "                                       .removed = {},",
+        ),
+        (
+            "ended_before_the_syscall",
+            "under-no-mutation",
+            "  absl::StatusOr<size_t> copied =\n" +
+            "      CopyPieces(",
+            "  mutation.End();\n" +
+            "  absl::StatusOr<size_t> copied =\n" +
+            "      CopyPieces(",
+        ),
+        (
+            "a_removed_files_ended_before_the_syscall",
+            "under-no-mutation",
+            "  absl::StatusOr<size_t> copied =\n" +
+            "      CopyPieces(",
+            "  if (removed) mutation.End();\n" +
+            "  absl::StatusOr<size_t> copied =\n" +
+            "      CopyPieces(",
         ),
         (
             "all_of_it_told",
