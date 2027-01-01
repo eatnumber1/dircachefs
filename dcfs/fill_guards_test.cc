@@ -58,6 +58,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -365,8 +366,10 @@ std::vector<Step> StepsWith(size_t live, size_t most_live,
 class FillGuardsTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(std::string dir,
+                         MakeTempDirectory(::testing::TempDir(), "cache_"));
     ASSERT_OK_AND_ASSIGN(db_,
-                         sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+                         OpenCacheDatabase(absl::StrCat(dir, "/cache.sqlite")));
     ASSERT_THAT(Migrate(db_, RootIdentity{.backing_ino = 2,
                                           .backing_gen = 0,
                                           .btime = std::nullopt}),
