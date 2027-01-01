@@ -128,8 +128,9 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
       RETURN_IF_ERROR(SetBootId(db, "an earlier boot"));
     }
     ASSIGN_OR_RETURN(
-        ctx.hidden_files,
+        HiddenFiles opened,
         HiddenFiles::Open(db, kBootId, std::move(mount_stats), NewKey));
+    ctx.hidden_files.emplace(std::move(opened));
   }
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
