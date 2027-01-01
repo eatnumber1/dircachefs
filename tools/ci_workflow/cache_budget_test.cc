@@ -81,10 +81,12 @@ TEST(DiskCacheRestoreTest, AJobThatDoesNotSaveRestoresPresubmitsCache) {
 
 // The jobs without a disk cache have one of their own or run no test:
 // `kernels` builds the kernels only, `static-analyzer` and `reproducible`
-// build in output bases of their own.
+// build in output bases of their own, and BuildBuddy builds and tests for
+// `released-nightly`.
 TEST(DiskCacheRestoreTest, EveryJobThatRunsBazelTestsRestoresTheDiskCache) {
   absl::btree_set<std::string> own = {
-      "kernels", "static-analyzer", "reproducible", "osv", "badges", "reports"};
+      "kernels", "static-analyzer", "reproducible",    "osv",
+      "badges",  "reports",         "released-nightly"};
   constexpr std::string_view kRestore =
       "uses: ./.github/actions/disk-cache-restore";
   std::vector<std::string> restoring;
