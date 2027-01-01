@@ -1184,15 +1184,15 @@ absl::Status UpdateOverlappedRow(Context &ctx, InodeId id,
 // No existing row matched: insert a fresh one. Its nodeid and generation are
 // the backing's inode number and generation where the handle holds them
 // (BackingFilesystem::handle_format), else the next one up and a random one.
-absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx, uint64_t ino,
-                                          uint64_t backing_gen,
+absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx, const AnswerMark &mark,
+                                          uint64_t ino, uint64_t backing_gen,
                                           const FileHandle &handle,
                                           const struct statx &stx) {
   if (ctx.filesystem.handle_format.has_value()) {
     ASSIGN_OR_RETURN(HandleIdentity identity,
                      ReadHandle(*ctx.filesystem.handle_format, handle));
     InodeId id = static_cast<InodeId>(kDerivedNodeidBase + ino);
-    RETURN_IF_ERROR(StartClean(ctx, id, identity.generation));
+    RETURN_IF_ERROR(StartClean(ctx, mark, id, identity.generation));
     ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlReinstateInode));
     RETURN_IF_ERROR(
         insert->BindAll(id, ino, backing_gen, int64_t{identity.generation}));
@@ -1265,6 +1265,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
                                          const struct statx &stx,
                                          uint64_t backing_gen, Born born) {
   const uint64_t ino = stx.stx_ino;
+  AnswerMark mountpoint_mark = ctx.MarkMountpointRow(ino);
   UpsertResult result;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     // Collected up front so the cursor is closed before we write.
@@ -1316,7 +1317,8 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
         return absl::OkStatus();
       }
     }
-    ASSIGN_OR_RETURN(result, InsertNewRow(ctx, ino, backing_gen, handle, stx));
+    ASSIGN_OR_RETURN(result, InsertNewRow(ctx, mountpoint_mark, ino,
+                                          backing_gen, handle, stx));
     if (!CanFill(ctx, snapshot, result.id)) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, result.id));
     }
@@ -3032,17 +3034,21 @@ int TellWriteError(Context &ctx, InodeId id, uint64_t &seen) {
   return told;
 }
 
-absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen) {
+absl::Status StartClean(Context &ctx, const AnswerMark &mark, InodeId id,
+                        uint32_t fuse_gen) {
   // (What a rollback of the caller's transaction leaves dropped here is learnt
   // again, or belonged to an object that is gone.)
   ctx.keeps_atime.erase(id);
   ctx.owner_is_mapped.erase(id);
   MountpointNames &mountpoints = ctx.mountpoints;
-  mountpoints.outside.erase(id);
-  mountpoints.below.erase(id);
-  if (auto at = mountpoints.ids.find(id);
-      at != mountpoints.ids.end() && at->second.fuse_gen != fuse_gen) {
-    mountpoints.ids.erase(at);
+  if (mountpoints.KnowsSideOrName(id)) {
+    mark.ExpectNames(id);
+    mountpoints.outside.erase(id);
+    mountpoints.below.erase(id);
+    if (auto at = mountpoints.ids.find(id);
+        at != mountpoints.ids.end() && at->second.fuse_gen != fuse_gen) {
+      mountpoints.ids.erase(at);
+    }
   }
   DirtyState &dirty = ctx.dirty;
   if (!dirty.durable.contains(id) && !dirty.write_errors.contains(id) &&
@@ -3060,6 +3066,12 @@ absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen) {
 
 absl::Status NoteInRoot(Context &ctx, std::string_view name, InodeId id) {
   if (!ctx.mountpoints.names.contains(name)) return absl::OkStatus();
+  return NoteInRoot(ctx, AnswerMark(ctx.answers, id), name, id);
+}
+
+absl::Status NoteInRoot(Context &ctx, const AnswerMark &mark,
+                        std::string_view name, InodeId id) {
+  RET_CHECK(mark.Names(id));
   absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
   // (A stub has no row of an inode.)
   if (!attr.ok() && !absl::IsNotFound(attr.status())) return attr.status();

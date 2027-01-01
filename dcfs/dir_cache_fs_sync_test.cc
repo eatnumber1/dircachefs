@@ -70,6 +70,7 @@
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/disk_counters.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -735,6 +736,118 @@ TEST_F(FullCacheTest, TheOverflowIdCommitSeesAnAllFilesAnswerMark) {
   EXPECT_GT(ctx_.answers.floor, before);
   EXPECT_TRUE(ctx_.answers.UnchangedSince(g_, ctx_.answers.seq));
   EXPECT_EQ(ctx_.fills.seq, fill_before);
+}
+
+// No proof, and none was tried: this observes a real SQLite commit of a FUSE
+// lookup's probe, including when the commit of its name and inode is refused.
+TEST_F(DirCacheFSTest, TheMountpointNameCommitSeesItsAnswerMark) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  WriteFile(Path("other"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId mp, Id("mp"));
+  ctx_.mountpoints.names.insert("mp");
+  auto format = ctx_.filesystem.handle_format;
+  // Without a handle format the name's id is not known before its record, so
+  // no mark made before the transaction can name it.
+  for (auto [derived, fail] :
+       {std::pair{true, true}, std::pair{true, false}, std::pair{false, true},
+        std::pair{false, false}}) {
+    SCOPED_TRACE(absl::StrCat("derived ", derived, ", fail ", fail));
+    ctx_.filesystem.handle_format = derived ? format : std::nullopt;
+    // A name that is no mountpoint name has none to mark.
+    ASSERT_THAT(ForgetName(ctx_, kRootInode, "other"), IsOk());
+    ASSERT_EQ(Lookup(kRootInode, "other").first.error, 0);
+    ASSERT_THAT(ForgetName(ctx_, kRootInode, "mp"), IsOk());
+    ctx_.mountpoints.ids.erase(mp);
+    struct Commit {
+      const Context *absl_nonnull ctx;
+      InodeId mp;
+      bool fail;
+      std::vector<bool> marked;
+    };
+    Commit commit{.ctx = &ctx_, .mp = mp, .fail = fail, .marked = {}};
+    sqlite3_commit_hook(
+        db_.Get(),
+        [](void *absl_nonnull at) {
+          auto &seen = *static_cast<Commit *>(at);
+          if (!seen.ctx->mountpoints.Covers(seen.mp)) return 0;
+          seen.marked.push_back(seen.ctx->answers.inflight.contains(seen.mp));
+          return seen.fail ? 1 : 0;
+        },
+        &commit);
+    auto [reply, entry] = Lookup(kRootInode, "mp");
+    sqlite3_commit_hook(db_.Get(), nullptr, nullptr);
+    EXPECT_EQ(reply.error == 0, !fail);
+    EXPECT_THAT(commit.marked, ElementsAre(true));
+    EXPECT_TRUE(ctx_.answers.inflight.empty());
+  }
+  ctx_.filesystem.handle_format = format;
+}
+
+// No proof, and none was tried: this observes a real SQLite commit after a
+// kernel open by handle. An unrelated inode's answer must already be invalid.
+TEST_F(DirCacheFSTest, TheFirstUnnamedRowCommitSeesAnAllFilesAnswerMark) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
+  auto file = static_cast<InodeId>(kDerivedNodeidBase + st.st_ino);
+  uint64_t before = ctx_.answers.seq;
+  struct Commit {
+    const Context *absl_nonnull ctx;
+    std::vector<bool> marked;
+  };
+  Commit commit{.ctx = &ctx_, .marked = {}};
+  sqlite3_commit_hook(
+      db_.Get(),
+      [](void *absl_nonnull at) {
+        auto &seen = *static_cast<Commit *>(at);
+        const auto &clock = seen.ctx->answers;
+        seen.marked.push_back(!clock.UnchangedSince(kRootInode, clock.seq));
+        return 0;
+      },
+      &commit);
+  auto [reply, entry] = Lookup(file, ".");
+  sqlite3_commit_hook(db_.Get(), nullptr, nullptr);
+  ASSERT_EQ(reply.error, 0);
+  ASSERT_FALSE(commit.marked.empty());
+  EXPECT_TRUE(commit.marked.front());
+  EXPECT_GT(ctx_.answers.floor, before);
+  EXPECT_TRUE(ctx_.unnamed_rows);
+  EXPECT_TRUE(ctx_.answers.UnchangedSince(kRootInode, ctx_.answers.seq));
+}
+
+// No proof, and none was tried: this observes a real SQLite commit after a
+// kernel open by handle clears the old side of the nodeid.
+TEST_F(DirCacheFSTest, TheCommitThatClearsTheOldSideSeesItsAnswerMark) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("d")));
+  auto dir = static_cast<InodeId>(kDerivedNodeidBase + st.st_ino);
+  ctx_.mountpoints.names.insert("mp");
+  ctx_.mountpoints.below.insert(dir);
+  struct Commit {
+    const Context *absl_nonnull ctx;
+    InodeId dir;
+    std::vector<bool> marked;
+  };
+  Commit commit{.ctx = &ctx_, .dir = dir, .marked = {}};
+  sqlite3_commit_hook(
+      db_.Get(),
+      [](void *absl_nonnull at) {
+        auto &seen = *static_cast<Commit *>(at);
+        if (!seen.ctx->mountpoints.below.contains(seen.dir)) {
+          seen.marked.push_back(seen.ctx->answers.inflight.contains(seen.dir));
+        }
+        return 0;
+      },
+      &commit);
+  auto [reply, entry] = Lookup(dir, ".");
+  sqlite3_commit_hook(db_.Get(), nullptr, nullptr);
+  ASSERT_EQ(reply.error, 0);
+  ASSERT_FALSE(commit.marked.empty());
+  EXPECT_TRUE(commit.marked.front());
+  EXPECT_FALSE(ctx_.mountpoints.below.contains(dir));
+  EXPECT_TRUE(ctx_.answers.inflight.empty());
 }
 
 // The mark cannot be removed durably: the open fails as it did, and the next
