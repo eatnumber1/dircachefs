@@ -4,6 +4,12 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
+# own_mistakes under its new name, which the action of buildbuddy.yaml will run.
+alias(
+    name = "redundant_tests",
+    actual = "@bedrock//tools/own_mistakes",
+)
+
 # The root package exists only to export files other packages check:
 # the lock file and the pins the SBOM test
 # reads (//tools/sbom:sbom_test).
