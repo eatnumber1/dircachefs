@@ -563,11 +563,13 @@
 //test/qemu:kernel_facts_acl_xattr_test_ext4_latest | ext4_acl | guest/kernel_facts_acl_xattr_test.cc sets system.posix_acl_access on an ext4 file
 //test/qemu:kernel_facts_acl_xattr_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_acl_xattr_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_blocked_disk_test | io_counters | guest/kernel_facts_blocked_disk_test.cc counts discards in the disk's stat file
 //test/qemu:kernel_facts_blocked_disk_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_blocked_disk_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_blocked_disk_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_blocked_disk_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_blocked_disk_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_blocked_disk_test_latest | io_counters | guest/kernel_facts_blocked_disk_test.cc counts discards in the disk's stat file
 //test/qemu:kernel_facts_blocked_disk_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_blocked_disk_test_latest | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_blocked_disk_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
