@@ -228,7 +228,8 @@ struct MountpointNames {
   // Directories found to be below one, or outside, by asking the backing
   // (LookAtSide). Neither changes while dcfs runs: it moves no directory across
   // (EXDEV), and nobody else may move one that is outside. (One that a native
-  // program brings out by a race stays in `below`, and is not recorded.)
+  // program brings out by a race stays in `below`, and is not recorded.) Of the
+  // row that has the number now: StartClean takes one out for the next.
   absl::flat_hash_set<int64_t> below;
   absl::flat_hash_set<int64_t> outside;
   // Those of this request for which that failed: not recorded, as if below.

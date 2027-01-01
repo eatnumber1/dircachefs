@@ -63,6 +63,7 @@
 #include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_handle.h"
@@ -993,6 +994,20 @@ TEST_F(LeftHiddenNamesTest, AStopWithTheMountGoneLeavesNone) {
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(IsEmpty()));
 }
+
+// Calls `then` when the backing is asked for the parent of `dir`.
+class AtParentLookup final : public ProtocolEvents {
+ public:
+  AtParentLookup(InodeId dir, absl::AnyInvocable<void()> then)
+      : dir_(dir), then_(std::move(then)) {}
+  void ParentLookupStarted(Context & /*ctx*/, Ino dir) override {
+    if (static_cast<InodeId>(dir) == dir_) then_();
+  }
+
+ private:
+  InodeId dir_;
+  absl::AnyInvocable<void()> then_;
+};
 
 // The rules for mountpoints= (formal/README.md, "The names below model"),
 // over SOURCE with "x", "only" and "sub/old" in "mp"; "y", another link of
@@ -2350,6 +2365,39 @@ TEST_F(NamesBelowTest, ADirectoryThatIsBeingChangedHasNoSideYet) {
   // The next request finds it.
   EXPECT_NE(Find(e_, "g"), 0);
   EXPECT_TRUE(Known(e_));
+}
+
+// A directory's number may be another's by the time that the way to the root is
+// known. So then nothing is noted of any on the way, and this request records
+// nothing.
+// No proof: none was tried of the way to the root, each step of which may read
+// SQLite and ask the source. //tools/parser_proof has a stand-in for LookAtSide
+// (dispatch_stubs.cc).
+TEST_F(NamesBelowTest, ANumberThatIsAnothersByThenHasNoSide) {
+  for (InodeId replaced : {e_, d_}) {
+    SCOPED_TRACE(replaced);
+    ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+    ASSERT_THAT(ForgetSides(ctx_, {{d_, e_}}), IsOk());
+    ctx_.mountpoints.outside.clear();
+    std::string names[] = {"d", "e"};
+    ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {&names[0], 1}), IsOk());
+    ASSERT_THAT(MarkUnknown(ctx_, d_, {&names[1], 1}), IsOk());
+    AtParentLookup replace(d_, [&] {
+      constexpr uint32_t kAnotherGeneration = 12345;
+      ASSERT_THAT(db_.Exec(absl::StrCat(
+                      "UPDATE inodes SET fuse_gen = ", kAnotherGeneration,
+                      " WHERE id = ", replaced)),
+                  IsOk());
+      AnswerMark mark(ctx_.answers, replaced);
+      ASSERT_THAT(StartClean(ctx_, mark, replaced, kAnotherGeneration), IsOk());
+    });
+    observers_->Add(&replace);
+    absl::Status looked = LookAtSide(ctx_, request_, e_);
+    observers_->Remove(&replace);
+    EXPECT_EQ(StatusToErrno(looked), ESTALE) << looked;
+    EXPECT_TRUE(ctx_.mountpoints.Below(e_));
+    EXPECT_TRUE(ctx_.mountpoints.outside.empty());
+  }
 }
 
 // "mp", a name of mountpoints=, and "out" each hold "a/b", with
