@@ -22,6 +22,7 @@
 #include <linux/magic.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
+#include <sys/xattr.h>  // IWYU pragma: keep (XATTR_* macros)
 
 #include <cstddef>
 #include <ctime>
@@ -171,6 +172,9 @@ absl::Status SetANewXattr(Scene &s) {
 absl::Status SetTheSameXattr(Scene &s) {
   return BackingSetxattr(s.In("f"), kXattr, BlobOf("v"), 0);
 }
+absl::Status ReplaceAnXattrThatIsNotThere(Scene &s) {
+  return BackingSetxattr(s.In("f"), "trusted.none", BlobOf("v"), XATTR_REPLACE);
+}
 absl::Status TruncateToAnotherSize(Scene &s) {
   return BackingTruncate(s.In("f"), kSmaller);
 }
@@ -211,6 +215,10 @@ const std::vector<Kind> &Kinds() {
       {.name = "setxattr, the same value",
        .prepare = MakeFileWithXattr,
        .change = SetTheSameXattr},
+      // (On a filesystem that works it changes nothing: ENODATA.)
+      {.name = "setxattr, in place of none",
+       .prepare = MakeFile,
+       .change = ReplaceAnXattrThatIsNotThere},
       {.name = "truncate, a new size",
        .prepare = MakeFile,
        .change = TruncateToAnotherSize},

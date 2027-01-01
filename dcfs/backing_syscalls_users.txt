@@ -369,6 +369,7 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //test/qemu:kernel_facts_btrfs_fsync_test_bin
 //test/qemu:kernel_facts_ext4_fsync_test_bin
 //test/qemu:kernel_facts_ext4_nojournal_test_bin
+//test/qemu:kernel_facts_told_failure_test_bin
 //test/qemu:kernel_facts_special_fsync_test_btrfs_bin
 //test/qemu:kernel_facts_special_fsync_test_ext4_bin
 //test/qemu:kernel_facts_special_fsync_test_xfs_bin

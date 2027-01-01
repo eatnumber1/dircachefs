@@ -891,6 +891,16 @@
 //test/qemu:kernel_facts_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_xfs_latest | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_told_failure_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_told_failure_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_told_failure_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_told_failure_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_told_failure_test | virtio_disk_names | guest/fsync_facts.cc:73 reads a disk's kernel name in sysfs
+//test/qemu:kernel_facts_told_failure_test_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_told_failure_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_told_failure_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_told_failure_test_latest | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_told_failure_test_latest | virtio_disk_names | guest/fsync_facts.cc:73 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_trim_label_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_trim_label_test_xfs | module_xfs | the modules bundle has xfs

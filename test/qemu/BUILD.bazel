@@ -2905,6 +2905,39 @@ kernel_facts_test(
     ],
 )
 
+# What an ext4 says of a failed write that was told of before
+# (guest/kernel_facts_told_failure_test.cc): sda has no journal.
+kernel_facts_test(
+    name = "kernel_facts_told_failure_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_told_failure_test.cc"],
+    disks = [
+        ("vdb", "ext4", "64M"),
+        fs_disk(
+            ("sda", "ext4", "64M"),
+            False,
+        ),
+        ("sdb", "ext4", "64M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The unique mount id dcfs's start compares (guest/kernel_facts_mount_id_test.cc):
 # new for every mount, kept for a descriptor's life and over a remount, read
 # with no request to the disk.
