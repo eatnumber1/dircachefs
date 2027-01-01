@@ -752,9 +752,9 @@ class DirCacheFS : private Bookkeeping {
   // The unlinkat of `name`, `child`'s; or where the server forgets a file with
   // its last name, the rename to a hidden name that keeps it, with a descriptor
   // on that in `held` (`before`: its row from before phase 1).
-  absl::Status RemoveName(Request &request, const Credentials &caller,
-                          InodeId parent, std::string_view name, InodeId child,
-                          bool is_dir,
+  absl::Status RemoveName(Request &request, const Mutation &mutation,
+                          const Credentials &caller, InodeId parent,
+                          std::string_view name, InodeId child, bool is_dir,
                           absl::optional_ref<const FileLosingName> file,
                           std::optional<FileDescriptor> &held);
   // `remove`, a call that removes `directory`, which `parent` holds. If the
@@ -772,9 +772,9 @@ class DirCacheFS : private Bookkeeping {
                                           const FileLosingName &directory);
   // The renameat2 of a rename as `plan` says, whose new name is `dst`'s; the
   // same for a file that it replaces.
-  absl::Status RenameName(Request &request, const Credentials &caller,
-                          const RenamedNames &names, unsigned int flags,
-                          const RenamePlan &plan,
+  absl::Status RenameName(Request &request, const Mutation &mutation,
+                          const Credentials &caller, const RenamedNames &names,
+                          unsigned int flags, const RenamePlan &plan,
                           absl::optional_ref<const FileLosingName> dst,
                           std::optional<FileDescriptor> &held_dst);
   // `id`, which has a name in `directory`, for RemoveName and RenameName,
@@ -825,9 +825,10 @@ class DirCacheFS : private Bookkeeping {
                         const HiddenFiles::HiddenName &hidden);
   // `change`, a rename or a removal of `hidden` in its directory that no
   // program asked for: the directory gets its modification time back.
-  absl::Status ChangeHiddenName(Request &request, HiddenFiles &hidden_files,
-                                const HiddenFiles::HiddenName &hidden,
-                                absl::FunctionRef<absl::Status()> change);
+  absl::Status ChangeHiddenName(
+      Request &request, HiddenFiles &hidden_files,
+      const HiddenFiles::HiddenName &hidden,
+      absl::FunctionRef<absl::Status(const Mutation &)> change);
   absl::Status TryRemoveHiddenName(Request &request, HiddenFiles &hidden_files,
                                    const HiddenFiles::HiddenName &hidden);
 

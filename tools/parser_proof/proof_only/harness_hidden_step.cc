@@ -33,7 +33,8 @@
 //   the directory and the file is held at the rename that gives it back, and
 //   has ended on return. If it cannot be begun, the note stays and the server
 //   is asked to change nothing.
-// - SettleNameTakenBefore, at the start: as SettleTakenName, with no Mutation.
+// - SettleNameTakenBefore, at the start: as SettleTakenName, with the guards of
+//   the directory alone.
 // - RemoveHiddenAt: OK if the hidden name is gone, and dcfs does not know it
 //   any more. After an error it knows it still. A name whose directory the
 //   server has no more is gone, but only where OpenNode or IsGoneOnServer says
@@ -166,8 +167,10 @@ absl::Status Hide(Context &ctx, HiddenFiles &hidden_files,
   Request state{.first_backing_call = "first"};
   FileLosingName file = AnyFile();
 
-  absl::StatusOr<bool> hidden =
-      HideAt(ctx, state, hidden_files, caller, kDirectory, kName, file);
+  // (Here and below only passed on. Which one it is: the proof of the request.)
+  Storage<Mutation> mutation;
+  absl::StatusOr<bool> hidden = HideAt(ctx, state, mutation.value, hidden_files,
+                                       caller, kDirectory, kName, file);
 
   if (!hidden.ok()) {
     Check(g_hidden.calls == 0 || g_hidden.could_not_ask, "error-in-vain");
@@ -215,12 +218,14 @@ absl::Status Replace(Context &ctx, HiddenFiles &hidden_files,
   g_hidden.at_source = Holds::kTheOther;
   bool has_another = file.before.valid && g_hidden.links > 1;
 
-  absl::Status replaced = ReplaceAt(ctx, state, hidden_files, caller,
-                                    {.parent = g_hidden.source_directory,
-                                     .name = kSourceName,
-                                     .newparent = kDirectory,
-                                     .newname = kName},
-                                    file);
+  Storage<Mutation> mutation;
+  absl::Status replaced =
+      ReplaceAt(ctx, state, mutation.value, hidden_files, caller,
+                {.parent = g_hidden.source_directory,
+                 .name = kSourceName,
+                 .newparent = kDirectory,
+                 .newname = kName},
+                file);
 
   Check(g_hidden.at_name == Holds::kTheFile ||
             g_hidden.at_hidden == Holds::kTheFile || MayGoWithout(has_another),
@@ -261,6 +266,7 @@ absl::Status Settle(Context &ctx, HiddenFiles &hidden_files) {
   g_hidden.at_hidden = was_returned ? Holds::kNothing : Holds::kTheFile;
   Assume(!was_returned || g_hidden.doubted);
   g_hidden.may_be_old = true;
+  g_hidden.settles = true;
   g_hidden.gives_back_in_a_request = kStep == Step::kSettle;
   hidden_files.Resume(
       {.name = {.directory = kDirectory, .name = std::string(kName)},
@@ -293,8 +299,9 @@ absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
   g_hidden.at_hidden = is_there ? Holds::kTheFile : Holds::kNothing;
   g_hidden.directory_gone = !is_there && Either("directory-gone");
 
+  Storage<Mutation> mutation;
   absl::Status removed = RemoveHiddenAt(
-      ctx, state, hidden_files, kFileIno,
+      ctx, state, mutation.value, hidden_files, kFileIno,
       {.directory = kDirectory, .name = std::string(kHiddenName)});
 
   Check(removed.ok() == !g_hidden.known, "answer");
@@ -319,8 +326,9 @@ absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
   // What left the name in doubt may have left the client with an old answer.
   g_hidden.may_be_old = g_hidden.doubted;
 
+  Storage<Mutation> mutation;
   absl::Status moved = MoveHiddenTo(
-      ctx, state, hidden_files,
+      ctx, state, mutation.value, hidden_files,
       {.ino = kFileIno,
        .name = {.directory = kDirectory, .name = std::string(kHiddenName)}},
       g_hidden.source_directory);

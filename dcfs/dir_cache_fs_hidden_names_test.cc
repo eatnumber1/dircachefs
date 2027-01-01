@@ -1381,7 +1381,8 @@ TEST_F(DirCacheFSTest, ARemovalOfAHiddenNameIsDoneIfItsDirectoryIsGone) {
     });
     observers_->Add(&unlink);
     absl::Status removed =
-        RemoveHiddenAt(ctx_, request_, *hidden_, hidden.ino, hidden.name);
+        RemoveHiddenAt(ctx_, request_, BeginGuardsOnly(ctx_, {}), *hidden_,
+                       hidden.ino, hidden.name);
     observers_->Remove(&unlink);
     EXPECT_EQ(removed.ok() ? 0 : StatusToErrno(removed), c.error) << removed;
     EXPECT_EQ(unlink.count(), c.gone == Gone::kBeforeTheOpen ? 0 : 1);

@@ -119,9 +119,13 @@ struct HiddenSteps {
   bool time_was_put = false;
   // Whether a Mutation is held.
   bool mutation_held = false;
+  // Whether the step begins its change itself, as the two that settle do. Of
+  // the others the caller has the Mutation.
+  bool settles = false;
   // Whether the name that was taken goes back inside another request, so that
-  // a Mutation of the directory and the file is to be held at that rename, and
-  // whether such a Mutation could not be begun.
+  // a Mutation of the directory and the file is to be held at that rename, not
+  // the guards of the directory alone; and whether such a Mutation could not be
+  // begun.
   bool gives_back_in_a_request = false;
   bool begin_failed = false;
   // Whether a change of dcfs's own was noted for the next sync.

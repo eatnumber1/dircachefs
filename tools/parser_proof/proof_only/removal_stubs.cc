@@ -517,6 +517,7 @@ void Mutation::End() {
   } else {
     g_removal.in_flight = false;
   }
+  ids_.clear();
 }
 bool Mutation::Owns(InodeId id) const {
   if (!g_removal.in_flight) return false;

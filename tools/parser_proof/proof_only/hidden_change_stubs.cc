@@ -30,6 +30,7 @@
 #include "dcfs/silly_renames.h"
 #include "tools/parser_proof/hidden_change_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
@@ -57,11 +58,12 @@ HiddenFiles::HiddenName NameOf(const HiddenOne &hidden) {
 }
 
 // Before the server is asked to change the name of `hidden`.
-void CheckMayChange(const HiddenFiles &hidden_files, const HiddenOne &hidden,
-                    const NameInDirectory &name) {
+void CheckMayChange(const Mutation &mutation, const HiddenFiles &hidden_files,
+                    const HiddenOne &hidden, const NameInDirectory &name) {
   Check(name.directory == kNamesDirectory && name.name == hidden.name,
         "another-name");
   Check(hidden.known, "unknown-name");
+  if (hidden.has_row) CheckNames(mutation, hidden.file);
   Check(g_change.settled, "taken-name-lost");
   Check(g_change.changing == hidden.ino && !g_change.asked, "not-begun");
   Check(hidden_files.Changing(), "unannounced");
@@ -151,6 +153,7 @@ void Mutation::End() {
              (g_change.dropped_file || !drops_file)),
         "clients-name-not-looked-for");
   g_change.changing = 0;
+  ids_.clear();
 }
 
 absl::Status KeepTimeOf(Context &, Request &, HiddenFiles &, InodeId dir,
@@ -163,10 +166,11 @@ absl::Status KeepTimeOf(Context &, Request &, HiddenFiles &, InodeId dir,
   return absl::OkStatus();
 }
 
-absl::Status RemoveHiddenAt(Context &, Request &, HiddenFiles &hidden_files,
-                            uint64_t ino, const NameInDirectory &name) {
+absl::Status RemoveHiddenAt(Context &, Request &, const Mutation &mutation,
+                            HiddenFiles &hidden_files, uint64_t ino,
+                            const NameInDirectory &name) {
   HiddenOne &hidden = HiddenOf(ino);
-  CheckMayChange(hidden_files, hidden, name);
+  CheckMayChange(mutation, hidden_files, hidden, name);
   Check(!hidden.needed, "needed-file-lost");
   Check(!g_change.stops || g_change.closed, "removed-while-open");
   absl::Status answer = Asked();
@@ -176,10 +180,11 @@ absl::Status RemoveHiddenAt(Context &, Request &, HiddenFiles &hidden_files,
   return answer;
 }
 
-absl::Status MoveHiddenTo(Context &, Request &, HiddenFiles &hidden_files,
+absl::Status MoveHiddenTo(Context &, Request &, const Mutation &mutation,
+                          HiddenFiles &hidden_files,
                           const HiddenFiles::HiddenName &hidden, InodeId to) {
   HiddenOne &moved = HiddenOf(hidden.ino);
-  CheckMayChange(hidden_files, moved, hidden.name);
+  CheckMayChange(mutation, hidden_files, moved, hidden.name);
   Check(to == g_change.moves_to, "moved-elsewhere");
   Check(to == kNamesDirectory ||
             (g_change.dropped_other && g_change.other_time_kept),
