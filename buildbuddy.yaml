@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# The presubmit (tools/history_gate_main.cc), whole, over the commits that a pull
-# request adds to main. It is one of the two checks that decide whether the pull
-# request may be submitted (docs/ci.md, "The presubmit"); the other is
-# .github/workflows/own_mistakes.yml. BuildBuddy runs the action on a machine of
-# its own (https://www.buildbuddy.io/docs/workflows-config), with the builds and
-# tests on its executors, and reports the result to GitHub.
+# The presubmit (tools/history_gate_main.cc), whole, over the commits that a
+# pull request adds to main. It is one of the two checks that decide whether
+# the pull request may be submitted (docs/ci.md, "The presubmit"); the other is
+# .github/workflows/redundant_tests.yml. BuildBuddy runs the action on a
+# machine of its own (https://www.buildbuddy.io/docs/workflows-config), with
+# the builds and tests on its executors, and reports the result to GitHub.
 #
 # It runs on a pull request, and on the one that a merge queue makes of several
 # to test them together. A queue may join them with merge commits and then

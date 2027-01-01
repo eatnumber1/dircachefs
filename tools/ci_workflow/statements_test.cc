@@ -82,7 +82,8 @@ TEST(StepsOfSeveralStatementsTest, AProgramBuiltAndThenRunIsNone) {
 // The steps that are still more are in shell_steps.txt, which only shrinks.
 TEST(StepsOfSeveralStatementsTest, AreTheKnownOnes) {
   std::vector<std::string> found;
-  for (std::string_view variable : {kCi, kRotation, kBackfill, kOwnMistakes}) {
+  for (std::string_view variable :
+       {kCi, kRotation, kBackfill, kRedundantTests}) {
     for (const std::string &step : StepsOfSeveralStatements(
              RequiredVariable(variable), WorkflowOf(variable).steps)) {
       found.push_back(step);
