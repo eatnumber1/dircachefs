@@ -197,6 +197,9 @@ class DirCacheFS : private Bookkeeping {
   // The target of symlink `id`, for Readlink, where the cache has none: read
   // from the backing filesystem and recorded.
   co::Co<absl::StatusOr<std::string>> ReadTarget(Request &request, InodeId id);
+  // The same of a symlink that has its row, whose access time it leaves.
+  co::Co<absl::StatusOr<std::string>> ReadTargetByRow(Request &request,
+                                                      InodeId id);
   absl::Status Mknod(Request &request, FuseRequest &req, InodeId parent,
                      std::string_view name, mode_t mode, dev_t rdev);
   absl::Status Mkdir(Request &request, FuseRequest &req, InodeId parent,

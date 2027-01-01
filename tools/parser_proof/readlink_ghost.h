@@ -34,10 +34,19 @@ struct ReadlinkGhost {
   // Whether there is a row, and whether its object is a symlink.
   bool exists = true;
   bool is_link = true;
+  // Whether another request removed it since this one began: its row is gone
+  // then (`exists` is false), and dcfs holds a descriptor of it. And whether
+  // the scope of the request is cancelled.
+  bool removed_meanwhile = false;
+  bool cancelled = false;
   // Whether dcfs holds a descriptor of it meanwhile, and whether the kernel may
   // change it unseen.
   bool held = false;
   bool unseen = false;
+  // Whether it was so when this request asked, which it must before it records
+  // anything, and whether others may open it.
+  bool unseen_when_asked = true;
+  bool may_be_opened = false;
   // Whether a change of another request is between its phase 1 and its end, and
   // the guard's clock at the last of either (FillGuards::touched).
   bool changing = false;
@@ -68,6 +77,8 @@ extern ReadlinkGhost g_link __asm__("proof_readlink_ghost");
 // What other requests may do between two steps of this one: change the link, to
 // the end or not, and end a change.
 void Others(Context &ctx);
+// The part of it that is a removal of the link: what it does to the ghost.
+void RemovedByOthers(Context &ctx);
 [[clang::always_inline]] inline char AnyLetter(const void *absl_nonnull name) {
   constexpr uint32_t kLast = 'z' - 'a';
   return static_cast<char>('a' + Any32UpTo(name, kLast));

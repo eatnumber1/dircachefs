@@ -539,6 +539,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/dir_cache_fs.cc` | `CO_ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));` | ReadTarget's: `//tools/parser_proof:readlink_proof_test` proves that READLINK then answers an error and records nothing false |
 | `dcfs/dir_cache_fs.cc` | `CO_ASSIGN_OR_RETURN(reply, co_await ReadAttr(request, id, reply));` | as the row above |
 | `dcfs/dir_cache_fs.cc` | `CO_ASSIGN_OR_RETURN(SymlinkQuestion question,` | ReadTarget's: `//tools/parser_proof:readlink_proof_test` proves that READLINK then answers an error and records nothing false |
+| `dcfs/dir_cache_fs.cc` | `if (read.ok()) StampAtime(request, id);` | an error of ReadTargetByRow in ReadTarget: the same proof has it, and that nothing is stamped then |
 | `dcfs/dir_cache_fs.cc` | `CO_ASSIGN_OR_RETURN(std::string target, std::move(read));` | EndReadSymlink's error in ReadTarget: the same proof has it |
 | `dcfs/backing.cc` | `ASSIGN_OR_RETURN(question.row, GetAttrAndHandle(ctx, id));` | BeginReadSymlink's: `//tools/parser_proof:open_node_symlink_in_root_2_proof_test` has the row that is gone or cannot be read |
 | `dcfs/backing.cc` | `ASSIGN_OR_RETURN(stx, SettleStat(ctx, request, reached.fd, stx));` | VerifyBackingIdentity's, uncovered before the change too, which only gives what was settled to the caller: it fails only on NFS, for an object with hidden files, if the server or the cache's disk fails right after the open and statx of the object |
