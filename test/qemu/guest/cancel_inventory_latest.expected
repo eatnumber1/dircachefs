@@ -64,8 +64,8 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 4
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 82528860
-cost | daemon | io_cache_read_calls | 20152
+cost | daemon | io_cache_read_bytes | 82537052
+cost | daemon | io_cache_read_calls | 20154
 cost | daemon | io_cache_resize_calls | 47
 cost | daemon | io_cache_sync_calls | 149
 cost | daemon | io_cache_write_bytes | 207205380
@@ -83,5 +83,5 @@ cost | daemon | requests_RELEASE | 1005
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 596250
+cost | daemon | steps | 583798
 cost | daemon | transactions | 5343
