@@ -34394,11 +34394,11 @@ cc_library(
         ":io_ghost",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:spinup_monitor",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -34436,7 +34436,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS13HasReinstatedEv",
     "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_7RequestERNS_11FuseRequestERK" +
     "NS_15ProtocolRequestENSt3__117basic_string_viewIcNS8_11char_traitsIcEEE" +
-    "EN4absl12lts_2026081711FunctionRefIFNSE_6StatusEvEEE",
+    "ENS_7DiskRefE",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17ReconcileUnmarkedEv",
     "_ZN4dcfs10DirCacheFS33FollowOverflowIdsOfIdmappedSourceEv",
