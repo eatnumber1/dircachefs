@@ -12,7 +12,8 @@
 // - a create that is replied is counted once as an open, among the writers
 //   exactly if it may write; it has its handle's entry, and the reply names the
 //   file and the registration there is; the kernel's lookup is counted if the
-//   reply was sent;
+//   reply was sent; what it is told of and its FLUSH are as an open's
+//   (harness_open_file.cc), and the first open syncs as O_SYNC or O_DSYNC asks;
 // - a failed one is counted nowhere, its handle has no entry, the registration
 //   is as it was, and the file is held only if it was or if its hold's row
 //   could not be put right; no hold's row is left that nothing in dcfs answers
@@ -44,9 +45,9 @@
 // from inode numbers, so that the disk may still have an older file's row of it
 // (InsertNewRow); a commit that fails but is durable; a removed object that a
 // link made behind dcfs gave the name (its row comes back with a hold:
-// ReinstateInode); which error a failed create is answered with; what else an
-// open remembers and whether the reply asks for no FLUSH (harness_open_file.cc
-// says both); Context::unmarked_holds after another create; a dcfs without a
+// ReinstateInode); which error a failed create is answered with;
+// Context::unmarked_holds after another create; the sync_flags of a create
+// beside other opens (CheckItsSyncFlags says why); a dcfs without a
 // mark (Context::mark is null), as a unit test has; another id than this one,
 // whose hash crux would have to follow; that each stub is what its function
 // does.
@@ -67,8 +68,9 @@
 namespace dcfs {
 namespace {
 
-void CheckReplied(DirCacheFS &fs, const Before &before, const SharedFd &now,
-                  bool writes) {
+void CheckReplied(const Context &ctx, DirCacheFS &fs, const Before &before,
+                  const SharedFd &now, uint32_t flags) {
+  bool writes = (flags & O_ACCMODE) != O_RDONLY;
   Check(now.refs == before.refs + 1, "refs");
   Check(now.writable_refs == before.writable_refs + (writes ? 1 : 0),
         "writable-refs");
@@ -77,6 +79,8 @@ void CheckReplied(DirCacheFS &fs, const Before &before, const SharedFd &now,
   if (entry != Opens(fs).end()) {
     Check(entry->second.ino == kId && entry->second.writable == writes,
           "the-handles-file");
+    CheckWhatItKeeps(ctx, entry->second);
+    if (!OTHERS) CheckItsSyncFlags(entry->second, flags);
   }
   Check(g_open.with_backing_id == g_open.kernel.registered,
         "reply-registration");
@@ -133,7 +137,7 @@ void Prove() {
   Check(g_open.replies == 1 || !answer.ok(), "no-reply");
   Check(!g_make.made || g_make.said_writable == writes, "made-for-writing");
   if (replied) {
-    CheckReplied(fs, before, now, writes);
+    CheckReplied(world.ctx(), fs, before, now, flags);
   } else {
     CheckFailed(fs, before, now);
   }
