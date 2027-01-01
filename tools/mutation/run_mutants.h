@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -42,6 +43,12 @@ struct RunOptions {
   // what they do not kill is confirmed in batches (confirm.h).
   const ReachTable *absl_nullable reach = nullptr;
   size_t batch_size = 1;
+
+  // The test that killed each mutant the last time. It runs alone first, and
+  // its kill, confirmed as any other, is the verdict. Else all the tests run
+  // and judge the mutant, so that the order changes no verdict. Not for a
+  // mutant of drop-branch, whose report says which kind of test notices.
+  absl::btree_map<MutantIdentity, std::string> last_killers = {};
 
   // A Bazel disk cache that nothing else uses, from which what each mutant adds
   // is deleted after it. Empty for none.

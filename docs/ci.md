@@ -189,7 +189,7 @@ ahead of the long ones, by `needs:`, each whatever the one before it found:
 - `osv`, `reproducible`.
 
 GitHub starts the nightly run hours after its time, beside the pushes of the
-morning. It holds at most 5 runners and the weekly run 6 (`max-parallel`), so
+morning. It holds at most 5 runners and the weekly run 5 (`max-parallel`), so
 the nightly one takes most of a day. `kernels`, `full`, `xfstests` and
 `presubmit` take turns on one of them, a shard at a time.
 

@@ -18,24 +18,26 @@
 # (`run --manifest_out`) lets the report job name the mutants it never did and
 # turn the run red.
 #
-# Sizing, from the real scopes (2026-12-24: 2392 C++ and 7845 TLA+ candidates;
-# the groups hold 311 to 370 C++ and 987 to 1229 TLA+) and the measured cost
-# of a mutant (C++ about 2.6 machine-minutes, TLA+ with `--tier small` about
-# 4.2), with a baseline of about 12 and 10 minutes: the largest group's C++
-# mutants are 370 x 2.6 = 962 minutes, in 5 shards of 74 (192 + 12 = 204
-# minutes); its TLA+ ones are 1229 x 4.2 = 5162 minutes, in 23 shards of 54
-# (224 + 10 = 234 minutes). Each shard stays under 4 hours: the TLA+ mutants
-# are dealt out in turn (shard_of), as slices of a module took 66 to 312
+# Sizing, from the nights of 2026-12-28 to 2027-01-01: the groups hold 401 to
+# 550 C++ and 1043 to 1221 TLA+ mutants. A C++ mutant takes up to 1.5
+# machine-minutes and a TLA+ one (`--tier small`) up to 4.3, and the rest of a
+# job, the baseline with it, up to 13 and 9. So the largest C++ group is
+# 5 shards of 550 x 1.5 / 5 + 13 = 178 minutes, and the largest TLA+ group 23
+# of 1221 x 4.3 / 23 + 9 = 237. Each shard stays under 4 hours: the TLA+
+# mutants are dealt out in turn (shard_of), as slices of a module took 66 to 312
 # minutes and more on 2026-12-26.
 #
-# max-parallel 6 over both languages together, of the account's 20 concurrent
-# jobs, leaves room for the push run (it peaks at 22 by itself and
-# queues). The whole night of the largest group is 962 + 5 x 12 = 1022
-# C++ and 5162 + 23 x 10 = 5392 TLA+ machine-minutes, 6414 in all, over 6
-# runners: 1069 minutes, 17.8 hours. An average night is 342 x 2.6 + 1121 x
-# 4.2 = 5597 machine-minutes (15.5 hours over 6, 16.4 with the baselines),
-# so a night fits in a day and the checks of tools/ci_workflow/rotation.cc
-# hold the largest group to 20 hours.
+# max-parallel 5 over both languages together, of the account's 20 concurrent
+# jobs, leaves room for the push run. A night with the largest group of each
+# language is 890 C++ and 5457 TLA+ machine-minutes, 6347 in all: 21.2 hours
+# over 5 runners. The nights of the groups 2 to 4 took 5478, 5889 and 5928,
+# at most 19.8 hours. tools/ci_workflow/rotation.cc holds the largest to 22
+# hours, so that a night ends before the next one.
+#
+# These times are from before a shard ran first, alone, the test that killed
+# the mutant the last time (`run --groups_dir`), which makes a night shorter.
+# It changes no verdict: a mutant that this test does not kill again gets all
+# the tests.
 #
 # The report job merges the shards, compares with the latest earlier
 # completed run of the same group (the artifact `mutation-group-K`, which only
@@ -96,7 +98,7 @@ jobs:
       GROUP: ${{ needs.group.outputs.group }}
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 5
       matrix:
         include:
           - {lang: cpp, shard: 1, shards: 5}
@@ -229,11 +231,21 @@ jobs:
         run: >
           tools/bazel run //tools/mutation:mutate --
           generate --lang=tla --group="$GROUP/7" --out=mutants.json
+      - name: Fetch the killers of the group's last run
+        # They only run first, so a fetch that fails costs minutes, no verdict.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >
+          tools/bazel run //tools/mutation:workflow_steps --
+          earlier-groups --group="$GROUP" --groups_dir=groups
       - name: Run C++ shard ${{ matrix.shard }} of ${{ matrix.shards }}
         if: ${{ matrix.lang == 'cpp' }}
         run: >
           tools/bazel run //tools/mutation:mutate --
           run --jobs=4 --mutants=mutants.json
+          --group="$GROUP/7" --groups_dir=groups
           --trim_disk_cache="$HOME/.cache/bazel-disk-cache"
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
           --result=rotation-cpp-${{ matrix.shard }}of${{ matrix.shards }}.json
@@ -245,6 +257,7 @@ jobs:
         run: >
           tools/bazel run //tools/mutation:mutate --
           run --tier=small --jobs=4 --mutants=mutants.json
+          --group="$GROUP/7" --groups_dir=groups
           --trim_disk_cache="$HOME/.cache/bazel-disk-cache"
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
           --result=rotation-tla-${{ matrix.shard }}of${{ matrix.shards }}.json
