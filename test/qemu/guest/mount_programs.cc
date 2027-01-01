@@ -92,7 +92,9 @@ absl::StatusOr<std::vector<Daemon>> Daemons() {
     if (error == ENOENT || error == ESRCH) continue;  // it has ended
     RETURN_IF_ERROR(command.status());
     if (!IsDaemon(*command)) continue;
-    ASSIGN_OR_RETURN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
+    absl::StatusOr<FileDescriptor> opened = syscalls::pidfd_open(pid);
+    if (CarriedErrno(opened.status()) == ESRCH) continue;  // it has ended
+    ASSIGN_OR_RETURN(FileDescriptor pidfd, std::move(opened));
     ASSIGN_OR_RETURN(int ready, syscalls::poll(pidfd, POLLIN, 0));
     if (ready != 0) continue;  // it has ended
     daemons.push_back({.pid = pid, .pidfd = std::move(pidfd)});
