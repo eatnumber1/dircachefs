@@ -313,6 +313,42 @@ void ExpectTraceIsRead(std::string_view suite, std::string_view path);
 // DirCacheFS over a directory of its own and a new cache, served by requests
 // that the test makes: no kernel and no mount.
 class DirCacheFSTest : public ::testing::Test {
+  // A thread whose /proc status is that of a caller of `uid` with no
+  // capability. It waits until this is destroyed.
+  class CallerThread {
+   public:
+    explicit CallerThread(uid_t uid)
+        : thread_([this, uid] {
+            tid_ = syscalls::gettid();
+            CHECK_OK(syscalls::setfsuid(uid));
+            absl::StatusOr<syscalls::CapabilitySets> sets = syscalls::capget();
+            CHECK_OK(sets);
+            sets->effective = CapabilitySet();
+            CHECK_OK(syscalls::capset(*sets));
+            ready_.Notify();
+            done_.WaitForNotification();
+          }) {
+      ready_.WaitForNotification();
+    }
+    CallerThread(const CallerThread &) = delete;
+    CallerThread &operator=(const CallerThread &) = delete;
+    CallerThread(CallerThread &&) = delete;
+    CallerThread &operator=(CallerThread &&) = delete;
+    ~CallerThread() {
+      done_.Notify();
+      thread_.join();
+    }
+
+    pid_t tid() const { return tid_; }
+
+   private:
+    absl::Notification ready_;
+    absl::Notification done_;
+    pid_t tid_ = 0;
+    // Last: it starts in the constructor and uses the members above.
+    std::thread thread_;
+  };
+
  protected:
   // A session of the harness: SessionLoop over a stand-in for /dev/fuse,
   // as the daemon's (AddSession).
@@ -559,6 +595,19 @@ class DirCacheFSTest : public ::testing::Test {
     (*arm_probe)();
   }
 
+  // The thread whose /proc shows a caller of `uid`, the same one each time.
+  // Were it this thread, which is root's, dcfs could not know the caller's
+  // groups and would leave what they allow to the kernel's check, which no test
+  // here has.
+  pid_t PidOf(uid_t uid) {
+    if (uid == 0) return syscalls::getpid();
+    std::unique_ptr<CallerThread> &caller = callers_[uid];
+    if (caller == nullptr) {
+      caller = std::make_unique<CallerThread>(uid);
+    }
+    return caller->tid();
+  }
+
   // A request message as the kernel would send it, from `uid` and `gid`.
   std::string RequestMessage(uint64_t unique, uint32_t opcode, uint64_t nodeid,
                              std::string_view body, uid_t uid, gid_t gid) {
@@ -570,14 +619,16 @@ class DirCacheFSTest : public ::testing::Test {
     hdr.nodeid = nodeid;
     hdr.uid = uid;
     hdr.gid = gid;
-    // Root, from this process (or request_pid_): the pid whose
+    // From this process, another user's from a thread of it that is that user
+    // (or request_pid_): the pid whose
     // /proc/<pid>/task/<pid>/status FuseRequest::Caller reads the
     // supplementary groups and capabilities from. pid 0 (what the kernel
     // sends for a caller outside the daemon's pid namespace) has none to
     // read, and Caller logs a WARNING for it, rate limited to one per 60 s
     // for the whole process, so whichever test first mutated after the
     // window lapsed saw an unrelated WARNING.
-    hdr.pid = static_cast<uint32_t>(request_pid_.value_or(syscalls::getpid()));
+    hdr.pid = static_cast<uint32_t>(request_pid_.has_value() ? *request_pid_
+                                                             : PidOf(uid));
     AppendBytes(msg, hdr);
     msg.append(body);
     return msg;
@@ -1815,8 +1866,10 @@ class DirCacheFSTest : public ::testing::Test {
         ::absl_testing::IsOk());
   }
 
-  // The pid requests come from, when not this process's (Send).
+  // The pid requests come from, when not PidOf their caller (Send).
   std::optional<pid_t> request_pid_;
+  // PidOf's.
+  absl::flat_hash_map<uid_t, std::unique_ptr<CallerThread>> callers_;
   // WatchDrops's, if called.
   std::unique_ptr<DropWatch> drop_watch_;
   // The unique of the next request Send() sends.

@@ -276,6 +276,8 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //test/qemu:nfs_source_test_btrfs_bin
 //test/qemu:nfs_source_test_ext4_bin
 //test/qemu:nfs_sync_test_bin
+# what one of a directory's group changes there, of nfs_test and kernel_facts_nfs: chown, mknod, fstatat and utimensat over NFS
+//test/qemu:group_member_changes
 //test/qemu:nfs_test_bin
 //test/qemu:nfs_test_btrfs_bin
 //test/qemu:kernel_facts_passthrough_rights_test_bin
