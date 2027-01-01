@@ -3554,6 +3554,7 @@ kernel_facts_test(
     ],
     target_compatible_with = HANDLER_AT_ONCE_COMPATIBLE,
     deps = [
+        ":trim_label_probes",
         "//dcfs:file_handle",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
