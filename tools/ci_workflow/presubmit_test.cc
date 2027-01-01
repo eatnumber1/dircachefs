@@ -184,15 +184,15 @@ TEST(PresubmitTest, ADependentModuleThatIsNotAnalyzedAtTheTipIsRejected) {
   }
 }
 
-// own_mistakes runs as a check of its own, on a runner of GitHub's, beside the
-// presubmit and not in it: BuildBuddy ends a run after an hour. It judges the
-// commits that the presubmit judges.
+// redundant_tests runs as a check of its own, on a runner of GitHub's, beside
+// the presubmit and not in it: BuildBuddy ends a run after an hour. It judges
+// the commits that the presubmit judges.
 // No proof: tried PROVED_TEST; reads both files from disk via FileOf and checks
 // absl string matching against their text.
 TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
   std::string buildbuddy = FileOf(kBuildBuddy);
-  std::string workflow = FileOf(kOwnMistakes);
-  EXPECT_THAT(OwnMistakesProblems(buildbuddy, ParseWorkflow(workflow)),
+  std::string workflow = FileOf(kRedundantTests);
+  EXPECT_THAT(RedundantTestsProblems(buildbuddy, ParseWorkflow(workflow)),
               IsEmpty());
   struct Case {
     Edit edit;
@@ -216,7 +216,7 @@ TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
                          .new_text = "--base=origin/main"},
                 .problem = kCommits},
            Case{.edit = {.old_text =
-                             R"( --bazelrc="$HOME/own_mistakes.bazelrc")",
+                             R"( --bazelrc="$HOME/redundant_tests.bazelrc")",
                          .new_text = ""},
                 .problem = kCommits},
            Case{.edit = {.old_text = "git fetch origin main",
@@ -230,10 +230,11 @@ TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
                              "git checkout -q --detach refs/presubmit/tip",
                          .new_text = "ls"},
                 .problem = kCommits},
-           Case{.edit = {.old_text = "$HOME/own_mistakes\"'",
-                         .new_text = "$HOME/own_mistakes\" || true'"},
+           Case{.edit = {.old_text = "$HOME/redundant_tests\"'",
+                         .new_text = "$HOME/redundant_tests\" || true'"},
                 .problem = kCommits},
-           Case{.edit = {.old_text = "      - run: '\"$HOME/own_mistakes\"'\n",
+           Case{.edit = {.old_text =
+                             "      - run: '\"$HOME/redundant_tests\"'\n",
                          .new_text = ""},
                 .problem = kCommits},
            Case{.edit = {.old_text = "          ref: ${{ "
@@ -264,7 +265,7 @@ TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
                          .new_text = "    timeout-minutes: 360\n    "
                                      "permissions: write-all\n"},
                 .problem = kToken},
-           Case{.edit = {.old_text = "    name: //:own_mistakes\n",
+           Case{.edit = {.old_text = "    name: //:redundant_tests\n",
                          .new_text = "    name: other\n"},
                 .problem = kJob},
            Case{.edit = {.old_text = "    timeout-minutes: 360\n",
@@ -272,20 +273,20 @@ TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
                                      "github.actor == 'a'\n"},
                 .problem = kJob},
        }) {
-    EXPECT_THAT(OwnMistakesProblems(
+    EXPECT_THAT(RedundantTestsProblems(
                     buildbuddy, ParseWorkflow(Edited(workflow, broken.edit))),
                 Contains(HasSubstr(broken.problem)))
         << broken.edit.old_text;
   }
-  EXPECT_THAT(OwnMistakesProblems(
+  EXPECT_THAT(RedundantTestsProblems(
                   BuildBuddyEdited(
                       {.old_text = "      - run: env -C",
-                       .new_text = "      - run: '\"$HOME/own_mistakes\"'\n"
+                       .new_text = "      - run: '\"$HOME/redundant_tests\"'\n"
                                    "      - run: env -C"}),
                   ParseWorkflow(workflow)),
-              ElementsAre(HasSubstr("//:presubmit runs own_mistakes")));
+              ElementsAre(HasSubstr("//:presubmit runs redundant_tests")));
   // Without that step in the presubmit, the two share none to compare.
-  EXPECT_THAT(OwnMistakesProblems(
+  EXPECT_THAT(RedundantTestsProblems(
                   BuildBuddyEdited(
                       {.old_text = "git checkout -q --detach refs/presubmit/"
                                    "base",
@@ -297,7 +298,7 @@ TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
   for (std::string_view workflow :
        {kCi, std::string_view("ROTATION_WORKFLOW"),
-        std::string_view("BACKFILL_WORKFLOW"), kOwnMistakes}) {
+        std::string_view("BACKFILL_WORKFLOW"), kRedundantTests}) {
     EXPECT_THAT(KeyProblems(WorkflowOf(workflow)), IsEmpty()) << workflow;
   }
   EXPECT_THAT(KeyActionProblems(FileOf(kKeyAction)), IsEmpty());

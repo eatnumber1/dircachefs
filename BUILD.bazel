@@ -4,7 +4,7 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# own_mistakes under its new name, which own_mistakes.yml will run.
+# bedrock's check of duplicate unit tests, which redundant_tests.yml runs.
 alias(
     name = "redundant_tests",
     actual = "@bedrock//tools/own_mistakes",
@@ -29,7 +29,7 @@ exports_files([
     ".github/workflows/ci.yml",  # //tools/ci_workflow, history_gate_test
     ".github/workflows/mutation-drop-branch-backfill.yml",  # //tools/ci_workflow
     ".github/workflows/mutation.yml",  # //tools/ci_workflow
-    ".github/workflows/own_mistakes.yml",  # //tools/ci_workflow
+    ".github/workflows/redundant_tests.yml",  # //tools/ci_workflow
     ".mergify.yml",  # //tools/ci_workflow
     "buildbuddy.yaml",  # //tools/ci_workflow
     ".gitignore",  # //tools:gitignore_test

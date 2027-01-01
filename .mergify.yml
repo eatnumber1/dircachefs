@@ -41,13 +41,13 @@ queue_rules:
     # 2026-12-27). Each check has a limit of its own, so this only ends one that
     # never comes.
     checks_timeout: 6 hours
-    # For the change-overs only, the `or`. own_mistakes is being renamed to
-    # redundant_tests: a job reports one of the two names, and the queue takes
-    # either. A pull request up to 800 whose branch is from before the check
-    # never reports one, and its own //:presubmit ran the tool. Its batch holds
-    # main's own_mistakes.yml, which reports the check as pending at once, so
-    # there it must pass, under whichever name that is. The plain condition comes
-    # back once no open pull request is numbered 800 or less.
+    # For the change-overs only, the `or`. The check //:own_mistakes is now
+    # //:redundant_tests: a job reports one of the two names, and the queue
+    # takes either. A pull request up to 800 whose branch is from before the
+    # check never reports one, and its own //:presubmit ran the tool. Its batch
+    # holds main's redundant_tests.yml, which reports the check as pending at
+    # once, so there it must pass, under whichever name that is. The plain
+    # condition comes back once no open pull request is numbered 800 or less.
     # No fork: the queue tests a pull request on a branch of this repository,
     # where the fork's code could read the secret BUILDBUDDY_API_KEY.
     # `//:presubmit` fails for a fork, but a fork can change that in its own
