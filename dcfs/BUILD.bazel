@@ -1110,10 +1110,12 @@ cc_library(
         ":context",
         ":dcfs_ioctl",
         ":dir_cache_fs",
+        ":disk_wait",
         ":metadata_cache",
         ":protocol_events",
         ":spinup_monitor",
         ":stats",
+        "@absl//absl/base:core_headers",
         "@absl//absl/functional:overload",
         "@absl//absl/log",
         "@absl//absl/status",
@@ -1523,7 +1525,11 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
-    deps = ["@absl//absl/base:core_headers"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+    ],
 )
 
 # Its compilation is the test: it fails unless clang refuses what it should.
@@ -2689,6 +2695,7 @@ cc_library(
         ":change_clock",
         ":context",
         ":dead_connections",
+        ":disk_wait",
         ":file_handle",
         ":file_holds",
         ":fuse_init_policy",
