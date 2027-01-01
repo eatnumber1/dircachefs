@@ -44,6 +44,7 @@
 #include "absl/status/status.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_read_ghost.h"
 #include "tools/parser_proof/xattr_read_request.h"
@@ -137,6 +138,7 @@ bool AnObject(const ReadCase &c) {
 }
 
 void ProveRequest(const ReadCase &c) {
+  AssertMayWaitForDisk();
   Request state;
   if (!AnObject(c)) return;
   AskedRequest asked(c);

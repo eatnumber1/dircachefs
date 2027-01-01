@@ -72,6 +72,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/kernel_cache.h"
@@ -353,6 +354,7 @@ void CheckAllIsRecorded(const Case &c) {
 }
 
 void ProveRequest(const Case &c) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   ShortBytes value = AnyLongValue(kLonger);

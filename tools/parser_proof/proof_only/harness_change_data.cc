@@ -55,6 +55,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/interrupts.h"
 #include "tools/parser_proof/data_ghost.h"
@@ -93,6 +94,7 @@ class Signals final : public Interrupts {
 };
 
 absl::Status Ask(DirCacheFS &fs, FuseRequest &request) {
+  AssertMayWaitForDisk();
   Signals signals;
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};

@@ -28,6 +28,7 @@
 
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/removed_files.h"
 #include "dcfs/written_files.h"
 #include "tools/parser_proof/forget_ghost.h"
@@ -58,6 +59,7 @@ void CheckTheRowIsBack(DirCacheFS &fs, const Before &before) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   World world;
   DirCacheFS &fs = world.fs();
