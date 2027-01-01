@@ -19,6 +19,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/capability_set.h"
@@ -207,10 +208,15 @@ absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
   return -g_ioctl.result;
 }
 
-// Of a directory. (It asks for flags alone, and answers nobody.)
-void LearnAtimeFlag(Context &, Request &, InodeId id,
-                    const FileDescriptor &fd) {
+// Of a directory. (It asks for flags alone, and answers nobody.) Where another
+// change overlaps they are not kept, and nor is what was known before.
+void LearnAtimeFlag(Context &ctx, Request &, InodeId id,
+                    const FileDescriptor &fd,
+                    absl::FunctionRef<bool()> still_so) {
   Check(id == kDataFile && IsOpen(NumberOf(fd)), "descriptor-not-open");
+  Check(!ctx.keeps_atime.contains(id), "old-flags-kept");
+  Check(g_data.in_flight || g_data.removed, "flags-with-no-mutation");
+  Check(still_so() == g_data.owns, "flags-of-another-change-kept");
 }
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the class is

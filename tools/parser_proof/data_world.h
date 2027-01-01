@@ -129,6 +129,7 @@ class World {
     return *this;
   }
 
+  Context &context() { return ctx_.value; }
   bool closes_tell() const { return ctx_.value.filesystem.flushes_at_close; }
   // O_SYNC, O_DSYNC or 0 of each open, together.
   int sync_flags() const { return sync_flags_; }
