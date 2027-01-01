@@ -284,6 +284,13 @@ not do. The [manual](manual.md) says how to run it.
   blocks cannot be shared (an offset that is not a block's start, or a
   filesystem made without reflinks) it copies up to 2 GB before it ends, which
   natively a signal ends too. See docs/design.md, "Cancellation".
+- **A kill does not end a trim.** A `FITRIM` (`fstrim`) through dcfs runs to its
+  end even if the program that asked for it is killed, which ends a native one
+  soon, and every other request waits for it. To be able to stop it, run
+  `fstrim` on the backing filesystem itself. Row F1485 is to mend both, but for
+  one case: if another signal comes before the kill, as when Ctrl+Z stops
+  `fstrim` first, the kernel does not tell dcfs of the kill, and the trim still
+  runs to its end.
 - **A first listing may begin again if many go on at once.** Each request of a
   directory's first listing reads a part of the names, and the next goes on from
   there. dcfs keeps such places in memory, 128 MB of them together: past that it
