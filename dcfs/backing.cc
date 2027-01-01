@@ -4258,6 +4258,10 @@ absl::Status SettleSide(Context &ctx, Request &request, InodeId id) {
     ASSIGN_OR_RETURN(bool below, FindSide(ctx, request, id));
     if (below) return absl::OkStatus();
   }
+  // It is outside (or no name can have anything below), so what an earlier look
+  // left goes: the record below must be taken. Not sooner, as it holds off
+  // every other record of this directory while the side is asked for.
+  ctx.mountpoints.unsettled.erase(id);
   // Its attributes, which now show it to be outside, with rule C's mark: before
   // any name in it is recorded.
   RETURN_IF_ERROR(RefreshAttrs(ctx, request, id));
@@ -4293,11 +4297,15 @@ absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
 
 absl::Status LookAtSide(Context &ctx, Request &request, InodeId id) {
   MountpointNames &mountpoints = ctx.mountpoints;
-  if (!mountpoints.MarksFirstRecords() || mountpoints.Below(id)) {
+  if (!mountpoints.MarksFirstRecords() ||
+      (mountpoints.Below(id) && !mountpoints.unsettled.contains(id))) {
     return absl::OkStatus();
   }
   absl::Status settled = SettleSide(ctx, request, id);
-  if (settled.ok()) return settled;
+  if (settled.ok()) {
+    mountpoints.unsettled.erase(id);
+    return settled;
+  }
   mountpoints.unsettled.insert(id);
   return settled;
 }
