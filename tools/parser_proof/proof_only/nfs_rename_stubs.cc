@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/credentials.h"
@@ -181,14 +180,20 @@ AnswerMark HiddenFiles::MarkSuspected(ChangeClock &answers,
                                       int64_t directory) const {
   return {answers, directory};
 }
-absl::btree_set<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
-                                                   int64_t directory) {
+std::vector<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
+                                               int64_t directory) {
   Check(mark.Names(directory), "not-marked");
   CheckIsReplaced(directory);
   Check(g_names.done, "suspicion-lost");
   g_nfs_names.suspicion_ended = true;
   g_names.objects[kDestination].suspect = false;
   return {};
+}
+// Of the files whose suspicion ended. (Which ones: SuspicionChangeTest.)
+Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId>) {
+  g_nfs_names.fills_refused = g_nfs_names.suspicion_ended;
+  g_names.guards_only = true;
+  return Mutation(&ctx);
 }
 // (What is noted of an open file by its name goes with the name.)
 // NOLINTBEGIN(performance-unnecessary-value-param): hidden_files.h has it so.

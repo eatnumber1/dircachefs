@@ -374,6 +374,7 @@ void CheckTheReplacedOnNfs(bool success) {
   if (!success) return;
   if (replaced.is_dir) {
     Check(g_nfs_names.suspicion_ended || unread, "still-suspect");
+    Check(g_nfs_names.fills_refused || unread, "old-links-filled");
     Check(g_nfs_names.note_forgotten || g_nfs_names.note_unread || unread,
           "note-left");
   }

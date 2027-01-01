@@ -1067,6 +1067,10 @@ struct ResolvedNames {
 // Stops at a name whose probe fails, and, once the listing has an entry
 // (`has_entry`, or a name found here), at an interrupt. What it has probed by
 // then is recorded. An error if the directory itself cannot be opened.
+//
+// Each name's object is held open until that transaction. So a page of a
+// listing holds as many descriptors as it has room for entries, at most
+// (NamesToProbe), which the RLIMIT_NOFILE that main.cc raises allows.
 absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, Request &request,
                                            InodeId parent,
                                            std::span<const std::string> names,

@@ -2350,7 +2350,8 @@ class SuspicionChangeTest
 // An answer from the cache asks whether a file was marked, or has moved, since
 // it was built. So one begun before a file was suspect is refused from the
 // first commit on that finds the file so, and one begun while it was, by the
-// last that does.
+// last that does. Nor is what was read while it was recorded later: its links
+// may have had the client's name among them.
 // No proof, and none was tried: what is looked at is where a real database
 // commits. formal/cached_answer.tla has the rule itself.
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
@@ -2375,6 +2376,7 @@ TEST_P(SuspicionChangeTest, RefusesAnAnswerFromBefore) {
                   .file = file_,
                   .before = ctx_.answers.seq,
                   .suspect_and_refused = {}};
+  CacheFill fill = BeginFill(ctx_);
   sqlite3_commit_hook(
       db_.Get(),
       [](void *absl_nonnull at) {
@@ -2391,6 +2393,10 @@ TEST_P(SuspicionChangeTest, RefusesAnAnswerFromBefore) {
   EXPECT_EQ(hidden_->IsSuspect(file_), !Ends());
   EXPECT_TRUE(ctx_.answers.inflight.empty());
   EXPECT_FALSE(ctx_.answers.UnchangedSince(file_, commits.before));
+  if (Ends()) {
+    EXPECT_FALSE(CanFill(ctx_, fill, file_));
+    EXPECT_FALSE(CanFill(ctx_, fill, d_));
+  }
   // No commit goes with what the end of a directory ends.
   if (GetParam().step == Step::kDirectoryRemoved) return;
   std::pair<bool, bool> wanted = {true, true};
