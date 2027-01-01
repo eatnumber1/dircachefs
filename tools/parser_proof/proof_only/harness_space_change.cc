@@ -31,7 +31,6 @@
 //   with (fs/fuse/dev.c);
 // - the FUSE side's own code (fs/fuse/file.c), which is read here and not
 //   proved. What it writes back before it asks dcfs can fail;
-// - a limit of a file's size on dcfs itself (kNoSizeLimit);
 // - a copy between dcfs and another filesystem;
 // - a range past the last offset there is, of a file that takes no such change:
 //   the FUSE side knows no flags of the file, and says EFBIG first;

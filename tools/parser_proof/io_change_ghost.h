@@ -32,7 +32,7 @@ struct IoWorld {
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern IoWorld g_io_world __asm__("proof_io_world");
 
-// dcfs has no limit of a file's size (RLIMIT_FSIZE).
+// dcfs has no limit of a file's size (dcfs/main.cc, LiftFileSizeLimit).
 constexpr uint64_t kNoSizeLimit = ~uint64_t{0};
 
 // The most bytes that the harness reads, and so the most calls that give one.

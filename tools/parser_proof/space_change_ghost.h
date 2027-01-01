@@ -37,7 +37,7 @@ struct SpaceWorld {
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern SpaceWorld g_space_world __asm__("proof_space_world");
 
-// dcfs has no limit of a file's size (RLIMIT_FSIZE).
+// dcfs has no limit of a file's size (dcfs/main.cc, LiftFileSizeLimit).
 constexpr uint64_t kNoSizeLimit = ~uint64_t{0};
 
 }  // namespace dcfs
