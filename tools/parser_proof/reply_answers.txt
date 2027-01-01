@@ -13,8 +13,8 @@
 # asks anew. A rule that is about nothing but requests that dcfs does not serve
 # and notifications it does not send (the row's `for=`) has no line. HOW is one
 # of:
-#   proof NAME        a proof of fusewire's proofs/, or reply_init or
-#                     request_lookup here, for every value
+#   proof NAME        a proof of fusewire's proofs/, or reply_init,
+#                     request_lookup or request_opendir here, for every value
 #   test FILE TEST    a test that holds it
 #   of FUNC FUNC      it is asked of each part by these functions, whose own
 #                     lines answer

@@ -289,6 +289,7 @@ class Citations {
     // Of this package.
     proofs_.insert("reply_init");
     proofs_.insert("request_lookup");
+    proofs_.insert("request_opendir");
     for (const std::string &name : LinesOf("PROOFS")) proofs_.insert(name);
     for (const auto &[condition, whose] : rules_.conditions) {
       std::string_view function = condition;

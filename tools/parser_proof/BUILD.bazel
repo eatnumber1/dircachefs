@@ -14962,6 +14962,16 @@ call_proof(
             "",
         ),
         (
+            "a_listing_kept",
+            "a-kept-listing",
+            "SampleWriteError(ctx_, id)});\n" +
+            "  return req.ReplyOpen(OpenReply{.fh = handle, " +
+            ".backing_id = std::nullopt});\n",
+            "SampleWriteError(ctx_, id)});\n" +
+            "  return req.ReplyOpen(OpenReply{.fh = handle, " +
+            ".backing_id = std::nullopt, .keep_listing = true});\n",
+        ),
+        (
             "a_stub_opened",
             "a-stub-as-any-other",
             "  if (IsStub(id)) return RefuseStub(req, id, \"opendir\");\n",
