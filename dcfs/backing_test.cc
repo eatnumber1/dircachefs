@@ -998,6 +998,52 @@ TEST_F(BackingTest, ALookupRecordsNoXattrsAMutationOvertook) {
   EXPECT_THAT(ListXattrs(ctx_, file), IsOkAndHolds(std::nullopt));
 }
 
+// Whether a descriptor of inode `ino` was open when the last transaction began.
+class HeldAtTransaction final : public ProtocolEvents {
+ public:
+  explicit HeldAtTransaction(uint64_t ino) : ino_(ino) {}
+  void SqliteTransaction(bool /*durable*/) override {
+    absl::StatusOr<std::vector<std::string>> fds =
+        ListDirectory("/proc/self/fd");
+    ASSERT_THAT(fds, IsOk());
+    held_last_ = absl::c_any_of(*fds, [this](std::string_view fd) {
+      absl::StatusOr<struct statx> stx =
+          BackingStatx(DirFd::Cwd(), absl::StrCat("/proc/self/fd/", fd), 0,
+                       STATX_INO | STATX_TYPE);
+      return stx.ok() && stx->stx_ino == ino_ && S_ISREG(stx->stx_mode);
+    });
+  }
+  bool held_last() const { return held_last_; }
+
+ private:
+  uint64_t ino_;
+  bool held_last_ = false;
+};
+
+// A probe keeps its object open until its row is in the cache, by name or by
+// number. So the object has its inode number until then, and a row of another
+// object with that number is an older one's: UpsertInode takes it out.
+// No proof: none was tried of a lookup whole. //tools/parser_proof proves parts
+// of it against stand-ins for RecordByNumber (lookup_stubs.cc) and for the
+// probes and their records (probe_stubs.cc, listing_stubs.cc), since SQLite and
+// the descriptor table are below both; what is held across them shows here.
+TEST_F(BackingTest, AProbedObjectIsHeldWhileItIsRecorded) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  std::string names[] = {"file"};
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, names), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, file));
+  HeldAtTransaction by_name(attr.backing_ino);
+  db_.set_observer(&by_name);
+  EXPECT_THAT(LookupOrPopulate(ctx_, request_, kRootInode, "file"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  HeldAtTransaction by_number(attr.backing_ino);
+  db_.set_observer(&by_number);
+  EXPECT_THAT(RecordByNumber(ctx_, request_, ProcDir(), file), IsOk());
+  db_.set_observer(nullptr);
+  EXPECT_TRUE(by_name.held_last()) << "by its name";
+  EXPECT_TRUE(by_number.held_last()) << "by its number";
+}
+
 // Birth-time design note T3 (C1c): the listing's compare of a child row
 // (RecordChild) is BtimesAgree, so a row whose birth time is unknown still
 // gets an out-of-band mtime change reconciled: the negative dentry inside is
