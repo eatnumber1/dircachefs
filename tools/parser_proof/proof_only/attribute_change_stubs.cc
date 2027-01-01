@@ -155,6 +155,7 @@ absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dir, std::string_view path,
 absl::Status BackingFchmodat2(DirFd fd, std::string_view path, mode_t mode,
                               int flags) {
   dcfs::AttributeWorld &world = dcfs::g_attributes;
+  ++world.changes;
   dcfs::CheckIsTheObject(fd, path);
   return dcfs::StatusOf(dcfs::KernelFchmodat2(
       world.object, world.as, mode, static_cast<uint32_t>(flags), world.fate));
@@ -163,6 +164,7 @@ absl::Status BackingFchmodat2(DirFd fd, std::string_view path, mode_t mode,
 absl::Status BackingFchownat(DirFd fd, std::string_view path, uid_t owner,
                              gid_t group, int flags) {
   dcfs::AttributeWorld &world = dcfs::g_attributes;
+  ++world.changes;
   dcfs::CheckIsTheObject(fd, path);
   return dcfs::StatusOf(
       dcfs::KernelFchownat(world.object, world.as, owner, group,
@@ -172,6 +174,7 @@ absl::Status BackingFchownat(DirFd fd, std::string_view path, uid_t owner,
 absl::Status BackingUtimensat(DirFd fd, std::string_view path,
                               const struct timespec times[2], int flags) {
   dcfs::AttributeWorld &world = dcfs::g_attributes;
+  ++world.changes;
   dcfs::CheckIsTheObject(fd, path);
   constexpr size_t kTimes = 2;
   std::span<const struct timespec> given = SpanOf(times, kTimes);
@@ -186,6 +189,7 @@ absl::Status BackingUtimensat(DirFd fd, std::string_view path,
 // of attributes takes away.
 absl::Status BackingRemovexattr(std::string_view path, std::string_view name) {
   dcfs::AttributeWorld &world = dcfs::g_attributes;
+  ++world.changes;
   dcfs::Check(path == dcfs::kPath && name == XATTR_NAME_CAPS,
               "removed-another");
   dcfs::Check(!world.as_caller, "removed-as-the-caller");
@@ -196,6 +200,7 @@ absl::Status BackingRemovexattr(std::string_view path, std::string_view name) {
 
 absl::Status BackingTruncate(std::string_view path, off_t length) {
   dcfs::AttributeWorld &world = dcfs::g_attributes;
+  ++world.changes;
   dcfs::Check(path == dcfs::kPath, "truncated-another");
   return dcfs::StatusOf(
       dcfs::KernelTruncate(world.object, world.as, length, world.fate));
@@ -203,6 +208,7 @@ absl::Status BackingTruncate(std::string_view path, off_t length) {
 
 absl::Status BackingFtruncate(const FileDescriptor &fd, off_t length) {
   dcfs::AttributeWorld &world = dcfs::g_attributes;
+  ++world.changes;
   return dcfs::StatusOf(dcfs::KernelFtruncate(world.object, world.as,
                                               /*writable=*/&fd != world.given,
                                               length, world.fate));

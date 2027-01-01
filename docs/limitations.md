@@ -872,6 +872,12 @@ not do. The [manual](manual.md) says how to run it.
   is written then, and the bits and the capability stay. Every other write goes
   through (`test/qemu/guest/per_open_flags_test.cc`:
   `AnImmutableFilesOldWriterPassthrough`, `AnImmutableFilesOldWriterDeclined`).
+- **A client of an NFS export of dcfs cannot set one time alone to now on an
+  append-only file (`chattr +a`).** It gets `EPERM`. Natively the client can, if
+  it owns the file or may write to it: nfsd asks the filesystem for that
+  without the check that a `utimensat(2)` of one time has
+  (`fs/utimes.c:vfs_utimes`, `fs/attr.c:may_setattr`, Linux v6.18), and dcfs has
+  no other call for it. Both times to now work.
 - **`truncate(2)` to 0 of a file that is empty already and that a program has
   open sets its times, on xfs and btrfs.** Natively they leave the mtime and the
   ctime where a `truncate(2)` changes no size, and an `open(2)` with `O_TRUNC`
