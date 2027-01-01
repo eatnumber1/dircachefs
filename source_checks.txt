@@ -625,7 +625,6 @@ tools/githooks/reference-transaction | shell from before the freeze of 2026-10-3
 tools/githooks_test.cc | to be removed: INSTALL_HOOKS | environment_variables | 2
 tools/gitignore_test.cc | to be removed: GITIGNORE | environment_variables | 1
 tools/graph_diff_graph_test.cc | to be removed: TEST_GRAPH_JSON | environment_variables | 2
-tools/grows_main.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 tools/guest_limits_test.cc | to be removed: TEST_GRAPH, GUEST_LIMITS | environment_variables | 2
 tools/helpers/catalogue_test.cc | to be removed: DECLARED_HELPERS, CATALOGUE_SOURCE, HELPERS | environment_variables | 5
 tools/helpers/tree_catalogue_test.cc | to be removed: HELPERS | environment_variables | 1

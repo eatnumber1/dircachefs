@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bazel_skylib//rules:native_binary.bzl", "native_binary")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@bedrock//checks:linked_licenses.bzl", "licenses")
 load(
@@ -385,7 +386,6 @@ SHIPPED_BINARIES = [
     "//tools/diff_coverage:check",
     "//tools:gated_files_tool",
     "//tools:graph_diff_tool",
-    "//tools:grows_tool",
     "//tools:history_gate",
     "//tools:install_hooks",
     "//tools:last_judged",
@@ -4403,7 +4403,6 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":grows",
         ":guest_test_graph",
         ":known_bug_tests",
         ":test_environment",
@@ -4416,6 +4415,7 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//groundrules:refusal",
         "@bedrock//groundrules:refusal_testonly",
+        "@bedrock//grows",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -4844,134 +4844,15 @@ qemu_cc_test(
 
 # ---- The check of the lists that only shrink ------------------------------
 
-# The check of a range of commits (grows.h): a list that only shrinks does not
-# grow without a `Grows:` trailer.
-cc_library(
-    name = "grows",
-    srcs = ["grows.cc"],
-    hdrs = ["grows.h"],
-    visibility = ["//tools/repo_shape:__pkg__"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:status",
-        "@bedrock//weakens:command_runner",
-    ],
-)
-
-# What the command does with its flags' values (tools/grows_cli.h).
-cc_library(
-    name = "grows_cli",
-    srcs = ["grows_cli.cc"],
-    hdrs = ["grows_cli.h"],
-    deps = [
-        ":grows",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//weakens:command_runner",
-    ],
-)
-
-# The check, from a lane:
+# The check of a range of commits: a list that only shrinks does not grow
+# without a `Grows:` line. It is bedrock's (grows/grows.h there), under the name
+# and beside the programs where the history gate and install_hooks look for it.
+# From a lane:
 #   bazel run //tools:grows_tool -- --first=REV --last=REV [--workspace=DIR]
-cc_binary(
+native_binary(
     name = "grows_tool",
-    srcs = ["grows_main.cc"],
-    deps = [
-        ":grows_cli",
-        "@absl//absl/flags:flag",
-        "@absl//absl/flags:parse",
-        "@absl//absl/flags:usage",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//weakens:process_runner",
-    ],
-)
-
-# The command linked statically for its CLI test in a guest with no loader.
-cc_binary(
-    name = "grows_tool_static",
-    testonly = 1,
-    srcs = ["grows_main.cc"],
-    features = select({
-        "@bedrock//tools/build_settings:asan_build": [],
-        "@bedrock//tools/build_settings:ubsan_build": [],
-        "@bedrock//tools/build_settings:msan_build": [],
-        "@bedrock//tools/build_settings:tsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    linkstatic = True,
-    deps = [
-        ":grows_cli",
-        "@absl//absl/flags:flag",
-        "@absl//absl/flags:parse",
-        "@absl//absl/flags:usage",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//weakens:process_runner",
-    ],
-)
-
-qemu_cc_test(
-    name = "grows_main_test",
-    size = "small",
-    srcs = ["grows_main_test.cc"],
-    cov_objects = [":grows_tool_static"],
-    data = [":grows_tool_static"],
-    deps = [
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//weakens:command_runner",
-        "@bedrock//weakens:process_runner",
-        "@googletest//:gtest",
-    ],
-)
-
-# The check and its command over a scripted git.
-qemu_cc_test(
-    name = "grows_test",
-    size = "small",
-    srcs = ["grows_test.cc"],
-    deps = [
-        ":grows",
-        ":grows_cli",
-        "@absl//absl/container:btree",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//weakens:command_runner",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
+    src = "@bedrock//grows:grows_tool",
+    out = "grows_tool",
 )
 
 # ---- F1603: the test-weakening check over the build graph -----------------

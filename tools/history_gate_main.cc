@@ -39,7 +39,7 @@
 //     bedrock): it waives nothing;
 //   - //tools:grows_tool: a commit that adds a row to a list that only shrinks
 //     (a `# shrink-only:` line in its header), or raises a count in one,
-//     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h).
+//     carries a `Grows: PATH REASON` trailer naming it (grows.h of bedrock).
 //
 // Then, still at BASE, everything the later groups need of it is read (AtBase),
 // so that the gate switches from BASE to TIP once: Bazel analyses again after

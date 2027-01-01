@@ -766,13 +766,6 @@ tools/graph_diff.cc|StringOf|optional_ref_argument|1
 tools/graph_diff.cc|StringsField|optional_ref_argument|1
 tools/graph_diff.cc|ValuesOf|optional_ref_argument|1
 tools/graph_diff_main.cc|main|pointer_without_nullability|1
-tools/grows.cc|AddLostMarker|optional_ref_argument|2
-tools/grows.cc|AsksForRuss|optional_ref_argument|1
-tools/grows.cc|IsRatchet|optional_ref_argument|1
-tools/grows_main.cc|main|pointer_without_nullability|1
-tools/grows_main_test.cc|main|pointer_without_nullability|1
-tools/grows_main_test.cc|FakeGit|status_without_builder|1
-tools/grows_test.cc|Run|status_without_builder|1
 tools/guest_limits_test.cc|Check|pointer_without_nullability|1
 tools/guest_test_graph.cc|<file scope>|pointer_without_nullability|1
 tools/guest_test_graph.cc|AcceleratorReads|pointer_without_nullability|1
@@ -1072,7 +1065,6 @@ tools/commit_subjects.cc|ReadTrailers|failure_dropped|1
 tools/duplicate_tests_test.cc|Slurp|failure_dropped|1
 tools/gate_child_test.cc|EndedBy|failure_dropped|2
 tools/gate_child_test.cc|Sleeper|failure_dropped|1
-tools/grows_main_test.cc|SetUp|failure_dropped|6
 tools/guest_test_graph.cc|GuestReader::ReadsOf|failure_dropped|1
 tools/history_gate_fixture.cc|Busctl|failure_dropped|3
 tools/history_gate_fixture.cc|DiffCoverageCheck|failure_dropped|5
@@ -1177,8 +1169,6 @@ tools/dedup/similar_functions.h|<file scope>|bedrock-constant-comment|1
 tools/fake_curl.cc|main|bedrock-constant-comment|1
 tools/gated_files.cc|FormatHundredths|bedrock-constant-comment|2
 tools/google_section_main.cc|Run|bedrock-constant-comment|1
-tools/grows.cc|<file scope>|bedrock-constant-comment|3
-tools/grows.cc|ParseRussCitation|bedrock-constant-comment|1
 tools/helpers/declared_helpers_main.cc|Run|bedrock-constant-comment|1
 tools/helpers/helper.cc|<file scope>|bedrock-constant-comment|4
 tools/helpers/helper.cc|WithoutEnding|bedrock-constant-comment|1
