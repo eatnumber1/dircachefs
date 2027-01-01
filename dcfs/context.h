@@ -286,11 +286,13 @@ class RemovedIdentities {
     mark.ExpectNames(id);
     reinstated_.push_back(id);
   }
-  // What TakeReinstated will return, for the mark that it takes.
+  // The ids noted, for the mark and the round of a settle.
   std::span<const int64_t> ReinstatedIds() const { return reinstated_; }
-  std::vector<int64_t> TakeReinstated(const AnswerMark &mark) {
-    for (int64_t id : reinstated_) mark.ExpectNames(id);
-    return std::exchange(reinstated_, {});
+  // Ends each note of `id`, which by now is in DirCacheFS::written_ or needs
+  // no place there. One id at a time: a settle calls the source between two.
+  void Settled(const AnswerMark &mark, int64_t id) {
+    mark.ExpectNames(id);
+    std::erase(reinstated_, id);
   }
   bool AnyReinstated() const { return !reinstated_.empty(); }
   // Keeps the mark of a reinstatement whose transaction is part of a caller's
@@ -302,8 +304,8 @@ class RemovedIdentities {
     taken.swap(marks_);
     return taken;
   }
-  // Whether `id` got its row back and the settle has not come yet: a
-  // relinked object is a written file (ReinstateInode), not yet back in
+  // Whether `id` got its row back and no settle has Settled it yet: a
+  // relinked object is a written file (ReinstateInode), which may not be in
   // DirCacheFS::written_ until then. A request reinstates a few at most.
   bool Reinstated(int64_t id) const {
     return absl::c_linear_search(reinstated_, id);

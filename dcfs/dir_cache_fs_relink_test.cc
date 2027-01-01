@@ -32,6 +32,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/source_location.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
@@ -54,6 +55,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::Optional;
@@ -237,6 +239,53 @@ TEST_F(DirCacheFSTest, AReaddirAfterAnUnrecordedRelinkLetsTheRecordGo) {
   AllLogCapture log;
   Forget(tmp.id, held);
   EXPECT_EQ(log.Count(absl::LogSeverity::kError, "inode"), 0) << log.Dump();
+}
+
+// At each reopen on the source, whether both files are still to be found as
+// ones that a mapping may punch: noted as reinstated, or written files.
+class BothFoundAtEachReopen final : public ProtocolEvents {
+ public:
+  BothFoundAtEachReopen(InodeId first, InodeId second)
+      : first_(first), second_(second) {}
+  void BackingCall(Context &ctx, std::string_view what,
+                   absl::SourceLocation /*site*/) override {
+    if (what != "ReopenFd") return;
+    found.push_back(MayBePunched(ctx, first_) && MayBePunched(ctx, second_));
+  }
+  std::vector<bool> found;
+
+ private:
+  InodeId first_;
+  InodeId second_;
+};
+
+// One READDIR gives two files their rows back, and its settle asks the source
+// about one before the other: at both calls both are found.
+// No proof. One was tried: harness_settle.cc with a second noted id, looked at
+// from the reopen stub. The settle's mark is then over both ids, and the
+// stubs' tables hold one entry (small_table_stub.cc: "a-second-entry"); with
+// the second note left to Either, crux itself failed an assertion.
+TEST_F(DirCacheFSTest, ASettleOfTwoFindsTheSecondWhileTheFirstIsReopened) {
+  Start();
+  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOk());
+  std::array<InodeId, 2> ids{};
+  for (size_t i = 0; i < ids.size(); ++i) {
+    Created tmp = Tmpfile(kRootInode, O_RDWR);
+    ASSERT_EQ(tmp.reply.error, 0);
+    ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+    StatxFailure() = EIO;
+    ASSERT_EQ(LinkEntry(tmp.id, kRootInode, absl::StrCat("t", i)).first.error,
+              0);
+    ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+    ids[i] = tmp.id;
+  }
+  BothFoundAtEachReopen seen(ids[0], ids[1]);
+  observers_->Add(&seen);
+  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOk());
+  observers_->Remove(&seen);
+  EXPECT_THAT(seen.found, ElementsAre(true, true));
+  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 2u);
+  for (InodeId id : ids) EXPECT_FALSE(fs_->bookkeeping().IsRemoved(id));
 }
 
 // The lifetime steps of a nodeid, each with whether a removed record

@@ -4017,27 +4017,35 @@ bool DirCacheFS::SettleEachReinstated(Request &request) {
   // the record reads the object through its descriptor, and the row says that
   // its attributes are not known (ReinstateInode), so they are read too.
   AnswerMark mark(ctx_.answers, identities.ReinstatedIds());
-  for (InodeId id : identities.TakeReinstated(mark)) {
+  // Each id stays noted until it is in written_ or needs no place there:
+  // NoteRowBack calls the source, and the ids after it must be found meanwhile
+  // (MayBePunched, ForgetRecord). The round is over a copy, so it ends.
+  std::vector<InodeId> noted(identities.ReinstatedIds().begin(),
+                             identities.ReinstatedIds().end());
+  for (InodeId id : noted) {
     // Noted twice (a row given back, rolled back and given back again in
     // one request), and let go at the first.
     auto removed = removed_.Find(id);
-    if (removed == removed_.end()) continue;
-    absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
-    if (row.ok()) {
-      NoteRowBack(mark, request, id, removed->second);
-      removed_.Erase(mark, id);
-      tmpfiles_.erase(id);
-      continue;
+    if (removed != removed_.end()) {
+      absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+      if (row.ok()) {
+        NoteRowBack(mark, request, id, removed->second);
+        removed_.Erase(mark, id);
+        tmpfiles_.erase(id);
+      } else if (!absl::IsNotFound(row.status())) {
+        // Whether the row is there is unknown: it stays noted, and is read
+        // again at the next settle. Meanwhile the record answers for the
+        // nodeid, from the backing.
+        LOG(ERROR) << "could not read whether inode " << id
+                   << " got its row back from its removed record: "
+                   << row.status();
+        all_read = false;
+        continue;
+      }
+      // Else rolled back: the record answers for the nodeid still, and the
+      // next resolve of the object gives it its row back.
     }
-    // Rolled back: the record answers for the nodeid still, and the next
-    // resolve of the object gives it its row back.
-    if (absl::IsNotFound(row.status())) continue;
-    // Whether the row is there is unknown: read again at the next settle.
-    // Meanwhile the record answers for the nodeid, from the backing.
-    LOG(ERROR) << "could not read whether inode " << id
-               << " got its row back from its removed record: " << row.status();
-    identities.NoteReinstated(mark, id);
-    all_read = false;
+    identities.Settled(mark, id);
   }
   return all_read;
 }
