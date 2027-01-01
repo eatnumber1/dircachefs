@@ -4411,6 +4411,14 @@ TRACE_TESTS = {
     # ... but a reply that says success (errno 0) after that failed
     # syscall is rejected at the reply.
     "reply_create_eexist_replied_ok": "\"ev\":\"reply\",\"p\":\"p1\",\"errno\":0",
+    # Row F3291: a LINK of a removed object whose record failed ends its
+    # mutation with the name still unknown, before the directory's statx, and
+    # replies success: valid if the line says that it recorded nothing.
+    # Rejected at the end: the same without that mark, and the mark beside
+    # an entry that was recorded.
+    "relink_unrecorded": None,
+    "relink_recorded_nothing": "\"ev\":\"end\"",
+    "relink_unrecorded_has_entry": "\"ev\":\"end\"",
     # An unlink whose resolve found nothing replies ENOENT (2, the errno it
     # sent: RemoveChild replies it itself): valid.
     "reply_unlink_absent": None,
@@ -4763,6 +4771,32 @@ IDENT_TRACE_TESTS = {
         "ident_relink_other_generation",
         None,
         "\"via\":\"link\"",
+    ),
+    # Synthetic (row F3291): a LINK whose record failed after the linkat
+    # answers with the nodeid's own generation and still no row; a lookup of
+    # the name then gives the row back, or a removal's resolve of it does,
+    # with no reply: valid. Rejected: another generation, a lookup's reply
+    # without a row, and a row that is back with no such LINK before.
+    "ident_relink_unrecorded": ("ident_relink_unrecorded", None, None),
+    "ident_relink_unrecorded_then_removed": (
+        "ident_relink_unrecorded_then_removed",
+        None,
+        None,
+    ),
+    "ident_row_back_without_relink": (
+        "ident_row_back_without_relink",
+        None,
+        "\"ev\":\"resolve\"",
+    ),
+    "ident_relink_unrecorded_other_generation": (
+        "ident_relink_unrecorded_other_generation",
+        None,
+        "\"via\":\"link\"",
+    ),
+    "ident_relink_unrecorded_by_lookup": (
+        "ident_relink_unrecorded_by_lookup",
+        None,
+        "\"via\":\"lookup\"",
     ),
     # Synthetic: the same-generation reply after a row went is a relink's
     # only: after a stale reopen made the row go, a reply with the old

@@ -56,6 +56,7 @@ class RemovedFiles {
   // A change of the record found may be any but one of its object, which
   // `identities_` follows (Keep).
   Table::iterator Find(InodeId id) { return table_.find(id); }
+  Table::const_iterator Find(InodeId id) const { return table_.find(id); }
   // The end() that Find() answers are compared with. There is no begin():
   // a walk of the records takes Ids().
   Table::const_iterator end() const { return table_.end(); }
