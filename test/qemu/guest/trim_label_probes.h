@@ -38,6 +38,21 @@ absl::StatusOr<struct fstrim_range> Fitrim(const FileDescriptor &fd,
 absl::StatusOr<std::string> GetFsLabelBuffer(const FileDescriptor &fd,
                                              char fill);
 
+// A caller's buffer after the ioctl `cmd` on `fd`: `input` first, and the rest
+// of its kIoctlRoom bytes `fill` before the call, so that a caller sees each
+// byte that was written. It has room behind the largest argument of a command
+// that dcfs forwards, the label's.
+inline constexpr size_t kIoctlRoom = FSLABEL_MAX + 64;
+absl::StatusOr<std::string> BufferAfterIoctl(const FileDescriptor &fd,
+                                             unsigned int cmd,
+                                             std::string_view input, char fill);
+
+// The bytes of `value`, as an ioctl's input.
+template <typename T>
+std::string InputBytes(const T &value) {
+  return {reinterpret_cast<const char *>(&value), sizeof(value)};
+}
+
 // The label in a buffer GetFsLabelBuffer returned: up to its first NUL, or
 // all of it.
 std::string LabelOf(std::string_view buffer);

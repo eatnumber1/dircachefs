@@ -99,7 +99,7 @@ practice:
   `FS_IOC_SHUTDOWN`: "For filesystem shutdown on a dcfs mount, yes I want
   it. Behave like the backing." On `FITRIM` and the filesystem label
   ioctls: "yes I want them. Behave like the backing." All four are forwarded
-  (`kForwardedIoctls` in `dcfs/dir_cache_fs.cc`).
+  (`kForwardedIoctls` in `dcfs/forwarded_ioctls.h`).
 - **A cache hit is the intended difference.** Answering without touching
   the backing, and so without spinning the disk up, is the whole point and
   the only divergence that needs no further reason.

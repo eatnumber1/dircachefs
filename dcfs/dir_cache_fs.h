@@ -332,7 +332,7 @@ class DirCacheFS : private Bookkeeping {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Step 23.4. The ioctls forwarded to the backing file, an allowlist (see
-  // dir_cache_fs.cc's kForwardedIoctls, which says what each one is to dcfs:
+  // forwarded_ioctls.h's kForwardedIoctls, which says what each one is to dcfs:
   // the fileattr ones, FS_IOC_GETVERSION, FITRIM and the label's, and
   // FS_IOC_SHUTDOWN, whose flag is read at `arg` in the caller's memory).
   // Anything else: ENOTTY. (FICLONE, FICLONERANGE and FIDEDUPERANGE never

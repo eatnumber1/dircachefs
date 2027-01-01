@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/backing_filesystem.h"
 
+#include <linux/fs.h>
 #include <linux/magic.h>
 
 #include <cstdint>
@@ -39,13 +40,13 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
             empty_subvolume_dir_ino, subvolume_root_ino,
             inode_answers_from_memory, flushes_at_close, has_inode_flags,
             has_casefold_directories, has_generations, derived_xattrs,
-            two_named_xattrs, xattrs_of_flags, mount_flags_rule_atime,
-            attributes_come_with_names, removal_renames_held_files, nfs4_acls,
-            checks_the_requester, refuses_direct_append,
-            passes_on_a_stale_handle, sync_scheme, syncfs_leaves_commits,
-            handle_format, root_ino, exclusive_create_keeps_times,
-            copy_ends_at_a_signal, has_own_choices] =
-          BackingFilesystemFor(f_type, release);
+            two_named_xattrs, xattrs_of_flags, label_bytes,
+            mount_flags_rule_atime, attributes_come_with_names,
+            removal_renames_held_files, nfs4_acls, checks_the_requester,
+            refuses_direct_append, passes_on_a_stale_handle, sync_scheme,
+            syncfs_leaves_commits, handle_format, root_ino,
+            exclusive_create_keeps_times, copy_ends_at_a_signal,
+            has_own_choices] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(handle_format.has_value()) << f_type;
       EXPECT_FALSE(root_ino.has_value()) << f_type;
@@ -64,6 +65,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_EQ(derived_xattrs, "") << f_type;
       EXPECT_TRUE(two_named_xattrs.empty()) << f_type;
       EXPECT_TRUE(xattrs_of_flags.empty()) << f_type;
+      EXPECT_EQ(label_bytes, FSLABEL_MAX) << f_type;
       EXPECT_TRUE(mount_flags_rule_atime) << f_type;
       EXPECT_FALSE(attributes_come_with_names) << f_type;
       EXPECT_FALSE(nfs4_acls) << f_type;
@@ -242,10 +244,11 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
           empty_subvolume_dir_ino, subvolume_root_ino,
           inode_answers_from_memory, flushes_at_close, has_inode_flags,
           has_casefold_directories, has_generations, derived_xattrs,
-          two_named_xattrs, xattrs_of_flags, mount_flags_rule_atime,
-          attributes_come_with_names, removal_renames_held_files, nfs4_acls,
-          checks_the_requester, refuses_direct_append, passes_on_a_stale_handle,
-          sync_scheme, syncfs_leaves_commits, handle_format, root_ino,
+          two_named_xattrs, xattrs_of_flags, label_bytes,
+          mount_flags_rule_atime, attributes_come_with_names,
+          removal_renames_held_files, nfs4_acls, checks_the_requester,
+          refuses_direct_append, passes_on_a_stale_handle, sync_scheme,
+          syncfs_leaves_commits, handle_format, root_ino,
           exclusive_create_keeps_times, copy_ends_at_a_signal,
           has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
@@ -264,6 +267,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_EQ(derived_xattrs, "system.nfs4_");
     EXPECT_TRUE(two_named_xattrs.empty());
     EXPECT_TRUE(xattrs_of_flags.empty());
+    EXPECT_EQ(label_bytes, FSLABEL_MAX);
     EXPECT_FALSE(mount_flags_rule_atime);
     EXPECT_TRUE(attributes_come_with_names);
     EXPECT_TRUE(nfs4_acls);
