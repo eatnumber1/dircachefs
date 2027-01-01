@@ -865,10 +865,11 @@ inline constexpr std::string_view kSqlRootRow =
     "FROM inodes AS i, cache_state AS c WHERE i.id = 1 AND c.id = 1";
 
 // The rows the start may find on SOURCE as they were left (migrate.cc,
-// RowsToTry): oldest first, which are nearest the root.
+// RowsToTry), with known attributes or without (the argument): oldest first,
+// which are nearest the root.
 inline constexpr std::string_view kSqlRowsToTry =
     "SELECT backing_ino, handle_type, handle, ctime_s, ctime_ns "
-    "FROM inodes AS i WHERE i.id > 1 AND i.attrs_valid = 1 "
+    "FROM inodes AS i WHERE i.id > 1 AND i.attrs_valid = ? "
     "AND i.ctime_s <> 0 "
     "AND NOT EXISTS (SELECT 1 FROM dirty AS d WHERE d.inode = i.id) "
     "ORDER BY i.id LIMIT ?";

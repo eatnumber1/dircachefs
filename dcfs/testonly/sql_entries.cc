@@ -6479,9 +6479,10 @@ bool Damaged(SqlDb &db, const SqlRow &state) {
          }) > 0;
 }
 
-// The change time the row has, if its attributes are known and it is a time.
-std::optional<TimePair> ChangeTimeOf(const SqlRow &row) {
-  if (row.Int("attrs_valid") != 1 || row["ctime_s"] == SqlCell() ||
+// The change time the row has, if its attributes are known, or are not, and it
+// is a time.
+std::optional<TimePair> ChangeTimeOf(const SqlRow &row, bool known = true) {
+  if (row.Int("attrs_valid") != int64_t{known} || row["ctime_s"] == SqlCell() ||
       row.Int("ctime_s") == 0) {
     return std::nullopt;
   }
@@ -6509,6 +6510,26 @@ bool IsTheRoot(const SqlRow &row, int64_t variant) {
          HandleAgrees(row, root.handle);
 }
 
+// Whether the row of the inode has a mark.
+bool IsDirty(SqlDb &db, int64_t id) {
+  return RowOf(db, "dirty", "inode", id).has_value();
+}
+
+// The objects SOURCE may be asked about, of the rows whose attributes are
+// `known`, or are not.
+absl::btree_map<int64_t, SqlCells> ObjectsToTry(SqlDb &db, bool known) {
+  absl::btree_map<int64_t, SqlCells> objects;
+  for (const SqlRow &row : SqlRowsOf(db, "inodes")) {
+    std::optional<TimePair> change = ChangeTimeOf(row, known);
+    int64_t id = row.Int("id");
+    if (id != kRootInode && change.has_value() && !IsDirty(db, id)) {
+      objects[id] = {row["backing_ino"], row["handle_type"], row["handle"],
+                     change->seconds, change->nanoseconds};
+    }
+  }
+  return objects;
+}
+
 // Whose the cache is, by what it holds: the mount it was over, its root's
 // change time, or an object that SOURCE has as its row has it. `asked` gets
 // the objects SOURCE is asked about.
@@ -6518,34 +6539,27 @@ Verdict WhoseCache(SqlDb &db, const SqlRow &state, const SqlRow &root,
       state["mount_id"] == SqlCell(kThisMount)) {
     return Verdict::kKept;
   }
-  auto dirty = [&](int64_t id) {
-    return RowOf(db, "dirty", "inode", id).has_value();
-  };
   std::optional<TimePair> was = ChangeTimeOf(root);
   std::optional<TimePair> now =
       TimeOfDigit(DigitOf(variant, kRootChangePlace), kRowChange);
   if (now.has_value() && IsTime(was, *now)) {
     return Verdict::kKept;
   }
-  bool another = was.has_value() && now.has_value() && !dirty(kRootInode);
-  absl::btree_map<int64_t, SqlCells> objects;
-  for (const SqlRow &row : SqlRowsOf(db, "inodes")) {
-    std::optional<TimePair> change = ChangeTimeOf(row);
-    int64_t id = row.Int("id");
-    if (id != kRootInode && change.has_value() && !dirty(id)) {
-      objects[id] = {row["backing_ino"], row["handle_type"], row["handle"],
-                     change->seconds, change->nanoseconds};
-    }
-  }
+  bool another = was.has_value() && now.has_value() && !IsDirty(db, kRootInode);
+  absl::btree_map<int64_t, SqlCells> objects = ObjectsToTry(db, true);
+  bool known = !objects.empty();
+  if (!known) objects = ObjectsToTry(db, false);
   int64_t answer = DigitOf(variant, kAnswerPlace);
   for (const auto &[id, object] : objects) {
     asked.push_back(object);
     if (answer == 1) {
       return Verdict::kKept;
     }
-    another = another || answer == 2;
+    another = another || (known && answer == 2);
   }
-  return another || !objects.empty() ? Verdict::kRefused : Verdict::kCold;
+  // A changed object is no sign where its row was unknown.
+  bool silent = answer == 0 && !objects.empty();
+  return another || silent ? Verdict::kRefused : Verdict::kCold;
 }
 
 Verdict Judged(SqlDb &db, int64_t variant, std::vector<SqlCells> &asked) {
