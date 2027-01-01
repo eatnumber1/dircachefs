@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 
 namespace dcfs {
 
@@ -30,18 +32,34 @@ std::vector<InterruptedReadings::Waiting>::iterator InterruptedReadings::Find(
       waiting_, [dir](const Waiting &waiting) { return waiting.dir == dir; });
 }
 
-void InterruptedReadings::Leave(int64_t dir, DirectoryNames names) {
-  Drop(dir);
-  waiting_.push_back({.dir = dir, .names = std::move(names)});
-  KeepWithinBound();
+void InterruptedReadings::EndUse::operator()(
+    DirectoryNames *absl_nonnull names) const {
+  std::unique_ptr<DirectoryNames> owned(names);
+  std::erase_if(readings_->in_use_,
+                [names](const Used &used) { return used.names == names; });
 }
 
-std::optional<DirectoryNames> InterruptedReadings::Take(int64_t dir) {
+absl_nonnull InterruptedReadings::InUse InterruptedReadings::Begin(
+    int64_t dir, DirectoryNames names) {
+  auto begun = std::make_unique<DirectoryNames>(std::move(names));
+  in_use_.push_back({.dir = dir, .names = begun.get()});
+  return {begun.release(), EndUse(*this)};
+}
+
+absl_nullable InterruptedReadings::InUse InterruptedReadings::Take(
+    int64_t dir) {
   auto it = Find(dir);
-  if (it == waiting_.end()) return std::nullopt;
-  std::optional<DirectoryNames> names = std::move(it->names);
+  if (it == waiting_.end()) return {nullptr, EndUse(*this)};
+  DirectoryNames names = std::move(it->names);
   waiting_.erase(it);
-  return names;
+  return Begin(dir, std::move(names));
+}
+
+void InterruptedReadings::Leave(int64_t dir, absl_nonnull InUse names) {
+  if (names->is_dropped()) return;
+  if (auto it = Find(dir); it != waiting_.end()) waiting_.erase(it);
+  waiting_.push_back({.dir = dir, .names = std::move(*names)});
+  KeepWithinBound();
 }
 
 std::optional<int64_t> InterruptedReadings::EpochOf(int64_t dir) const {
@@ -52,6 +70,11 @@ std::optional<int64_t> InterruptedReadings::EpochOf(int64_t dir) const {
 }
 
 void InterruptedReadings::Changed(int64_t dir, std::string_view name) {
+  for (const Used &used : in_use_) {
+    if (used.dir != dir || used.names->is_dropped()) continue;
+    used.names->AddChanged(name);
+    if (used.names->changed_bytes() > most_bytes_) used.names->MarkDropped();
+  }
   auto it = Find(dir);
   if (it == waiting_.end()) return;
   it->names.AddChanged(name);
@@ -61,6 +84,9 @@ void InterruptedReadings::Changed(int64_t dir, std::string_view name) {
 
 void InterruptedReadings::Drop(int64_t dir) {
   if (auto it = Find(dir); it != waiting_.end()) waiting_.erase(it);
+  for (const Used &used : in_use_) {
+    if (used.dir == dir) used.names->MarkDropped();
+  }
 }
 
 void InterruptedReadings::KeepWithinBound() {
