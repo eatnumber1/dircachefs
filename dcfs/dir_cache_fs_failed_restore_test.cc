@@ -40,10 +40,10 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/session_loop.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/observers.h"
-#include "fusewire/session_loop.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

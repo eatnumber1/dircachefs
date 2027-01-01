@@ -39,17 +39,17 @@
 #include "dcfs/held_mounts.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/interrupts.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/session_loop.h"
 #include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "fusewire/fuse_mount.h"
-#include "fusewire/interrupts.h"
-#include "fusewire/kernel_cache.h"
 #include "fusewire/proc_dir.h"
-#include "fusewire/session_loop.h"
 
 namespace dcfs {
 namespace {

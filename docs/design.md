@@ -1961,7 +1961,7 @@ rests on it.
 ### Today
 
 dcfs serves one request at a time on one thread, in its own loop
-(`SessionLoop`, `fusewire/session_loop.h`), which reads `/dev/fuse` itself,
+(`SessionLoop`, `dcfs/session_loop.h`), which reads `/dev/fuse` itself,
 answers `INIT` and `DESTROY`, and hands every other message to
 `FuseDispatch`. `DirCacheFS::Init` leaves out `FUSE_OVER_IO_URING`: its
 INIT reply never asks for it (`ChooseInit`), so the kernel sends no
@@ -2999,7 +2999,7 @@ Step 23.4.
   expire: `kKernelCacheTimeout`), although
   dcfs's cache has the new ones (the refresh above). So dcfs drops them
   itself before it replies (`KernelCache::DropAttributes`,
-  `fusewire/kernel_cache.h`): `fuse_lowlevel_notify_inval_inode` with a
+  `dcfs/kernel_cache.h`): `fuse_lowlevel_notify_inval_inode` with a
   negative offset, attributes only. Unlike the entry notifications ("Why
   the kernel is not told"), that takes no inode lock
   (`fs/fuse/inode.c:fuse_reverse_inval_inode` takes only the inode's
@@ -3361,7 +3361,7 @@ staleness until the kernel evicts what it cached. (The deadlock analysis is
 from reading the kernel source; it was not reproduced in a test.) This is
 about changes made behind dcfs's back. For changes of its own dcfs does
 send one notification, an attributes-only `_inval_inode`, which takes no
-inode lock (`DirCacheFS::DropKernelAttrs`, `fusewire/kernel_cache.h`; see
+inode lock (`DirCacheFS::DropKernelAttrs`, `dcfs/kernel_cache.h`; see
 [Phase 3](#phase-3) and "Ioctls" under "copy_file_range, reflinks, ioctls
 and O_TMPFILE").
 

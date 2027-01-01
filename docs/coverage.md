@@ -270,6 +270,11 @@ are prose: when a change touches one of those lines, add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `dcfs/fuse_request.cc` | `if (errnum == 0) errnum = EIO;` | ReplyFailure has refused an OK status by then, and StatusToErrno gives 0 for nothing else |
+| `dcfs/session_loop.cc` | `ASSIGN_OR_RETURN(int flags, syscalls::fcntl<F_GETFL>(device));` | F_GETFL of an open descriptor does not fail (fcntl(2)) |
+| `dcfs/session_loop.cc` | `ASSIGN_OR_RETURN(mask_before_run_,` | pthread_sigmask(3) fails only for an invalid `how`, and this one is a constant |
+| `dcfs/session_loop.cc` | `ASSIGN_OR_RETURN(signals_, syscalls::signalfd(TeardownSignals()),` | signalfd(2) fails only for a full descriptor table or kernel memory, at the start, where the daemon holds a few |
+| `dcfs/session_loop.cc` | `while (true) {` | the loops of Run and of the forgets read ahead, whose false side `true` has not; they are left only by their returns |
 | `dcfs/cache_failure.cc` | `ASSIGN_OR_RETURN(struct stat st, BackingFstat(database));` | fstat(2) of the database that the start holds open fails only on an I/O error of its file system; the error is returned as it is, and the start refused |
 | `dcfs/fsck.cc` | `ASSIGN_OR_RETURN(std::string canonical,` | readlink(2) of the /proc/self/fd entry of a descriptor just opened fails only for a guest without /proc or out of memory; what a failure here gives is tested with the two calls beside it (WithNoAnswerAboutTheDiskNothingIsDeleted) |
 | `dcfs/fsck.cc` | `if (st.ok() && st->st_size == 0) {` | fstat(2) of the database just opened fails only on an I/O error of its file system; the check then goes on, and reads the file itself |
