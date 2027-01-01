@@ -34,7 +34,6 @@
 #include "absl/flags/usage.h"
 #include "absl/flags/usage_config.h"
 #include "absl/log/globals.h"
-#include "absl/log/initialize.h"
 #include "absl/log/log.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
@@ -55,9 +54,9 @@
 #include "bedrock/context_switches.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
+#include "bedrock/init.h"
 #include "bedrock/proc_file.h"
 #include "bedrock/proc_status.h"
-#include "bedrock/span_of.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/sqlite_files_at.h"
 #include "bedrock/status.h"
@@ -1337,18 +1336,15 @@ int Main(int argc, char *argv[], std::span<const std::string> args) {
   // `umount -i` must see the umask it was run with, and a user who unmounts
   // their sshfs must not get a dcfs warning about a file limit.
   if (IsUmountHelperName(name)) {
-    absl::InitializeLog();
     return UmountHelperMain(words);
   }
   // fsck.dcfs, run by fsck(8) and systemd-fsck before a mount (step 15.5):
   // the same, a helper that takes no part in the daemon's setup.
   if (IsFsckHelperName(name)) {
-    absl::InitializeLog();
     return FsckMain(words);
   }
   // `dcfs stats`, for any user, takes no part in the daemon's setup either.
   if (IsStatsCommand(name, words)) {
-    absl::InitializeLog();
     return StatsMain(words.subspan(1));
   }
   // The backing create(2)-family syscalls (backing.h's MkdirAt/MknodAt/
@@ -1366,7 +1362,6 @@ int Main(int argc, char *argv[], std::span<const std::string> args) {
   // (ReconcileAttrs) are visible in the daemon's log. Set before
   // the options are applied, so an explicit stderrthreshold wins.
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kWarning);
-  absl::InitializeLog();
   RaiseFileLimit();
   if (IsMountHelperName(name)) return MountHelperMain(words);
   return PlainMain(argc, argv);
@@ -1376,7 +1371,7 @@ int Main(int argc, char *argv[], std::span<const std::string> args) {
 }  // namespace dcfs
 
 int main(int argc, char *argv[]) {
-  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> args = bedrock::Init(argc, argv);
   return dcfs::Main(argc, argv,
                     std::vector<std::string>(args.begin(), args.end()));
 }

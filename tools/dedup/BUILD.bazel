@@ -220,7 +220,7 @@ cc_test(
     ],
     env = {
         "FUNCTIONS": package_name() +
-                     "/_functions/copied/tools/dedup/testdata/copied_one.cc.txt",
+                     "/_dedup/copied/tools/dedup/testdata/copied_one.cc.txt",
         "REPORT": "$(rootpath :copied_report)",
     },
     tags = ["llvm_static_analyzer"],

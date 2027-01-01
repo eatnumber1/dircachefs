@@ -5,7 +5,7 @@
 // Sends every message dcfs logs to the local syslog daemon (phase 15: the one
 // log path of a daemonized dcfs, as for gocryptfs or ntfs-3g; under systemd
 // the journal attributes each message to dcfs's mount unit). Register it with
-// absl::AddLogSink after absl::InitializeLog.
+// absl::AddLogSink after bedrock::Init.
 //
 // The sink connects a datagram socket to the logger's when it is made, before
 // the mount, and holds it: after its mount the daemon resolves no path
