@@ -72,7 +72,6 @@ struct StartupGhost {
   uintptr_t no_fork = 0;
   int child = 0;
   // The daemon's half: what it did to leave the wrapper, and what failed.
-  bool new_session = false;
   bool at_the_root = false;
   std::array<bool, kStandardFiles> nulled{};
   uintptr_t attached_still = 0;

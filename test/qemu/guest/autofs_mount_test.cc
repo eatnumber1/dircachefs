@@ -83,6 +83,8 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::HasSubstr;
 
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
 constexpr std::string_view kAutofsWchan = "autofs_wait";
@@ -637,6 +639,55 @@ TEST(AutofsMountTest, DirectAutomountForeground) {
   int fg_status = -1;
   ASSERT_THAT(syscalls::waitpid(fg_pid, &fg_status, 0), IsOk());
   EXPECT_EQ(fg_status, 0);
+}
+
+// Where what mount.dcfs walks to besides MOUNTPOINT lies at or below the mount
+// point that waits for it, nothing is there yet: the mount fails, and does not
+// wait for itself (row F3292).
+TEST(AutofsMountTest, AMountOfWhatIsBelowTheAutomountFailsAndDoesNotHang) {
+  ASSERT_THAT(MountFusectlIfNeeded(), IsOk());
+  struct Case {
+    std::string_view name;
+    // Below the directory of the case, where "mnt" is the automount.
+    std::string_view source;
+    std::string_view cache_db;
+  };
+  for (const Case &c :
+       {Case{.name = "source_at", .source = "mnt", .cache_db = "cache.db"},
+        Case{.name = "source_below",
+             .source = "mnt/src",
+             .cache_db = "cache.db"},
+        Case{.name = "cache_below",
+             .source = "src",
+             .cache_db = "mnt/cache.db"}}) {
+    SCOPED_TRACE(c.name);
+    std::string dir = absl::StrCat(TestTmp(), "/", c.name);
+    std::string mnt = absl::StrCat(dir, "/mnt");
+    ASSERT_THAT(Mkdir(dir), IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(dir, "/src")), IsOk());
+    ASSERT_THAT(Mkdir(mnt), IsOk());
+    ASSERT_OK_AND_ASSIGN(AutofsDirect autofs,
+                         MountAutofsDirect(mnt, absl::StrCat(dir, "/fifo")));
+    absl::Cleanup tear_down_autofs = [&] { autofs.TearDown(); };
+    ASSERT_OK_AND_ASSIGN(TriggerChild trigger,
+                         SpawnTrigger(absl::StrCat(mnt, "/hello"),
+                                      absl::StrCat(dir, "/trigger.out")));
+    autofs_wqt_t pending_token = 0;
+    absl::Cleanup clean_trigger = [&] {
+      CleanUpTrigger(autofs, pending_token, /*answered=*/false, trigger.pid);
+    };
+    ASSERT_OK_AND_ASSIGN(autofs_v5_packet pkt,
+                         ReadAutofsPacket(autofs.pipe_read));
+    pending_token = pkt.wait_queue_token;
+
+    ASSERT_THAT(
+        RunMountDcfsBehindAutofs(autofs, absl::StrCat(dir, "/", c.source), mnt,
+                                 absl::StrCat(dir, "/", c.cache_db)),
+        StatusIs(absl::StatusCode::kInternal,
+                 HasSubstr("mount.dcfs failed (exited with status 32")));
+    ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
+    EXPECT_EQ(MountDeviceOfFuseDcfs(mountinfo, mnt), std::nullopt);
+  }
 }
 
 }  // namespace

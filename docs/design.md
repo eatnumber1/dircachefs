@@ -4384,11 +4384,11 @@ fork, while still in the caller's process group, the wrapper opens the mount
 point with `O_PATH` alone (`O_DIRECTORY` would trigger an automount there) and
 resolves its canonical path (`CanonicalMountpoint`) for shutdown's mountinfo
 lookup: autofs (`x-systemd.automount`) lets only that process group walk over
-a pending automount point, and the daemon leaves that group in `setsid`, so
-the daemon itself does not walk MOUNTPOINT as a mount point (row F3239). When
-SOURCE is at or under MOUNTPOINT or `cache_db` lies under MOUNTPOINT,
-`PrepareDaemon` still walks that path after `setsid` and hangs behind an
-automount (row F3292 tracks refusing that instead of hanging). A foreground
+a pending automount point (row F3239), and has everybody else wait for the
+mount. The daemon leaves that group (`setsid`) only once `PrepareDaemon` has
+resolved SOURCE and `cache_db`: where one of them lies at or under MOUNTPOINT,
+it then finds the empty automount point and the mount fails, and does not wait
+for itself (row F3292, `autofs_mount_test`). A foreground
 dcfs, which has no wrapper and stays in the caller's process group, attaches
 its mount itself once it has answered FUSE_INIT; the attach asks the daemon
 nothing.
@@ -5070,7 +5070,7 @@ mount, dcfs must run each fallible startup step. [details](/docs/rules/design/dc
 ### Daemonization (mount.dcfs)
 
 `mount.dcfs` forks first, before any thread, the database or the mount
-exists, so the daemon is a plain child (setsid, working directory `/`, stdio
+exists, so the daemon is a plain child (working directory `/`, stdio
 on `/dev/null`) and the wrapper can wait for it. Not `fuse_daemonize`
 (decision 13): it only forks, waits for the child's setsid/chdir/stdio
 redirect and always exits 0, so a mount that fails after the fork would

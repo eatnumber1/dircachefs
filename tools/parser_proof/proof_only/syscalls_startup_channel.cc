@@ -305,11 +305,6 @@ absl::StatusOr<ReceivedMessage> recvmsg(const FileDescriptor &socket,
   return message;
 }
 
-absl::StatusOr<pid_t> setsid() {
-  if (absl::Status failed = dcfs::Leaves("setsid"); !failed.ok()) return failed;
-  dcfs::g_startup.new_session = true;
-  return 1;
-}
 absl::Status chdir(std::string_view path) {
   dcfs::Check(path == "/", "holds-a-directory");
   absl::Status answer = dcfs::Leaves("chdir");
