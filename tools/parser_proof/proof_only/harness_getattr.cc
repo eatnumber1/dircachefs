@@ -53,6 +53,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_holds.h"
 #include "dcfs/written_files.h"
 #include "tools/parser_proof/getattr_ghost.h"
@@ -160,6 +161,7 @@ void AnObject(const Case &c) {
 }
 
 absl::Status Answer(const Case &c, bool files_unseen) {
+  AssertMayWaitForDisk();
   Request state;
   AskedRequest asked(
       {.object = c.what == What::kStub ? Object::kStub : Object::kClosed});

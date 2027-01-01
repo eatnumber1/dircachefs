@@ -26,6 +26,7 @@
 #include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/removed_files.h"
 #include "ringwork/co.h"
@@ -212,6 +213,7 @@ void Serve(Context &ctx, DirCacheFS &, bool) {
 }
 #else
 void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
+  AssertMayWaitForDisk();
   Request state{.unique = kUnique};
   OneWaits io;
   co::Request<absl::StatusOr<std::string>> request(io,

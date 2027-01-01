@@ -63,6 +63,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/open_files.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/listing_ghost.h"
@@ -152,6 +153,7 @@ DirectoryReading ReadBefore(const Case &c) {
 }
 
 absl::Status Answer(const Case &c) {
+  AssertMayWaitForDisk();
   Request state;
   AskedRequest asked(c.world.directory, /*caller=*/0);
   DirCacheFS &fs = asked.fs();

@@ -94,6 +94,7 @@
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -4814,7 +4815,7 @@ class LiveHandler final : public RequestHandler {
  public:
   void Serve(const DecodedRequest &request, ReplySink &sink) override {
     FuseRequest fr(sink, request);
-    Request state;
+    OwnRequest state;
     auto node = static_cast<InodeId>(request.header.nodeid);
     if (std::holds_alternative<GetattrRequest>(request.body)) {
       Live().first = fr.ReplyErrno(ENOENT);
