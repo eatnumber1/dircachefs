@@ -1452,7 +1452,9 @@ RootUnchanged(current) ==
 \* The rows the start may try after the root: attributes current (any
 \* subset of the rows: MayTry) and no dirty mark, since a dirty row's object
 \* may have changed after the row was last durable. So no file open for
-\* writing or mapped: its attributes are unknown, and its row dirty.
+\* writing or mapped: its attributes are unknown, and its row dirty. (Where
+\* no row's attributes are current, those without are tried: an unchanged
+\* object proves the same, and a changed one shows nothing.)
 MayTry == {r \in Ids : rows[r].ex /\ r \notin dirty}
 \* After an orderly stop the root's attributes are what dcfs recorded last.
 RootMayBeCurrent == IF clean THEN {TRUE} ELSE BOOLEAN

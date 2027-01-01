@@ -237,11 +237,13 @@ absl::StatusOr<RootRow> ReadRootRow(sqlite3::Connection &db) {
   return *std::move(root);
 }
 
-// The rows to ask SOURCE about, all read before the first is asked about.
-absl::StatusOr<std::vector<CachedObject>> RowsToTry(sqlite3::Connection &db) {
+// The rows to ask SOURCE about, all read before the first is asked about: those
+// whose attributes are known, or those whose are not.
+absl::StatusOr<std::vector<CachedObject>> RowsToTry(sqlite3::Connection &db,
+                                                    bool known) {
   std::vector<CachedObject> objects;
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlRowsToTry));
-  RETURN_IF_ERROR(stmt->Bind(1, kMaxRowsToTry));
+  RETURN_IF_ERROR(stmt->BindAll(int64_t{known}, kMaxRowsToTry));
   RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
     constexpr int kChangeTime = 3;
     CachedObject &object = objects.emplace_back();
@@ -254,8 +256,8 @@ absl::StatusOr<std::vector<CachedObject>> RowsToTry(sqlite3::Connection &db) {
   return objects;
 }
 
-// Whether the cache is known to be SOURCE's: false if it holds nothing to
-// compare.
+// Whether the cache is known to be SOURCE's: false if nothing that it holds
+// tells.
 absl::StatusOr<bool> HasProof(sqlite3::Connection &db, const RootRow &stored,
                               const RootIdentity &root,
                               const StartFacts &facts) {
@@ -271,7 +273,16 @@ absl::StatusOr<bool> HasProof(sqlite3::Connection &db, const RootRow &stored,
   // that was not has the root's last change time, so another is another's.
   bool shown_another =
       root_ctime.has_value() && root.ctime.has_value() && !stored.dirty;
-  ASSIGN_OR_RETURN(std::vector<CachedObject> objects, RowsToTry(db));
+  ASSIGN_OR_RETURN(std::vector<CachedObject> objects,
+                   RowsToTry(db, /*known=*/true));
+  // A start may have made every row unknown (ForgetEveryOwner). One whose
+  // object is unchanged is proof all the same; one whose object is not may be
+  // unknown for that, so it is no sign of another source.
+  bool known = !objects.empty();
+  if (!known) {
+    ASSIGN_OR_RETURN(objects, RowsToTry(db, /*known=*/false));
+  }
+  bool silent = false;
   if (!objects.empty()) {
     LOG(INFO) << "SOURCE's root does not show that the cache is this export's: "
                  "asking the server about up to "
@@ -280,7 +291,8 @@ absl::StatusOr<bool> HasProof(sqlite3::Connection &db, const RootRow &stored,
   for (const CachedObject &object : objects) {
     ASSIGN_OR_RETURN(ObjectNow now, facts.look_at(object));
     if (now == ObjectNow::kUnchanged) return true;
-    shown_another |= now == ObjectNow::kChanged;
+    shown_another |= known && now == ObjectNow::kChanged;
+    silent |= now == ObjectNow::kNoAnswer;
   }
   if (shown_another) {
     return FailedPreconditionErrorBuilder()
@@ -291,7 +303,7 @@ absl::StatusOr<bool> HasProof(sqlite3::Connection &db, const RootRow &stored,
               "every server; "
            << DeleteDatabaseAdvice(DatabaseFile(db));
   }
-  if (objects.empty()) return false;
+  if (!silent) return false;
   return FailedPreconditionErrorBuilder()
          << "SOURCE's NFS server says nothing of the " << objects.size()
          << " objects that were asked about of those the cache database "
