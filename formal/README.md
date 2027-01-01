@@ -7732,20 +7732,25 @@ the sets after the read is not enough: a hold can go between the two, and an
 old row would count as known. The guards' own clock cannot serve, or a change
 would refuse its own record.
 
-The model has two files, one request of both, two in/out writes at most, one
-plain change and one fill. An in/out writer marks its files, commits (only a
-successful commit changes `known`; the commit may fail), then changes the
-sets, ends the mark and moves the clock in one step. An "out" whose row is
-already unknown has no commit, only that memory step. A plain change marks
-the row unknown, writes the disk, then records if nothing else of the file
-began; it sets no mark of the second clock. A request takes a Version, reads
-the rows, and in one step looks at the sets and asks whether any file is
-marked or has moved. If so, it builds the answer again under the write lock.
-`seen` keeps only moments of this request: TakeVersion records the current
-answer, or none while a commit waits for its memory. A fill takes the
-guards' clock, reads the disk, and records what has not changed since. The
-default check has no fill. Two fill checks keep a fill beside in, out and
-plain, in seconds: one file with two writes, and two files with one write.
+The model has two files, one request of both, two in, out or doubt writes at
+most, one plain change and one fill. An in/out writer marks its files, commits
+(only a successful commit changes `known`; the commit may fail), then changes
+the sets, ends the mark and moves the clock in one step. An "out" whose row is
+already unknown has no commit, only that memory step. A doubt goes into the set
+inside the transaction of a caller: its mark ends with that, before the commit,
+which then records anything of the row, or fails and leaves the set as it is.
+That is sound because the set hides the row whatever the commit makes of it.
+The opposite, a removal whose mark ends before its commit, is a known bug
+below. A plain change marks the row unknown, writes the disk, then records if
+nothing else of the file began; it sets no mark of the second clock. A request
+takes a Version, reads the rows, and in one step looks at the sets and asks
+whether any file is marked or has moved. If so, it builds the answer again
+under the write lock. `seen` keeps only moments of this request: TakeVersion
+records the current answer, or none while a commit waits for its memory. A fill
+takes the guards' clock, reads the disk, and records what has not changed
+since. The default check has no fill. Two fill checks keep a fill beside in,
+out and plain, in seconds: one file with two writes, and two files with one
+write.
 
 | Property | Says |
 |---|---|
@@ -7757,12 +7762,12 @@ plain, in seconds: one file with two writes, and two files with one write.
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
-| `MC_cached_answer.cfg` | `cached_answer_test` (default) | every invariant | 85,789 |
-| `MC_cached_answer_live.cfg` | `cached_answer_live_test` (default) | every invariant and `RequestAnswers` | 85,789 |
-| `MC_cached_answer_reach_fast.cfg` | `cached_answer_reach_fast_test` (default) | the fast path happens (`FastUnreached` is violated) | 67 |
-| `MC_cached_answer_reach_slow.cfg` | `cached_answer_reach_slow_test` (default) | the second build happens (`SlowUnreached` is violated) | 213 |
-| `MC_cached_answer_fill.cfg` | `cached_answer_fill_test` (default) | one file, two writes, one plain, one fill; every invariant | 134,216 |
-| `MC_cached_answer_fill_two.cfg` | `cached_answer_fill_two_test` (default) | two files, one write, one plain, one fill; every invariant | 302,205 |
+| `MC_cached_answer.cfg` | `cached_answer_test` (default) | every invariant | 519,765 |
+| `MC_cached_answer_live.cfg` | `cached_answer_live_test` (default) | every invariant and `RequestAnswers` | 519,765 |
+| `MC_cached_answer_reach_fast.cfg` | `cached_answer_reach_fast_test` (default) | the fast path happens (`FastUnreached` is violated) | 151 |
+| `MC_cached_answer_reach_slow.cfg` | `cached_answer_reach_slow_test` (default) | the second build happens (`SlowUnreached` is violated) | 553 |
+| `MC_cached_answer_fill.cfg` | `cached_answer_fill_test` (default) | one file, two writes, one plain, one fill; every invariant | 647,175 |
+| `MC_cached_answer_fill_two.cfg` | `cached_answer_fill_two_test` (default) | two files, one write, one plain, one fill; every invariant | 568,581 |
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
@@ -7773,6 +7778,9 @@ plain, in seconds: one file with two writes, and two files with one write.
 | `known_bugs/cached_answer_mark_ended_early` | the mark ended before the memory changed | `AnswerIsAMoment` | the mark is gone; a request takes a Version, reads the new rows and the old sets; the check finds nothing marked or moved |
 | `known_bugs/cached_answer_clock_not_moved` | the clock not moved at the end of the mark | `AnswerIsAMoment` | the request reads a held row; the hold goes; the check finds the same clock |
 | `known_bugs/cached_answer_fail_after_unmark` | the failed commit's change made after its mark ended | `AnswerIsAMoment` | the mark is gone while memory has not followed; a request takes a Version, reads the still-known row, and answers in that gap |
+| `known_bugs/cached_answer_out_unmarked_before_commit` | an "out" that leaves the set inside the transaction, its mark ended before the commit | `AnswerIsAMoment` | a failed "in" left the row known; "out" takes the file out of the set and ends the mark; a request begins, reads the row, which is still known, and finds nothing marked, moved or in the set |
+| `known_bugs/cached_answer_doubt_not_marked` | a doubt put in the set with no mark | `AnswerIsAMoment` | the request reads the rows; a plain change of one file begins; the other gets a doubt; the answer has the old row of the one beside the doubt of the other |
+| `known_bugs/cached_answer_doubt_taken_back` | a failed commit that takes its doubt out of the set again | `NothingStale` | the disk changes while the file is in doubt; the commit fails; the old row counts as known again |
 | `known_bugs/cached_answer_out_keeps_known` | an "out" that leaves the set without marking the row unknown | `NothingStale` | a failed "in" left the row known; the disk changed while the file was held; "out" took the file out of the set and left the old row known |
 | `known_bugs/cached_answer_set_out_no_guard` | a set's removal that does not move the guards' clock | `NothingStale` | a fill reads the disk while the file is held; the disk changes; the hold ends; the fill records what it read as known |
 | `known_bugs/cached_answer_guards_clock` | the guards' own clock used for marks | `ChangeRecords` | a plain change writes the disk, marks the file and moves the guards' clock; the record finds the file moved and refuses |
