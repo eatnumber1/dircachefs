@@ -457,6 +457,10 @@ absl::StatusOr<std::optional<InodeId>> NextWithUnknownNames(Context &ctx,
 // not go below the object's: schema.sql, inodes.nlink), and its attributes
 // are unknown; a new row is made as below, and then its attributes are
 // unknown.
+// The caller has held the object open since before it read them, until its
+// transaction ends. So no other object has had the inode number since, and a
+// row that does not match is an older object's: no removal or create that the
+// read overlapped can have put it there.
 // `born`: where the object comes from. One that dcfs has just made outside
 // every mountpoint name is known to be there, and its create marks it.
 enum class Born { kAnywhere, kHere };
