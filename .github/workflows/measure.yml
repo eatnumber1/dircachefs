@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Not to land: measures the two checks on GitHub's runners.
+name: Measure
+
+on:
+  push:
+    branches: [github-presubmit-measure]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: ${{ matrix.check }} ${{ matrix.cache }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [presubmit, own_mistakes]
+        cache: [cold, cached]
+        include:
+          - check: presubmit
+            commit: 409da28c4
+          - check: own_mistakes
+            commit: 3d5c0635d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: git checkout -q --detach "$COMMIT"
+        env:
+          COMMIT: ${{ matrix.commit }}
+      - run: printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${KEY:?this is a fork}" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" >"$HOME/.bazelrc"
+        env:
+          KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - run: printf '%s\n' "common --color=no --curses=no --show_progress_rate_limit=30" "common --repository_cache=~/.cache/bazel-repo-cache --repo_contents_cache=~/.cache/bazel-repo-contents" >user.bazelrc
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: df -h / && nproc && free -g
+      - name: Where Bazel unpacks
+        run: echo "EXTERNAL=$HOME/.cache/bazel/_bazel_$(id -un)/$(printf %s "$(pwd -P)" | md5sum | cut -d' ' -f1)/external" >>"$GITHUB_ENV"
+      - name: Restore the repository cache
+        if: matrix.cache == 'cached'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the unpacked LLVM
+        if: matrix.cache == 'cached'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
+      - run: git fetch origin main
+      - run: git -c user.name=presubmit -c user.email=presubmit@localhost rebase --keep-base --no-fork-point origin/main
+      - run: git diff --exit-code --stat "$COMMIT" HEAD
+        env:
+          COMMIT: ${{ matrix.commit }}
+      - run: git update-ref refs/presubmit/tip HEAD
+      - run: git update-ref refs/presubmit/base "$(git merge-base origin/main HEAD^)"
+      - run: git checkout -q --detach refs/presubmit/base
+      - name: Build the base's presubmit
+        if: matrix.check == 'presubmit'
+        run: tools/bazel run --config=remote --script_path="$HOME/history_gate" //tools:history_gate -- "$(git rev-parse refs/presubmit/base)" "$(git rev-parse refs/presubmit/tip)"
+      - name: Build the base's own_mistakes
+        if: matrix.check == 'own_mistakes'
+        run: |
+          printf '%s\n' "common --config=remote" >"$HOME/own_mistakes.bazelrc"
+          tools/bazel run --config=remote --script_path="$HOME/own_mistakes" @bedrock//tools/own_mistakes -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/own_mistakes.bazelrc"
+      - run: git checkout -q --detach refs/presubmit/tip
+      - name: The other module
+        if: matrix.check == 'presubmit'
+        run: env -C test/non_root_module ../../tools/bazel build --nobuild --color=no --curses=no --repository_cache="$HOME/.cache/bazel-repo-cache" --repo_contents_cache="$HOME/.cache/bazel-repo-contents" --override_repository=bedrock++toolchain+llvm_release="$(tools/bazel info output_base)/external/bedrock++toolchain+llvm_release" --target_pattern_file=targets.txt
+      - name: The presubmit
+        if: matrix.check == 'presubmit'
+        run: '"$HOME/history_gate"'
+      - name: own_mistakes
+        if: matrix.check == 'own_mistakes'
+        run: '"$HOME/own_mistakes"'
+      - if: always()
+        run: df -h / && du -sh ~/.cache/bazel-repo-cache ~/.cache/bazel-repo-contents
