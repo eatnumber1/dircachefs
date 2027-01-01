@@ -57,6 +57,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mountpoints.h"
@@ -642,6 +643,7 @@ TEST_F(DirCacheFSTest, AnAutomountPointIsAStubAnsweredFromTheCache) {
 // The start's look at the names of mountpoints: a directory is told by
 // its handle, another filesystem's is only that, and nothing else will do.
 TEST_F(DirCacheFSTest, AMountpointsNameIsADirectory) {
+  AssertMayWaitForDisk();
   for (std::string_view name : {"plain", "share", "sub"}) {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
   }

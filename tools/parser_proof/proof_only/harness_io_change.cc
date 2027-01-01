@@ -52,6 +52,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/disk_wait.h"
 #include "fusewire/init_choice.h"
 #include "tools/kernel_proof/io_calls.h"
 #include "tools/parser_proof/io_change_ghost.h"
@@ -107,6 +108,7 @@ void CheckAnswer(const absl::StatusOr<size_t> &told, int64_t native) {
 }
 
 int64_t ProveWrite(const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   IoWorld &world = g_io_world;
   size_t size = Any64("count");
   Assume(size >= 1 && size <= kMostBytes);
@@ -139,6 +141,7 @@ int64_t ProveWrite(const FileDescriptor &fd) {
 }
 
 int64_t ProveRead(const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   IoWorld &world = g_io_world;
   size_t size = Any64("count");
   Assume(size >= 1 && size <= kMostToRead);

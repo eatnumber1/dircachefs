@@ -352,6 +352,7 @@ absl::StatusOr<std::optional<std::string>> XattrValue(const FileDescriptor &fd,
 // The names of `fd`'s object's extended attributes, read as dcfs reads them
 // (ListXattrsFdSized).
 absl::StatusOr<Names> XattrNames(const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   ASSIGN_OR_RETURN(XattrBytes sized, ListXattrsFdSized(fd, 0));
   Names names;
   if (sized.length == 0) return names;

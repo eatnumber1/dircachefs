@@ -120,7 +120,8 @@ struct NewChild {
 // on, from fstatvfs: the flags the dcfs mount has (russ, 2026-12-21: "yes we
 // should mirror the backing's no-suid no-dev and no-exec"), read once, before
 // any state is touched.
-absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd);
+absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Probes the source root `source_fd` (any fd on the source directory,
 // including O_PATH) for the identity Migrate() seeds a fresh cache with, and
@@ -163,7 +164,7 @@ bool IsBoundary(const struct statx &parent, const struct statx &child);
 // Pinned: UnkeptNamesFactsTest.TheNamesInAnEncryptedDirectoryChangeWithItsKey
 absl::StatusOr<std::optional<std::string_view>> WhyNamesCannotBeKept(
     const BackingFilesystem &filesystem, const FileDescriptor &fd,
-    const struct statx &stx);
+    const struct statx &stx) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Binds a cache that Migrate() found to be the source's to its root:
 // registers `source_fd` as the source filesystem's mount fd, pays the
@@ -185,7 +186,8 @@ absl::Status InitRoot(Context &ctx, Request &request, FileDescriptor source_fd)
 // ioctl, so they are always 0 and recycled-inode detection does not cover
 // them.
 absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
-                                        mode_t mode);
+                                        mode_t mode)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // The same, for a coroutine.
 co::Co<absl::StatusOr<uint64_t>> CoReadGeneration(
@@ -202,7 +204,8 @@ co::Co<absl::StatusOr<uint64_t>> CoReadGeneration(
 // needs dcfs, counts the writes of a start.
 absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
                                       const FileHandle &handle,
-                                      const FileDescriptor &fd, mode_t mode);
+                                      const FileDescriptor &fd, mode_t mode)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // The same, for a coroutine.
 co::Co<absl::StatusOr<uint64_t>> CoGenerationOf(
@@ -537,12 +540,14 @@ enum class FileIo { kBuffered, kWriteback, kDirect };
 // this open; it gets `fd` from DirCacheFS::IoFd. `fd` is not reopened here:
 // the caller already has it open and identity-verified.
 absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
-                                     off_t offset, FileIo io);
+                                     off_t offset, FileIo io)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Has the kernel start reading `size` bytes at `offset` of `fd`'s file into the
 // page cache (posix_fadvise(2), POSIX_FADV_WILLNEED). Does not wait for them,
 // but may for the file system's metadata that says where they are.
-absl::Status ReadAhead(const FileDescriptor &fd, size_t size, off_t offset);
+absl::Status ReadAhead(const FileDescriptor &fd, size_t size, off_t offset)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // As ReadFile, for the write side: writes `buf` to `fd` at `offset`. The
 // caller is the declined path's DirCacheFS::Write, which gets `fd` from
@@ -556,13 +561,15 @@ absl::Status ReadAhead(const FileDescriptor &fd, size_t size, off_t offset);
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
                                  const FileDescriptor &fd,
                                  std::span<const char> buf, off_t offset,
-                                 FileIo io);
+                                 FileIo io)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // fallocate(2) on `fd` (as ReadFile/WriteFile, an already-open, identity
 // verified real fd -- DirCacheFS::Fallocate's shared per-inode backing fd).
 // Runs as the caller keeping CAP_FSETID, as WriteFile does.
 absl::Status FallocateFd(const Credentials &caller, const FileDescriptor &fd,
-                         int mode, off_t offset, off_t length);
+                         int mode, off_t offset, off_t length)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // lseek(2) of a real fd (DirCacheFS::Lseek): the offset the backing
 // filesystem answers for SEEK_DATA and SEEK_HOLE (ENXIO when no data follows
@@ -571,18 +578,17 @@ absl::Status FallocateFd(const Credentials &caller, const FileDescriptor &fd,
 // moves; dcfs reads and writes at explicit offsets and passthrough I/O
 // carries its own, so nothing depends on it.
 absl::StatusOr<off_t> LseekFd(const FileDescriptor &fd, off_t offset,
-                              int whence);
+                              int whence)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // copy_file_range(2) between two such fds (DirCacheFS::CopyFileRange, step
 // 23.4): the backing filesystem's own copy, which on btrfs and xfs shares
 // the extents (a reflink) where it can. Returns how many bytes it copied.
 // Runs as the caller keeping CAP_FSETID, as WriteFile does.
-absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
-                                       const FileDescriptor &fd_in,
-                                       off_t off_in,
-                                       const FileDescriptor &fd_out,
-                                       off_t off_out, size_t len,
-                                       unsigned int flags);
+absl::StatusOr<size_t> CopyFileRangeFd(
+    const Credentials &caller, const FileDescriptor &fd_in, off_t off_in,
+    const FileDescriptor &fd_out, off_t off_out, size_t len, unsigned int flags)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // A file registered with the kernel for passthrough, by the id it gave
 // (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7). The registration ends
@@ -622,7 +628,8 @@ class BackingId {
 // bytes (zeroed first), which it returns. Only for the allowlist in
 // dir_cache_fs.cc, whose arguments are plain buffers (no pointers).
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
-                                    std::string_view in, size_t out_size);
+                                    std::string_view in, size_t out_size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // IoctlFd as `caller` (AsCaller): for FS_IOC_FSSETXATTR, whose checks the
 // backing filesystem makes on the caller's capabilities beyond those the
 // kernel made on the FUSE side (xfs's keeps setuid only for CAP_FSETID; a
@@ -631,7 +638,8 @@ absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
 // descriptor.
 absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
                                     const FileDescriptor &fd, unsigned int cmd,
-                                    std::string_view in, size_t out_size);
+                                    std::string_view in, size_t out_size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // IoctlFd of FS_IOC_SETFLAGS as `caller`, with CAP_SYS_RESOURCE only if
 // `caller.capabilities` holds it, root included: only the backing checks it,
@@ -645,7 +653,8 @@ absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
 // caller's credentials, and its answer reaches the caller as it does natively.
 absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
                                        const FileDescriptor &fd,
-                                       std::string_view in, size_t out_size);
+                                       std::string_view in, size_t out_size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // What a forwarded ioctl answered: `result`, 0 or the backing's -errno, and
 // the output buffer as the backing filesystem left it, which a filesystem
@@ -670,7 +679,8 @@ absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
                                               const FileDescriptor &fd,
                                               unsigned int cmd,
                                               std::string_view in,
-                                              size_t out_size);
+                                              size_t out_size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // F1442: FS_IOC_SHUTDOWN of the filesystem of `fd` as `caller`, with its
 // capabilities as FilesystemIoctlFd's are (CAP_SYS_ADMIN is the one check,
@@ -684,7 +694,8 @@ absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
 // Pinned: StoppedFilesystemFactsTest.TheCapabilityIsCheckedBeforeTheFlagIsRead, FuseShutdownFactsTest.TheServerGetsOnlyThePointerAndReadsTheFlagThere
 absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
                                      const FileDescriptor &fd,
-                                     std::optional<uint32_t> flag);
+                                     std::optional<uint32_t> flag)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // An unnamed regular file in the already-open directory `parent_fd`
 // (openat(".", O_TMPFILE | O_RDWR), plus O_EXCL if `flags` has it, which
@@ -715,7 +726,8 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
 // (fs/nfs/dir.c:nfs_do_access). EACCES if not.
 // Pinned: NfsFactsTest.AccessThroughADescriptorIsTheServersAnswerForTheCaller
 absl::Status AccessFdAs(const Credentials &caller, const FileDescriptor &fd,
-                        int mode);
+                        int mode)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 absl::Status AccessAs(Context &ctx, Request &request, const Credentials &caller,
                       InodeId id, int mode,
                       absl::optional_ref<const FileDescriptor> open_fd)
@@ -728,12 +740,14 @@ void NoteIfRootIsRefused(Context &ctx, const absl::Status &status);
 // What close(2) of a program's descriptor of `fd`'s file does on the backing
 // filesystem (BackingFilesystem::flushes_at_close): a dup of `fd`, which has to
 // be open for writing, is closed, and its error is the answer.
-absl::Status FlushFd(const FileDescriptor &fd);
+absl::Status FlushFd(const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // fsync(2) (datasync false) or fdatasync(2) (true) on `fd`. Backing
 // durability is the backing filesystem's own job; this simply passes the
 // request through.
-absl::Status FsyncFd(const FileDescriptor &fd, bool datasync);
+absl::Status FsyncFd(const FileDescriptor &fd, bool datasync)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // As FsyncFd, for a directory: opens `id` O_RDONLY|O_DIRECTORY via OpenNode
 // (a plain read is enough; fsync needs no write access) and syncs it. dcfs
@@ -864,7 +878,8 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrSized(
 // The derived ones (BackingFilesystem::derived_xattrs) that `fd`'s object
 // lists: none where the filesystem has no xattrs at all.
 absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
-    const BackingFilesystem &filesystem, const FileDescriptor &fd);
+    const BackingFilesystem &filesystem, const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Context::unsupported_xattrs by what a getxattr of `fd`'s object, the root,
 // says of each kind. A kind without a handler is known by its bare prefix, from
@@ -873,7 +888,8 @@ absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
 // only the capability, as the others are each their own.
 // Pinned: BackingCallsFactsTest.ABarePrefixTellsWhetherXattrsHaveAHandler
 absl::StatusOr<std::vector<std::string>> UnsupportedXattrs(
-    const BackingFilesystem &filesystem, const FileDescriptor &fd);
+    const BackingFilesystem &filesystem, const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Whether objects of the source have POSIX ACLs, by
 // Context::unsupported_xattrs.
@@ -1559,9 +1575,11 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // The ACL that a server decides by about `fd`'s object, as a POSIX one
 // (PosixAclOf; BackingFilesystem::nfs4_acls): empty where it has none.
-absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd);
+absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
-                                             size_t size);
+                                             size_t size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // The same as `caller` (AsCaller), for a client's listxattr(2), whose backing
 // call is noted.
 co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &ctx,
@@ -1596,14 +1614,19 @@ absl::Status StampOnSource(Context &ctx, Request &request, InodeId id)
 // directory, which the kernel sends as OPEN or OPENDIR of the nodeid).
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
                        const AttrUpdate &update,
-                       NamespacedCapabilitiesOver in_own_namespace);
+                       NamespacedCapabilitiesOver in_own_namespace)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
                         std::string_view name, std::string_view value,
-                        int flags);
+                        int flags)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
-                           std::string_view name);
-absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync);
-absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
+                           std::string_view name)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Whether no open file, and so no mapping, of the regular file `path_fd` (an
 // O_PATH descriptor) is left in the kernel, whoever has it: a write lease
@@ -1613,12 +1636,15 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
 // leases on this filesystem or kernel, the open failed). The lease ends with
 // this call; an open of the file meanwhile, by a program that goes behind
 // dcfs, would wait for that. Reads no disk: the descriptor pins the inode.
-absl::StatusOr<bool> NoOpenFileLeft(const FileDescriptor &path_fd);
+absl::StatusOr<bool> NoOpenFileLeft(const FileDescriptor &path_fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // Its two halves, for what has to happen between them: the open file that is to
 // take the lease; and whether it is the file's only one, which it stays until
 // it is closed.
-absl::StatusOr<FileDescriptor> OpenToAsk(const FileDescriptor &path_fd);
-absl::StatusOr<bool> NoOpenFileBeside(const FileDescriptor &reader);
+absl::StatusOr<FileDescriptor> OpenToAsk(const FileDescriptor &path_fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+absl::StatusOr<bool> NoOpenFileBeside(const FileDescriptor &reader)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // OK if this thread's effective and permitted sets hold every capability the
 // kernel headers name (kEveryCapability): dcfs requires a fully privileged

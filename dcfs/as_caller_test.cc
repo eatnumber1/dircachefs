@@ -27,6 +27,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/exit_status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -187,6 +188,7 @@ absl::Status Refused() {
 // The tests that change the thread for good have one of their own.
 TEST(RunAsCallerTest, AStepThatTheKernelRefusesIsTheAnswer) {
   std::thread([] {
+    AssertMayWaitForDisk();
     Lose(CAP_SETUID, /*for_good=*/false);
     EXPECT_EQ(StatusToErrno(Refused()), EPERM);
     EXPECT_EQ(StatusToErrno(AsCaller(CallerOf(kCallersUid),
@@ -208,6 +210,7 @@ TEST(RunAsCallerTest, AThreadThatIsNotRootsSwitchesNothing) {
 
 TEST(RunAsCallerTest, EveryGroupIsTakenAndGivenBack) {
   std::thread([] {
+    AssertMayWaitForDisk();
     constexpr std::array<gid_t, 2> kDaemons = {4, 5};
     ASSERT_THAT(syscalls::setgroups(kDaemons), IsOk());
     Credentials caller = CallerOf(kCallersUid);
@@ -220,6 +223,7 @@ TEST(RunAsCallerTest, EveryGroupIsTakenAndGivenBack) {
 
 TEST(RunAsCallerTest, AnInheritableCapabilityStays) {
   std::thread([] {
+    AssertMayWaitForDisk();
     ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets sets, syscalls::capget());
     sets.inheritable.Add(CAP_KILL);
     ASSERT_THAT(syscalls::capset(sets), IsOk());
@@ -233,6 +237,7 @@ TEST(RunAsCallerTest, AnInheritableCapabilityStays) {
 }
 
 TEST(AsCallerTest, TheAnswerIsTheCallsOwn) {
+  AssertMayWaitForDisk();
   Credentials caller = CallerOf(kCallersUid);
   EXPECT_THAT(AsCaller(caller, [] { return absl::StatusOr<int>(3); }),
               IsOkAndHolds(3));
@@ -247,6 +252,7 @@ absl::StatusOr<bool> HasFsetid() {
 }
 
 TEST(AsCallerTest, CapFsetidIsThereWhereItIsKeptOrHeldOverTheInode) {
+  AssertMayWaitForDisk();
   for (uid_t uid : {uid_t{0}, kCallersUid}) {
     Credentials caller = CallerOf(uid);
     EXPECT_THAT(AsCallerKeepingCapFsetid(caller, HasFsetid),
