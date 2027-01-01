@@ -105,6 +105,10 @@ struct DataGhost {
   bool asked = false;
   int error = 0;
   size_t count = 0;
+  // A copy: whether the filesystem ends one at a signal, and whether there is
+  // more to copy and nothing that ends it.
+  bool in_pieces = false;
+  bool copy_goes_on = false;
   // After how many changes the kernel was last told to drop the attributes that
   // it keeps of the file (-1: never).
   int dropped_at = -1;

@@ -60,10 +60,12 @@
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
+#include <sys/ptrace.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -127,6 +129,8 @@
 #include "bedrock/testonly/dm_device.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "bedrock/testonly/process_in_call.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/syscalls_flock.h"
 #include "dcfs/testonly/capabilities.h"
@@ -149,6 +153,7 @@ using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::IsSupersetOf;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 // A directory of the test's disk, so on the file system under test.
 const std::string &Native() {
@@ -1252,6 +1257,48 @@ TEST(CopyFactsTest, ACopyFromTheSourcesEndCopiesNothing) {
   // The control: one byte before the end, the byte that is left is copied.
   EXPECT_THAT(BackingCopyFileRange(src, 1, dst, 0, 4, 0), IsOkAndHolds(1u));
   EXPECT_THAT(ReadFileToString(to), IsOkAndHolds("b"));
+}
+
+// A copy that copies the bytes looks for a signal before each part, and ends at
+// any (fs/splice.c:splice_from_pipe_next, signal_pending, Linux v6.18). ext4
+// has no other way to copy. One that shares the blocks ends for a fatal signal
+// alone (fs/xfs/xfs_reflink.c:xfs_reflink_remap_blocks, fs/btrfs/reflink.c:
+// btrfs_clone, fatal_signal_pending). So dcfs copies in pieces on ext4, and
+// stops between two of them for a caller with a signal. Here the signal waits
+// when the copy begins.
+// No proof, and none tried: it is the kernel's answer.
+TEST(CopyFactsTest, OnlyACopyOfTheBytesEndsAtASignal) {
+  constexpr size_t kSize = 64 << 10;
+  std::string from = Path(Native(), "copy_signal_from");
+  std::string to = Path(Native(), "copy_signal_to");
+  ASSERT_THAT(WriteFile(from, std::string(kSize, 'x')), IsOk());
+  ASSERT_THAT(WriteFile(to, ""), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor src, syscalls::open(from, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dst, syscalls::open(to, O_WRONLY));
+  // Another child shows the numbers of the descriptors, which each has.
+  ASSERT_OK_AND_ASSIGN(ProcessInCall child,
+                       ProcessInCall::Start({.number = SYS_getpid}));
+  ASSERT_OK_AND_ASSIGN(std::vector<int> in, DescriptorsOn(child.pid(), from));
+  ASSERT_OK_AND_ASSIGN(std::vector<int> out, DescriptorsOn(child.pid(), to));
+  ASSERT_THAT(in, SizeIs(1));
+  ASSERT_THAT(out, SizeIs(1));
+  ASSERT_OK_AND_ASSIGN(
+      ProcessInCall copier,
+      ProcessInCall::Start(
+          {.number = SYS_copy_file_range,
+           .args = {static_cast<uint64_t>(in[0]), 0,
+                    static_cast<uint64_t>(out[0]), 0, kSize, 0}}));
+  ASSERT_THAT(syscalls::kill(copier.pid(), SIGUSR1), IsOk());
+  // To the end of the call.
+  ASSERT_THAT(Ptrace(PTRACE_SYSCALL, copier.pid()), IsOk());
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(copier.pid(), &status, 0), IsOk());
+  ASSERT_TRUE(WIFSTOPPED(status) && WSTOPSIG(status) == SIGTRAP)
+      << DescribeWaitStatus(status);
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(Native()));
+  bool ext4 = static_cast<uint32_t>(fs.f_type) == EXT4_SUPER_MAGIC;
+  EXPECT_THAT(ReadFileToString(to),
+              IsOkAndHolds(SizeIs(ext4 ? size_t{0} : kSize)));
 }
 
 // ---------------------------------------------------------------------------

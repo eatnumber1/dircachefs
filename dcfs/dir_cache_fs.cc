@@ -6917,6 +6917,39 @@ absl::Status DirCacheFS::Lseek(Request &state, FuseRequest &req, InodeId ino,
   return req.ReplyLseek(result);
 }
 
+namespace {
+
+// How much of a copy is made between two looks for a signal: less than a tenth
+// of a second of a disk's time, and the calls cost nothing beside it.
+constexpr size_t kCopyPiece = size_t{8} << 20;
+
+}  // namespace
+
+absl::StatusOr<size_t> DirCacheFS::CopyPieces(
+    Request &state, const Credentials &caller, const FileDescriptor &from,
+    const FileDescriptor &to, const CopyFileRangeRequest &request) const {
+  size_t most =
+      ctx_.filesystem.copy_ends_at_a_signal ? kCopyPiece : request.length;
+  size_t copied = 0;
+  while (true) {
+    size_t piece = std::min<size_t>(most, request.length - copied);
+    BackingCall(state, "CopyFileRangeFd");
+    absl::StatusOr<size_t> more = CopyFileRangeFd(
+        caller, from, request.off_in + static_cast<off_t>(copied), to,
+        request.off_out + static_cast<off_t>(copied), piece,
+        static_cast<unsigned int>(request.flags));
+    if (!more.ok()) {
+      if (copied != 0) return copied;
+      return more;
+    }
+    copied += *more;
+    if (*more < piece || copied == request.length ||
+        state.interrupts->Interrupted()) {
+      return copied;
+    }
+  }
+}
+
 absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
                                        InodeId /*ino_in*/,
                                        const CopyFileRangeRequest &request) {
@@ -6974,10 +7007,8 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
   // Phase 2. Whatever the backing filesystem says is replied (EINVAL for
   // overlapping ranges of one file, ...); the kernel falls back to copying the
   // data itself for EOPNOTSUPP and EXDEV.
-  BackingCall(state, "CopyFileRangeFd");
-  absl::StatusOr<size_t> copied = CopyFileRangeFd(
-      caller, from.file.fd, request.off_in, out_fd, request.off_out,
-      request.length, static_cast<unsigned int>(request.flags));
+  absl::StatusOr<size_t> copied =
+      CopyPieces(state, caller, from.file.fd, out_fd, request);
   if (!copied.ok()) {
     if (mutation.has_value()) {
       mutation->End();
