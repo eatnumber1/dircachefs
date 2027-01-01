@@ -25,6 +25,15 @@ struct MakeGhost {
   // open joins others and a mutation's row tells the next start as much.
   bool only_reads = false;
   bool needs_no_row = false;
+  // Of a create whose undo is a stub (give_back_stub.cc): whether no read moves
+  // an access time, whether the file's hold was there before the create,
+  // whether the open was given back, and, as it was then, whether the file was
+  // a written one and how many transactions there had been.
+  bool reads_move_nothing = false;
+  bool held_on = false;
+  bool given_back = false;
+  bool was_written = false;
+  int begins = 0;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern MakeGhost g_make __asm__("proof_make_ghost");

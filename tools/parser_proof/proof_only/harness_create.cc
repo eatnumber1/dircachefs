@@ -4,7 +4,10 @@
 // ReopenToWrite, BeginWriting, GiveBackFailedOpen, FileHolds::Reconcile and
 // dcfs/open_files.cc), for crux-llvm, over the stubs of the file's making, of
 // the descriptors, of the registration for passthrough, of the metadata cache
-// and of the reply (make_stubs.cc, open_stubs.cc).
+// and of the reply (make_stubs.cc, open_stubs.cc). Of a file that nobody else
+// has open GiveBackFailedOpen is a stub too (give_back_stub.cc): what it finds
+// is checked, and what it leaves, which is then not looked at here, is proved
+// by harness_give_back.cc.
 //
 // Proved, whatever fails, for any flags, for a file that dcfs has not open and
 // for one that has any number of opens already (a link that was made behind
@@ -108,6 +111,17 @@ void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
         "hold-row-of-nothing");
 }
 
+// After the stub of the undo a create has only its answer to make.
+void CheckGivenBack(DirCacheFS &fs, const absl::Status &answer) {
+  Check(!answer.ok() && g_open.replies == 0, "replied-though-undone");
+  Check(!LookupCounts(fs).contains(kId), "lookup");
+  Check(Written(fs).Contains(kId) == g_make.was_written &&
+            g_open.begins == g_make.begins,
+        "changed-after-the-undo");
+  Check(Opens(fs).empty() && OpenFilesHeld(fs).contains(kId),
+        "changed-after-the-undo");
+}
+
 void Prove() {
   AssertMayWaitForDisk();
   Request state;
@@ -131,13 +145,24 @@ void Prove() {
   g_make.only_reads = !writes;
   g_make.needs_no_row =
       before.reads_move_nothing || (before.refs > 0 && g_open.mutation_row);
+  g_make.reads_move_nothing = before.reads_move_nothing;
+  g_make.held_on = before.held_on;
   absl::Status answer =
       fs.Create(state, request.value(), kParent, {.name = "f", .flags = flags});
+#ifdef VACUITY_REFUSE
+  if (g_open.replies == 0 && writes && g_open.marked) {
+    Check(false, "vacuity-refuse");
+  }
+#endif
+  Check(!g_make.made || g_make.said_writable == writes, "made-for-writing");
+  if (g_make.given_back) {
+    CheckGivenBack(fs, answer);
+    return;
+  }
 
   SharedFd now = SharedFdOf(fs, kId);
   bool replied = g_open.replies > 0;
   Check(g_open.replies == 1 || !answer.ok(), "no-reply");
-  Check(!g_make.made || g_make.said_writable == writes, "made-for-writing");
   if (replied) {
     CheckReplied(world.ctx(), fs, before, now, flags);
   } else {
@@ -154,9 +179,6 @@ void Prove() {
   CheckTheInvariant(fs, before);
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && writes) Check(false, "vacuity-accept");
-#endif
-#ifdef VACUITY_REFUSE
-  if (!replied && writes && g_open.marked) Check(false, "vacuity-refuse");
 #endif
 }
 
