@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# The checks that decide whether a pull request may be submitted, over the
-# commits that it adds to main (docs/ci.md, "The presubmit"): the presubmit
-# (tools/history_gate_main.cc), whole, and own_mistakes. BuildBuddy runs each
-# action on a machine of its own
-# (https://www.buildbuddy.io/docs/workflows-config), with the builds and tests
-# on its executors, and reports the result to GitHub.
+# The presubmit (tools/history_gate_main.cc), whole, over the commits that a pull
+# request adds to main. It is one of the two checks that decide whether the pull
+# request may be submitted (docs/ci.md, "The presubmit"); the other is
+# .github/workflows/own_mistakes.yml. BuildBuddy runs the action on a machine of
+# its own (https://www.buildbuddy.io/docs/workflows-config), with the builds and
+# tests on its executors, and reports the result to GitHub.
 #
 # It runs on a pull request, and on the one that a merge queue makes of several
 # to test them together. A queue may join them with merge commits and then
@@ -75,47 +75,3 @@ actions:
       - run: env -C test/non_root_module ../../tools/bazel build --nobuild --color=no --curses=no --repository_cache="$HOME/.cache/bazel-repo-cache" --repo_contents_cache="$HOME/.cache/bazel-repo-contents" --override_repository=bedrock++toolchain+llvm_release="$(tools/bazel info output_base)/external/bedrock++toolchain+llvm_release" --target_pattern_file=targets.txt
       # Every test.
       - run: '"$HOME/history_gate"'
-  # Whether each new unit test catches a mistake of its own, beside the
-  # presubmit and not in it: one run's hour does not hold both. Its steps up to
-  # the checkout of the base are the presubmit's, so both judge the same
-  # commits, and the comments there hold here.
-  - name: //:own_mistakes
-    triggers:
-      pull_request:
-        branches: ["main"]
-        merge_with_base: false
-      schedule:
-        crons: ["0 8 * * *"]
-    container_image: ubuntu-24.04
-    user: buildbuddy
-    resource_requests:
-      cpu: 4
-      memory: 15GB
-      disk: 60GB
-    platform_properties:
-      allow-universal-snapshot: "false"
-      remote-snapshot-save-policy: none-available
-      snapshot-read-policy: newest
-    git_fetch_depth: 0
-    git_fetch_filters: []
-    # Only to end a hang. BuildBuddy's free tier ends a run after 1h whatever
-    # this says.
-    timeout: 1h
-    steps:
-      - run: printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${BUILDBUDDY_API_KEY:?this is a fork; to submit it, push its commits to a branch of this repository}" "common:remote --bes_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >"$HOME/.bazelrc"
-      - run: printf '%s\n' "common --color=no --curses=no --show_progress_rate_limit=30" "common --repository_cache=~/.cache/bazel-repo-cache --repo_contents_cache=~/.cache/bazel-repo-contents" >user.bazelrc
-      - run: git fetch origin main
-      - run: git -c user.name=presubmit -c user.email=presubmit@localhost rebase --keep-base --no-fork-point origin/main
-      # The rebase changed no file. A scheduled run has no pull-request commit,
-      - run: git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD
-      - run: git update-ref refs/presubmit/tip HEAD
-      - run: git update-ref refs/presubmit/base "$(git merge-base origin/main HEAD^)"
-      - run: git checkout -q --detach refs/presubmit/base
-      # own_mistakes is the base's own too, so a pull request cannot loosen what
-      # judges its new tests. Its own rc file turns on --config=remote without
-      # changing user.bazelrc or restarting the Bazel server. It plants its
-      # mistakes in this checkout.
-      - run: printf '%s\n' "common --config=remote" >"$HOME/own_mistakes.bazelrc"
-      - run: tools/bazel run --config=remote --script_path="$HOME/own_mistakes" @bedrock//tools/own_mistakes -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/own_mistakes.bazelrc"
-      - run: git checkout -q --detach refs/presubmit/tip
-      - run: '"$HOME/own_mistakes"'

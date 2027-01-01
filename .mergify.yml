@@ -2,9 +2,9 @@
 # Mergify's merge queue (docs/ci.md, "The presubmit"). A pull request enters
 # it when somebody with write access asks for it through Mergify's API, or
 # comments `@mergifyio queue`, and is submitted once the check `//:presubmit`
-# and the check `//:own_mistakes` or `//:redundant_tests` (buildbuddy.yaml)
-# passed on what main will hold. Mergify reads this file from main, so a pull
-# request can't change the rules it is submitted by.
+# and the check `//:own_mistakes` or `//:redundant_tests` (docs/ci.md) passed on
+# what main will hold. Mergify reads this file from main, so a pull request
+# can't change the rules it is submitted by.
 #
 # Pull requests that wait together are tested together, in a batch. If a batch
 # fails, Mergify splits it to find the pull request at fault. With parallel
@@ -38,16 +38,16 @@ queue_rules:
     # How long a batch's check may take, the wait for a runner included.
     # Mergify's default is what recent checks took, about 30 minutes: while a
     # full CI run held the runners it threw a good pull request out (#52,
-    # 2026-12-27). The job has a limit of its own (buildbuddy.yaml), so this only
-    # ends a check that never comes.
+    # 2026-12-27). Each check has a limit of its own, so this only ends one that
+    # never comes.
     checks_timeout: 6 hours
     # For the change-overs only, the `or`. own_mistakes is being renamed to
-    # redundant_tests: an action reports one of the two names, and the queue
-    # takes either. A pull request up to 800 whose branch is from before the
-    # action never reports one, and its own //:presubmit ran the tool. Its
-    # batch holds main's buildbuddy.yaml, which reports the check as pending at
-    # once, so there it must pass, under whichever name that is. The plain
-    # condition comes back once no open pull request is numbered 800 or less.
+    # redundant_tests: a job reports one of the two names, and the queue takes
+    # either. A pull request up to 800 whose branch is from before the check
+    # never reports one, and its own //:presubmit ran the tool. Its batch holds
+    # main's own_mistakes.yml, which reports the check as pending at once, so
+    # there it must pass, under whichever name that is. The plain condition comes
+    # back once no open pull request is numbered 800 or less.
     # No fork: the queue tests a pull request on a branch of this repository,
     # where the fork's code could read the secret BUILDBUDDY_API_KEY.
     # `//:presubmit` fails for a fork, but a fork can change that in its own
