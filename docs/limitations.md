@@ -853,8 +853,9 @@ not do. The [manual](manual.md) says how to run it.
   not at the open, so a reopen the backing refuses fails that I/O. On a backing
   without direct I/O, the open and the `F_SETFL` succeed where natively they
   are EINVAL (`fs/open.c:do_dentry_open`, `fs/fcntl.c:setfl`), and each such
-  READ and WRITE then fails with EINVAL. On a file made immutable since a
-  writable open, such a READ is EPERM where the native descriptor reads on
+  READ and WRITE then fails with EINVAL. On a file made immutable or append-only
+  since a writable open, such a READ is EPERM where the native descriptor reads
+  on, and an append-only file's WRITE too
   (`dcfs/dir_cache_fs_open_test.cc:DirCacheFSTest.ADirectReadOrWriteWhoseReopenTheBackingRefusesFails`).
 - **A file made immutable while a program has it open for writing takes less
   from that program, on xfs and btrfs.** There an open descriptor keeps its
@@ -873,6 +874,16 @@ not do. The [manual](manual.md) says how to run it.
   is written then, and the bits and the capability stay. Every other write goes
   through (`test/qemu/guest/per_open_flags_test.cc`:
   `AnImmutableFilesOldWriterPassthrough`, `AnImmutableFilesOldWriterDeclined`).
+- **A writer with `CAP_SETFCAP`, as root has, cannot write to an append-only
+  file (`chattr +a`) that has a file capability.** The write gets `EPERM`.
+  Natively it takes the capability away. The kernel asks dcfs for that with the
+  request of a `removexattr(2)`, which such a file refuses, and dcfs cannot tell
+  one from the other of a caller who may make both. Any other writer's goes
+  through (`test/qemu/guest/per_open_flags_test.cc`:
+  `AnAppendOnlyFileLosesItsPrivilege`). Where the filesystem has no
+  `fallocate(2)` for the file, as ext4 has none for one without extents, a
+  write to an append-only file that is setuid, setgid or has a capability gets
+  `EOPNOTSUPP`.
 - **A client of an NFS export of dcfs cannot set one time alone to now on an
   append-only file (`chattr +a`).** It gets `EPERM`. Natively the client can, if
   it owns the file or may write to it: nfsd asks the filesystem for that

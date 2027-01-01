@@ -4047,6 +4047,14 @@ kernel sends with it:
   by `kernel_facts_capability_removal_test`. Of a caller that `/proc` does not
   show the REMOVEXATTR is done when it comes, and its chown that then fails
   with `EPERM` has lost the file its capability.
+- An append-only file (`chattr +a`) takes no chmod and no removexattr, and a
+  write takes the bits and the capability from it all the same (but ext4
+  refuses the setuid bit). There dcfs has the backing filesystem do a write's
+  removal, by an `fallocate(2)` with `FALLOC_FL_KEEP_SIZE` of one byte that has
+  data, as the writer (`ClearPrivilegeOfAppendOnly`): the file never stops being
+  append-only, and nothing is allocated but the block that an empty file's first
+  write fills. That an fallocate does so is pinned by
+  `SetidFactsTest.AFallocateInAnAppendOnlyFileTakesPrivilegeAsAWrite`.
 - Once a write finds an inode with nothing to remove, the kernel marks it
   `S_NOSEC` and skips the check on its later writes, until its attributes
   are refreshed from dcfs or a `security.*` xattr is set. A setuid or

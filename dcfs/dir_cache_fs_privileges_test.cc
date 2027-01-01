@@ -1464,6 +1464,42 @@ TEST_F(DirCacheFSTest, TheKernelsRemovalOfTheCapabilityWaitsForItsChange) {
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
+// An append-only file takes no removexattr, and loses its capability to a write
+// by an fallocate (test/qemu/guest/per_open_flags_test.cc has the setuid bit,
+// which not every filesystem gives up there).
+// No proof: tried harness_attribute_change.cc, which proves what SetAttrFd does
+// there, but not that DirCacheFS's removal of a write gets to it.
+TEST_F(DirCacheFSTest, AWriteTakesTheCapabilityOfAnAppendOnlyFile) {
+  for (std::string_view name : {"empty", "full"}) {
+    WriteFile(Path(name), name == "empty" ? "" : "data");
+    CHECK_OK(
+        BackingSetxattr(Path(name), "security.capability", kFileCapability, 0));
+  }
+  Start();
+  for (std::string_view name : {"empty", "full"}) {
+    SCOPED_TRACE(name);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                         BackingOpenat(DirFd::Cwd(), Path(name), O_RDONLY));
+    int flags = 0;
+    ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+    absl::Cleanup unflag = [&] {
+      EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+    };
+    int append_only = flags | FS_APPEND_FL;
+    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
+    ASSERT_OK_AND_ASSIGN(InodeId f, Id(name));
+    auto [open, fh] = Open(f, O_WRONLY | O_APPEND);
+    ASSERT_EQ(open.error, 0);
+    // Of a holder of CAP_SETFCAP it is taken for a removexattr(2).
+    EXPECT_EQ(Removexattr(f, "security.capability").error, -EPERM);
+    auto write = [&] { return SetNothing(f, 0, 0); };
+    EXPECT_EQ(AsRootWithout(CAP_SETFCAP, write).error, 0);
+    EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+    EXPECT_EQ(Getattr(f).second.size, name == "empty" ? 0u : 4u);
+    EXPECT_EQ(Release(f, fh).error, 0);
+  }
+}
+
 // A capability that the backing keeps, here of a file made immutable, fails the
 // write that has to take it away. An inode that dcfs doesn't know is stale to
 // the kernel's removal as to any other.
