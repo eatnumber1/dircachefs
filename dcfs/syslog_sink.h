@@ -40,6 +40,18 @@
 // count goes back to zero once that datagram was sent. The sink cannot log its
 // own failure through itself, and takes no lock. Datagram only: the stream
 // /dev/log of old syslogds, which glibc falls back to, is not served.
+//
+// The daemon also has the sink take descriptor 2 (StandardError::kToLogger),
+// so that what glibc, libc++ or a library writes there, at an abort above all,
+// is in the log: descriptor 2 becomes the socket, and each write(2) is one
+// datagram. Such a datagram has no "<PRI>" and no "dcfs[PID]:", so the logger
+// files it under a priority and a name of its own choosing. The socket is
+// O_NONBLOCK, so a write to a full logger fails (EAGAIN) instead of waiting,
+// and such a line is not counted as lost. Both numbers name one open file, so
+// descriptor 2 is connected again when a send of the sink's connects again,
+// and not before: after a logger's restart, what is written to it is lost
+// until the daemon has logged a line. With no logger it stays what it was
+// (/dev/null) until the sink first reaches one.
 
 #include <sys/types.h>
 
@@ -63,6 +75,9 @@ inline constexpr std::string_view kLogSocket = "/dev/log";
 
 class SyslogSink final : public absl::LogSink {
  public:
+  // What the sink does with descriptor 2: leaves it, or makes it the socket.
+  enum class StandardError { kKept, kToLogger };
+
   // Connects to the logger's datagram socket at `socket_path`, under the
   // identity "dcfs" of this process (the daemon: made after the fork). Only
   // messages at or above `threshold` are sent: the daemon's one logging knob,
@@ -70,7 +85,8 @@ class SyslogSink final : public absl::LogSink {
   // the socket cannot be reached now (unreachable()), lines are lost until a
   // logger is there.
   explicit SyslogSink(absl::LogSeverityAtLeast threshold,
-                      std::string_view socket_path = kLogSocket);
+                      std::string_view socket_path = kLogSocket,
+                      StandardError standard_error = StandardError::kKept);
   void Send(const absl::LogEntry &entry) override;
 
   // Whether a message of `severity` is sent at `threshold`.
@@ -98,6 +114,9 @@ class SyslogSink final : public absl::LogSink {
   // error if its directory is not on tmpfs.
   static absl::StatusOr<Place> PlaceOf(std::string_view path);
 
+  // Gives descriptor 2 to the connected `socket`, if the sink is to have it.
+  absl::Status TakeStandardError(const FileDescriptor &socket) const;
+
   // Connects `socket` to the socket now at place_.
   absl::Status ConnectAgain(const FileDescriptor &socket);
 
@@ -109,6 +128,7 @@ class SyslogSink final : public absl::LogSink {
 
   absl::LogSeverityAtLeast threshold_;
   pid_t pid_;
+  StandardError standard_error_;
   std::optional<FileDescriptor> socket_;  // none: socket(2) failed
   absl::StatusOr<Place> place_;
   absl::Status unreachable_;

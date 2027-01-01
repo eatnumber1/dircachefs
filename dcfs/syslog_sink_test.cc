@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/syslog_sink.h"
 
+#include <fcntl.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <sys/socket.h>
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
 #include <sys/un.h>
+#include <unistd.h>  // IWYU pragma: keep (STDERR_FILENO)
 
 #include <array>
 #include <cerrno>
@@ -407,6 +409,100 @@ TEST(SyslogSinkTest, NoSocketAtTheStartLosesEveryLine) {
   absl::RemoveLogSink(&too_long);
   absl::RemoveLogSink(&no_socket);
   EXPECT_EQ(StatusToErrno(Received(logger).status()), EAGAIN);
+}
+
+// The test's standard error, kept, and put back when this ends.
+class KeptStandardError {
+ public:
+  KeptStandardError() : kept_(syscalls::dup(standard_error_.get())) {
+    EXPECT_THAT(kept_, IsOk());
+  }
+  KeptStandardError(const KeptStandardError &) = delete;
+  KeptStandardError &operator=(const KeptStandardError &) = delete;
+  KeptStandardError(KeptStandardError &&) = delete;
+  KeptStandardError &operator=(KeptStandardError &&) = delete;
+  ~KeptStandardError() {
+    if (kept_.ok()) EXPECT_THAT(syscalls::dup2(*kept_, STDERR_FILENO), IsOk());
+  }
+
+  // Descriptor 2, whatever it is now.
+  const FileDescriptor &get() const { return standard_error_.get(); }
+
+  // One write(2) of `text` to it, as glibc or a crash handler makes.
+  absl::Status Write(std::string_view text) const {
+    return BackingWrite(get(), text.data(), text.size()).status();
+  }
+
+ private:
+  BorrowedFd standard_error_{STDERR_FILENO};
+  absl::StatusOr<FileDescriptor> kept_;
+};
+
+// What is written to descriptor 2 is a datagram to the logger, as it is, and
+// the write does not wait for a full logger: the daemon serves on the thread
+// that writes. The flag is looked at before the queue is filled, so that a
+// blocking descriptor fails here instead of waiting without end below.
+// No proof, and none was tried: that dup2(2) makes a number name the socket,
+// and the wait, are the kernel's behaviour.
+TEST(SyslogSinkTest, StandardErrorIsTheLoggersSocketAndDoesNotWait) {
+  std::string path = absl::StrCat(SocketDir(), "/log");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger(path));
+  ASSERT_OK_AND_ASSIGN(std::string queue_length,
+                       ReadFileToString("/proc/sys/net/unix/max_dgram_qlen"));
+  int queued = 0;
+  ASSERT_TRUE(
+      absl::SimpleAtoi(absl::StripAsciiWhitespace(queue_length), &queued))
+      << queue_length;
+  KeptStandardError standard_error;
+  SyslogSink sink(absl::LogSeverityAtLeast::kWarning, path,
+                  SyslogSink::StandardError::kToLogger);
+  EXPECT_THAT(sink.unreachable(), IsOk());
+  ASSERT_THAT(standard_error.Write("free(): invalid pointer\n"), IsOk());
+  EXPECT_THAT(Received(logger),
+              absl_testing::IsOkAndHolds("free(): invalid pointer\n"));
+  ASSERT_OK_AND_ASSIGN(int flags,
+                       syscalls::fcntl<F_GETFL>(standard_error.get()));
+  ASSERT_NE(flags & O_NONBLOCK, 0);
+  absl::Status written = absl::OkStatus();
+  for (int i = 0; written.ok() && i <= 2 * queued; ++i) {
+    written = standard_error.Write("line\n");
+  }
+  EXPECT_EQ(StatusToErrno(written), EAGAIN);
+}
+
+// With no logger descriptor 2 is left as it is (the daemon's: /dev/null). It
+// becomes the socket when the sink first reaches a logger, and follows the
+// sink to one that restarted, once a line of the sink's found the old one
+// gone.
+// No proof, and none was tried: that both numbers name one socket is the
+// kernel's behaviour.
+TEST(SyslogSinkTest, StandardErrorFollowsTheSinkToALogger) {
+  std::string path = absl::StrCat(SocketDir(), "/log");
+  KeptStandardError standard_error;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor null,
+                       BackingOpenat(DirFd::kCwd, "/dev/null", O_WRONLY));
+  ASSERT_THAT(syscalls::dup2(null, STDERR_FILENO), IsOk());
+  SyslogSink sink(absl::LogSeverityAtLeast::kWarning, path,
+                  SyslogSink::StandardError::kToLogger);
+  EXPECT_THAT(standard_error.Write("into /dev/null"), IsOk());
+  absl::StatusOr<FileDescriptor> logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  absl::AddLogSink(&sink);
+  absl::Cleanup remove_sink = [&sink] { absl::RemoveLogSink(&sink); };
+  LOG(WARNING) << "first";
+  EXPECT_THAT(Received(*logger),
+              absl_testing::IsOkAndHolds(testing::EndsWith("]: first")));
+  ASSERT_THAT(standard_error.Write("raw"), IsOk());
+  EXPECT_THAT(Received(*logger), absl_testing::IsOkAndHolds("raw"));
+  logger = absl::UnavailableError("closed");
+  ASSERT_THAT(syscalls::unlink(path), IsOk());
+  logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  LOG(WARNING) << "next";
+  EXPECT_THAT(Received(*logger),
+              absl_testing::IsOkAndHolds(testing::EndsWith("]: next")));
+  ASSERT_THAT(standard_error.Write("raw again"), IsOk());
+  EXPECT_THAT(Received(*logger), absl_testing::IsOkAndHolds("raw again"));
 }
 
 }  // namespace
