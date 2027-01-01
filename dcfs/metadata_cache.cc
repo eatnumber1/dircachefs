@@ -42,6 +42,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/hidden_name_notes.h"
@@ -1737,7 +1738,7 @@ absl::StatusOr<std::optional<struct timespec>> DueAtime(const Context &ctx,
 
 absl::StatusOr<AtimeTouch> TouchAtime(
     Context &ctx, InodeId id, struct timespec now,
-    absl::FunctionRef<absl::StatusOr<bool>()> source_stamps) {
+    DiskRef<absl::StatusOr<bool>()> source_stamps) {
   const Context::AtimeNotDue &settled = ctx.atime_not_due;
   if (ctx.atime == AtimePolicy::kRelative && settled.id == id &&
       settled.changes == ctx.db.TotalChanges() &&

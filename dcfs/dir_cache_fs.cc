@@ -4931,11 +4931,12 @@ bool DirCacheFS::StampAtime(Request &request, InodeId id, SourceReads reads) {
   // Without a time none is recorded; RunDueSyncPoint, which reads the clock
   // after each request, logs why.
   if (!now.ok()) return true;
-  auto touch_atime = [&] {
-    return TouchAtime(
-        ctx_, id, absl::ToTimespec(*now),
-        std::bind_front(SourceStamps, std::ref(ctx_), std::ref(request),
-                        std::cref(opts_.proc_dir), id, *now));
+  auto source_stamps = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return SourceStamps(ctx_, request, opts_.proc_dir, id, *now);
+  };
+  auto touch_atime = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return TouchAtime(ctx_, id, absl::ToTimespec(*now),
+                      DiskRef<absl::StatusOr<bool>()>(source_stamps));
   };
   auto read_attrs = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(
                         kMayWaitForDisk) -> absl::StatusOr<struct stat> {

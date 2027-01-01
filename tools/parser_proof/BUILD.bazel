@@ -2640,11 +2640,11 @@ CACHE_STUBS = [
 ]
 
 # How RefreshAttrsFromFd begins.
-FILL_BEGINS = "    const CacheFill snapshot = BeginFill(ctx);\n"
+FILL_BEGINS = "        const CacheFill snapshot = BeginFill(ctx);\n"
 
 STATX_BY_FD = (
-    "    BackingCall(ctx, request, \"statx\");\n" +
-    "    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));\n"
+    "        BackingCall(ctx, request, \"statx\");\n" +
+    "        ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));\n"
 )
 
 cc_library(
@@ -2862,11 +2862,11 @@ call_proof(
         (
             "a_statx_not_given",
             "fetched",
-            "    if (fetched != nullptr) *fetched = stx;\n" +
-            "    return FillAttrs(ctx, snapshot, id, stx);",
-            "    RETURN_IF_ERROR(FillAttrs(ctx, snapshot, id, stx));\n" +
-            "    if (fetched != nullptr) *fetched = stx;\n" +
-            "    return absl::OkStatus();",
+            "        if (fetched != nullptr) *fetched = stx;\n" +
+            "        return FillAttrs(ctx, snapshot, id, stx);",
+            "        RETURN_IF_ERROR(FillAttrs(ctx, snapshot, id, stx));\n" +
+            "        if (fetched != nullptr) *fetched = stx;\n" +
+            "        return absl::OkStatus();",
         ),
     ],
     replaced = ANSWER_MARK_STUBS + CACHE_STUBS + SMALL_TABLE_STUB +
@@ -31754,6 +31754,7 @@ NAME_CALLS = {
                 "                  [&] { return " +
                 "BackingUnlinkat(parent_fd, name, flags); });",
                 "  return AsCaller(caller, [&] {\n" +
+                "    AssertMayWaitForDisk();\n" +
                 "    absl::Status done = BackingUnlinkat(parent_fd, " +
                 "name, flags);\n" +
                 "    return done.ok() ? OpenNode(ctx, request, parent, " +
@@ -34096,15 +34097,15 @@ OPEN_NODE_PLANTS = {
         (
             "any_error_is_gone",
             "gone-though-there",
-            "  return row.ok() && Gone",
-            "  return !row.ok() || Gone",
+            "  return row.ok() &&\n         Gone",
+            "  return !row.ok() ||\n         Gone",
         ),
         (
             "one_without_a_handle",
             "gone-though-there",
-            "  return row.ok() && Gone",
+            "  return row.ok() &&\n         Gone",
             "  if (absl::IsNotFound(row.status())) return true;\n" +
-            "  return row.ok() && Gone",
+            "  return row.ok() &&\n         Gone",
         ),
     ],
     "is_gone_on_server_in_root_3": [
@@ -34119,8 +34120,8 @@ OPEN_NODE_PLANTS = {
         (
             "an_export_that_is_not_loaded_yet",
             "gone-though-there",
-            ".row = *std::move(row)}, open)\n                         .ok();\n",
-            ".row = *std::move(row)}, open)\n" +
+            "DiskRef<OpenedOnce(InodeId)>(open))\n             .ok();\n",
+            "DiskRef<OpenedOnce(InodeId)>(open))\n" +
             "             .status().raw_code() >= 0;\n",
         ),
     ],
