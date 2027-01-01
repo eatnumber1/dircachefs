@@ -170,6 +170,9 @@ struct OpenGhost : FileRows {
   int replies = 0;
   uint64_t handle = 0;
   bool with_backing_id = false;
+  bool no_flush = false;
+  // How far the failed writes of the file have been told of (SampleWriteError).
+  uint64_t told_so_far = 0;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern OpenGhost g_open __asm__("proof_open_ghost");

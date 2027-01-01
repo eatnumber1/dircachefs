@@ -10,7 +10,8 @@
 //   handle's entry; the reply names the file and the registration there is; it
 //   is marked as written to before the reply, and is held, with its hold's row,
 //   a written file and an unnamed one; the kernel's lookup is counted if the
-//   reply was sent;
+//   reply was sent; it syncs as O_SYNC or O_DSYNC asks, and what it is
+//   told of and its FLUSH are as an open's (harness_open_file.cc);
 // - of a failed one nothing is left: no open, no handle, no registration, no
 //   descriptor, no hold, no written and no unnamed file, and no row, unless the
 //   delete of that is refused, which is then tried again
@@ -23,10 +24,11 @@
 //
 // Assumed: the file's id is new, so dcfs has nothing of it before.
 //
-// Not covered: a commit that fails but is durable; what else an open remembers
-// and whether the reply asks for no FLUSH (harness_open_file.cc says both);
-// another id than this one, whose hash crux would have to follow; that each
-// stub is what its function does.
+// Not covered: a commit that fails but is durable; another id than this one,
+// whose hash crux would have to follow; that each stub is what its function
+// does.
+
+#include <cstdint>
 
 #include "absl/status/status.h"
 #include "dcfs/context.h"
@@ -40,13 +42,16 @@
 namespace dcfs {
 namespace {
 
-void CheckReplied(DirCacheFS &fs, const SharedFd &now) {
+void CheckReplied(const Context &ctx, DirCacheFS &fs, const SharedFd &now,
+                  uint32_t flags) {
   Check(now.held && now.refs == 1 && now.writable_refs == 1, "refs");
   auto entry = Opens(fs).find(g_open.handle);
   Check(entry != Opens(fs).end(), "no-handle");
   if (entry != Opens(fs).end()) {
     Check(entry->second.ino == kId && entry->second.writable,
           "the-handles-file");
+    CheckWhatItKeeps(ctx, entry->second);
+    CheckItsSyncFlags(entry->second, flags);
   }
   Check(g_open.with_backing_id == g_open.kernel.registered,
         "reply-registration");
@@ -80,14 +85,15 @@ void Prove() {
   DirCacheFS &fs = world.fs();
 
   NamedRequest request;
-  absl::Status answer = fs.Tmpfile(state, request.value(), kParent,
-                                   {.flags = Any32("open-flags")});
+  uint32_t flags = Any32("open-flags");
+  absl::Status answer =
+      fs.Tmpfile(state, request.value(), kParent, {.flags = flags});
 
   SharedFd now = SharedFdOf(fs, kId);
   bool replied = g_open.replies > 0;
   Check(g_open.replies == 1 || !answer.ok(), "no-reply");
   if (replied) {
-    CheckReplied(fs, now);
+    CheckReplied(world.ctx(), fs, now, flags);
   } else {
     CheckFailed(fs, now);
   }
