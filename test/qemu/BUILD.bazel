@@ -3875,6 +3875,97 @@ cc_library(
     alwayslink = True,
 )
 
+# The request loop that dcfs has until step 7: its tests, as fusewire had them.
+qemu_cc_test(
+    name = "fuse_request_test",
+    size = "small",
+    srcs = ["guest/fuse_request_test.cc"],
+    deps = [
+        "//dcfs:fuse_request",
+        "@absl//absl/base:log_severity",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/status",
+        "@absl//absl/time",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:proc_dir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+qemu_cc_test(
+    name = "fuse_request_channel_test",
+    size = "small",
+    srcs = ["guest/fuse_request_channel_test.cc"],
+    deps = [
+        "//dcfs:fuse_request",
+        "@absl//absl/base:log_severity",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@bedrock//bedrock:status",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+wrapped_qemu_cc_test(
+    name = "session_loop_test",
+    size = "small",
+    srcs = ["guest/session_loop_test.cc"],
+    linkopts = [
+        "-Wl,--wrap=poll",
+        "-Wl,--wrap=_ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t",
+        "-Wl,--wrap=_ZN7bedrock8syscalls13signalfd_readERKNS_14FileDescriptorE",
+    ],
+    wrappers = "suite",  # the one unfiltered target runs every wrapper's test
+    deps = [
+        "//dcfs:fuse_request",
+        "//dcfs:session_loop",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:log_severity",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock:termination_signals",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:wrapper_calls",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:init_choice",
+        "@fusewire//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:proc_dir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A write lease on a backing file is granted exactly when no open file and
 # no mapping of it is left (guest/kernel_facts_lease_test.cc, F3014, F3038):
 # what dcfs's stop asks of each file written in the run. On 6.12, 6.18 and
@@ -11410,14 +11501,18 @@ test_suite(
             memory_test_builds("memory_selection_test_large"),
 )
 
-# Every C++ source of this package, for //tools:kernel_pins_test.
+# Every C++ source of this package, for //tools:kernel_pins_test and
+# //tools/parser_proof:reply_answers_test.
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([
         "**/*.cc",
         "**/*.h",
     ]),
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
 )
 
 # Every test of the package that is not manual, for the genqueries of

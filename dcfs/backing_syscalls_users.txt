@@ -17,6 +17,7 @@
 //dcfs:xfs_generation
 
 # the FUSE layer: the calls on /dev/fuse, and the daemon's reads of a caller's /proc entries beneath the /proc it opened at startup (both were backing's)
+//dcfs:session_loop
 fusewire+//fusewire:fuse_device
 fusewire+//fusewire:proc_dir
 
@@ -313,6 +314,7 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //test/qemu:mount_flags_mirror_test_bin
 //test/qemu:poison_cache_test_bin
 //test/qemu:kernel_cache_test_bin
+//test/qemu:session_loop_test_bin
 //test/qemu:fault_disk
 //test/qemu:kernel_facts_trim_label_lib
 //test/qemu:kernel_facts_backing_calls_test_bin

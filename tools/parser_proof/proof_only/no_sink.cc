@@ -6,7 +6,7 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
-#include "fusewire/fuse_request.h"
+#include "dcfs/fuse_request.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_read_ghost.h"
 

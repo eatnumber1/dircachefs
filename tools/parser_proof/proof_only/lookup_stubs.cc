@@ -20,9 +20,9 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/fuse_request.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
-#include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/cleared.h"
@@ -290,9 +290,9 @@ absl::Status FuseRequest::ReplyNegativeEntry(absl::Duration entry_timeout) {
   g_lookup.name_for_ever = entry_timeout == absl::InfiniteDuration();
   return AnswerOf(LookupStep::kReply);
 }
-absl::Status FuseRequest::ReplyErrno(int err) {
+absl::Status FuseRequest::ReplyErrno(int errnum) {
   Replies();
-  g_lookup.errnum = err;
+  g_lookup.errnum = errnum;
   return AnswerOf(LookupStep::kReply);
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
