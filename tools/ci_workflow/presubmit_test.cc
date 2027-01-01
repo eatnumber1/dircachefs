@@ -298,7 +298,7 @@ TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
   for (std::string_view workflow :
        {kCi, std::string_view("ROTATION_WORKFLOW"),
-        std::string_view("BACKFILL_WORKFLOW"), kRedundantTests}) {
+        std::string_view("BACKFILL_WORKFLOW"), kRedundantTests, kRun}) {
     EXPECT_THAT(KeyProblems(WorkflowOf(workflow)), IsEmpty()) << workflow;
   }
   EXPECT_THAT(KeyActionProblems(FileOf(kKeyAction)), IsEmpty());
