@@ -1667,6 +1667,15 @@ class DirCacheFS : private Bookkeeping {
                                              const BackingFile &shared,
                                              int flags);
 
+  // Copies what `request` asks for from `from` to `to`; where the filesystem
+  // would end a copy at a signal (BackingFilesystem::copy_ends_at_a_signal), in
+  // pieces. Ends as the filesystem does: with what was copied before the
+  // signal, the failure or the source's end.
+  absl::StatusOr<size_t> CopyPieces(Request &state, const Credentials &caller,
+                                    const FileDescriptor &from,
+                                    const FileDescriptor &to,
+                                    const CopyFileRangeRequest &request) const;
+
   // `refused`, what a writable open of `fd`'s file got, saying for the log
   // which flag of the file refuses it (fs/namei.c:may_open, Linux v7.3-rc7), if
   // the backing says that one does.

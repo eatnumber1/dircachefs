@@ -121,6 +121,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       break;
     case EXT4_SUPER_MAGIC:
       fs.handle_format = HandleFormat::kExt4;
+      fs.copy_ends_at_a_signal = true;
       fs.root_ino = kExt4RootIno;
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedExt4From);
