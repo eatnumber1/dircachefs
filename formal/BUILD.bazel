@@ -821,6 +821,19 @@ tlc_test(
     spec = "MC.tla",
 )
 
+# Reach witness: a recovery keeps the name of a file that was only read (row
+# F3029).
+tlc_test(
+    name = "atime_reach_keptname_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = DCFS_MODULES,
+    config = "MC_atime_reach_keptname.cfg",
+    expect_violation = "Action property RecoveredNameUnreached is violated",
+    resources = "small",
+    spec = "MC.tla",
+)
+
 # Reach witness: a start after a clean stop whose late close takes the clean
 # flag (row F3022; LateCloseReach.tla), the behaviour T_Recover (Trace.tla)
 # takes a recover line's "late_close" for.

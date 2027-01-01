@@ -110,7 +110,8 @@ CrashImage(s) ==
     LET s2 == CrashImageE(CrashImageD(s)) IN
     IF s.fDirty # "no" /\ "F" \notin s.carried
     THEN [s2 EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                    !.fDent = IF @ = "present" THEN "unknown" ELSE @,
+                    !.fDent = IF s.fDirty = "mut" /\ @ = "present"
+                              THEN "unknown" ELSE @,
                     !.fCap = IF CapForgetting(s.fDirty) THEN "unknown" ELSE @,
                     !.fKnown = IF s.fDirty = "mut" THEN {} ELSE @]
     ELSE s2
