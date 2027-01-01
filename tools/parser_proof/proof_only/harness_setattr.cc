@@ -127,17 +127,17 @@ constexpr bool kTheReply = true;
 #else
 constexpr bool kTheReply = false;
 #endif
-// ... and of how the size is set, or of all else; a planted mistake is looked
-// for in both.
-#if defined(THE_WAYS) || defined(PLANTED)
+// ... and of how the size is set, of who sets it, or of all else. A mistake in
+// one of the first two takes crux many times as long to find among all else.
+#ifdef THE_WAYS
 constexpr bool kTheWays = true;
 #else
 constexpr bool kTheWays = false;
 #endif
-#ifdef THE_WAYS
-constexpr bool kAllElse = false;
+#ifdef THE_CALLERS
+constexpr bool kTheCallers = true;
 #else
-constexpr bool kAllElse = true;
+constexpr bool kTheCallers = false;
 #endif
 // Whether one of its requests asks the caller's rights over the owner.
 constexpr bool kReadsTheOwner =
@@ -642,6 +642,7 @@ void ProveTheWaysToTruncate() {
                   .says_a_handle = false,
                   .of_nfsd = true});
   }
+  ProveRequest({.failing = Step::kSyscall, .says_a_handle = false});
   for (Object object : {Object::kWriter, Object::kRemovedWriter}) {
     for (bool says_a_handle : {false, true}) {
       ProveRequest(
@@ -713,8 +714,16 @@ void Prove() {
     }
     return;
   }
-  if (kWhat == What::kSize && kTheWays) ProveTheWaysToTruncate();
-  if (!kAllElse) return;
+  if (kTheWays) {
+    ProveTheWaysToTruncate();
+    return;
+  }
+  if (kTheCallers) {
+    ProveTheCallers(Object::kClosed);
+    ProveTheCallers(Object::kRemoved);
+    ProveRequest({.failing = Step::kSyscall, .kill_suidgid = true});
+    return;
+  }
   for (Object object : kObjects) {
     ProveRequest({.object = object});
     ProveRequest({.object = object, .directory = true});
@@ -730,8 +739,11 @@ void Prove() {
        {Step::kRecord, Step::kRecordAttributes, Step::kRecordOther}) {
     ProveRequest({.failing = step, .ends = true});
   }
-  for (Object object : {Object::kClosed, Object::kRemoved}) {
-    ProveTheCallers(object);
+  // (Of a size in a run of its own: kTheCallers.)
+  if (kWhat != What::kSize) {
+    for (Object object : {Object::kClosed, Object::kRemoved}) {
+      ProveTheCallers(object);
+    }
   }
   if (kWhat == What::kNothing) {
     ProveTheWrites(Object::kWriter);
