@@ -5083,7 +5083,7 @@ exits, which the report makes accurate.
 
 **Logging.** A daemon logs to syslog alone, as gocryptfs, s3fs and ntfs-3g
 do once they are in the background. `SyslogSink` (`dcfs/syslog_sink.h`) is an
-`absl::LogSink` registered after `absl::InitializeLog`. It does not use
+`absl::LogSink` registered after `bedrock::Init`. It does not use
 syslog(3), which connects by path at the first message: it connects a
 datagram socket to `/dev/log` when it is made, before the mount, and sends
 every entry's text message at or above its threshold as
@@ -5097,7 +5097,8 @@ Abseil's own stderr output is silenced
 (`SetStderrThreshold(kInfinity)`), and the daemon's descriptor 2 is the
 sink's socket (`O_NONBLOCK`), so that what glibc, libc++ or a library writes
 there is a datagram in the log, with the logger's default priority and name,
-and no line of Abseil's comes twice; with no logger it stays `/dev/null`. The
+and no line of Abseil's comes twice; with no logger it stays `/dev/null`. A
+crash is told there too, with the stack it came from (`bedrock::Init`). The
 sink takes the configured `stderrthreshold` when it is made (after the
 options were applied), so the one existing knob governs both
 destinations and `--v`'s INFO lines need it lowered, as on a terminal. Its

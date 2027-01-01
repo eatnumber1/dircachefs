@@ -5,6 +5,7 @@ DECLARED = {
     "@@//": "PolyForm-Noncommercial-1.0.0",
     "@@abseil-cpp+": "Apache-2.0",
     "@@bedrock+": "PolyForm-Noncommercial-1.0.0",
+    "@@bedrock++toolchain+llvm_release": "Apache-2.0 WITH LLVM-exception",
     "@@fsgauntlet+": "PolyForm-Noncommercial-1.0.0",
     "@@fusewire+": "PolyForm-Noncommercial-1.0.0",
     "@@gloop+": "Apache-2.0",

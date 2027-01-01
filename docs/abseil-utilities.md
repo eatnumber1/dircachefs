@@ -216,7 +216,7 @@ files that include the header: prod / tests (counted at `89b917c`). Internal
 
 | Header | Purpose and entry points | dcfs uses |
 |---|---|---|
-| `debugging/failure_signal_handler.h` | `absl::InstallFailureSignalHandler(options)`: prints a stack trace on SIGSEGV, SIGABRT, ... Needs `InitializeSymbolizer` first | 0 / 0 |
+| `debugging/failure_signal_handler.h` | `absl::InstallFailureSignalHandler(options)`: prints a stack trace on SIGSEGV, SIGABRT, ... Needs `InitializeSymbolizer` first. `bedrock::Init` calls both | 0 / 0 |
 | `debugging/symbolize.h`, `debugging/stacktrace.h` | `absl::InitializeSymbolizer(argv[0])`, `Symbolize(pc, buf, n)`; `GetStackTrace(...)` | 0 / 0 |
 | `debugging/leak_check.h` | LeakSanitizer controls: `HaveLeakSanitizer`, `DoIgnoreLeak(p)`, `FindAndReportLeaks`. Sanitizer builds only | 0 / 0 |
 
@@ -252,7 +252,7 @@ files that include the header: prod / tests (counted at `89b917c`). Internal
 | `log/log.h` | `LOG(sev)`, `LOG_IF`, `PLOG` (appends errno), `VLOG(n)`, the rate-limited `LOG_EVERY_N`, `LOG_EVERY_N_SEC`, `LOG_FIRST_N`, `LOG_EVERY_POW_2`. `DLOG` is not used. Rule 1.7 | 13 / 3 |
 | `log/vlog_is_on.h` | `VLOG_IS_ON(n)`: guard a log line that builds strings | 0 / 0 (via `log.h`) |
 | `log/check.h` | `CHECK`, `CHECK_EQ`..., `CHECK_OK`, `QCHECK`, `PCHECK`. Crashes: banned in production (25.9; no site remains); fine for test setup | 5 / 6 |
-| `log/initialize.h`, `log/globals.h` | `absl::InitializeLog()`, `SetStderrThreshold`, `SetMinLogLevel`: `main.cc` sets the WARNING default | 1 / 1 |
+| `log/initialize.h`, `log/globals.h` | `absl::InitializeLog()` (a `main` has it from `bedrock::Init`), `SetStderrThreshold`, `SetMinLogLevel`: `main.cc` sets the WARNING default | 1 / 1 |
 | `log/log_sink.h`, `log_sink_registry.h`, `log_entry.h` | `absl::LogSink::Send(const LogEntry &)`, `AddLogSink`, `RemoveLogSink`: dcfs's syslog sink is one | 2+1+3 / 4+4+3 |
 | `log/scoped_mock_log.h` | `absl::ScopedMockLog` for gMock expectations on log lines (tests) | 0 / 1 |
 | `log/log_streamer.h`, `log/structured.h`, `log/flags.h`, `log/die_if_null.h` | Stream into a callback as a log line; structured fields; flag plumbing; `ABSL_DIE_IF_NULL` (a crash: banned in production) | 0 / 0 |
