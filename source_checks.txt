@@ -630,14 +630,14 @@ tools/guest_limits_test.cc | to be removed: TEST_GRAPH, GUEST_LIMITS | environme
 tools/helpers/catalogue_test.cc | to be removed: DECLARED_HELPERS, CATALOGUE_SOURCE, HELPERS | environment_variables | 5
 tools/helpers/tree_catalogue_test.cc | to be removed: HELPERS | environment_variables | 1
 tools/history_gate_bazel.cc | to be removed: TREE_LOG, FIXTURE_FIFO, FAKE_VANISH_AFTER and 40 more | environment_variables | 47
-tools/history_gate_fixture.cc | to be removed: FIXTURE_LOG, FIXTURE_CRASH, FIXTURE_HANG and 14 more | environment_variables | 24
+tools/history_gate_fixture.cc | to be removed: FIXTURE_LOG, FIXTURE_CRASH, FIXTURE_HANG and 13 more | environment_variables | 23
 tools/history_gate_lib_test.cc | to be removed: WEAKENS_CONF, BAZELRC, AFTER_LOST_INPUTS | environment_variables | 3
 tools/history_gate_main.cc | to be removed: HISTORY_GATE_* handover variables (also third party: Bazel BUILD_WORKING_DIRECTORY, PATH, TMPDIR, XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS) | environment_variables | 1
-tools/history_gate_test.cc | to be removed: SCRIPTED_PROGRAM, FAKE_BAZEL, HISTORY_GATE and 8 more | environment_variables | 35
+tools/history_gate_test.cc | to be removed: SCRIPTED_PROGRAM, FAKE_BAZEL, HISTORY_GATE and 8 more | environment_variables | 33
 tools/hooked_repo.cc | to be removed: WEAKENS_CONF, INSTALL_HOOKS, FAKE_BAZEL and 1 more | environment_variables | 5
 tools/install_hooks.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 tools/java_tool_test.cc | to be removed: JAVA_TOOL, FAKE_JAVA | environment_variables | 2
-tools/judge_submits_test.cc | to be removed: JUDGE_SUBMITS | environment_variables | 1
+tools/judge_pull_request_test.cc | to be removed: JUDGE_PULL_REQUEST | environment_variables | 1
 tools/kernel_bugs/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
 tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
 tools/kernel_bugs/btrfs_failed_inode_read/README.md | older than the rule, whose count only shrinks | kernel_citation_form | 1

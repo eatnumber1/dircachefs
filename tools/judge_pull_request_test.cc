@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // How the history job's step goes on, and ends, when its commands pass, refuse
 // or cannot run. history_gate_test runs the step over a repository.
-#include "tools/judge_submits.h"
+// No proof, and none tried: the step runs programs, here a list of the commands
+// it asks for, and crux copies no std::string.
+#include "tools/judge_pull_request.h"
 
 #include <span>
 #include <string>
@@ -69,64 +71,49 @@ class FakeHost : public CiHost {
   std::string err;
 };
 
-PushedRange TwoSubmits() {
-  return {.start = "base",
-          .tip = "tip",
-          .submits = "first tip",
-          .temporary = "/runner"};
+PullRequestRange Range() {
+  return {.base = "base", .tip = "tip", .temporary = "/runner"};
 }
 
-TEST(JudgeSubmitsTest, TheStepPassesIfEverySubmitDoes) {
+TEST(JudgePullRequestTest, TheStepPassesIfTheGateDoes) {
   FakeHost host;
-  EXPECT_EQ(JudgeSubmits(TwoSubmits(), host), 0) << host.err;
+  EXPECT_EQ(JudgePullRequest(Range(), host), 0) << host.err;
   EXPECT_THAT(host.err, IsEmpty());
+  EXPECT_THAT(host.calls,
+              Contains("/runner/history_gate --local --pull-request base tip"));
+  host.refuses = "--pull-request base tip";
+  EXPECT_EQ(JudgePullRequest(Range(), host), 1);
 }
 
-TEST(JudgeSubmitsTest, ARefusedSubmitFailsTheStepWhereverItIs) {
-  for (std::string_view refused :
-       {"--pushed base first", "--pushed first tip"}) {
-    FakeHost host;
-    host.refuses = refused;
-    EXPECT_EQ(JudgeSubmits(TwoSubmits(), host), 1) << refused;
-    EXPECT_THAT(host.calls,
-                Contains("/runner/history_gate --local --pushed base first"));
-    EXPECT_THAT(host.calls,
-                Contains("/runner/history_gate --local --pushed first tip"));
-  }
-}
-
-TEST(JudgeSubmitsTest, ACommandThatCannotRunFailsTheStep) {
+TEST(JudgePullRequestTest, ACommandThatCannotRunFailsTheStep) {
   for (std::string_view command :
-       {"rev-parse", "checkout", "--script_path", "--pushed"}) {
+       {"rev-parse", "checkout", "--script_path", "--pull-request"}) {
     FakeHost host;
     host.cannot_run = command;
-    EXPECT_EQ(JudgeSubmits(TwoSubmits(), host), 1) << command;
+    EXPECT_EQ(JudgePullRequest(Range(), host), 1) << command;
     EXPECT_THAT(host.err, HasSubstr("no such program")) << command;
   }
   FakeHost host;
   host.refuses = "base^{commit}";
   host.cannot_run = "merge-base";
-  PushedRange range = {.start = "base",
-                       .tip = "tip",
-                       .pull_request = true,
-                       .temporary = "/runner"};
-  EXPECT_EQ(JudgeSubmits(range, host), 1);
+  EXPECT_EQ(JudgePullRequest(Range(), host), 1);
   EXPECT_THAT(host.err, HasSubstr("no such program"));
 }
 
-// The command `BUILD_WORKSPACE_DIRECTORY=workspace judge_submits`, without the
-// variables of the step, which no test has.
+// The command `BUILD_WORKSPACE_DIRECTORY=workspace judge_pull_request`, without
+// the variables of the step, which no test has.
 ScriptOutcome Command(const std::string &workspace) {
   std::vector<std::pair<std::string, std::string>> environment = {
       {"PATH", "/nonexistent-ci-path"},
       {"BUILD_WORKSPACE_DIRECTORY", workspace}};
-  absl::StatusOr<ScriptOutcome> run = RunScript(
-      ScriptPathFromEnv("JUDGE_SUBMITS"), {}, {.environment = environment});
+  absl::StatusOr<ScriptOutcome> run =
+      RunScript(ScriptPathFromEnv("JUDGE_PULL_REQUEST"), {},
+                {.environment = environment});
   EXPECT_THAT(run, IsOk());
   return run.ok() ? *run : ScriptOutcome{.exit_code = -1};
 }
 
-TEST(JudgeSubmitsTest, TheCommandSaysWhyItJudgedNothing) {
+TEST(JudgePullRequestTest, TheCommandSaysWhyItJudgedNothing) {
   ScriptOutcome no_checkout = Command("/no/checkout");
   EXPECT_EQ(no_checkout.exit_code, 1);
   EXPECT_THAT(no_checkout.output, HasSubstr("/no/checkout"));
