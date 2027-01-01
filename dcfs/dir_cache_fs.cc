@@ -6457,6 +6457,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   if (forwarded->effect == IoctlEffect::kReadsObject) {
     BackingCall("IoctlFd");
     ASSIGN_OR_RETURN(std::string out, IoctlFd(fd, cmd, in, out_size));
+    out.resize(BytesWritten(ctx_.filesystem, cmd, out));
     return req.ReplyIoctl(0, out);
   }
   if (forwarded->effect == IoctlEffect::kStopsFilesystem) {
@@ -6472,6 +6473,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
     BackingCall("IoctlFd");
     ASSIGN_OR_RETURN(IoctlAnswer answer,
                      FilesystemIoctlFd(caller, fd, cmd, in, out_size));
+    answer.out.resize(BytesWritten(ctx_.filesystem, cmd, answer.out));
     // A failure's errno with the buffer as the filesystem left it, where it
     // wrote into the caller's own input (btrfs writes FITRIM's range back
     // after a failed trim; fs/fuse/ioctl.c:fuse_do_ioctl copies a reply's

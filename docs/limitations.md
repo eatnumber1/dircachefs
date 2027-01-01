@@ -794,11 +794,10 @@ not do. The [manual](manual.md) says how to run it.
   capabilities, so the backing filesystem's own checks answer as natively
   (`chattr +j` on ext4 needs `CAP_SYS_RESOURCE`, `fstrim` and a label set
   `CAP_SYS_ADMIN`; a read-only backing refuses a label set with `EROFS`, but a
-  dcfs mount started or remounted `ro`, or bound read-only, does not), and
-  a label read through dcfs fills the caller's whole buffer (the rest with
-  zeros) where the backing writes only its own label size. The kernel keeps its
-  cached attributes of a FUSE file after a successful `FS_IOC_SETFLAGS` or
-  `FS_IOC_FSSETXATTR`, so dcfs drops them before it replies: a `stat` right
+  dcfs mount started or remounted `ro`, or bound read-only, does not). The
+  kernel keeps its cached attributes of a FUSE file after a successful
+  `FS_IOC_SETFLAGS` or `FS_IOC_FSSETXATTR`, so dcfs drops them before it
+  replies: a `stat` right
   after `chattr` shows the new ctime, and after an xfs `FS_IOC_FSSETXATTR` the
   setuid and setgid bits it cleared, as natively. `O_TMPFILE`, and linking such
   a file into a name, work. File locks are handled by the kernel, locally within

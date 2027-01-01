@@ -6600,6 +6600,8 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   ASSERT_EQ(version.error, 0);
   ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, f));
   uint32_t gen = 0;
+  // Not a long, as the request says: the caller may have an int.
+  ASSERT_EQ(output(version).size(), sizeof(gen));
   ReadBytes(output(version), gen);
   EXPECT_EQ(gen, attr.backing_gen);
   // Not forwarded: ENOTTY; a set the backing filesystem refuses: its errno.
@@ -6724,6 +6726,14 @@ std::string LabelArg(std::string_view label) {
   std::string arg(label);
   arg.resize(FSLABEL_MAX, '\0');
   return arg;
+}
+
+// What ext4 writes of a get of `label`: 17 bytes, NUL-padded
+// (fs/ext4/ioctl.c:ext4_ioctl_getlabel, Linux v6.18).
+std::string Ext4LabelAnswer(std::string_view label) {
+  std::string answer(label);
+  answer.resize(kExt4LabelTooLong, '\0');
+  return answer;
 }
 
 // An ioctl reply's output, after its fuse_ioctl_out.
@@ -6906,9 +6916,8 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsGoToTheObjectAsTheCaller) {
 }
 
 // What the backing filesystem answers through dcfs is what it answers
-// natively (on this test's ext4): the label it holds, NUL-padded to
-// FSLABEL_MAX (ext4 copies out 17 bytes; the rest of the reply is zeros,
-// not whatever dcfs's buffer held), the label set through dcfs, a label too
+// natively (on this test's ext4): the label it holds, in the 17 bytes that
+// ext4 writes and no more, the label set through dcfs, a label too
 // long (EINVAL), a set by a caller without CAP_SYS_ADMIN (EPERM) where a
 // get is answered; and FITRIM's range back, its EINVAL for a length below a
 // block and its EPERM without CAP_SYS_ADMIN. A 32-bit caller's are
@@ -6931,7 +6940,7 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
   Reply get =
       Ioctl(kRootInode, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, FUSE_IOCTL_DIR);
   ASSERT_EQ(get.error, 0);
-  EXPECT_EQ(IoctlOutput(get), LabelArg("native"));
+  EXPECT_EQ(IoctlOutput(get), Ext4LabelAnswer("native"));
   EXPECT_EQ(Ioctl(kRootInode, FS_IOC_SETFSLABEL, LabelArg("viadcfs"), 0,
                   FUSE_IOCTL_DIR)
                 .error,
@@ -6954,11 +6963,11 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
   Reply got =
       Ioctl(f, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, 0, kNoCapsUid, kNoCapsUid);
   EXPECT_EQ(got.error, 0);
-  EXPECT_EQ(IoctlOutput(got), LabelArg("viadcfs"));
+  EXPECT_EQ(IoctlOutput(got), Ext4LabelAnswer("viadcfs"));
   Reply compat =
       Ioctl(f, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, FUSE_IOCTL_COMPAT);
   EXPECT_EQ(compat.error, 0);
-  EXPECT_EQ(IoctlOutput(compat), LabelArg("viadcfs"));
+  EXPECT_EQ(IoctlOutput(compat), Ext4LabelAnswer("viadcfs"));
 
   struct fstrim_range whole = {
       .start = 0, .len = std::numeric_limits<uint64_t>::max(), .minlen = 0};

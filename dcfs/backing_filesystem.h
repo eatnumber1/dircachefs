@@ -9,7 +9,10 @@
 #ifndef DCFS_BACKING_FILESYSTEM_H_
 #define DCFS_BACKING_FILESYSTEM_H_
 
+#include <linux/fs.h>
+
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -170,6 +173,15 @@ struct BackingFilesystem {
   // Pinned: BtrfsPropertyFactsTest.TheCompressedFlagIsAnXattrToo
   std::span<const std::string_view> xattrs_of_flags = {};
 
+  // How many bytes FS_IOC_GETFSLABEL writes of the caller's char[FSLABEL_MAX],
+  // or nothing if it is the label alone, without a NUL (BytesWritten).
+  // Generically all. ext4 and xfs write the longest label that they keep and a
+  // NUL (fs/ext4/ioctl.c:ext4_ioctl_getlabel, fs/xfs/xfs_ioctl.c:
+  // xfs_ioc_getlabel), btrfs the label (fs/btrfs/ioctl.c:
+  // btrfs_ioctl_get_fslabel), Linux v6.12, v6.18, v7.3-rc7.
+  // Pinned: TrimLabelFactsTest.ASetLabelIsGotAndAGetCopiesOnlyItsOwnSize
+  std::optional<size_t> label_bytes = FSLABEL_MAX;
+
   // Whether the flags of the source's mount say how a read moves an access time
   // (AtimePolicy). An NFS client moves none itself (S_NOATIME, fs/nfs/inode.c:
   // nfs_fhget, Linux v6.18): the server does, by its own mount's flags.
@@ -253,6 +265,19 @@ bool IsDerivedXattr(const BackingFilesystem &filesystem, std::string_view name);
 // The other name of the xattr `name`, if `filesystem` shows it under two.
 std::optional<std::string_view> OtherNameOfXattr(
     const BackingFilesystem &filesystem, std::string_view name);
+
+// How many bytes of the caller's buffer `filesystem` writes for the ioctl
+// `cmd`, which answered `answer`: what it wrote, and zeros to the size that the
+// command's number says. That can be more than is written, and a caller's
+// buffer need not have room for it. The kernel copies to the caller as many
+// bytes as a reply has (fs/fuse/ioctl.c:fuse_do_ioctl, Linux v6.18), so a reply
+// has these and no more.
+// FS_IOC_GETVERSION's number says a long, and each filesystem writes an int
+// (fs/ext4/ioctl.c:__ext4_ioctl, fs/xfs/xfs_ioctl.c:xfs_file_ioctl,
+// fs/btrfs/ioctl.c:btrfs_ioctl_getversion, Linux v6.18).
+// Pinned: TrimLabelFactsTest.AnIoctlWritesItsTypeAndAVersionIsAnInt
+size_t BytesWritten(const BackingFilesystem &filesystem, unsigned int cmd,
+                    std::string_view answer);
 
 // The choices for the file system whose statfs(2) f_type is `f_type`, on the
 // kernel whose uname(2) release is `kernel_release` (as "6.12.114-0-virt";

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/backing_filesystem.h"
 
+#include <linux/fs.h>
 #include <linux/magic.h>
 
 #include <cstdint>
@@ -38,10 +39,11 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       auto [identity, syncfs_fails_when_stopped, trusted_names,
             empty_subvolume_dir_ino, inode_answers_from_memory,
             flushes_at_close, has_inode_flags, has_generations, derived_xattrs,
-            two_named_xattrs, xattrs_of_flags, mount_flags_rule_atime,
-            attributes_come_with_names, removal_renames_held_files, nfs4_acls,
-            checks_the_requester, sync_scheme, syncfs_leaves_commits,
-            has_own_choices] = BackingFilesystemFor(f_type, release);
+            two_named_xattrs, xattrs_of_flags, label_bytes,
+            mount_flags_rule_atime, attributes_come_with_names,
+            removal_renames_held_files, nfs4_acls, checks_the_requester,
+            sync_scheme, syncfs_leaves_commits, has_own_choices] =
+          BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
       EXPECT_EQ(trusted_names, f_type == TMPFS_MAGIC
@@ -56,6 +58,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_EQ(derived_xattrs, "") << f_type;
       EXPECT_TRUE(two_named_xattrs.empty()) << f_type;
       EXPECT_TRUE(xattrs_of_flags.empty()) << f_type;
+      EXPECT_EQ(label_bytes, FSLABEL_MAX) << f_type;
       EXPECT_TRUE(mount_flags_rule_atime) << f_type;
       EXPECT_FALSE(attributes_come_with_names) << f_type;
       EXPECT_FALSE(nfs4_acls) << f_type;
@@ -224,10 +227,10 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     auto [identity, syncfs_fails_when_stopped, trusted_names,
           empty_subvolume_dir_ino, inode_answers_from_memory, flushes_at_close,
           has_inode_flags, has_generations, derived_xattrs, two_named_xattrs,
-          xattrs_of_flags, mount_flags_rule_atime, attributes_come_with_names,
-          removal_renames_held_files, nfs4_acls, checks_the_requester,
-          sync_scheme, syncfs_leaves_commits, has_own_choices] =
-        BackingFilesystemFor(NFS_SUPER_MAGIC, release);
+          xattrs_of_flags, label_bytes, mount_flags_rule_atime,
+          attributes_come_with_names, removal_renames_held_files, nfs4_acls,
+          checks_the_requester, sync_scheme, syncfs_leaves_commits,
+          has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
     EXPECT_FALSE(syncfs_fails_when_stopped) << release;
     EXPECT_EQ(trusted_names, TrustedNamesListedTo::kUnknown);
@@ -240,6 +243,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_EQ(derived_xattrs, "system.nfs4_");
     EXPECT_TRUE(two_named_xattrs.empty());
     EXPECT_TRUE(xattrs_of_flags.empty());
+    EXPECT_EQ(label_bytes, FSLABEL_MAX);
     EXPECT_FALSE(mount_flags_rule_atime);
     EXPECT_TRUE(attributes_come_with_names);
     EXPECT_TRUE(nfs4_acls);
