@@ -205,7 +205,7 @@ line, and no verdict reads it. CI's modes ask for none
 | Mutation rotation | a seventh of all mutants a night | `mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |
 
-CI runs on pushes to main, on pull requests and on a weekly schedule
+CI runs on pushes to main, on pull requests from forks, every night and weekly
 (`ci.yml`, `on:`). What gates a change is the history gate that runs on
 russ's machine before main moves (`AGENTS.md`, "How a change lands"); CI is
 the check of what got pushed, and a red run on a merged commit is fixed
