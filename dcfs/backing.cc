@@ -3378,8 +3378,12 @@ absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
     return absl::OkStatus();
   }
   InodeId child[] = {row.id};
-  hidden_files.Suspect(dir, child);
-  hidden_files.FoundClientsName(dir, name);
+  {
+    // It need not outlast the caller's commit: see AnswerMark.
+    AnswerMark mark(ctx.answers, std::to_array({dir, row.id}));
+    hidden_files.Suspect(mark, dir, child);
+    hidden_files.FoundClientsName(mark, dir, name);
+  }
   return MarkDirty(ctx, child);
 }
 
@@ -3600,7 +3604,9 @@ absl::StatusOr<bool> LooksForNamesOfClient(Context &ctx, Request &request,
   if (!ctx.hidden_files.has_value()) return false;
   HiddenFiles &hidden_files = *ctx.hidden_files;
   ASSIGN_OR_RETURN(bool missed_removals, MissedRemovalsIn(ctx, dir));
-  if (missed_removals) hidden_files.Suspect(dir, {});
+  if (missed_removals) {
+    hidden_files.Suspect(AnswerMark(ctx.answers, dir), dir, {});
+  }
   if (!hidden_files.MayHaveClientsName(dir)) return false;
   RETURN_IF_ERROR(AskForNamesAgain(ctx, request, dir_fd));
   return true;
@@ -3651,11 +3657,10 @@ void TellOfRead(Context &ctx, InodeId dir, const DirectoryNames &names) {
 // A whole listing of `dir` showed no name of the NFS client's. No mutation of
 // the directory overlapped it, so the client made none in it since (rule 10),
 // nor since an earlier request began to read the names: a removal drops that
-// reading (DirCacheFS::AskForNameOfClient). The rows of the files that it may
-// have kept may be cleared from now on.
-void EndSuspicion(Context &ctx, Request &request, HiddenFiles &hidden_files,
-                  InodeId dir) {
-  absl::btree_set<InodeId> files = hidden_files.EndSuspicion(dir);
+// reading (DirCacheFS::AskForNameOfClient). The rows of `files`, which it may
+// have kept, may be cleared from now on.
+void AfterSuspicion(Context &ctx, Request &request,
+                    const absl::btree_set<InodeId> &files) {
   NoteMutationRow(ctx);
   for (InodeId file : files) {
     absl::Status asked = AfterClientsName(ctx, request, file);
@@ -3725,6 +3730,10 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
 
   // Phase B: one transaction, no syscalls.
   std::vector<std::string> held;
+  std::optional<AnswerMark> mark;
+  if (ctx.hidden_files.has_value() && suspect) {
+    mark.emplace(ctx.hidden_files->MarkSuspected(ctx.answers, dir));
+  }
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(result.cached, RecordReading(ctx, snapshot, dir, names,
                                                   result.waits, held));
@@ -3738,9 +3747,11 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
   auto of_client = [&ctx](std::string_view name) {
     return MayHaveNameOfClient(ctx, name);
   };
-  if (ctx.hidden_files.has_value() && suspect && result.cached &&
+  if (ctx.hidden_files.has_value() && mark.has_value() && result.cached &&
       !result.waits && absl::c_none_of(held, of_client)) {
-    EndSuspicion(ctx, request, *ctx.hidden_files, dir);
+    absl::btree_set<InodeId> files = ctx.hidden_files->EndSuspicion(*mark, dir);
+    mark.reset();
+    AfterSuspicion(ctx, request, files);
   }
   // Model: PopulateCommit.
   ctx.events->PopulateCommitted(ctx, dir, snapshot.seq, result.cached);
@@ -5694,12 +5705,15 @@ absl::Status ListForNamesOfClient(Context &ctx, Request &request,
   for (const DirtyRow &row : dirty) {
     // An access time marks none that has such a name.
     if (row.reason != DirtyReason::kMutation) continue;
-    hidden_files.Suspect(row.id, {});
+    hidden_files.Suspect(AnswerMark(ctx.answers, row.id), row.id, {});
     ASSIGN_OR_RETURN(bool is_there, FindNamesOfClient(ctx, request, row.id),
                      _ << "looking for the NFS client's names of removed files "
                           "in directory "
                        << row.id);
-    if (!is_there) hidden_files.EndSuspicion(row.id);
+    if (!is_there) {
+      hidden_files.EndSuspicion(hidden_files.MarkSuspected(ctx.answers, row.id),
+                                row.id);
+    }
   }
   return absl::OkStatus();
 }

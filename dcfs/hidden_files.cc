@@ -19,6 +19,7 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -55,9 +56,12 @@ absl::Status HiddenFiles::AddLate(std::span<const LateObject> objects) {
   return absl::OkStatus();
 }
 
-void HiddenFiles::NoteHandle(int64_t id, const FileHandle &handle) {
+void HiddenFiles::NoteHandle(const AnswerMark &mark, int64_t id,
+                             const FileHandle &handle) {
   auto late = late_.find(handle);
-  if (late != late_.end()) late_ids_[id] = late->second.changed;
+  if (late == late_.end()) return;
+  mark.ExpectNames(id);
+  late_ids_[id] = late->second.changed;
 }
 
 absl::Status HiddenFiles::Note(const FileHandle &directory,
@@ -155,7 +159,10 @@ bool HiddenFiles::IsMarked(int64_t id) const {
   return directories_.contains(id) || inos_.contains(id) || IsSuspect(id);
 }
 
-void HiddenFiles::Suspect(int64_t directory, std::span<const int64_t> files) {
+void HiddenFiles::Suspect(const AnswerMark &mark, int64_t directory,
+                          std::span<const int64_t> files) {
+  mark.ExpectNames(directory);
+  for (int64_t file : files) mark.ExpectNames(file);
   suspects_[directory].files.insert(files.begin(), files.end());
 }
 
@@ -165,9 +172,23 @@ std::vector<std::string> HiddenFiles::ClientsNamesIn(int64_t directory) const {
   return {suspected->second.names.begin(), suspected->second.names.end()};
 }
 
-absl::btree_set<int64_t> HiddenFiles::EndSuspicion(int64_t directory) {
+AnswerMark HiddenFiles::MarkSuspected(ChangeClock &answers,
+                                      int64_t directory) const {
+  std::vector<int64_t> ids = {directory};
+  auto suspected = suspects_.find(directory);
+  if (suspected != suspects_.end()) {
+    const absl::btree_set<int64_t> &files = suspected->second.files;
+    ids.insert(ids.end(), files.begin(), files.end());
+  }
+  return {answers, ids};
+}
+
+absl::btree_set<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
+                                                   int64_t directory) {
   auto suspected = suspects_.find(directory);
   if (suspected == suspects_.end()) return {};
+  mark.ExpectNames(directory);
+  for (int64_t file : suspected->second.files) mark.ExpectNames(file);
   absl::btree_set<int64_t> files = std::move(suspected->second.files);
   suspects_.erase(suspected);
   return files;
