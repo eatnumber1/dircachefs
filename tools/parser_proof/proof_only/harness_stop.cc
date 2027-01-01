@@ -77,6 +77,7 @@
 
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
@@ -248,6 +249,7 @@ void CheckTheOpens(DirCacheFS &fs) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();

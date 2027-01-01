@@ -44,6 +44,7 @@
 
 #include "absl/status/status.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/kernel_cache.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -138,6 +139,7 @@ void CheckDropped(const ReadCase &c) {
 }
 
 void ProveRequest(const ReadCase &c) {
+  AssertMayWaitForDisk();
   Request state;
   AnObject(c);
   AskedRequest asked(c);

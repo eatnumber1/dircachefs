@@ -74,6 +74,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -308,6 +309,7 @@ uint64_t AnyOfThoseGivenBack(uint64_t lookups) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   World world;
   DirCacheFS &fs = world.fs();

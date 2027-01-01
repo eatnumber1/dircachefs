@@ -95,6 +95,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -523,6 +524,7 @@ void CheckAllIsRecorded(const Case &c) {
 }
 
 void ProveRequest(const Case &c) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_log = {.named = kLines};

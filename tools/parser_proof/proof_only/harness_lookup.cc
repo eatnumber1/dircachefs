@@ -58,6 +58,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -161,6 +162,7 @@ void AWorld(const Case &c) {
 }
 
 absl::Status Answer(const Case &c) {
+  AssertMayWaitForDisk();
   Request state;
   AskedRequest asked(c.directory, c.caller);
   Context &ctx = asked.ctx();

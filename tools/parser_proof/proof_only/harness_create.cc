@@ -59,6 +59,7 @@
 #include "absl/status/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/protocol_events.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/make_ghost.h"
@@ -108,6 +109,7 @@ void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   World world;
   DirCacheFS &fs = world.fs();
