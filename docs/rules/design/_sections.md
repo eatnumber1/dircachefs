@@ -827,9 +827,18 @@ wait for the server's `COMMIT`, though not for the writes before it. Where
 `Flush` would do nothing, for a reader and on those four filesystems, the open
 is answered with `FOPEN_NOFLUSH`, and the kernel sends no `FLUSH` (russ,
 2026-12-28: "Yes to turning off requests from FUSE that dcfs does nothing
-with"). An open without passthrough keeps its `FLUSH`: the flag would also stop
-the kernel from writing the file's cached pages at the close, and from telling
-the program of one that failed. A close without a `FLUSH` succeeds on a dead
+with"). An open for writing without passthrough keeps its `FLUSH`: the flag
+would also stop the kernel from writing the file's cached pages at the close,
+and from telling the program of one that failed. Only stores through a
+`MAP_SHARED` mapping leave such pages. The kernel keeps their error for the
+inode, not for each open, and tells the first close that has a `FLUSH`
+(`mm/filemap.c:filemap_check_errors`, Linux v6.18 and v7.3). So a reader's open
+has none, with passthrough or without: its close gives 0, as natively, and the
+error is left for the writer (`stacked_backing_test`,
+`AReadersCloseTakesNoWritersError`). Two writers still share one error: the
+kernel tells the first to close, without a `FLUSH`, and dcfs answers the
+`FLUSH` of the other with what the source's close gives, which may be 0. An
+`fsync` or `msync` tells each. A close without a `FLUSH` succeeds on a dead
 mount too: it does not tell the program that dcfs is gone. What was written
 through the mount after dcfs died is in the source
 (`destroy_open_file_test`, `TheShutdownWithAWriterLeftIsNotClean`).

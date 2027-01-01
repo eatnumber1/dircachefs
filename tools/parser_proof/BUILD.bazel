@@ -16856,13 +16856,22 @@ call_proof(
         (
             "declined_one_not_flushed",
             "another-flush",
-            "          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};\n",
+            "          .no_flush =\n" +
+            "              !writable || (backing_id.has_value() && !CloseCanFail(writable))};\n",
             "          .no_flush = !CloseCanFail(writable)};\n",
+        ),
+        (
+            "declined_readers_close_flushed",
+            "another-flush",
+            "          .no_flush =\n" +
+            "              !writable || (backing_id.has_value() && !CloseCanFail(writable))};\n",
+            "          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};\n",
         ),
         (
             "readers_close_flushed",
             "another-flush",
-            "          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};\n",
+            "          .no_flush =\n" +
+            "              !writable || (backing_id.has_value() && !CloseCanFail(writable))};\n",
             "          .no_flush = backing_id.has_value() && !CloseCanFail(!writable)};\n",
         ),
         (
