@@ -174,6 +174,9 @@ void CheckWhatIsNoted(bool noted);
 bool Fails(Step step);
 // Before each statement, of a row that a removed object does not have.
 void CheckMayRun(InodeId id);
+// `mutation`, under which a change is made, is one of the request's object, and
+// has not ended: no other names it, and one that ended names nothing.
+void CheckIsUnder(const Mutation &mutation);
 // The errno of a call of the backing filesystem's.
 inline absl::Status TheError() { return ErrnoToStatus(g_request.error, ""); }
 

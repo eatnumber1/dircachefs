@@ -1263,11 +1263,10 @@ class DirCacheFS : private Bookkeeping {
   absl::Status ReplyAfterSet(Request &request, FuseRequest &req, InodeId id,
                              const struct statx &stx);
 
-  // Ioctl's end after its backing call failed with `status`, which it returns;
-  // `mutation` is none for a removed object.
+  // Ioctl's end after its backing call failed with `status`, which it returns.
+  // `mutation`, of a removed object, has the guards alone.
   absl::Status AfterFailedIoctl(Request &request, InodeId id,
-                                const FileDescriptor &fd,
-                                std::optional<Mutation> &mutation,
+                                const FileDescriptor &fd, Mutation &mutation,
                                 absl::Status status);
   // Puts back the access-time stamp of `before`, `id`'s row before phase 1 of a
   // SETATTR of `update`, which dropped it if it sets an access time (else there
