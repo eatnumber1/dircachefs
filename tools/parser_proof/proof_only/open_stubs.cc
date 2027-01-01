@@ -530,6 +530,7 @@ absl::Status FuseRequest::ReplyOpen(const OpenReply &open) {
   ++g_open.replies;
   g_open.handle = open.fh;
   g_open.with_backing_id = open.backing_id.has_value();
+  g_open.no_flush = open.no_flush;
   if (open.backing_id.has_value()) {
     Check(*open.backing_id == kBackingId, "reply-backing-id");
   }
@@ -544,7 +545,10 @@ absl::Status FuseRequest::ReplyErrno(int errnum) {
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
 
-uint64_t SampleWriteError(const Context &, InodeId) { return 0; }
+uint64_t SampleWriteError(const Context &, InodeId id) {
+  Check(id == g_open.id, "another-files-failures");
+  return g_open.told_so_far;
+}
 absl::Status MarkSyncFailed(Context &, InodeId, int) {
   ++g_open.failed_writes_marked;
   if (OpenFails("mark-sync-failed")) return AnyErrno();
