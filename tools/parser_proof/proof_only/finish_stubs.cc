@@ -62,12 +62,12 @@ absl::Status RemoveHeldMount(sqlite3::Connection &, uint32_t connection) {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
 
-absl::Status Truncate(sqlite3::Connection &) __asm__(
-    "_ZN7bedrock7sqlite310Connection10CheckpointEv");
-absl::Status Truncate(sqlite3::Connection &) {
-  Check(g_finish.failures_recorded, "checkpoint-before-the-failures");
-  if (Fails("checkpoint")) return AnyErrno();
-  g_finish.checkpointed = true;
+absl::Status SyncTheLog(sqlite3::Connection &) __asm__(
+    "_ZN7bedrock7sqlite310Connection11MakeDurableEv");
+absl::Status SyncTheLog(sqlite3::Connection &) {
+  Check(g_finish.failures_recorded, "synced-before-the-failures");
+  if (Fails("sync")) return AnyErrno();
+  g_finish.synced = true;
   return absl::OkStatus();
 }
 
@@ -80,7 +80,7 @@ Commit(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, sqlite3::D
 absl::Status Commit(sqlite3::Connection &,
                     absl::FunctionRef<absl::Status()> body,
                     sqlite3::Durability durability) {
-  Check(g_finish.checkpointed, "commit-before-the-checkpoint");
+  Check(g_finish.failures_recorded, "synced-before-the-failures");
   Check(durability == sqlite3::Durability::kSync, "commit-not-synced");
   if (Fails("begin")) return AnyErrno();
   FinishRows before = g_finish.rows;
@@ -91,7 +91,10 @@ absl::Status Commit(sqlite3::Connection &,
     g_finish.rows = before;
     return status;
   }
-  if (!Fails("commit")) return status;
+  if (!Fails("commit")) {
+    g_finish.synced = true;
+    return status;
+  }
   if (!Either("durable-though-it-failed")) g_finish.rows = before;
   return AnyErrno();
 }

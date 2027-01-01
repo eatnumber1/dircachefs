@@ -602,7 +602,7 @@ StartRun ==
 \* A configuration puts it in with Recover <- RecoverClearsDirtyFirst and
 \* Modes <- BugModes (the step between is mode "recover2").
 BugModes == {"up", "down", "recover", "recover2", "start", "probe",
-             "stop_ckpt", "stop_flag"}
+             "stop_flag"}
 RecoverClearsDirtyFirst ==
     \/ /\ mode = "recover" /\ dbCur.dirty
        /\ Commit([dbCur EXCEPT !.dirty = FALSE], FALSE)
@@ -739,7 +739,7 @@ BeginShutdown ==
                              \* unseen again, as after any stop:
                              \* DeadUnadopted.)
                              !.dheld = FALSE]
-    /\ mode' = "stop_ckpt"
+    /\ mode' = "stop_flag"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
@@ -866,7 +866,7 @@ NoOpenFileLeft == NoOpenFileLeftCode
 StopEndsCode(d) == Mapping \/ d.fDirty # "mut" \/ d.fCap # "present"
 StopEnds(d) == StopEndsCode(d)
 StopCanEndHold ==
-    /\ mode = "stop_ckpt" /\ NoOpenFileLeft
+    /\ mode = "stop_flag" /\ NoOpenFileLeft
     /\ dbCur.fRow /\ dbCur.fHeldMark /\ bCur.fn /\ StopEnds(dbCur)
 StopEndsHold ==
     /\ StopCanEndHold
@@ -877,17 +877,12 @@ StopEndsHold ==
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* FinishRun makes no sync of the backing filesystem (russ, 2026-12-22:
-\* "avoiding spinups during shutdown"): the dirty set stays as it is. A
-\* TRUNCATE checkpoint (everything committed is now durable) ...
-StopCkpt ==
-    /\ mode = "stop_ckpt" /\ dbOpts' = {dbCur} /\ mode' = "stop_flag"
-    /\ UNCHANGED <<bCur, bSeq, dbCur, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
-
-\* ... and clean_shutdown = 1, kSync, unless a writer's hold outlives the
+\* "avoiding spinups during shutdown"): the dirty set stays as it is. It
+\* commits clean_shutdown = 1, kSync, unless a writer's hold outlives the
 \* stop (a held_inodes row with a mutation's row: DestroyWriting's, or
 \* one this run kept for a dead connection): the dead mount may still
-\* write, so the next start must forget the row. known_bugs/
+\* write, so the next start must forget the row, and the stop only syncs
+\* the commits before it (Connection::MakeDurable). known_bugs/
 \* stop_clears_writer_row overrides it. The process exits.
 \* Not a written hold's (F3014): its row holds F's attributes and
 \* capability unknown (WrittenUnknown), and a mapping changes nothing else
@@ -1005,7 +1000,7 @@ Init == InitWith(NewDB)
 \* StartRun), or during a clean shutdown: Crash, split only so that TLC's
 \* coverage shows each fires (step 12.6: a crash during recovery must be
 \* reachable for RecoveryIdempotent to mean anything).
-StopModes == {"stop_ckpt", "stop_flag"}
+StopModes == {"stop_flag"}
 CrashServing == mode = "up" /\ Crash
 CrashRecovering == mode \notin {"up", "down"} \cup StopModes /\ Crash
 CrashStopping == mode \in StopModes /\ Crash
@@ -1053,7 +1048,7 @@ Next ==
     \/ FRead \/ FPWrite \/ AtimeExpiry \/ CacheDurable \/ Prune \/ KernelWriteback
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
-    \/ BeginShutdown \/ StopEndsHold \/ StopCkpt \/ StopFlag
+    \/ BeginShutdown \/ StopEndsHold \/ StopFlag
     \/ DeadWrite \/ DeadRead \/ DeadEnd \/ DeadGone
     \/ FMap \/ FMapStore \/ FMunmap \/ FForget
     \/ DeadMap \/ DeadMapStore \/ DeadMunmap
@@ -1065,7 +1060,7 @@ Next ==
 Fairness ==
     /\ WF_vars(Restart) /\ WF_vars(Recover) /\ WF_vars(StartRun)
     /\ WF_vars(ProbesDone)
-    /\ WF_vars(StopCkpt) /\ WF_vars(StopFlag)
+    /\ WF_vars(StopFlag)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

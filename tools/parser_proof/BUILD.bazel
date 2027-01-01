@@ -16576,16 +16576,17 @@ call_proof(
             "  if (writer_left) {\n",
         ),
         (
-            "a_failed_checkpoint_passed_over",
-            "commit-before-the-checkpoint",
-            "  RETURN_IF_ERROR(ctx.db.Checkpoint());\n" +
-            "  // Model: StopCkpt.\n",
-            "  ctx.db.Checkpoint().IgnoreError();\n" +
-            "  // Model: StopCkpt.\n",
+            "not_synced_with_a_writer_left",
+            "left-unsynced",
+            "    RETURN_IF_ERROR(ctx.db.MakeDurable());\n" +
+            "    return FailedPreconditionErrorBuilder()\n" +
+            "           << \"A file is still open",
+            "    return FailedPreconditionErrorBuilder()\n" +
+            "           << \"A file is still open",
         ),
         (
             "failures_not_recorded",
-            "checkpoint-before-the-failures",
+            "synced-before-the-failures",
             "  RETURN_IF_ERROR(RecordFailures(ctx));\n" +
             "  ASSIGN_OR_RETURN(bool writer_left",
             "  ASSIGN_OR_RETURN(bool writer_left",
@@ -16628,7 +16629,7 @@ call_proof(
         "_ZN4dcfs15RemoveHeldMountERN7bedrock7sqlite310ConnectionEj",
         "_ZN4dcfs16SetCleanShutdownERN7bedrock7sqlite310ConnectionEb",
         "_ZN4dcfs20ListHeldMutationRowsERNS_7ContextE",
-        "_ZN7bedrock7sqlite310Connection10CheckpointEv",
+        "_ZN7bedrock7sqlite310Connection11MakeDurableEv",
         "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
         "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     ],

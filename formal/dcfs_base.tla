@@ -332,8 +332,7 @@ Errnos == {"ok", "ENOENT", "EEXIST", "EAGAIN", "EINTR", "EREFUSED",
 Rep(e, a) == [e |-> e, a |-> a, k |-> None]
 NoRep == Rep(None, {})
 
-Modes == {"up", "down", "recover", "start", "probe", "stop_ckpt",
-          "stop_flag"}
+Modes == {"up", "down", "recover", "start", "probe", "stop_flag"}
 
 -----------------------------------------------------------------------------
 VARIABLES

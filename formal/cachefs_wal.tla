@@ -276,12 +276,12 @@ DurablePoint ==
 (* an fsync of the database file, after which the next commit restarts the *)
 (* WAL. dcfs runs SQLite's autocheckpoint (every 1000 pages: sqliteLimit.h *)
 (* SQLITE_DEFAULT_WAL_AUTOCHECKPOINT) and a TRUNCATE one at each start,    *)
-(* before its first commit (Migrate), and at shutdown                      *)
-(* (Connection::Checkpoint). Here one may start whenever the WAL has       *)
-(* frames to copy: when it runs decides nothing a crash leaves. Its end is *)
+(* before its first commit (Migrate); SQLite makes one when the last        *)
+(* connection closes. Here one may start whenever the WAL has frames to    *)
+(* copy: when it runs decides nothing a crash leaves. Its end is           *)
 (* a durable point, as dcfs.tla's are at each of those checkpoints: the    *)
 (* autocheckpoint's at any commit (dcfs_base.tla's CommitAfter), the       *)
-(* start's at Recover, the shutdown's at StopCkpt.                         *)
+(* start's at Recover; the close's comes after StopFlag's synced commit.   *)
 (***************************************************************************)
 CkptSyncWal ==
     /\ ckpt = "idle" /\ mx > 0 /\ ~ckptDone /\ ckpt' = "walsynced"
@@ -501,8 +501,8 @@ CrashExact == ckpt = "idle" => opts \subseteq CrashOutcomes
 
 \* The simulation: each step changes (cur, opts, crashes) as one of
 \* dcfs.tla's steps changes (dbCur, dbOpts, crashes): a commit
-\* (dcfs_base.tla's Commit), a durable point (CacheDurable, FsyncDurable,
-\* StopCkpt) or a power loss (dcfs_steps.tla's PowerLoss, whose database
+\* (dcfs_base.tla's Commit), a durable point (CacheDurable, FsyncDurable)
+\* or a power loss (dcfs_steps.tla's PowerLoss, whose database
 \* is one of dbOpts).
 AxiomNext ==
     \/ /\ crashes' = crashes

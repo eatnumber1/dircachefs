@@ -246,9 +246,6 @@ class Observers final : public ProtocolEvents {
   void ShutdownBegin(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->ShutdownBegin(ctx);
   }
-  void Checkpointed(Context &ctx) override {
-    for (ProtocolEvents *o : observers_) o->Checkpointed(ctx);
-  }
   void CacheMadeDurable(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->CacheMadeDurable(ctx);
   }

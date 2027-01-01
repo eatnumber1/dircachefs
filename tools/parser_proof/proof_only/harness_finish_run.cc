@@ -8,8 +8,10 @@
 //   what a dirty row stands for: no file is open for writing, every hold has
 //   its row, none is kept for a dead connection, and no hold has a mutation's
 //   row beside it; also if the rows could not be read;
-// - only after the failures that were heard are in their rows and the log was
-//   checkpointed, by a commit that is synced itself;
+// - only after the failures that were heard are in their rows, by a commit that
+//   is synced;
+// - every commit of the run is on the disk then, also where a writer is left
+//   and the record is not made, unless a call failed;
 // - the row of the connection of a mount that is gone goes in that commit, so
 //   with the record or not at all, and no other row does;
 // - it answers with no error only if the run is recorded so, and with an error
@@ -68,6 +70,7 @@ void CheckEnd(const Context &ctx, const absl::Status &finished,
   Check(clean ? finished.ok() || g_finish.failed : !finished.ok(), "answer");
   Check(clean || writer_left || g_finish.failed, "not-clean-for-nothing");
   Check(!finished.ok() || ctx.dirty.durable.empty(), "still-known-durable");
+  Check(g_finish.synced || g_finish.failed, "left-unsynced");
 }
 
 void Prove() {

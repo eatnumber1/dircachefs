@@ -38,8 +38,8 @@
 --                     cache was built for, and every row and handle is of.
 --                     Written once, at creation; startup refuses SOURCE on
 --                     another filesystem.
---   clean_shutdown    1 once a run has stopped in order (WAL
---                     checkpointed, no writer's row left: FinishRun;
+--   clean_shutdown    1 once a run has stopped in order (its
+--                     commits on the disk, no writer's row left: FinishRun;
 --                     the backing is not synced and the dirty set
 --                     stays), 0 while a run is going (set durably by
 --                     StartRun at every start). 0 at the next start
