@@ -125,7 +125,7 @@ class HiddenNameNotes {
   HiddenNameNotes(sqlite3::Connection &db, HiddenNameKey key)
       : db_(&db), key_(key) {}
 
-  sqlite3::Connection *absl_nonnull db_;
+  sqlite3::Connection *absl_nonnull const db_;
   HiddenNameKey key_;
 };
 
