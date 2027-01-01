@@ -2767,6 +2767,23 @@ SMALL_TABLE_STUB = [
     "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
 ]
 
+# absl's mutex, as crux can follow it.
+cc_library(
+    name = "mutex_stubs",
+    srcs = ["proof_only/mutex_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@absl//absl/synchronization",
+    ],
+)
+
+# The symbols that mutex_stubs.cc defines.
+MUTEX_STUBS = [
+    "_ZN4absl12lts_202608175Mutex4lockEv",
+    "_ZN4absl12lts_202608175Mutex6unlockEv",
+]
+
 # Marks that leave their clock as it is.
 cc_library(
     name = "answer_mark_stubs",
@@ -3332,8 +3349,19 @@ call_proof(
     ],
 )
 
-# ... and removal_stubs.cc and small_table_stub.cc.
-REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
+# What a proof of a removal links over dcfs, but for the stand-ins of the
+# removal itself.
+REMOVAL_BESIDE = [
+    ":mutex_stubs",
+    ":no_sqlite_stubs",
+    "@bedrock//bedrock/proof:log_stubs",
+    ":small_table_stub",
+]
+
+REMOVAL_OVER = REMOVAL_BESIDE + [":removal_stubs"]
+
+# ... and removal_stubs.cc, mutex_stubs.cc and small_table_stub.cc.
+REMOVAL_STUBS = LOG_STUBS + MUTEX_STUBS + SMALL_TABLE_STUB + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4findIlEENS9_" +
     "8iteratorERKl",
@@ -3630,12 +3658,7 @@ call_proof(
     ],
     replaced = REMOVAL_STUBS + NO_SQLITE_STUBS,
     source = "proof_only/harness_remove_child.cc",
-    stubs = [
-        ":no_sqlite_stubs",
-        "@bedrock//bedrock/proof:log_stubs",
-        ":removal_stubs",
-        ":small_table_stub",
-    ],
+    stubs = REMOVAL_OVER,
     deps = REMOVAL_DEPS,
 )
 
@@ -3653,12 +3676,7 @@ call_proof(
     ],
     replaced = REMOVAL_STUBS + NO_SQLITE_STUBS,
     source = "proof_only/harness_remove_child.cc",
-    stubs = [
-        ":no_sqlite_stubs",
-        "@bedrock//bedrock/proof:log_stubs",
-        ":removal_stubs",
-        ":small_table_stub",
-    ],
+    stubs = REMOVAL_OVER,
     deps = REMOVAL_DEPS,
 )
 
@@ -3941,11 +3959,7 @@ NFS_REMOVE_DIR_PLANTS = [
         stubs = [
             ":answer_mark_stubs",
             ":nfs_removal_stubs",
-            ":no_sqlite_stubs",
-            "@bedrock//bedrock/proof:log_stubs",
-            ":removal_stubs",
-            ":small_table_stub",
-        ],
+        ] + REMOVAL_OVER,
         deps = REMOVAL_DEPS,
     )
     for name, defines, plants in [
@@ -3991,11 +4005,8 @@ cc_library(
 call_run(
     name = "remove_file_phase_1_not_durable",
     source = "proof_only/harness_remove_child.cc",
-    stubs = [
-        ":no_sqlite_stubs",
+    stubs = REMOVAL_BESIDE + [
         ":remove_file_phase_1_not_durable_stub",
-        ":small_table_stub",
-        "@bedrock//bedrock/proof:log_stubs",
     ],
     deps = REMOVAL_DEPS,
 )
@@ -4020,12 +4031,7 @@ call_run(
     name = "remove_file_failed_commit",
     defines = ["A_FAILED_COMMIT_IS_KEPT"],
     source = "proof_only/harness_remove_child.cc",
-    stubs = [
-        ":no_sqlite_stubs",
-        ":removal_stubs",
-        ":small_table_stub",
-        "@bedrock//bedrock/proof:log_stubs",
-    ],
+    stubs = REMOVAL_OVER,
     deps = REMOVAL_DEPS,
 )
 
@@ -28542,9 +28548,9 @@ cc_library(
     ],
 )
 
-# The symbols that names_stubs.cc defines, and log_stubs.cc and
+# The symbols that names_stubs.cc defines, and log_stubs.cc, mutex_stubs.cc and
 # small_table_stub.cc.
-NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
+NAMES_STUBS = LOG_STUBS + MUTEX_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     FILL_ATTRS_FROM_STATX,
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4findIlEENS9_" +
@@ -29210,6 +29216,7 @@ RENAME_RUNS = {
 }
 
 NAMES_OVER = [
+    ":mutex_stubs",
     ":no_sqlite_stubs",
     "@bedrock//bedrock/proof:log_stubs",
     ":names_stubs",
@@ -31430,6 +31437,7 @@ NAME_STEPS_SOURCES = {
 ]
 
 UNLINK_STEP_STUBS = [
+    ":mutex_stubs",
     "@bedrock//bedrock/proof:log_stubs",
     ":removal_stubs",
     ":small_table_stub",
@@ -36100,6 +36108,57 @@ call_proof(
     strategy = "split-dfs",
     stubs = READLINK_STUBS + [":statfs_wait_stubs"],
     deps = READLINK_DEPS,
+)
+
+# What is said once; and that the stand-in of absl's mutex finds a mutex that is
+# locked twice, and one that is given back twice.
+call_proof(
+    name = "said_once",
+    src = "said_once.h",
+    plants = [
+        (
+            "never_told",
+            "not-told-first",
+            "    return said_.insert(std::move(key)).second;\n",
+            "    return !said_.insert(std::move(key)).second;\n",
+        ),
+        (
+            "told_each_time",
+            "told-twice",
+            "    return said_.insert(std::move(key)).second;\n",
+            "    said_.insert(std::move(key));\n    return true;\n",
+        ),
+        (
+            "locked_twice",
+            "locked-with-a-lock",
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {\n" +
+            "    absl::MutexLock lock(mutex_);\n",
+            "ABSL_NO_THREAD_SAFETY_ANALYSIS {\n" +
+            "    absl::MutexLock lock(mutex_);\n" +
+            "    absl::MutexLock again(mutex_);\n",
+        ),
+        (
+            "never_given_back",
+            "locked-with-a-lock",
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {\n" +
+            "    absl::MutexLock lock(mutex_);\n",
+            "ABSL_NO_THREAD_SAFETY_ANALYSIS {\n" +
+            "    mutex_.lock();\n",
+        ),
+        (
+            "given_back_twice",
+            "unlocked-what-is-not-held",
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {\n" +
+            "    absl::MutexLock lock(mutex_);\n",
+            "ABSL_NO_THREAD_SAFETY_ANALYSIS {\n" +
+            "    absl::MutexLock lock(mutex_);\n" +
+            "    mutex_.unlock();\n",
+        ),
+    ],
+    replaced = MUTEX_STUBS,
+    source = "proof_only/harness_said_once.cc",
+    stubs = [":mutex_stubs"],
+    deps = ["//dcfs:said_once"],
 )
 
 # What a request holds of a table while others change it.

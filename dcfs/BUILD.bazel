@@ -933,6 +933,7 @@ exports_files(
         "periodic_sync.cc",
         "rename_plan.cc",
         "rename_plan_test.cc",
+        "said_once.h",
         "spinup_estimate.cc",
         "spinup_monitor.cc",
         "spinup_estimate_test.cc",
@@ -2483,6 +2484,27 @@ cc_library(
     deps = ["@absl//absl/algorithm:container"],
 )
 
+# How a function says to clang that its caller must not hold a mutex.
+cc_library(
+    name = "mutex_not_held",
+    hdrs = ["mutex_not_held.h"],
+    visibility = ["//dcfs/testonly:__pkg__"],
+    deps = ["@absl//absl/synchronization"],
+)
+
+# What a log line has been written of, once each in a run.
+cc_library(
+    name = "said_once",
+    hdrs = ["said_once.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        ":mutex_not_held",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/synchronization",
+    ],
+)
+
 # The FUSE connections of earlier runs that live on (F3167).
 cc_library(
     name = "dead_connections",
@@ -2747,6 +2769,7 @@ cc_library(
         ":protocol_events",
         ":removed_files",
         ":rename_plan",
+        ":said_once",
         ":sorted_keys",
         ":spinup_monitor",
         ":time_convert",
