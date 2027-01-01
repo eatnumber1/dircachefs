@@ -90,6 +90,7 @@
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/failing_commit.h"
+#include "test/qemu/guest/group_member_changes.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_directory_names.h"
 #include "test/qemu/guest/nfs_facts_fixture.h"
@@ -191,6 +192,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::ElementsAreArray;
 
 // chosen: the permission bits (S_IRWXUGO | S_ISUID | S_ISGID | S_ISVTX) that a
 // mode is compared by.
@@ -2436,6 +2438,15 @@ TEST_F(NfsFactsTest, AWriterWhoIsNotTheOwnerTruncatesAndSetsTheMtimeToNow) {
       "mtime");
 }
 
+// nfsd takes the client's supplementary groups on
+// (fs/nfsd/auth.c:nfsd_setuser), so one of them lets it change a directory, and
+// keeps setgid on what it makes there.
+TEST_F(NfsFactsTest, AMemberOfADirectorysGroupChangesIt) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  EXPECT_THAT(ChangesByAGroupMember(nfs),
+              IsOkAndHolds(ElementsAreArray(kChangesByAGroupMember)));
+}
+
 // A truncate by a caller without CAP_FSETID takes setuid and setgid off a file
 // on a disk. The NFS client leaves that to the server (fs/nfs/inode.c:
 // nfs_setattr), and a Linux one keeps them (fs/nfsd/vfs.c:
@@ -2595,7 +2606,7 @@ TEST_F(NfsFactsTest, AnAclOfTheServersIsThePosixOneLessItsMasksBits) {
   ASSERT_OK_AND_ASSIGN(std::string posix,
                        PosixAclOf(nfs4, /*is_directory=*/false));
   EXPECT_THAT(std::vector<uint8_t>(posix.begin(), posix.end()),
-              testing::ElementsAreArray(list(kReadExecute, ACL_EXECUTE)));
+              ElementsAreArray(list(kReadExecute, ACL_EXECUTE)));
 }
 
 // A new ACL gives the file the mode that has the ACL's mask for the group

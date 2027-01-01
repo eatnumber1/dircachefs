@@ -3416,8 +3416,46 @@ v7.3-rc7)) and names no process, so `FuseRequest` holds it as no pid and
 reads nothing for it: its uid and gid are real, and the request runs with
 no groups, with a WARNING (at most one per minute for the daemon) for the
 administrator, who can run the daemon in the callers' pid namespace. The
-unit tests forge requests with their own pid, so they read real groups
-and log nothing.
+unit tests forge requests of root with their own pid, and another's with that of
+a thread of theirs that has the uid, so they read real groups and log nothing.
+
+The groups of two kinds of caller are not in `/proc`: of the one just named,
+and of an nfsd acting for its client, whose thread shows its own ids
+(`Credentials::groups_unknown`). The backing filesystem would refuse such a
+caller what only one of its groups allows, and NFS clients get much by their
+groups. So where a call asks for the mode or the ACL of a directory or of an
+object, its one system call has `CAP_DAC_OVERRIDE`:
+
+- a create, a mknod, a mkdir, a symlink, a rename, an unlink, an rmdir and an
+  `O_TMPFILE` ask for the right to write to the directory
+  (`DirCacheFS::CallerTheKernelJudged`);
+- a set or a removal of a `user.*` xattr asks for the right to write to the
+  object, and a read of one that no cache has for the right to read it
+  (`fs/xattr.c:xattr_permission`, Linux v6.18; the same function);
+- both times set to now ask for the owner, or the right to write to the object
+  (`fs/attr.c:may_setattr`, Linux v6.18; `ChangeTimes`).
+
+This rests on `default_permissions`: before the kernel sent the request it asked
+the same of the caller, with its true groups. Every other question is still the
+backing's to ask of the caller's own uid: who owns the object, for a chmod, a
+chown, an ACL, a given time and in a sticky directory, and who holds another
+capability, for a `trusted.*` or a `security.*` xattr. Nothing is added for a
+caller whose groups are known, or where the filesystem judges the caller itself
+(`BackingFilesystem::checks_the_requester`).
+
+Between the kernel's check and the call the mode can change only behind dcfs:
+the kernel holds the lock of the directory, or of the object that changes, from
+the one until dcfs has answered, and a chmod through the mount waits for it
+(`fs/open.c:chmod_common`, `fs/namei.c:filename_create`, `lock_rename` and
+`lookup_open`, `fs/xattr.c:vfs_setxattr`, Linux v6.18). A change behind dcfs in
+that time would let the caller do what it might a moment before. A hard link has
+the same window, for every caller (`LinkFd`).
+
+The making of a file has `CAP_FSETID` too, as the kernel has already taken
+setgid from the mode of one who is not in the directory's group
+(`RequiredToMakeAFile`). The tests of all this are `nfs_test`'s
+`AMemberOfADirectorysGroupChangesItAsNatively`, and that of what nfsd does over
+the disk itself `kernel_facts_nfs_test`'s `AMemberOfADirectorysGroupChangesIt`.
 
 Whether the caller holds `CAP_FSETID` is asked in four cases only, a
 write of a file that carried `security.capability`, a chown, a SETATTR
