@@ -26,7 +26,6 @@
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/nfs_removal_ghost.h"
-#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/removal_ghost.h"
 
@@ -132,10 +131,7 @@ Hide(Context &, Request &, const Mutation &mutation, HiddenFiles &hidden_files, 
 RawBool Hide(Context &, Request &, const Mutation &mutation,
              HiddenFiles &hidden_files, const Credentials &caller,
              InodeId parent, std::string_view, const FileLosingName &file) {
-  for (InodeId id : {parent, file.id}) {
-    CheckNames(mutation, id);
-  }
-  CheckMayRemove(caller.uid, parent);
+  CheckMayRemove(mutation, caller.uid, parent);
   Check(hidden_files.Changing(), "hidden-unannounced");
   Check(!g_removal.is_dir && file.id == g_removal.child, "hides-another");
   Check(file.is_open == g_removal.open, "is-open");

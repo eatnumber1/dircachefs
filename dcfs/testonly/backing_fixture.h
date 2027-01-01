@@ -214,6 +214,9 @@ class BackingTest : public ::testing::Test {
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   // What a test passes to the functions that it calls itself.
   Request request_;
+  // The same for those that change SOURCE: a change of no object that the cache
+  // knows.
+  Mutation none_ = BeginGuardsOnly(ctx_, {});
 
  private:
   // The permission, setuid, setgid and sticky bits of st_mode.
