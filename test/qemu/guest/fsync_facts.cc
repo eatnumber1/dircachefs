@@ -17,6 +17,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (FIBMAP's)
@@ -33,11 +34,10 @@
 namespace dcfs {
 namespace {
 
-// The device's tables: every I/O reaches the disk; then every write fails and
-// reads work.
-constexpr std::string_view kWorks = "/dev/vdc 0";
-constexpr std::string_view kFailsWrites = "/dev/vdc 0 0 1 1 error_writes";
-constexpr std::string_view kDropsWrites = "/dev/vdc 0 0 1 1 drop_writes";
+// What follows WholeDisk in a flakey target's table: every write fails, or is
+// lost, and reads work.
+constexpr std::string_view kFailsWrites = " 0 1 1 error_writes";
+constexpr std::string_view kDropsWrites = " 0 1 1 drop_writes";
 
 }  // namespace
 
@@ -65,13 +65,25 @@ std::string_view MountOptions(std::string_view filesystem) {
   return filesystem == "btrfs" ? "commit=3600" : "";
 }
 
+std::string FailingDiskTest::WholeDisk() const {
+  return absl::StrCat("/dev/", disk_, " 0");
+}
+
 void FailingDiskTest::SetUp() {
-  ASSERT_OK_AND_ASSIGN(std::string cache,
-                       ReadFileToString("/sys/block/vdc/queue/write_cache"));
+  std::string sysfs = "/sys/block/vdc";
+  if (!scsi_disk_.empty()) {
+    // By its LUN: the kernel's own names differ from boot to boot.
+    ASSERT_OK_AND_ASSIGN(std::string node, syscalls::readlink(absl::StrCat(
+                                               "/dev/dcfs-scsi/", scsi_disk_)));
+    sysfs = absl::StrCat("/sys/block/", absl::StripPrefix(node, "/dev/"));
+  }
+  disk_ = absl::StripPrefix(sysfs, "/sys/block/");
+  ASSERT_OK_AND_ASSIGN(std::string cache, ReadFileToString(absl::StrCat(
+                                              sysfs, "/queue/write_cache")));
   ASSERT_EQ(cache, "write back\n");
-  ASSERT_OK_AND_ASSIGN(uint64_t sectors, DiskSectors("vdc"));
-  ASSERT_OK_AND_ASSIGN(
-      DmDevice dm, DmDevice::Create("failing_disk", sectors, "linear", kWorks));
+  ASSERT_OK_AND_ASSIGN(uint64_t sectors, DiskSectors(disk_));
+  ASSERT_OK_AND_ASSIGN(DmDevice dm, DmDevice::Create("failing_disk", sectors,
+                                                     "linear", WholeDisk()));
   dm_ = std::make_unique<DmDevice>(std::move(dm));
   ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                          TestTmp(), "/failing_disk_XXXXXX")));
@@ -98,7 +110,7 @@ absl::Status FailingDiskTest::Unmount() const {
 }
 
 absl::Status FailingDiskTest::FailWrites() {
-  return dm_->Switch("flakey", kFailsWrites);
+  return dm_->Switch("flakey", absl::StrCat(WholeDisk(), kFailsWrites));
 }
 
 absl::StatusOr<DiskRange> FailingDiskTest::BlockOf(const std::string &path) {
@@ -116,23 +128,25 @@ absl::StatusOr<DiskRange> FailingDiskTest::BlockOf(const std::string &path) {
 }
 
 absl::Status FailingDiskTest::FailRange(const DiskRange &range) {
-  ASSIGN_OR_RETURN(uint64_t disk, DiskSectors("vdc"));
+  ASSIGN_OR_RETURN(uint64_t disk, DiskSectors(disk_));
   uint64_t end = range.start + range.length;
   return dm_->Switch(
-      {{.sectors = range.start, .type = "linear", .params = "/dev/vdc 0"},
+      {{.sectors = range.start, .type = "linear", .params = WholeDisk()},
        // Not flakey, which has a share in every flush of the device and fails
        // it too, the log's with it (drivers/md/dm-flakey.c:flakey_ctr,
        // num_flush_bios; Linux v6.12, v6.18, v7.3-rc7).
        {.sectors = range.length, .type = "error"},
        {.sectors = disk - end,
         .type = "linear",
-        .params = absl::StrCat("/dev/vdc ", end)}});
+        .params = absl::StrCat("/dev/", disk_, " ", end)}});
 }
 
 absl::Status FailingDiskTest::DropWrites() {
-  return dm_->Switch("flakey", kDropsWrites);
+  return dm_->Switch("flakey", absl::StrCat(WholeDisk(), kDropsWrites));
 }
 
-absl::Status FailingDiskTest::Works() { return dm_->Switch("linear", kWorks); }
+absl::Status FailingDiskTest::Works() {
+  return dm_->Switch("linear", WholeDisk());
+}
 
 }  // namespace dcfs
