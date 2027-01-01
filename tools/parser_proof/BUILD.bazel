@@ -26294,6 +26294,7 @@ DATA_DEPS = [
     "@bedrock//bedrock:sqlite",
     "@fusewire//fusewire:fuse_request",
     "@fusewire//fusewire:fuse_wire",
+    "@fusewire//fusewire:interrupts",
     "@absl//absl/random",
     "@absl//absl/time",
 ]
@@ -26747,8 +26748,33 @@ call_proof(
         (
             "offsets_exchanged",
             "another-copy",
-            "request.off_in, out_fd, request.off_out,",
-            "request.off_out, out_fd, request.off_in,",
+            "request.off_in + ",
+            "request.off_out + ",
+        ),
+        (
+            "second_piece_over_the_first",
+            "another-copy",
+            "request.off_out + static_cast<off_t>(copied)",
+            "request.off_out",
+        ),
+        (
+            "goes_on_past_the_sources_end",
+            "asked-twice",
+            "    if (*more < piece || copied",
+            "    if (copied",
+        ),
+        (
+            "later_failure_told",
+            "done-but-an-error",
+            "      if (copied != 0) return copied;\n",
+            "",
+        ),
+        (
+            "one_piece_alone",
+            "ended-early",
+            "    if (*more < piece || copied == request.length ||\n" +
+            "        state.interrupts->Interrupted()) {\n",
+            "    if (*more <= piece) {\n",
         ),
         (
             "append_only_refused",
@@ -26761,10 +26787,10 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  BackingCall(state, \"CopyFileRangeFd\");\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, state, " +
+            "    BackingCall(state, \"CopyFileRangeFd\");\n",
+            "    RETURN_IF_ERROR(CheckInterrupted(ctx_, state, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  BackingCall(state, \"CopyFileRangeFd\");\n",
+            "    BackingCall(state, \"CopyFileRangeFd\");\n",
         ),
         (
             "opens_errno_lost",

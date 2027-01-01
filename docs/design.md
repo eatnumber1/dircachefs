@@ -2918,7 +2918,9 @@ Step 23.4.
 - **`copy_file_range`** (`DirCacheFS::CopyFileRange`, `FUSE_COPY_FILE_RANGE`)
   is the backing filesystem's own `copy_file_range(2)` on the two files'
   shared backing descriptors, so btrfs and xfs share the extents (a
-  reflink) and ext4 copies in the kernel. The destination's bookkeeping is
+  reflink) and ext4 copies in the kernel. A copy of bytes ends at a signal
+  natively, so on ext4 dcfs copies 8 MB at a time and looks for an interrupt
+  between two pieces (`CopyPieces`). The destination's bookkeeping is
   a fallback write's: phase 1 (attributes and `security.capability`
   unknown, durably dirty), the copy, then refreshes as fills. An error is
   replied as the backing filesystem gives it; for `EOPNOTSUPP` and `EXDEV`

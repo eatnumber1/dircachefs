@@ -278,9 +278,12 @@ not do. The [manual](manual.md) says how to run it.
   as none does on a local disk: a change, an open, a `stat` or an `fsync` is
   finished and gives its own result, also for a killed program, which waits for
   it. That may be long for a backing syscall blocked in the kernel (a disk
-  spinning up, a hung network mount, a long `fsync`), or a `copy_file_range`,
-  which dcfs hands to the kernel in one piece of up to 2 GB, where ext4 would
-  end it short. See docs/design.md, "Cancellation".
+  spinning up, a hung network mount, a long `fsync`). A `copy_file_range` on
+  ext4 ends at a signal with what it has copied, as natively, but only after
+  each 8 MB. On other filesystems dcfs hands it to the kernel whole: where the
+  blocks cannot be shared (an offset that is not a block's start, or a
+  filesystem made without reflinks) it copies up to 2 GB before it ends, which
+  natively a signal ends too. See docs/design.md, "Cancellation".
 - **A first listing may begin again if many go on at once.** Each request of a
   directory's first listing reads a part of the names, and the next goes on from
   there. dcfs keeps such places in memory, 128 MB of them together: past that it

@@ -1490,6 +1490,61 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   EXPECT_EQ(Release(src, in_fh).error, 0);
 }
 
+// On ext4 a copy is made in pieces, and a signal to its caller ends it between
+// two of them, with what is copied (row F3081).
+// No proof: tried in tools/parser_proof's change_copy, which proves what is
+// asked of the filesystem, for two pieces at most. That the bytes arrive is the
+// filesystem's, and crux has none.
+TEST_F(DirCacheFSTest, ASignalEndsACopyBetweenTwoPieces) {
+  constexpr int kPiece = 8 << 20;
+  constexpr int kSize = kPiece + 10;
+  WriteFile(Path("src"));
+  ASSERT_THAT(BackingTruncate(Path("src"), kSize), IsOk());
+  WriteFile(Path("dst"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId src, Id("src"));
+  ASSERT_OK_AND_ASSIGN(InodeId dst, Id("dst"));
+  auto [in, in_fh] = Open(src, O_RDONLY);
+  auto [out, out_fh] = Open(dst, O_WRONLY);
+  ASSERT_EQ(in.error, 0);
+  ASSERT_EQ(out.error, 0);
+
+  FakeInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  interrupts.at = 1;
+  EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, kSize), kPiece);
+  EXPECT_THAT(FileSize(Path("dst")), IsOkAndHolds(kPiece));
+  interrupts.at = 0;
+  EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, size_t{2} * kSize), kSize);
+  EXPECT_THAT(FileSize(Path("dst")), IsOkAndHolds(kSize));
+
+  // Where a signal ends no copy, it is made whole.
+  ctx_.filesystem.copy_ends_at_a_signal = false;
+  interrupts.at = 1;
+  EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, kSize), kSize);
+  interrupts.at = 0;
+  ctx_.filesystem.copy_ends_at_a_signal = true;
+
+  // A piece that fails after another ends it so too.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                       BackingOpenat(DirFd::Cwd(), Path("dst"), O_RDONLY));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+  int immutable = flags | FS_IMMUTABLE_FL;
+  AtBackingCall fail("CopyFileRangeFd", [&](int n) {
+    if (n != 2) return;
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
+  });
+  observers_->Add(&fail);
+  EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, kSize), kPiece);
+  observers_->Remove(&fail);
+  EXPECT_EQ(fail.count(), 2);
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+  ctx_.interrupts = &NoInterrupts();
+  EXPECT_EQ(Release(dst, out_fh).error, 0);
+  EXPECT_EQ(Release(src, in_fh).error, 0);
+}
+
 // F1442: a stop of the backing filesystem through dcfs (its FS_IOC_SHUTDOWN,
 // which the probe answers: nothing is stopped), after a mkdir whose row is
 // dirty; then the clean shutdown (the source reads as read-only, as a

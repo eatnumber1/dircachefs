@@ -274,6 +274,15 @@ struct BackingFilesystem {
   // Pinned: NfsDelegationFactsTest.WhatCreateMovesTheTimesOfTheFile
   bool exclusive_create_keeps_times = true;
 
+  // Whether a copy_file_range(2) copies the bytes one after the other, and ends
+  // at any signal with what it has (fs/splice.c:splice_from_pipe_next, Linux
+  // v6.18). dcfs then makes it in pieces, as the signal that it is told of is
+  // its caller's and not its own. Generically not known, and the copy is made
+  // whole: where the blocks are shared it takes little time, and pieces would
+  // let a reader see it half done.
+  // Pinned: CopyFactsTest.OnlyACopyOfTheBytesEndsAtASignal
+  bool copy_ends_at_a_signal = false;
+
   // Whether the type has choices of its own above (and tests on them): false
   // for a type that is served the generic way, of which the start warns
   // (GenericWayWarning).
