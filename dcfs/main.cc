@@ -1164,17 +1164,20 @@ int RemountMain(const HelperArgs &args, const HelperOptions &options) {
   return remounted.ok() ? 0 : ExitStatusFor(remounted);
 }
 
-// The daemon's log while it lives: syslog alone (its stderr is /dev/null),
-// and the one knob, the stderr threshold, governs it; a foreground dcfs logs
-// to stderr, and this does nothing.
+// The daemon's log while it lives: syslog alone, and the one knob, the stderr
+// threshold, governs it. Abseil's own stderr output is off, and descriptor 2
+// is the sink's socket (SyslogSink), so what else writes there is logged too,
+// and no line comes twice. A foreground dcfs logs to stderr, and this does
+// nothing.
 class DaemonLog {
  public:
   DaemonLog(StartupReporter &reporter, bool foreground) {
     if (foreground) return;
-    sink_.emplace(absl::StderrThreshold());
+    sink_.emplace(absl::StderrThreshold(), kLogSocket,
+                  SyslogSink::StandardError::kToLogger);
     if (!sink_->unreachable().ok()) {
       // Through the waiting wrapper, on mount(8)'s stderr: the daemon's own
-      // stderr is /dev/null (DetachDaemon), and its log is what is lost.
+      // stderr goes to no logger, and its log is what is lost.
       reporter.Warn(absl::StrCat("the daemon's log is lost: ",
                                  sink_->unreachable().ToString()));
     }
