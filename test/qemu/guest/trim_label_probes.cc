@@ -39,6 +39,16 @@ absl::StatusOr<std::string> GetFsLabelBuffer(const FileDescriptor &fd,
   return std::string(buf.data(), buf.size());
 }
 
+absl::StatusOr<std::string> BufferAfterIoctl(const FileDescriptor &fd,
+                                             unsigned int cmd,
+                                             std::string_view input,
+                                             char fill) {
+  std::string buffer(input);
+  buffer.resize(kIoctlRoom, fill);
+  RETURN_IF_ERROR(BackingIoctl(fd, cmd, buffer.data()).status());
+  return buffer;
+}
+
 std::string LabelOf(std::string_view buffer) {
   return std::string(buffer.substr(0, buffer.find('\0')));
 }

@@ -1803,6 +1803,8 @@ cc_library(
         ":backing_probes",
         ":dcfs_mount",
         ":trim_label_probes",
+        "//dcfs:forwarded_ioctls",
+        "@absl//absl/algorithm:container",
         "@absl//absl/cleanup",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",

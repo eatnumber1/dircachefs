@@ -310,6 +310,44 @@ TEST_F(TrimLabelFactsTest, ASetLabelIsGotAndAGetCopiesOnlyItsOwnSize) {
   EXPECT_EQ(buffer.find_first_not_of(kFill, copied), std::string::npos);
 }
 
+// How many bytes a get of a file's flags, xattr and version writes: the type
+// that the command is for, which for FS_IOC_GETVERSION is an int and not the
+// long that its number says. A byte was written if it is the same whatever it
+// was before.
+// No proof: tried tools/parser_proof/proof_only/harness_ioctl.cc, which runs
+// dcfs's handler and no filesystem's.
+TEST_F(TrimLabelFactsTest, AnIoctlWritesItsTypeAndAVersionIsAnInt) {
+  std::string path = absl::StrCat(TestTmp(), "/asked");
+  ASSERT_THAT(WriteFile(path, "data"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_CLOEXEC));
+  struct Case {
+    std::string_view name;
+    unsigned int cmd;
+    size_t written;
+  };
+  for (const Case &c :
+       {Case{
+            .name = "GETFLAGS", .cmd = FS_IOC_GETFLAGS, .written = sizeof(int)},
+        Case{.name = "FSGETXATTR",
+             .cmd = FS_IOC_FSGETXATTR,
+             .written = sizeof(struct fsxattr)},
+        Case{.name = "GETVERSION",
+             .cmd = FS_IOC_GETVERSION,
+             .written = sizeof(int)}}) {
+    SCOPED_TRACE(c.name);
+    ASSERT_OK_AND_ASSIGN(std::string zeros,
+                         BufferAfterIoctl(file, c.cmd, "", '\0'));
+    ASSERT_OK_AND_ASSIGN(std::string ones,
+                         BufferAfterIoctl(file, c.cmd, "", '\xff'));
+    EXPECT_EQ(zeros.substr(0, c.written), ones.substr(0, c.written));
+    EXPECT_EQ(zeros.substr(c.written),
+              std::string(kIoctlRoom - c.written, '\0'));
+    EXPECT_EQ(ones.substr(c.written),
+              std::string(kIoctlRoom - c.written, '\xff'));
+  }
+}
+
 // The longest label each keeps is set; one byte more is EINVAL, and the
 // label stays.
 TEST_F(TrimLabelFactsTest, ALabelTooLongIsInvalid) {

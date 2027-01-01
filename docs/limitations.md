@@ -946,14 +946,16 @@ not do. The [manual](manual.md) says how to run it.
   capabilities, so the backing filesystem's own checks answer as natively
   (`chattr +j` on ext4 needs `CAP_SYS_RESOURCE`, `fstrim` and a label set
   `CAP_SYS_ADMIN`; a read-only backing refuses a label set with `EROFS`, but a
-  dcfs mount started or remounted `ro`, or bound read-only, does not), and
-  a label read through dcfs fills the caller's whole buffer (the rest with
-  zeros) where the backing writes only its own label size. The kernel keeps its
-  cached attributes of a FUSE file after a successful `FS_IOC_SETFLAGS` or
-  `FS_IOC_FSSETXATTR`, so dcfs drops them before it replies: a `stat` right
-  after `chattr` shows the new ctime, and after an xfs `FS_IOC_FSSETXATTR` the
-  setuid and setgid bits it cleared, as natively. `O_TMPFILE`, and linking such
-  a file into a name, work.
+  dcfs mount started or remounted `ro`, or bound read-only, does not).
+  `FS_IOC_SETVERSION`, which dcfs does not forward, fails with `EFAULT` and not
+  `ENOTTY` if the caller has an int at the end of its memory: the command's
+  number says a long, all of which the kernel reads before it asks dcfs
+  (`fs/fuse/ioctl.c:fuse_do_ioctl`, Linux v6.18), where ext4 reads an int
+  (`fs/ext4/ioctl.c:__ext4_ioctl`). The kernel keeps its cached attributes of a
+  FUSE file after a successful `FS_IOC_SETFLAGS` or `FS_IOC_FSSETXATTR`, so dcfs
+  drops them before it replies: a `stat` right after `chattr` shows the new
+  ctime, and after an xfs `FS_IOC_FSSETXATTR` the setuid and setgid bits it
+  cleared, as natively. `O_TMPFILE`, and linking such a file into a name, work.
 - **`filefrag` finds no extents in a regular file.** FUSE has no request for
   `FS_IOC_FIEMAP`, which fails with `EOPNOTSUPP` (`fs/ioctl.c:ioctl_fiemap`),
   and the kernel answers `FIBMAP` with block 0 where the mount is not on a block
