@@ -2390,6 +2390,52 @@ TEST_F(NfsFactsTest, AnFtruncateGoesAsWhoOpenedTheDescriptor) {
   EXPECT_EQ(now.stx_size, 1u);
 }
 
+// One who may write a file and does not own it cuts it, and sets its mtime
+// alone to now, over an export of a disk. The client asks for both of a
+// truncate(2) and a time in one SETATTR, and nfsd needs the owner for neither
+// (fs/nfsd/vfs.c:nfsd_setattr, __nfsd_setattr). On the disk itself a
+// utimensat(2) of one time needs the owner.
+// No proof: tried none, as the claim is what the built NFS client and nfsd do,
+// whose code neither crux-llvm nor TLA+ runs.
+TEST_F(NfsFactsTest, AWriterWhoIsNotTheOwnerTruncatesAndSetsTheMtimeToNow) {
+  constexpr off_t kShorter = 3;
+  constexpr struct timespec kModified[] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+                                           {.tv_sec = 0, .tv_nsec = UTIME_NOW}};
+  constexpr struct timespec kPast[] = {{.tv_sec = 1, .tv_nsec = 0},
+                                       {.tv_sec = 1, .tv_nsec = 0}};
+  std::string on_server = absl::StrCat(ServerDir(), "/f");
+  ASSERT_THAT(MakeOwned(on_server, 0666), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string path = absl::StrCat(nfs, "/f");
+  auto by_stranger = [](absl::FunctionRef<absl::Status()> change) {
+    return ResultAs(kStrangerUid, kStrangerGid, change);
+  };
+  auto size = [&] {
+    absl::StatusOr<struct statx> stx = Fresh(on_server);
+    return stx.ok() ? absl::StrCat(stx->stx_size) : Describe(stx);
+  };
+  Pin("writer.truncate",
+      by_stranger([&] { return BackingTruncate(path, kShorter); }), "OK");
+  Pin("writer.truncate.size", size(), "3");
+  Pin("writer.o_trunc", by_stranger([&] {
+        return BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_TRUNC).status();
+      }),
+      "OK");
+  Pin("writer.o_trunc.size", size(), "0");
+  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), path, kPast, 0), IsOk());
+  auto set_mtime = [&kModified](const std::string &of) {
+    return BackingUtimensat(DirFd::Cwd(), of, kModified, 0);
+  };
+  Pin("writer.mtime_now.disk",
+      by_stranger([&] { return set_mtime(on_server); }), "EPERM");
+  Pin("writer.mtime_now", by_stranger([&] { return set_mtime(path); }), "OK");
+  ASSERT_OK_AND_ASSIGN(struct statx now, Fresh(on_server));
+  Pin("writer.mtime_now.moved",
+      absl::StrCat(now.stx_mtime.tv_sec > 1 ? "mtime" : "",
+                   now.stx_atime.tv_sec > 1 ? " atime" : ""),
+      "mtime");
+}
+
 // A truncate by a caller without CAP_FSETID takes setuid and setgid off a file
 // on a disk. The NFS client leaves that to the server (fs/nfs/inode.c:
 // nfs_setattr), and a Linux one keeps them (fs/nfsd/vfs.c:
