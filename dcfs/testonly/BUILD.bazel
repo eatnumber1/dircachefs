@@ -1119,7 +1119,7 @@ cc_library(
 )
 
 # The recorder's own decisions (what it explains, cuts or calls
-# unexplained), on an in-memory cache.
+# unexplained).
 qemu_cc_test(
     name = "trace_recorder_test",
     size = "small",
