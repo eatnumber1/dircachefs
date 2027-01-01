@@ -3347,6 +3347,20 @@ absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
   return MarkDirty(ctx, child);
 }
 
+// The marks of the root names that a transaction records, which last until it
+// ends. `before` was made before it, of the ids that were known then.
+struct RootNameMarks {
+  const AnswerMark &before;
+  std::vector<AnswerMark> discovered;
+
+  // One that names `id`. Without a handle format (HandleFormat) SQLite gives
+  // the id as the transaction records the name.
+  const AnswerMark &For(Context &ctx, InodeId id) {
+    if (before.Names(id)) return before;
+    return discovered.emplace_back(ctx.answers, id);
+  }
+};
+
 // Phase B of PopulateDirectory (and ResolveName) for one probed child of
 // `dir`, inside the caller's transaction: upserts its row, recording its
 // attributes, symlink target and xattrs only if it may be filled (see
@@ -3355,7 +3369,8 @@ absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
 absl::StatusOr<InodeId> RecordChild(Context &ctx, CacheFill snapshot,
                                     InodeId dir, const ChildRecord &child,
                                     bool dir_ok,
-                                    std::optional<bool> &dir_marked) {
+                                    std::optional<bool> &dir_marked,
+                                    RootNameMarks &marks) {
   // The probe's statx is free out-of-band detection for a child that has a row
   // already, though its name may be unknown: see ReconcileAttrs. A row adopted
   // fresh by OpenNode just before (e.g. `dir` itself) already matches, so
@@ -3401,8 +3416,9 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, CacheFill snapshot,
   if (S_ISDIR(child.stx.stx_mode)) {
     RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
   }
-  if (dir == kRootInode) {
-    RETURN_IF_ERROR(NoteInRoot(ctx, child.name, row.id));
+  if (dir == kRootInode && ctx.mountpoints.names.contains(child.name)) {
+    RETURN_IF_ERROR(
+        NoteInRoot(ctx, marks.For(ctx, row.id), child.name, row.id));
   }
   if (dir_ok) {
     RETURN_IF_ERROR(LinkDentry(ctx, dir, child.name, row.id));
@@ -3875,6 +3891,7 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx, Request &request,
   ASSIGN_OR_RETURN(uint64_t gen,
                    GenerationOf(ctx.filesystem, fd, stx.stx_mode));
   FoundDirectory found;
+  AnswerMark mountpoint_mark = ctx.MarkMountpointRow(stx.stx_ino);
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row,
                      UpsertInode(ctx, snapshot, handle, stx, gen));
@@ -3995,6 +4012,15 @@ absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, Request &request,
   return found;
 }
 
+void NoteSide(MountpointNames &mountpoints, const AnswerMark &mark,
+              std::span<const InodeId> way, bool is_below) {
+  auto &side = is_below ? mountpoints.below : mountpoints.outside;
+  for (InodeId id : way) {
+    mark.ExpectNames(id);
+    side.insert(id);
+  }
+}
+
 // Whether directory `id` is at or below a mountpoint name, by its way to the
 // root as far as nothing is known of it. The directories on the way are then
 // noted. EIO if the way leads back to itself: a damaged cache.
@@ -4016,8 +4042,8 @@ absl::StatusOr<bool> FindSide(Context &ctx, Request &request, InodeId id) {
       ASSIGN_OR_RETURN(at, ParentOf(ctx, request, at));
     }
   }
-  (*below ? mountpoints.below : mountpoints.outside)
-      .insert(way.begin(), way.end());
+  std::vector<InodeId> ids(way.begin(), way.end());
+  NoteSide(mountpoints, AnswerMark(ctx.answers, ids), ids, *below);
   return *below;
 }
 
@@ -4172,6 +4198,9 @@ absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
                             InodeId id) {
   CacheFill snapshot = BeginFill(ctx);
   ASSIGN_OR_RETURN(FoundByNumber found, FindByNumber(ctx, request, proc, id));
+  AnswerMark mountpoint_mark = ctx.MarkMountpointRow(found.stx.stx_ino);
+  std::optional<AllAnswerMark> all;
+  if (found.unnamed && !ctx.unnamed_rows) all.emplace(ctx.answers);
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
         UpsertResult row,
@@ -4191,7 +4220,7 @@ absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
     if (!S_ISDIR(found.stx.stx_mode)) return absl::OkStatus();
     return EnsureDirectory(ctx, id);
   }));
-  if (found.unnamed) ctx.unnamed_rows = true;
+  if (all.has_value()) ctx.NoteUnnamedRows(*all);
   return absl::OkStatus();
 }
 
@@ -4244,12 +4273,12 @@ absl::StatusOr<ProbedName> ProbeToResolve(Context &ctx, Request &request,
 absl::StatusOr<LookupResult> RecordResolved(Context &ctx, CacheFill snapshot,
                                             InodeId parent,
                                             const ProbedName &probed,
-                                            bool dir_ok) {
+                                            bool dir_ok, RootNameMarks &marks) {
   if (probed.child.has_value()) {
     std::optional<bool> parent_marked;
     ASSIGN_OR_RETURN(InodeId id,
                      RecordChild(ctx, snapshot, parent, *probed.child, dir_ok,
-                                 parent_marked));
+                                 parent_marked, marks));
     return LookupResult{.kind = LookupResult::Kind::kFound, .id = id};
   }
   if (probed.refused.has_value()) {
@@ -4274,12 +4303,12 @@ absl::StatusOr<LookupResult> RecordResolved(Context &ctx, CacheFill snapshot,
 // RecordTogether's writes, in its transaction.
 absl::Status RecordResolvedAll(Context &ctx, CacheFill snapshot, InodeId parent,
                                std::span<const ProbedName> probed,
-                               ResolvedNames &resolved) {
+                               ResolvedNames &resolved, RootNameMarks &marks) {
   resolved.changed = !CanFill(ctx, snapshot, parent);
   for (const ProbedName &name : probed) {
     ASSIGN_OR_RETURN(LookupResult result,
                      RecordResolved(ctx, snapshot, parent, name,
-                                    /*dir_ok=*/!resolved.changed));
+                                    /*dir_ok=*/!resolved.changed, marks));
     resolved.results.push_back(result);
   }
   return absl::OkStatus();
@@ -4291,8 +4320,24 @@ absl::StatusOr<ResolvedNames> RecordTogether(
     Context &ctx, CacheFill snapshot, InodeId parent,
     std::span<const ProbedName> probed) {
   ResolvedNames resolved;
+  std::vector<InodeId> marked;
+  if (!ctx.mountpoints.names.empty()) {
+    for (const ProbedName &name : probed) {
+      if (!name.child.has_value()) continue;
+      uint64_t ino = name.child->stx.stx_ino;
+      if (parent == kRootInode && ctx.filesystem.handle_format.has_value() &&
+          ctx.mountpoints.names.contains(name.name)) {
+        marked.push_back(static_cast<InodeId>(kDerivedNodeidBase + ino));
+      } else if (std::optional<InodeId> id = ctx.MountpointIdToClean(ino)) {
+        marked.push_back(*id);
+      }
+    }
+  }
+  AnswerMark mark(ctx.answers, marked);
+  RootNameMarks root_marks{.before = mark, .discovered = {}};
   absl::Status committed = ctx.db.Transaction([&] {
-    return RecordResolvedAll(ctx, snapshot, parent, probed, resolved);
+    return RecordResolvedAll(ctx, snapshot, parent, probed, resolved,
+                             root_marks);
   });
   if (!committed.ok()) {
     ctx.events->ResolvesUndone(ctx, parent);
@@ -4591,6 +4636,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, Request &request,
   // F1513). Its failure records nothing (the model's CRecFailed).
   NewChild result;
   bool created = false;
+  AnswerMark mountpoint_mark = ctx.MarkMountpointRow(record.stx.stx_ino);
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     bool below = ctx.mountpoints.Below(parent);
     ASSIGN_OR_RETURN(
@@ -4767,6 +4813,7 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
   BackingCall(ctx, request, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   NewChild result;
+  AnswerMark mountpoint_mark = ctx.MarkMountpointRow(record.stx.stx_ino);
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row,
                      UpsertInode(ctx, snapshot, record.handle, record.stx,
@@ -6905,6 +6952,7 @@ absl::StatusOr<std::string> ForgetForMountpoints(Context &ctx, Request &request,
               << " cached rows may be below a name, or may have been; they are "
                  "read again when used";
   }
+  // Startup runs before any request can take an answer snapshot.
   mountpoints.taken_out = now.taken_out;
   return FormatClosedMountpoints(now);
 }
@@ -7026,6 +7074,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
   // Model: Crash (after an unclean shutdown) and Restart.
   ctx.events->RunStarting(ctx);
   ctx.source_mount_id = mount_id;
+  // Startup runs before any request can take an answer snapshot.
   ASSIGN_OR_RETURN(ctx.unnamed_rows, GetUnnamedRows(ctx.db));
   ASSIGN_OR_RETURN(bool clean, GetCleanShutdown(ctx.db));
   ASSIGN_OR_RETURN(std::optional<std::string> last_boot_id, GetBootId(ctx.db));

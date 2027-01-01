@@ -1325,6 +1325,7 @@ cc_library(
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":sql_exhaustive_api",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:device_id",
         "//dcfs:file_handle",

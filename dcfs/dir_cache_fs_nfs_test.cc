@@ -1956,8 +1956,11 @@ TEST_F(NamesBelowTest, ADirectoryWhoseSideCannotBeToldIsServedUnrecorded) {
   EXPECT_FALSE(Known(e_));
   EXPECT_EQ(Cached(e_, "g").first, LookupResult::Kind::kUnknown);
   // The next request finds it.
+  uint64_t before = ctx_.answers.seq;
   EXPECT_NE(Find(e_, "g"), 0);
   EXPECT_TRUE(Known(e_));
+  EXPECT_FALSE(ctx_.answers.UnchangedSince(e_, before));
+  EXPECT_TRUE(ctx_.answers.UnchangedSince(d_, before));
   EXPECT_NE(Needs(e_), kNoMark);
   EXPECT_EQ(Cached(e_, "g").first, LookupResult::Kind::kFound);
 }
