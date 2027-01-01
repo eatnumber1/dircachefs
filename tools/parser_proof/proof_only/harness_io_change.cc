@@ -36,7 +36,6 @@
 //   every call of dcfs's;
 // - that the file changes between dcfs's calls, or that fstat(2) or the switch
 //   to the caller fails;
-// - a limit of a file's size on dcfs itself;
 // - what a write does to the times and takes of the mode
 //   (harness_attribute_change.cc); and what io_calls.h says is not.
 

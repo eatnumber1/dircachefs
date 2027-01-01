@@ -15,18 +15,24 @@
 #include <linux/prctl.h>
 #include <linux/quota.h>
 #include <sched.h>
+// include-cleaner looks for SIGXFSZ in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <signal.h>
 // include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdio.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cerrno>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -345,6 +351,80 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesAKernelWithoutPerfEvents) {
                 return StartOutcome(spare->spec());
               }),
               IsOkAndHolds(HasSubstr("CONFIG_PERF_EVENTS")));
+}
+
+volatile std::sig_atomic_t g_told_of_its_limit = 0;
+
+// What each call that makes a file larger than the caller's limit of a file's
+// size (RLIMIT_FSIZE) gives in `dir`, and the caller of it: "<call> <errno>",
+// with " SIGXFSZ" if it was sent that.
+absl::StatusOr<std::string> PastTheCallersLimit(std::string_view dir) {
+  constexpr off_t kLimit = 1 << 16;
+  std::string path = Path(dir, "limited");
+  RETURN_IF_ERROR(WriteFile(path, std::string(kLimit, 'x')));
+  return InChild([&]() -> absl::StatusOr<std::string> {
+    ASSIGN_OR_RETURN(FileDescriptor from, syscalls::open(path, O_RDONLY));
+    ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
+    RETURN_IF_ERROR(syscalls::sigaction(
+        SIGXFSZ, [](int /*signal*/) { g_told_of_its_limit = 1; }));
+    RETURN_IF_ERROR(syscalls::setrlimit(
+        RLIMIT_FSIZE, {.rlim_cur = kLimit, .rlim_max = kLimit}));
+    std::string done;
+    auto note = [&done](std::string_view call, const absl::Status &status) {
+      absl::StrAppend(&done, call, " ", Outcome(status),
+                      g_told_of_its_limit != 0 ? " SIGXFSZ, " : ", ");
+      g_told_of_its_limit = 0;
+    };
+    note("pwrite", BackingPwrite(fd, "x", 1, kLimit).status());
+    note("ftruncate", BackingFtruncate(fd, kLimit + 1));
+    note("truncate", BackingTruncate(path, kLimit + 1));
+    note("fallocate", BackingFallocate(fd, 0, 0, kLimit + 1));
+    note("copy_file_range",
+         BackingCopyFileRange(from, 0, fd, kLimit, 1, 0).status());
+    note("ftruncate to the limit", BackingFtruncate(fd, kLimit));
+    return done;
+  });
+}
+
+// dcfs started under a limit of a file's size (`ulimit -f`, LimitFSIZE=) lifts
+// it: a program without one makes a larger file, where the kernel would else
+// kill the daemon (fs/attr.c:inode_newsize_ok, Linux v6.18). A program's own
+// limit holds as natively.
+// No proof: it is the kernel that kills the daemon, and that looks at the
+// program's limit before it asks dcfs, in code that no proof runs.
+TEST(CallerCapabilitiesTest, OnlyAProgramsOwnLimitOfAFilesSizeHoldsIt) {
+  constexpr off_t kLimit = off_t{8} << 20;
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
+                       SpareMount::Make("limited"));
+  const MountSpec &spec = spare->spec();
+  EXPECT_THAT(
+      InChild([&]() -> absl::StatusOr<std::string> {
+        RETURN_IF_ERROR(syscalls::setrlimit(
+            RLIMIT_FSIZE, {.rlim_cur = kLimit, .rlim_max = kLimit}));
+        ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> mount,
+                         StartDcfsMount(spec));
+        RETURN_IF_ERROR(syscalls::setrlimit(
+            RLIMIT_FSIZE,
+            {.rlim_cur = RLIM_INFINITY, .rlim_max = RLIM_INFINITY}));
+        std::string path = Path(spec.mountpoint, "large");
+        RETURN_IF_ERROR(WriteFile(path));
+        std::string done = Outcome(BackingTruncate(path, 2 * kLimit));
+        ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
+        absl::StrAppend(&done, " ",
+                        Outcome(BackingFallocate(fd, 0, 0, 3 * kLimit)));
+        fd = FileDescriptor();
+        ASSIGN_OR_RETURN(struct stat st, syscalls::stat(path));
+        absl::StrAppend(&done, " ", st.st_size / kLimit);
+        RETURN_IF_ERROR(mount->Unmount());
+        return done;
+      }),
+      IsOkAndHolds("ok ok 3"));
+  constexpr std::string_view kPast =
+      "pwrite EFBIG SIGXFSZ, ftruncate EFBIG SIGXFSZ, truncate EFBIG SIGXFSZ, "
+      "fallocate EFBIG SIGXFSZ, copy_file_range EFBIG SIGXFSZ, "
+      "ftruncate to the limit ok, ";
+  EXPECT_THAT(PastTheCallersLimit(Native()), IsOkAndHolds(kPast));
+  EXPECT_THAT(PastTheCallersLimit(kMnt), IsOkAndHolds(kPast));
 }
 
 // The root of a user namespace that maps a file's owner (0) and group (2000),

@@ -1074,12 +1074,23 @@ int FailedStart(const absl::Status &status) {
   return ExitStatusFor(status);
 }
 
+// Lifts the limit of a file's size (RLIMIT_FSIZE: `ulimit -f`, LimitFSIZE=),
+// which is not one for the programs: the kernel has held each to its own before
+// it asks dcfs. It would kill the daemon at a change that made a file of the
+// source larger (fs/attr.c:inode_newsize_ok, Linux v6.18).
+absl::Status LiftFileSizeLimit() {
+  return syscalls::setrlimit(
+      RLIMIT_FSIZE, {.rlim_cur = RLIM_INFINITY, .rlim_max = RLIM_INFINITY});
+}
+
 // What a mount needs of whoever runs the helper, in order: root, of the
-// host, with the privileges FUSE passthrough and the handles need.
+// host, with the privileges FUSE passthrough and the handles need, and no limit
+// of a file's size.
 absl::Status RequireHelperPrivileges() {
   RETURN_IF_ERROR(RequireRoot(kMountHelperName));
   RETURN_IF_ERROR(RequireInitUserNamespace(kMountHelperName));
   RETURN_IF_ERROR(RequireFullPrivileges(kMountHelperName));
+  RETURN_IF_ERROR(LiftFileSizeLimit());
   return RequireContextSwitchEvents(kMountHelperName);
 }
 
