@@ -61,6 +61,9 @@ struct OpenGhost : FileRows {
   // read may then count (HiddenFiles::IsSuspect).
   bool on_nfs = false;
   bool suspect = false;
+  // Whether a reader that a dead mount left may still move the access time of
+  // any file (Context::files_unseen).
+  bool files_unseen = false;
   // The rows as a power cut may leave them: any that there were since the last
   // commit that was durable, which one is chosen as it goes.
   FileRows on_disk;
@@ -186,9 +189,6 @@ void Committed(bool durable);
 // The row goes, and with it its hold's (ON DELETE CASCADE).
 void DropRows();
 void EndTheHold();
-// Whether the kernel may store to the file with no request, by what dcfs has in
-// memory of it (MayStoreUnseen).
-bool IsUnseen();
 // A removed object's row comes back (ReinstateInode), with a written hold or
 // none.
 void RowComesBack(bool held);
@@ -197,8 +197,8 @@ void RowComesBack(bool held);
 // its last release found it, nothing was stored to it since.
 struct statx ReadTheFile();
 // The file's attributes were read, and may be recorded: as current ones unless
-// it IsUnseen or has no link. In the transaction of the caller, who tells of
-// the commit.
+// dcfs says that it may change unseen (MayStoreUnseen) or it has no link. In
+// the transaction of the caller, who tells of the commit.
 void MayRecordAttrs();
 
 // absl::StatusOr<FileDescriptor> as it lies in memory. (The destructor has it
