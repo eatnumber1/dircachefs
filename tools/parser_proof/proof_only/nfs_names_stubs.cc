@@ -109,12 +109,17 @@ void MovesTimes(size_t at) {
 
 }  // namespace
 
-void CheckNameWasPrepared(size_t name) {
+void EachClauseOfTheReady(size_t name, ClauseSink says) {
   const NfsDirectory &directory =
       g_nfs_names.directories[g_names.directory[name]];
-  Check(directory.settled, "taken-name-lost");
-  Check(!directory.waits || directory.waiting_tried, "still-waits");
-  Check(g_nfs_names.way_given[name], "hidden-name-in-the-way");
+  says(directory.settled, "taken-name-lost");
+  says(Any(!directory.waits, directory.waiting_tried), "still-waits");
+  says(g_nfs_names.way_given[name], "hidden-name-in-the-way");
+}
+void CheckNameWasPrepared(size_t name) {
+  EachClauseOfTheReady(name, [](bool holds, std::string_view clause) {
+    Check(holds, clause.data());
+  });
 }
 void CheckTimeIsTheServers(size_t name) {
   size_t at = g_names.directory[name];

@@ -29931,6 +29931,7 @@ cc_library(
     name = "nfs_names_ghost",
     hdrs = ["nfs_names_ghost.h"],
     deps = [
+        ":cache_invariant",
         ":names_ghost",
         "//dcfs:metadata_cache",
     ],
@@ -29952,6 +29953,42 @@ cc_library(
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "prepared_names",
+    srcs = ["proof_only/prepared_names.cc"],
+    hdrs = ["prepared_names.h"],
+    copts = NAMES_COPTS,
+    deps = [
+        ":cache_invariant",
+        ":io_ghost",
+        ":names_ghost",
+        ":nfs_names_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+cc_library(
+    name = "prepare_names_stub",
+    srcs = ["proof_only/prepare_names_stub.cc"],
+    copts = NAMES_COPTS,
+    deps = [
+        ":cache_invariant",
+        ":io_ghost",
+        ":names_ghost",
+        ":nfs_names_ghost",
+        ":prepared_names",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
     ],
 )
 
@@ -30933,13 +30970,6 @@ NFS_RENAME_CLOSED = [
     "HOLD_FAILS=false",
 ]
 
-# And one that takes as long unless a directory has no such name: a run for
-# each, both of the closed file.
-NFS_RENAME_QUIET_IN = {
-    "rename_onto_a_file_not_opened": ["QUIET_IN=kNewDirectory"],
-    "rename_onto_a_file_not_opened_new_directory": ["QUIET_IN=kOldDirectory"],
-}
-
 NFS_RENAME_MORE = {
     name + "_" + case: defines + case_defines
     for name, defines in (RENAME_PROOFS | RENAME_RUNS).items()
@@ -30984,18 +31014,12 @@ NFS_RENAME_MORE = {
             "then_fails_but_changes": "kFailsButChanges",
         }.items()
     }).items()
-} | {
-    "rename_onto_a_file_not_opened_new_directory": (
-        RENAME_PROOFS["rename_onto_a_file_not_opened"] + NFS_RENAME_CLOSED
-    ),
 }
 
-# (All but those that are short enough without it, of every kind.)
-NFS_RENAME_QUIET = [
-    name
-    for name in NFS_RENAME_MORE
-    if name not in NFS_RENAME_QUIET_IN
-] + [
+# The runs that have PrepareNames by its contract (prepared_names.h), for the
+# time and the memory of crux: all but those that are short enough without it,
+# of every kind.
+NFS_RENAME_PREPARED = list(NFS_RENAME_MORE) + [
     name
     for name in NFS_RENAME_KINDS
     if "_unreadable_" in name or
@@ -31006,8 +31030,116 @@ NFS_RENAME_QUIET = [
            "rename_exchange_that_fails",
            "rename_onto_a_file_in_one_directory_not_opened",
            "rename_onto_itself_not_opened",
+           "rename_onto_a_file_not_opened",
+           "rename_onto_nothing_that_fails_but_changes",
        ]
 ]
+
+PREPARE_NAMES = (
+    "_ZN4dcfs10DirCacheFS12PrepareNamesERNS_7RequestESt16initializer_listINS0_" +
+    "12NameToChangeEE"
+)
+
+PREPARED_KINDS = {
+    "directory": "true",
+    "file": "false",
+}
+
+# In which of the two directories a hidden name waits that is the replaced
+# file's: a bit for each, and a run for each set.
+PREPARED_WAITING = {
+    "_with_none_waiting": 0,
+    "_with_one_waiting_in_the_first": 1,
+    "_with_one_waiting_in_the_second": 2,
+    "_with_one_waiting_in_each": 3,
+}
+
+# The runs of the contract of PrepareNames, which are of all states together. (A
+# run for each, for the time and the memory of crux: with fewer one took 15 GB.)
+PREPARED_RUNS = {
+    kind + directories: defines + more
+    for kind, defines in {
+        "of_one_object": ["NO_OBJECT"],
+        "of_one_object_twice": ["SAME_OBJECT"],
+    }.items()
+    for directories, more in {
+        "": [],
+        RENAME_ONE_DIRECTORY: ["ONE_DIRECTORY"],
+    }.items()
+} | {
+    "of_a_%s_and_a_directory%s" % (moved, directories): [
+        "EXCHANGE",
+        "MOVES_A_DIRECTORY=" + moves,
+        "REPLACES_A_DIRECTORY=true",
+    ] + more
+    for moved, moves in PREPARED_KINDS.items()
+    for directories, more in {
+        "": [],
+        RENAME_ONE_DIRECTORY: ["ONE_DIRECTORY"],
+    }.items()
+} | {
+    "of_a_%s_and_a_file%s%s" % (moved, directories, waiting): [
+        "EXCHANGE",
+        "MOVES_A_DIRECTORY=" + moves,
+        "REPLACES_A_DIRECTORY=false",
+        "WAIT_FOR_THE_OBJECT=%d" % waits,
+    ] + more
+    for moved, moves in PREPARED_KINDS.items()
+    for directories, more in {
+        "": [],
+        RENAME_ONE_DIRECTORY: ["ONE_DIRECTORY"],
+    }.items()
+    for waiting, waits in PREPARED_WAITING.items()
+    # (One directory is the first.)
+    if directories == "" or waits < 2
+}
+
+PREPARE_NAMES_PLANTS = {
+    "of_one_object_in_one_directory": [
+        (
+            "a_taken_name_left",
+            "taken-name-lost",
+            "    RETURN_IF_ERROR(SettleNamesIn(ctx_, request, directory));\n",
+            "",
+        ),
+        (
+            "a_failed_settling_overlooked",
+            "taken-name-lost",
+            "    RETURN_IF_ERROR(SettleNamesIn(ctx_, request, directory));\n",
+            "    SettleNamesIn(ctx_, request, directory).IgnoreError();\n",
+        ),
+        (
+            "the_waiting_left",
+            "still-waits",
+            "      RemoveHiddenName(request, hidden_files, hidden);\n" +
+            "    }\n" +
+            "    RETURN_IF_ERROR(GiveWay",
+            "      VLOG(1) << hidden.ino;\n" +
+            "    }\n" +
+            "    RETURN_IF_ERROR(GiveWay",
+        ),
+        (
+            "a_name_in_the_way_overlooked",
+            "hidden-name-in-the-way",
+            "    RETURN_IF_ERROR(GiveWay(request, hidden_files, name));\n",
+            "    GiveWay(request, hidden_files, name).IgnoreError();\n",
+        ),
+        (
+            "one_name_prepared",
+            "hidden-name-in-the-way",
+            "    RETURN_IF_ERROR(GiveWay(request, hidden_files, name));\n",
+            "    return GiveWay(request, hidden_files, name);\n",
+        ),
+        (
+            "another_note_made",
+            "changed-besides",
+            "    RETURN_IF_ERROR(SettleNamesIn(ctx_, request, directory));\n",
+            "    RETURN_IF_ERROR(SettleNamesIn(ctx_, request, directory));\n" +
+            "    RETURN_IF_ERROR(\n" +
+            "        NoteNamedInLateDirectory(ctx_, directory, directory));\n",
+        ),
+    ],
+}
 
 NFS_RENAME_OVER = [
     ":answer_mark_stubs",
@@ -31021,20 +31153,27 @@ NFS_RENAME_OVER = [
         src = "dir_cache_fs.cc",
         defines = ["NFS"] + defines + (
             NFS_RENAME_CLOSED if name in NFS_RENAME_SPLIT else []
-        ) + NFS_RENAME_QUIET_IN.get(name, []) + (
-            ["QUIET"] if name in NFS_RENAME_QUIET else []
         ),
         not_inlined = ANSWER_MARK_STUBS + NFS_NAMES_MEMBERS +
-                      NFS_RENAME_MEMBERS,
+                      NFS_RENAME_MEMBERS + (
+            [PREPARE_NAMES] if name in NFS_RENAME_PREPARED else []
+        ),
         plant_defines = [
             "PLANTED",
             "QUIET",
         ],
         plants = NFS_RENAME_PLANTS.get(name, []),
         replaced = ANSWER_MARK_STUBS + NAMES_STUBS + NFS_NAMES_STUBS +
-                   NFS_RENAME_STUBS,
+                   NFS_RENAME_STUBS + (
+            [PREPARE_NAMES] if name in NFS_RENAME_PREPARED else []
+        ),
         source = "proof_only/harness_rename.cc",
-        stubs = NFS_RENAME_OVER,
+        stubs = (
+            [
+                ":prepare_names_stub",
+                ":prepared_names",
+            ] if name in NFS_RENAME_PREPARED else []
+        ) + NFS_RENAME_OVER,
         deps = NAMES_DEPS + [":nfs_names_ghost"],
     )
     for name, defines in RENAME_PROOFS.items()
@@ -31046,13 +31185,18 @@ NFS_RENAME_OVER = [
         name = name + "_on_nfs",
         defines = ["NFS"] + defines + (
             NFS_RENAME_CLOSED if name in NFS_RENAME_SPLIT else []
-        ) + NFS_RENAME_QUIET_IN.get(name, []) + (
-            ["QUIET"] if name in NFS_RENAME_QUIET else []
         ),
         not_inlined = ANSWER_MARK_STUBS + NFS_NAMES_MEMBERS +
-                      NFS_RENAME_MEMBERS,
+                      NFS_RENAME_MEMBERS + (
+            [PREPARE_NAMES] if name in NFS_RENAME_PREPARED else []
+        ),
         source = "proof_only/harness_rename.cc",
-        stubs = NFS_RENAME_OVER,
+        stubs = (
+            [
+                ":prepare_names_stub",
+                ":prepared_names",
+            ] if name in NFS_RENAME_PREPARED else []
+        ) + NFS_RENAME_OVER,
         deps = NAMES_DEPS + [":nfs_names_ghost"],
     )
     for name, defines in (RENAME_RUNS | NFS_RENAME_MORE).items()
@@ -31067,6 +31211,33 @@ NFS_RENAME_OVER = [
     )
     for name in RENAME_RUNS | NFS_RENAME_MORE
     if name in NFS_RENAME_KINDS or name in NFS_RENAME_MORE
+]
+
+# PrepareNames by itself: that it keeps the contract that those of
+# NFS_RENAME_PREPARED have in its place, from each state from which one of them
+# begins. (An exchange replaces a file or a directory, of any kind of source, so
+# those begin from no other.)
+[
+    call_proof(
+        name = "prepare_names_" + name,
+        src = "dir_cache_fs.cc",
+        defines = [
+            "NFS",
+            "PREPARES",
+        ] + defines,
+        not_inlined = ANSWER_MARK_STUBS + NFS_NAMES_MEMBERS +
+                      NFS_RENAME_MEMBERS,
+        plants = PREPARE_NAMES_PLANTS.get(name, []),
+        replaced = ANSWER_MARK_STUBS + NAMES_STUBS + NFS_NAMES_STUBS +
+                   NFS_RENAME_STUBS,
+        source = "proof_only/harness_rename.cc",
+        stubs = NFS_RENAME_OVER,
+        deps = NAMES_DEPS + [
+            ":nfs_names_ghost",
+            ":prepared_names",
+        ],
+    )
+    for name, defines in PREPARED_RUNS.items()
 ]
 
 # The syscalls of names_stubs.cc and making_stubs.cc against the stand-ins that
