@@ -116,6 +116,7 @@
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fuse_dispatch.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -1171,7 +1172,10 @@ class DirCacheFSTest : public ::testing::Test {
     absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(rel));
     ASSERT_THAT(st, ::absl_testing::IsOk());
     FakeInodeNumbers()[st->st_ino] = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
+    // The handles stay those of the disk that the test is on.
+    std::optional<HandleFormat> handles = ctx_.filesystem.handle_format;
     ctx_.filesystem = BackingFilesystemFor(BTRFS_SUPER_MAGIC, "");
+    ctx_.filesystem.handle_format = handles;
   }
 
   Reply Unlink(InodeId parent, std::string_view name) {

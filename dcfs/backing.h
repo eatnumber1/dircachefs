@@ -186,10 +186,22 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
 co::Co<absl::StatusOr<uint64_t>> CoReadGeneration(
     const FileDescriptor &opath_fd, mode_t mode);
 
-// ReadGeneration, 0 with no question where the filesystem has none
-// (BackingFilesystem::has_generations).
+// The generation of the object `fd`, whose handle is `handle`, as
+// ReadGeneration says it, but with no question where the filesystem has none
+// (BackingFilesystem::has_generations) or the handle holds it
+// (BackingFilesystem::handle_format). The question opens the object once more,
+// at which ext4 writes its superblock, once for each mount
+// (fs/ext4/file.c:ext4_sample_last_mounted, Linux v6.18).
+// Read, not pinned: SpinupRatchetTest.EveryAsleepWindowIsAsTheTableSays, which
+// needs dcfs, counts the writes of a start.
 absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
+                                      const FileHandle &handle,
                                       const FileDescriptor &fd, mode_t mode);
+
+// The same, for a coroutine.
+co::Co<absl::StatusOr<uint64_t>> CoGenerationOf(
+    const BackingFilesystem &filesystem, const FileHandle &handle,
+    const FileDescriptor &fd, mode_t mode);
 
 // Out-of-band change detection (docs/design.md, the section of that name):
 // if `cached` (id's cache row, as read before `fresh` was taken) is valid and
