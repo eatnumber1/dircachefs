@@ -31,11 +31,13 @@ A row describes the same backing object only if all of these hold
   backing reported with `STATX_BTIME`, the epoch 0 included; one it did
   not report is unknown, and unknown on either side agrees).
 
-The generation is only read for regular files and directories (an ioctl
-needs a real file descriptor, and reopening a FIFO or device for one could
-block or have side effects), and is 0 on filesystems without
-`FS_IOC_GETVERSION`. The handle bytes still encode the real generation on
-ext4, xfs and btrfs, so comparing them covers symlinks and special files.
+The generation is only read for regular files and directories, and is 0 on
+filesystems without `FS_IOC_GETVERSION` (an ioctl needs a real file
+descriptor, and reopening a FIFO or device for one could block or have side
+effects). On ext4, xfs and btrfs it is read from the handle (`GenerationOf`
+in `backing.h`): the handle holds it and opens no object of another, and
+another open of the object would have ext4 write its superblock. So
+comparing the handle bytes covers symlinks and special files there.
 The birth time covers btrfs, which can reissue a byte-identical handle
 (same inode number and generation) after its own power loss. All three are
 already in hand when a row is written or verified, so this costs no

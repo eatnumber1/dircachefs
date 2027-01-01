@@ -60,7 +60,7 @@ absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
     }
     ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(*dir));
     ASSIGN_OR_RETURN(uint64_t gen,
-                     GenerationOf(filesystem, *dir, stx.stx_mode));
+                     GenerationOf(filesystem, handle, *dir, stx.stx_mode));
     found[name] = MountpointOnBacking{
         .handle = std::move(handle), .backing_gen = gen, .stx = stx};
   }
