@@ -11,7 +11,7 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
 bazel_dep(name = "bedrock", version = "0.1.0")
 git_override(
     module_name = "bedrock",
-    commit = "1ce2445c0a462e12ba404512a95f64036b26e463",
+    commit = "510f006c601088b1f3898ad14181f547ce667be0",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 

@@ -326,6 +326,19 @@ TEST_F(MountDcfsTest, TheDaemonLeavesItsCaller) {
                         HasSubstr("starting")))));
 }
 
+// A daemon that crashes says where: its descriptor 2 is the logger's.
+// No proof, and none tried: the kernel's signal ends a whole daemon, and
+// another process gets what it wrote.
+TEST_F(MountDcfsTest, ACrashOfTheDaemonIsInTheLog) {
+  ASSERT_THAT(MountDcfs(WithCache()), Exits(0, ""));
+  ASSERT_OK_AND_ASSIGN(Daemon daemon, TheDaemon());
+  ASSERT_THAT(syscalls::kill(daemon.pid, SIGSEGV), IsOk());
+  EXPECT_THAT(AwaitExit(daemon), IsOk());
+  // "*** SIGSEGV received", or a sanitizer's "SEGV on unknown address".
+  EXPECT_THAT(syslog_->Finish(), IsOkAndHolds(Contains(HasSubstr("SEGV"))));
+  EXPECT_THAT(RunCommand({"/bin/umount", std::string(kMnt)}), IsOk());
+}
+
 // One option, stderrthreshold, governs syslog too: by default no INFO line.
 TEST_F(MountDcfsTest, SyslogFollowsTheThreshold) {
   ASSERT_THAT(MountDcfs(WithCache()), Exits(0, ""));

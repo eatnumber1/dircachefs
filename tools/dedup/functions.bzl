@@ -89,7 +89,7 @@ def _functions_impl(ctx):
         info = target[_SourcesInfo]
         for source in info.sources:
             out = ctx.actions.declare_file(
-                "_functions/%s/%s.txt" % (target.label.name, source.short_path),
+                "_dedup/%s/%s.txt" % (target.label.name, source.short_path),
             )
             ctx.actions.run(
                 outputs = [out],

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Analysis test of release_binary: what the released dcfs is built with.
 
-Nothing else notices if the release loses LTO, its profile or `-c opt`: it
-still works, and is slower.
+Nothing else notices if the release loses LTO, its profile, `-c opt` or the
+register of the frame pointer: it still works, and is slower.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
@@ -13,7 +13,7 @@ def _release_build_impl(ctx):
     info = analysistest.target_under_test(env)[ReleaseBuildInfo]
     asserts.true(env, info.compiles, "the binary compiles no source")
     for argv in info.compiles:
-        for flag in ["-flto=thin", "-DNDEBUG"]:
+        for flag in ["-flto=thin", "-DNDEBUG", "-fomit-frame-pointer"]:
             asserts.true(env, flag in argv, "%s missing from %s" % (flag, argv))
         asserts.true(
             env,

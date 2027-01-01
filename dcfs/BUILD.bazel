@@ -36,13 +36,13 @@ MAIN_DEPS = [
     "@bedrock//bedrock:context_switches",
     ":cache_failure",
     ":cache_mark",
-    "@bedrock//bedrock:span_of",
     ":version",
     ":backing",
     ":cache_fs_regime",
     ":clone_namespace",
     ":clone_source",
     "@bedrock//bedrock:fusectl",
+    "@bedrock//bedrock:init",
     ":held_mounts",
     ":protocol_events",
     "@fusewire//fusewire:interrupts",
@@ -97,7 +97,6 @@ MAIN_DEPS = [
     "@absl//absl/flags:reflection",
     "@absl//absl/log:flags",
     "@absl//absl/log:globals",
-    "@absl//absl/log:initialize",
     "@absl//absl/log:log_sink_registry",
     "@absl//absl/random",
     "@absl//absl/status",
@@ -3078,7 +3077,8 @@ config_setting(
 # callgrind (valgrind 3.27.1, third_party/valgrind) in a UML guest with time
 # travel, so one binary gives the same counts in every run, held to
 # dcfs/instruction_counts.txt to 1%. Built `-c opt` whatever the invocation
-# (optimized.bzl), without the release's LTO and profile. Plain build only
+# (optimized.bzl), with the features of a release (release_features.bzl) and
+# without the release's LTO and profile. Plain build only
 # (valgrind does not run a sanitized binary), and x86-64 only through the
 # targets it depends on.
 wrapped_qemu_cc_test(
