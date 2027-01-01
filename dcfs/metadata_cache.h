@@ -378,7 +378,8 @@ absl::StatusOr<ListingState> GetListingState(
 // silently omit a name that may be there or not.
 absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir);
 
-// NotFound if no target is cached for `id`.
+// NotFound if no target is cached for `id`. A TouchAtime right after it reads
+// nothing if the access time is not due.
 absl::StatusOr<std::string> CachedReadlink(Context &ctx, InodeId id);
 
 // Xattrs: each name is present (with a value), absent, or unknown. A name

@@ -158,8 +158,11 @@ inline constexpr std::string_view kSqlGetObjectListingState =
     "AND d_ino IS NOT NULL ORDER BY rowid LIMIT 1) "
     "FROM directories WHERE inode = ?1";
 
+// With what TouchAtime asks of the row, so that it reads nothing for it.
 inline constexpr std::string_view kSqlReadLink =
-    "SELECT target FROM symlinks WHERE inode = ?";
+    "SELECT target, attrs_valid, atime_s, atime_ns, mtime_s, mtime_ns, "
+    "ctime_s, ctime_ns FROM symlinks JOIN inodes ON id = inode "
+    "WHERE inode = ?";
 
 inline constexpr std::string_view kSqlXattrsComplete =
     "SELECT xattrs_complete FROM inodes WHERE id = ?";

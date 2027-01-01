@@ -2482,7 +2482,8 @@ class StepCount final : public ProtocolEvents {
 };
 
 // While no row changes, a time that was not due is not until it is a day old,
-// and the row is not read again. A change of any row ends that.
+// and the row is not read again. A change of any row ends that. A read of a
+// symlink's target says it too, if the times are known.
 TEST_F(MetadataCacheTest, ATimeThatIsNotDueIsNotAskedForAgain) {
   constexpr uint64_t kIno = 52;  // chosen
   constexpr struct timespec kFirst = {.tv_sec = kStxCtimeSeconds + 1,
@@ -2504,6 +2505,25 @@ TEST_F(MetadataCacheTest, ATimeThatIsNotDueIsNotAskedForAgain) {
   db_.set_observer(nullptr);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, row.id), IsOk());
   EXPECT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+              IsOkAndHolds(AtimeTouch::kUnknownAttrs));
+
+  constexpr uint64_t kLinkIno = 57;  // chosen
+  ASSERT_OK_AND_ASSIGN(UpsertResult link,
+                       UpsertInode(ctx_, BeginFill(ctx_), Handle("h57"),
+                                   Stx(kLinkIno, S_IFLNK), 0));
+  ASSERT_THAT(SetSymlink(ctx_, link.id, "target"), IsOk());
+  ASSERT_THAT(TouchAtime(ctx_, link.id, kFirst, Stamps),
+              IsOkAndHolds(AtimeTouch::kMoved));
+  ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("target"));
+  count.steps = 0;
+  db_.set_observer(&count);
+  EXPECT_THAT(TouchAtime(ctx_, link.id, kSecond, Stamps),
+              IsOkAndHolds(AtimeTouch::kNotDue));
+  EXPECT_EQ(count.steps, 0);
+  db_.set_observer(nullptr);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, link.id), IsOk());
+  ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("target"));
+  EXPECT_THAT(TouchAtime(ctx_, link.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kUnknownAttrs));
 }
 
@@ -2576,10 +2596,11 @@ struct RowTimes {
 };
 
 // The result of a TouchAtime at `now` of a new row, numbered `ino`, with
-// these times.
+// these times. A symlink's is the same after a read of its target.
 absl::StatusOr<AtimeTouch> Touched(Context &ctx, uint64_t ino,
                                    const RowTimes &times, int64_t now) {
   constexpr mode_t kMode = S_IFREG | 0644;
+  constexpr mode_t kLinkMode = S_IFLNK | 0777;
   struct statx stx = Stx(ino, kMode);
   stx.stx_atime = {.tv_sec = times.atime.seconds,
                    .tv_nsec = times.atime.nanoseconds,
@@ -2593,7 +2614,19 @@ absl::StatusOr<AtimeTouch> Touched(Context &ctx, uint64_t ino,
   ASSIGN_OR_RETURN(
       UpsertResult row,
       UpsertInode(ctx, BeginFill(ctx), Handle(absl::StrCat("t", ino)), stx, 0));
-  return TouchAtime(ctx, row.id, {.tv_sec = now, .tv_nsec = 0}, Stamps);
+  struct timespec at = {.tv_sec = now, .tv_nsec = 0};
+  absl::StatusOr<AtimeTouch> touched = TouchAtime(ctx, row.id, at, Stamps);
+
+  constexpr uint64_t kSymlinks = 1000;  // chosen: numbers of no other row
+  stx.stx_ino = ino + kSymlinks;
+  stx.stx_mode = kLinkMode;
+  ASSIGN_OR_RETURN(
+      UpsertResult link,
+      UpsertInode(ctx, BeginFill(ctx), Handle(absl::StrCat("l", ino)), stx, 0));
+  RETURN_IF_ERROR(SetSymlink(ctx, link.id, "target"));
+  RETURN_IF_ERROR(CachedReadlink(ctx, link.id).status());
+  EXPECT_EQ(TouchAtime(ctx, link.id, at, Stamps), touched);
+  return touched;
 }
 
 // The relatime rule's edges (fs/inode.c relatime_need_update): an access
