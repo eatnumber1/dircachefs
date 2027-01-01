@@ -42,8 +42,19 @@ constexpr int kKernelsAtOnce = 2;
 // The jobs that start when the kernels' cache is saved, sorted. Run
 // 50861432183 had them all wait 164 minutes for another job's tests, 49.5 of
 // them its kernel build.
-constexpr auto kAfterKernelsJobs = std::to_array<std::string_view>(
-    {"asan", "full", "kernels-push", "msan", "presubmit", "ubsan", "xfstests"});
+struct AfterKernels {
+  std::string_view job;
+  std::string_view condition;
+};
+constexpr auto kAfterKernelsJobs = std::to_array<AfterKernels>({
+    {.job = "asan", .condition = kAfterKernelsOfAPush},
+    {.job = "full", .condition = kAfterKernelsOfANight},
+    {.job = "kernels-push", .condition = kAfterKernelsOfAPush},
+    {.job = "msan", .condition = kAfterKernelsOfAPush},
+    {.job = "presubmit", .condition = kAfterKernelsOfANight},
+    {.job = "ubsan", .condition = kAfterKernelsOfAPush},
+    {.job = "xfstests", .condition = kAfterKernelsOfANight},
+});
 
 struct JobRule {
   std::string_view job;
@@ -53,7 +64,12 @@ struct JobRule {
 // Jobs that need no kernel cache. They start at once, but for `reproducible`,
 // which waits its turn (kRunnersOfAPush) and must run whatever `osv` found.
 constexpr auto kIndependentJobs = std::to_array<JobRule>({
-    {.job = "kernels", .condition = kOnAChange},
+    {.job = "kernels",
+     .condition =
+         "(github.event_name != 'schedule' || github.event.schedule == "
+         "'11 8 * * *') && (github.event_name != 'pull_request' || "
+         "github.event.pull_request.head.repo.full_name != "
+         "github.repository)"},
     {.job = "coverage", .condition = kOnAChange},
     {.job = "reproducible",
      .condition =
@@ -63,10 +79,9 @@ constexpr auto kIndependentJobs = std::to_array<JobRule>({
      .needs = "osv"},
     {.job = "static-analyzer", .condition = kOnAChange},
     {.job = "history",
-     .condition = "!cancelled() && (github.event_name == 'push' || "
-                  "github.event_name == 'pull_request' && "
+     .condition = "github.event_name == 'pull_request' && "
                   "github.event.pull_request.head.repo.full_name != "
-                  "github.repository)"},
+                  "github.repository"},
     {.job = "clang-tidy", .condition = kOnAChange},
 });
 
@@ -77,7 +92,7 @@ constexpr auto kWeeklyJobs = std::to_array<std::string_view>(
     {"noisy", "sanitizers-weekly", "xfstests-sanitizers-weekly",
      "sibylfs-weekly"});
 constexpr auto kNotNightlyJobs =
-    std::to_array<std::string_view>({"kernels", "osv", "badges"});
+    std::to_array<std::string_view>({"osv", "badges"});
 
 struct OtherKernel {
   std::string_view matrix_name;
@@ -297,16 +312,21 @@ std::vector<std::string> JobsAfterKernels(const Workflow &workflow) {
 Problems JobOrderProblems(const Workflow &workflow) {
   Problems problems;
   std::vector<std::string> after = JobsAfterKernels(workflow);
-  Require(absl::c_equal(after, kAfterKernelsJobs),
+  std::vector<std::string_view> expected;
+  expected.reserve(kAfterKernelsJobs.size());
+  for (const AfterKernels &rule : kAfterKernelsJobs) {
+    expected.push_back(rule.job);
+  }
+  Require(absl::c_equal(after, expected),
           absl::StrCat("the jobs that need kernels are ",
                        absl::StrJoin(after, ", "), ", not ",
-                       absl::StrJoin(kAfterKernelsJobs, ", ")),
+                       absl::StrJoin(expected, ", ")),
           problems);
-  for (const std::string &job : after) {
-    std::string_view condition = ConditionOf(workflow, job);
-    Require(condition == kAfterKernels,
-            absl::StrCat("job ", job, ": if is `", condition, "`, not `",
-                         kAfterKernels, "`"),
+  for (const AfterKernels &rule : kAfterKernelsJobs) {
+    std::string_view condition = ConditionOf(workflow, rule.job);
+    Require(condition == rule.condition,
+            absl::StrCat("job ", rule.job, ": if is `", condition, "`, not `",
+                         rule.condition, "`"),
             problems);
   }
   for (const JobRule &rule : kIndependentJobs) {

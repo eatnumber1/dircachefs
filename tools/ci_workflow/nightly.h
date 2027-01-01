@@ -15,12 +15,17 @@ namespace dcfs {
 inline constexpr std::string_view kNightlyCron = "11 8 * * *";
 inline constexpr std::string_view kWeeklyCron = "17 5 * * 1";
 
-// A job that waits for `kernels` runs when that job failed as well (it then
-// builds the kernels it needs itself). With `needs:` alone it runs only
-// after a success: run 50674309721 skipped ten jobs.
-inline constexpr std::string_view kAfterKernels =
-    "!cancelled() && (needs.kernels.result == 'success' || "
-    "needs.kernels.result == 'failure')";
+// The conditions of the jobs that wait for `kernels`: those of a push, and
+// those that the merge queue ran before the push, which run at night. Each runs
+// when `kernels` failed as well (it then builds the kernels it needs itself).
+// With `needs:` alone it runs only after a success: run 50674309721 skipped ten
+// jobs.
+inline constexpr std::string_view kAfterKernelsOfAPush =
+    "!cancelled() && github.event_name != 'schedule' && "
+    "(needs.kernels.result == 'success' || needs.kernels.result == 'failure')";
+inline constexpr std::string_view kAfterKernelsOfANight =
+    "!cancelled() && github.event_name != 'push' && "
+    "(needs.kernels.result == 'success' || needs.kernels.result == 'failure')";
 
 // The names of the jobs that need `kernels`, sorted.
 std::vector<std::string> JobsAfterKernels(const Workflow &workflow);

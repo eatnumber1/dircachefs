@@ -57,8 +57,7 @@ struct Judge {
   std::string_view marker;
   std::string_view verdict_step;
   // Where the step starts when no run left its marker. For the coverage job it
-  // is the last commit it passed at before it left one (run 51200366265). For
-  // the history job, see its step in ci.yml.
+  // is the last commit it passed at before it left one (run 51200366265).
   std::string_view fallback;
 };
 constexpr auto kJudges = std::to_array<Judge>({
@@ -66,10 +65,6 @@ constexpr auto kJudges = std::to_array<Judge>({
      .marker = "diff-coverage-judged",
      .verdict_step = "diffcov",
      .fallback = "30e22cf623153dab24d5d397299dc0339d27d235"},
-    {.job = "history",
-     .marker = "history-judged-since-bedrock",
-     .verdict_step = "gate",
-     .fallback = "f0991b1bb7af0679237bbeb2aa6f6fedfe546176"},
 });
 
 std::vector<std::string> LabelsIn(std::string_view text) {
@@ -162,8 +157,44 @@ bool RunsOn(const Workflow &ci, std::string_view name, std::string_view result,
             std::string_view event) {
   const WorkflowJob *job = FindJob(ci, name);
   if (job == nullptr) return false;
-  absl::StatusOr<bool> runs = JobRuns(job->condition, result, event);
+  absl::StatusOr<bool> runs = JobRuns(
+      absl::StrReplaceAll(job->condition, {{"github.event.schedule", "''"}}),
+      result, event);
   return runs.ok() && *runs;
+}
+
+// Whether the schedule `cron` runs `job` after `kernels` ended with `result`.
+// An error if the condition cannot be read.
+absl::StatusOr<bool> RunsOnCron(const WorkflowJob &job, std::string_view cron,
+                                std::string_view result) {
+  static const absl::NoDestructor<RE2> kInput(R"(inputs\.\w+)");
+  std::string condition = absl::StrReplaceAll(
+      job.condition, {{"github.event.schedule", absl::StrCat("'", cron, "'")},
+                      {"github.ref ", "'refs/heads/main' "}});
+  RE2::GlobalReplace(&condition, *kInput, "'' == 'true'");
+  return JobRuns(condition, result, "schedule");
+}
+
+// Whether the nightly run runs `job` after `kernels` ended with `result`. A
+// condition that cannot be read does not run it.
+bool RunsAtNight(const WorkflowJob *absl_nullable job,
+                 std::string_view result) {
+  if (job == nullptr) return false;
+  absl::StatusOr<bool> runs = RunsOnCron(*job, kNightlyCron, result);
+  return runs.ok() && *runs;
+}
+
+// Why the nightly run would not run the job `name`, whatever `kernels` did.
+Problems NightProblems(const Workflow &ci, std::string_view name) {
+  Problems problems;
+  for (std::string_view result : {"success", "failure"}) {
+    Require(RunsAtNight(FindJob(ci, "kernels"), "skipped") &&
+                RunsAtNight(FindJob(ci, name), result),
+            absl::StrCat(name, " does not run on the nightly (kernels ", result,
+                         ")"),
+            problems);
+  }
+  return problems;
 }
 
 // Whether `event`, a push to main or a pull request from a branch here, may
@@ -183,15 +214,11 @@ bool MayRunOn(const WorkflowJob &job, std::string_view event) {
   return !runs.ok() || *runs;
 }
 
-// Whether the schedule `cron` may run `job`. A condition that cannot be read
-// counts. The job `kernels` has no run for the others to wait for.
-bool MayRunOnCron(const WorkflowJob &job, std::string_view cron) {
-  static const absl::NoDestructor<RE2> kInput(R"(inputs\.\w+)");
-  std::string condition = absl::StrReplaceAll(
-      job.condition, {{"github.event.schedule", absl::StrCat("'", cron, "'")},
-                      {"github.ref ", "'refs/heads/main' "}});
-  RE2::GlobalReplace(&condition, *kInput, "'' == 'true'");
-  absl::StatusOr<bool> runs = JobRuns(condition, "skipped", "schedule");
+// Whether the schedule `cron` may run `job` after `kernels` ended with
+// `result`. A condition that cannot be read counts.
+bool MayRunOnCron(const WorkflowJob &job, std::string_view cron,
+                  std::string_view result) {
+  absl::StatusOr<bool> runs = RunsOnCron(job, cron, result);
   return !runs.ok() || *runs;
 }
 
@@ -201,15 +228,14 @@ Problems PresubmitJobProblems(const Workflow &ci, std::string_view bazelrc) {
       "\" //tools:ci_test_driver -- --sizes=small,medium "
       "--shard=${{ matrix.shard }}/3\n";
   Problems problems;
-  for (std::string_view event : kChangeEvents) {
-    for (std::string_view result : {"success", "failure"}) {
-      Require(RunsOn(ci, "kernels", "skipped", event) &&
-                  RunsOn(ci, "presubmit", result, event),
-              absl::StrCat("presubmit does not run on ", event, " (kernels ",
-                           result, ")"),
-              problems);
-    }
+  for (std::string_view result : {"success", "failure"}) {
+    Require(RunsOn(ci, "kernels", "skipped", kForkPullRequest) &&
+                RunsOn(ci, "presubmit", result, kForkPullRequest),
+            absl::StrCat("presubmit does not run on a ", kForkPullRequest,
+                         " (kernels ", result, ")"),
+            problems);
   }
+  Append(NightProblems(ci, "presubmit"), problems);
   std::string_view block = JobBlock(ci, "presubmit");
   Require(absl::StrContains(block, kCommand),
           "presubmit has no unfiltered `ci_test_driver -- "
@@ -261,22 +287,6 @@ Problems LookupProblems(const Judge &judge, const WorkflowStep &lookup) {
   return problems;
 }
 
-// What is wrong with how the history job judges each submit since the last
-// judged commit as a range of its own (SubmitsSince in tools/last_judged.h).
-Problems SubmitProblems(const WorkflowStep &lookup,
-                        const WorkflowStep &verdict) {
-  Problems problems;
-  Require(absl::StrContains(lookup.script, " --submits"),
-          "history: the lookup lacks --submits", problems);
-  Require(absl::StrContains(verdict.body, absl::StrCat("steps.", lookup.id,
-                                                       ".outputs.submits")),
-          "history: the submits are not the lookup's", problems);
-  Require(
-      absl::EndsWith(verdict.script, "tools/bazel run //tools:judge_submits"),
-      "history: the verdict is not that of //tools:judge_submits", problems);
-  return problems;
-}
-
 // What is wrong with the step that judges, and with the marker it leaves.
 Problems VerdictProblems(const Workflow &ci, const Judge &judge,
                          const WorkflowStep &lookup) {
@@ -288,9 +298,6 @@ Problems VerdictProblems(const Workflow &ci, const Judge &judge,
     return {absl::StrCat(judge.job, ": no step with id ", judge.verdict_step)};
   }
   Problems problems;
-  if (judge.job == "history") {
-    Append(SubmitProblems(lookup, *verdict), problems);
-  }
   Require(absl::StrContains(verdict->body,
                             absl::StrCat("steps.", lookup.id, ".outputs.base")),
           absl::StrCat(judge.job, ": the base is not the lookup's"), problems);
@@ -394,11 +401,12 @@ Problems TestSizeProblems(const Workflow &ci,
       std::vector<std::string> names = absl::StrSplit(sizes, ',');
       covered.insert(names.begin(), names.end());
     }
-    Require(RunsOn(ci, job, "success", "push"),
-            absl::StrCat("job ", job, " does not run on a push"), problems);
+  }
+  for (std::string_view job : {"presubmit", "full", "xfstests"}) {
+    Append(NightProblems(ci, job), problems);
   }
   Require(covered == every_size,
-          absl::StrCat("the sizes the push jobs run are ",
+          absl::StrCat("the sizes the two jobs run are ",
                        absl::StrJoin(covered, ", "), ", not all four"),
           problems);
   absl::btree_set<std::string> owned;
@@ -610,8 +618,13 @@ Problems RunnerProblems(const Workflow &ci) {
 }
 
 Problems ScheduledRunnerProblems(const Workflow &ci) {
-  auto on = [](std::string_view cron) {
-    return [cron](const WorkflowJob &job) { return MayRunOnCron(job, cron); };
+  auto on = [&ci](std::string_view cron) {
+    // What the other jobs of the run wait for.
+    const WorkflowJob *kernels = FindJob(ci, "kernels");
+    bool built = kernels != nullptr && MayRunOnCron(*kernels, cron, "skipped");
+    return [cron, built](const WorkflowJob &job) {
+      return MayRunOnCron(job, cron, built ? "success" : "skipped");
+    };
   };
   Problems problems = RunnerProblemsOf(ci, "the nightly run", kRunnersOfANight,
                                        on(kNightlyCron));

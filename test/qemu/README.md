@@ -1085,8 +1085,8 @@ The same tool prints what the organization used of BuildBuddy, a line per day
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to main, on pull requests and,
-weekly, on a schedule; its header comment and each job's comment are the
+`.github/workflows/ci.yml` runs on pushes to main, on pull requests from forks,
+every night and weekly; its header comment and each job's comment are the
 reference. The test jobs run the same scripts as a development machine, each
 through `tools/bazel run //tools:ci_test_driver` (`tools/ci_test_driver.cc`),
 which lists the tests of a size or tag and runs them with `--shard=I/N`:
