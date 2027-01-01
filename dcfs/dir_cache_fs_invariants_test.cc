@@ -1970,6 +1970,7 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotScanTheDirtyTable) {
 // is the connection's only), so a table emptied by one is not still full in
 // the checker's view.
 TEST_F(DirCacheFSTest, ACheckerAttachedToAnotherConnectionStartsOver) {
+  opens_cache_again_ = true;
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);

@@ -742,8 +742,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Before SQLite reads or changes anything of it.
   RETURN_IF_ERROR(RefuseFailedCache(failure_record, cache_db,
                                     instance_lock.file(), fusectl));
-  sqlite3::ConnectionFactory database = {.path = cache_db, .only_user = true};
-  ASSIGN_OR_RETURN(sqlite3::Connection db, database.Open());
+  ASSIGN_OR_RETURN(sqlite3::Connection db, OpenCacheDatabase(cache_db));
   // A start that is refused changes nothing of a crashed cache.
   RETURN_IF_ERROR(db.LeaveWalAsFound());
   // On every return from here on, a failed fsync of the WAL is recorded, before

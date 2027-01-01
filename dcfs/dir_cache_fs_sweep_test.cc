@@ -516,6 +516,7 @@ class FaultIteration : public DirCacheFSTest {
                                 Path("e1/.nfs01"), 0),
                   IsOk());
     }
+    opens_cache_again_ = true;  // CheckAndRecover.
     Start();
     if (OnNfs(workload)) {
       HideRemovedFiles();
@@ -1421,6 +1422,7 @@ class CrashIteration : public FaultIteration {
   // attributes self-check's fault must leave phase 1 able to begin).
   void ExpectSetattrRepliesSucceed() {
     Prepare();
+    opens_cache_again_ = true;  // CheckAndRecover.
     Start();
     InodeId f = L(kRootInode, "f1");
     ASSERT_NE(f, 0);

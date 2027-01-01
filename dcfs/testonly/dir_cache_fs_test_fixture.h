@@ -330,11 +330,16 @@ class DirCacheFSTest : public ::testing::Test {
     ctx_.now = [later = now + kLater] { return ClockReading(later); };
   }
 
+  // Whether the test opens the cache database a second time while db_ has it,
+  // which the daemon's way to open it refuses. Set before Start.
+  bool opens_cache_again_ = false;
+
   // Opens the cache database at DbPath() as db_, with the invariant checks
   // on: through its observers, and through NoTransactionAt's backstop.
   void OpenCache() {
-    ASSERT_OK_AND_ASSIGN(db_,
-                         sqlite3::ConnectionFactory{.path = DbPath()}.Open());
+    sqlite3::ConnectionFactory shared = {.path = DbPath()};
+    ASSERT_OK_AND_ASSIGN(
+        db_, opens_cache_again_ ? shared.Open() : OpenCacheDatabase(DbPath()));
     // Every request (and backing syscall) checks the invariants
     // (dcfs/testonly/invariant_checker.h); a violation aborts the test.
     checker_ = std::make_unique<InvariantChecker>();
