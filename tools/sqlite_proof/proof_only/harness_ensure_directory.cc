@@ -39,11 +39,8 @@ void CheckDirectories(InodeId made) {
 
 // Not covered: what harness_get_row.cc does not; the epoch of a listing; the
 // root's row; a call in an open transaction, as it is made; and with a failed
-// call, any other inode, and the one failure that os_ghost.h names
-// (mark_kept_locked).
+// call, any other inode.
 void Prove() {
-  absl::Status whole = MarkDirComplete(World(), kWhole, /*complete=*/true);
-  Check(whole.ok(), "the-listing-before");
 #ifdef A_CALL_FAILS
   InodeId id = kNew;
   g_os.fail_at = CrucibleInt64("the call that fails");
@@ -53,11 +50,6 @@ void Prove() {
   g_os.armed = true;
   absl::Status ensured = EnsureDirectory(World(), id);
   g_os.armed = false;
-#ifdef A_CALL_FAILS
-  // The read after the listing before moves a read mark.
-  CrucibleAssume(g_os.mark_kept_locked ? 0 : 1,
-                 "not that a read mark stays locked", 0);
-#endif
   if (!ensured.ok()) {
     if (absl::IsNotFound(ensured)) {
       Check(RowOf(id) == nullptr, "not-found-though-there");
@@ -78,6 +70,12 @@ void Prove() {
 }
 
 }  // namespace
+
+void EndOfSetup() {
+  absl::Status whole = MarkDirComplete(World(), kWhole, /*complete=*/true);
+  Check(whole.ok(), "setup: a whole listing");
+}
+
 }  // namespace dcfs
 
 int main() {

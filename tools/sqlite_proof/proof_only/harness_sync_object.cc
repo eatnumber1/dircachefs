@@ -2,13 +2,13 @@
 //
 // What the stand-ins of //tools/parser_proof say of the end of an object's
 // fsync (dcfs/metadata_cache.cc), over the real SQLite, while any one system
-// call fails with EIO, or none. MARK_FAILED: MarkSyncFailed says OK of a dirty
-// row that no sync clears, with the errno, or it is remembered. MARK_STORE:
-// after MarkUnseenStore the row waits for the file's fsync, but one of a
-// failure is as it was. MARK_ATIME, MARK_DIRTY: see Run. Else ClearSynced: the
-// row is gone, but one of a failure stays (FAILED_BEFORE), and one that changed
-// since (CHANGED_SINCE), of which it says so. Without OK the row is as it was.
-// DIRTY_BEFORE: it has a row; STORE_BEFORE: one of an unseen store.
+// call fails with EIO, or none. MARK_FAILED: OK is of a dirty row that no sync
+// clears, with the errno, or it is remembered. MARK_STORE: the row waits for
+// the file's fsync, but one of a failure is as it was. MARK_ATIME, MARK_DIRTY:
+// see Run. Else ClearSynced: the row is gone, but not one of a failure
+// (FAILED_BEFORE), or that changed since (CHANGED_SINCE), of which it says so.
+// Without OK the row is as it was. DIRTY_BEFORE: it has a row; STORE_BEFORE:
+// one of an unseen store; NEW_BEFORE: one of a new object.
 #include <cerrno>
 #include <cstdint>
 
@@ -47,6 +47,10 @@ constexpr InodeId kId = 4;
 constexpr const DirtySays *absl_nullable kBefore = &kFailedRow;
 #elif defined(STORE_BEFORE)
 constexpr const DirtySays *absl_nullable kBefore = &kWrittenRow;
+#elif defined(NEW_BEFORE)
+constexpr DirtySays kNewRow = {.needs =
+                                   static_cast<int64_t>(DirtyNeeds::kCreated)};
+constexpr const DirtySays *absl_nullable kBefore = &kNewRow;
 #elif defined(DIRTY_BEFORE)
 constexpr const DirtySays *absl_nullable kBefore = &kChangedRow;
 #else
@@ -155,29 +159,14 @@ void CheckRow(const DirtySays *absl_nullable row,
 // Not covered: what harness_get_row.cc does not; the number of a row, whether
 // it is carried, and its reason but that a new one of a store or an access time
 // is no mutation's; MarkDirty of two inodes, or for kFailed; a call in an open
-// transaction, as all but MarkSyncFailed and ClearSynced are made; ClearSynced
-// of a row that needs less than kChanged or that says kWritten; a second
-// failure of one file; that MarkAtimeRow alone moves no guard; and with
-// FAILED_BEFORE or STORE_BEFORE, the one failure that os_ghost.h names
-// (mark_kept_locked).
+// transaction, as all but MarkSyncFailed and ClearSynced are made; a second
+// failure of one file; and that MarkAtimeRow alone moves no guard.
 void Prove() {
   Context &ctx = World();
-#ifdef FAILED_BEFORE
-  absl::Status marked = MarkSyncFailed(ctx, kId, kErrno);
-  Check(marked.ok(), "the-earlier-failure");
-#endif
-#ifdef STORE_BEFORE
-  Check(MarkUnseenStore(ctx, kId).ok(), "the-store-before");
-#endif
   g_os.fail_at = CrucibleInt64("the call that fails");
   g_os.armed = true;
   absl::StatusOr<bool> done = Run(ctx);
   g_os.armed = false;
-#if defined(FAILED_BEFORE) || defined(STORE_BEFORE)
-  // The read after the earlier write moves a read mark.
-  CrucibleAssume(g_os.mark_kept_locked ? 0 : 1,
-                 "not that a read mark stays locked", 0);
-#endif
 #ifdef MARK_FAILED
   Check(ctx.dirty.unrecorded_failures.contains(kId) != done.ok(),
         "what-is-to-be-marked");
@@ -204,6 +193,19 @@ void Prove() {
 }
 
 }  // namespace
+
+void EndOfSetup() {
+#ifdef FAILED_BEFORE
+  Check(MarkSyncFailed(World(), kId, kErrno).ok(), "setup: a failure");
+#endif
+#ifdef STORE_BEFORE
+  Check(MarkUnseenStore(World(), kId).ok(), "setup: a store");
+#endif
+#ifdef NEW_BEFORE
+  Check(MarkDirty(World(), {{kId}}, DirtyNeeds::kCreated).ok(), "setup: new");
+#endif
+}
+
 }  // namespace dcfs
 
 int main() {

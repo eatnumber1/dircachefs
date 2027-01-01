@@ -94,24 +94,14 @@ void CheckNothingBegun(const Context &ctx, const absl::Status &error) {
 #endif
 }
 
-// An earlier mutation of both, which has ended, and left what is known of them.
-void DirtyBoth(Context &ctx) {
-  constexpr std::array<InodeId, 2> kIds = {kParent.id, kChild.id};
-  absl::StatusOr<Mutation> begun =
-      BeginMutation(ctx, kIds, [] { return absl::OkStatus(); });
-  Check(begun.ok(), "the-earlier-mutation");
-}
-
-// Not covered: what harness_get_row.cc does not; of inodes that are dirty
-// before, the one failure that os_ghost.h names (mark_kept_locked); the other
-// rows and names; what a dirty row says else (its reason, its number, what it
-// needs); a mutation of one inode that is dirty and one that is not, or while
-// another is in flight, or across subvolumes (`crossing`); and what a crash
-// leaves of the files: of a log that was synced, or of one whose sync failed,
-// which may have all of the phase 1 though it said an error.
+// Not covered: what harness_get_row.cc does not; the other rows and names; what
+// a dirty row says else (its reason, its number, what it needs); a mutation of
+// one inode that is dirty and one that is not, or while another is in flight,
+// or across subvolumes (`crossing`); and what a crash leaves of the files: of a
+// log that was synced, or of one whose sync failed, which may have all of the
+// phase 1 though it said an error.
 void Prove() {
   Context &ctx = World();
-  if (kDirtyBefore) DirtyBoth(ctx);
   // As after a sync point, so that what sets it is seen.
   ctx.dirty.any = false;
   g_os.fail_at = CrucibleInt64("the call that fails");
@@ -122,11 +112,6 @@ void Prove() {
   absl::StatusOr<Mutation> begun =
       BeginRemove(ctx, kParent.id, kChild.name, kChild.id);
   g_os.armed = false;
-#if defined(DIRTY_BEFORE) && defined(EARLY_CALLS)
-  // The read after the earlier mutation moves a read mark.
-  CrucibleAssume(static_cast<uint8_t>(!g_os.mark_kept_locked),
-                 "not that a read mark stays locked", 0);
-#endif
   Check(!ctx.db.InTransaction(), "left-open");
   if (!begun.ok()) {
     CheckNothingBegun(ctx, begun.status());
@@ -136,6 +121,17 @@ void Prove() {
 }
 
 }  // namespace
+
+// With DIRTY_BEFORE an earlier mutation of both, which has ended, and left what
+// is known of them.
+void EndOfSetup() {
+  if (!kDirtyBefore) return;
+  constexpr std::array<InodeId, 2> kIds = {kParent.id, kChild.id};
+  absl::StatusOr<Mutation> begun =
+      BeginMutation(World(), kIds, [] { return absl::OkStatus(); });
+  Check(begun.ok(), "setup: an earlier mutation");
+}
+
 }  // namespace dcfs
 
 int main() {
