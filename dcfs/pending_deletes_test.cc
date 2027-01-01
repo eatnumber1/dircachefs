@@ -80,16 +80,18 @@ class PendingDeletesTest : public ::testing::Test {
     had_descriptor_.clear();
     deletes_.Retry(
         request_, [&](InodeId id) { return id == open; },
-        [&](InodeId id, std::optional<FileDescriptor> &held) -> absl::Status {
-          tried.push_back(id);
-          had_descriptor_.push_back(held.has_value());
-          if (refuses) {
-            return bedrock::InternalErrorBuilder() << "refused";
-          }
-          held.reset();
-          deletes_.Drop(id);
-          return absl::OkStatus();
-        });
+        PendingDeletes::Retire(
+            [&](InodeId id,
+                std::optional<FileDescriptor> &held) -> absl::Status {
+              tried.push_back(id);
+              had_descriptor_.push_back(held.has_value());
+              if (refuses) {
+                return bedrock::InternalErrorBuilder() << "refused";
+              }
+              held.reset();
+              deletes_.Drop(id);
+              return absl::OkStatus();
+            }));
     return tried;
   }
 

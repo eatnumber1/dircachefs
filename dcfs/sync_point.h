@@ -9,7 +9,6 @@
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
@@ -108,11 +107,12 @@ class SyncPoint {
   absl::StatusOr<Looked> Look(Context &ctx, Request &request, int most)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // What a part's walk does with a row: kPassedOne or kSynced.
-  using LookAtRow = absl::FunctionRef<absl::StatusOr<Looked>(const DirtyRow &)>;
+  using LookAtRow = DiskRef<absl::StatusOr<Looked>(const DirtyRow &)>;
   // Looks at the rows of `kind` in the next stretch, of `most` rows, up to one
   // it syncs; kNothingLeft at the table's end.
   absl::StatusOr<Looked> Walk(Context &ctx, int most, DirtyKind kind,
-                              LookAtRow look);
+                              LookAtRow look)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<Looked> LookAtDirectory(Context &ctx, Request &request,
                                          const DirtyRow &row)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
@@ -172,9 +172,9 @@ class SyncPoint {
   // Runs `sync`, dcfs's call that may tell that `object`'s data was not
   // written, on it: whether it succeeded. An error keeps the row, a written
   // file's marked.
-  absl::StatusOr<bool> Try(
-      Context &ctx, Request &request, const DirtyRow &object,
-      absl::FunctionRef<absl::Status(const FileDescriptor &)> sync)
+  absl::StatusOr<bool> Try(Context &ctx, Request &request,
+                           const DirtyRow &object,
+                           DiskRef<absl::Status(const FileDescriptor &)> sync)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // One object's part: whether its row went. A file's on NFS does not yet.
   absl::StatusOr<bool> Sync(Context &ctx, Request &request,

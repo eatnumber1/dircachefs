@@ -1804,7 +1804,7 @@ struct StaleRow {
 // about each id once. `open` opens a directory for that.
 absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(
     Context &ctx, Request &request, StaleRow lowest,
-    absl::FunctionRef<OpenedOnce(InodeId)> open)
+    DiskRef<OpenedOnce(InodeId)> open)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::flat_hash_set<InodeId> asked;
   std::vector<StaleRow> stale;
@@ -1859,10 +1859,11 @@ absl::Status ForgetIfGone(Context &ctx, Request &request, StaleRow stale)
   InodeId id = stale.id;
   absl::StatusOr<std::vector<StaleRow>> gone = GoneWithItsName(
       ctx, request, std::move(stale),
-      [&ctx, &request](InodeId dir)
-          ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-            return OpenOnce(ctx, request, dir, O_PATH | O_DIRECTORY);
-          });
+      DiskRef<OpenedOnce(InodeId)>(
+          [&ctx, &request](InodeId dir)
+              ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                return OpenOnce(ctx, request, dir, O_PATH | O_DIRECTORY);
+              }));
   if (!gone.ok()) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     absl::Status kept = gone.status();
@@ -5525,9 +5526,10 @@ bool IsGoneOnServer(Context &ctx, Request &request, InodeId dir) {
   absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, dir);
   auto open = [&ctx, &request](InodeId id) ABSL_EXCLUSIVE_LOCKS_REQUIRED(
                   kMayWaitForDisk) { return OpenToAsk(ctx, request, id); };
-  return row.ok() && GoneWithItsName(ctx, request,
-                                     {.id = dir, .row = *std::move(row)}, open)
-                         .ok();
+  return row.ok() &&
+         GoneWithItsName(ctx, request, {.id = dir, .row = *std::move(row)},
+                         DiskRef<OpenedOnce(InodeId)>(open))
+             .ok();
 }
 
 namespace {

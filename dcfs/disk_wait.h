@@ -5,10 +5,11 @@
 #ifndef DCFS_DISK_WAIT_H_
 #define DCFS_DISK_WAIT_H_
 
+#include <utility>
+
 #include "absl/base/attributes.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/functional/function_ref.h"
-#include "absl/status/status.h"
 
 namespace dcfs {
 
@@ -30,20 +31,24 @@ inline constexpr DiskWait kMayWaitForDisk;
 inline void AssertMayWaitForDisk() ABSL_ASSERT_EXCLUSIVE_LOCK(kMayWaitForDisk) {
 }
 
+template <typename Signature>
+class DiskRef;
+
 // A function passed on that may wait for a disk: clang does not ask who calls
 // an absl::FunctionRef.
-class DiskRef {
+template <typename Result, typename... Arguments>
+class DiskRef<Result(Arguments...)> {
  public:
-  explicit DiskRef(
-      absl::FunctionRef<absl::Status()> call ABSL_ATTRIBUTE_LIFETIME_BOUND)
+  explicit DiskRef(absl::FunctionRef<Result(Arguments...)> call
+                       ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : call_(call) {}
-  absl::Status operator()() const
+  Result operator()(Arguments... arguments) const
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-    return call_();
+    return call_(std::forward<Arguments>(arguments)...);
   }
 
  private:
-  absl::FunctionRef<absl::Status()> call_;
+  absl::FunctionRef<Result(Arguments...)> call_;
 };
 
 }  // namespace dcfs

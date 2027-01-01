@@ -44,6 +44,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/migrate.h"
@@ -371,6 +372,15 @@ RenamePlan PlanOf(InodeId parent, InodeId newparent, InodeId src,
 
 // A source that takes the access time (TouchAtime).
 absl::StatusOr<bool> Stamps() { return true; }
+
+// TouchAtime for a test, which holds no lock.
+absl::StatusOr<AtimeTouch> Touch(
+    Context &ctx, InodeId id, struct timespec now,
+    absl::FunctionRef<absl::StatusOr<bool>()> source_stamps) {
+  AssertMayWaitForDisk();
+  return TouchAtime(ctx, id, now,
+                    DiskRef<absl::StatusOr<bool>()>(source_stamps));
+}
 
 class MetadataCacheTest : public ::testing::Test {
  protected:
@@ -1504,10 +1514,9 @@ TEST_F(MetadataCacheTest, AStoredFlagThatIsNeither0Nor1IsRefused) {
   set("inodes", "attrs_valid = 2", "id");
   EXPECT_THAT(GetAttr(ctx_, dir), refused("attrs_valid"));
   EXPECT_THAT(ListDir(ctx_, kRootInode, 0, ignore), refused("attrs_valid"));
-  EXPECT_THAT(
-      TouchAtime(ctx_, dir, timespec{.tv_sec = kStxCtimeSeconds, .tv_nsec = 0},
-                 Stamps),
-      refused("attrs_valid"));
+  EXPECT_THAT(Touch(ctx_, dir,
+                    timespec{.tv_sec = kStxCtimeSeconds, .tv_nsec = 0}, Stamps),
+              refused("attrs_valid"));
   set("inodes", "attrs_valid = 1, xattrs_complete = 2", "id");
   EXPECT_THAT(GetAttr(ctx_, dir), IsOk());
   EXPECT_THAT(ListXattrs(ctx_, dir), refused("xattrs_complete"));
@@ -2428,52 +2437,50 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
   };
   const struct timespec soon = {.tv_sec = 1'700'000'010, .tv_nsec = 5};
   // Not after mtime: updated.
-  EXPECT_THAT(TouchAtime(ctx_, r.id, soon, Stamps),
+  EXPECT_THAT(Touch(ctx_, r.id, soon, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
   EXPECT_EQ(atime(), soon.tv_sec);
   // After mtime and ctime, within the day: kept.
   const struct timespec later = {.tv_sec = soon.tv_sec + 3600, .tv_nsec = 0};
-  EXPECT_THAT(TouchAtime(ctx_, r.id, later, Stamps),
+  EXPECT_THAT(Touch(ctx_, r.id, later, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
   EXPECT_EQ(atime(), soon.tv_sec);
   // Review L7: deciding to keep it takes no write transaction (every read
   // OPEN asks): it works on a read-only connection.
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
   ctx_.atime_not_due = {};
-  EXPECT_THAT(TouchAtime(ctx_, r.id, later, Stamps),
+  EXPECT_THAT(Touch(ctx_, r.id, later, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
   // A day old: updated.
   const struct timespec next_day = {.tv_sec = soon.tv_sec + 86400,
                                     .tv_nsec = 0};
-  EXPECT_THAT(TouchAtime(ctx_, r.id, next_day, Stamps),
+  EXPECT_THAT(Touch(ctx_, r.id, next_day, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
   EXPECT_EQ(atime(), next_day.tv_sec);
   // strictatime: always; noatime: never.
   ctx_.atime = AtimePolicy::kStrict;
   const struct timespec a_second = {.tv_sec = next_day.tv_sec + 1,
                                     .tv_nsec = 0};
-  EXPECT_THAT(TouchAtime(ctx_, r.id, a_second, Stamps),
+  EXPECT_THAT(Touch(ctx_, r.id, a_second, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
   EXPECT_EQ(atime(), a_second.tv_sec);
   ctx_.atime = AtimePolicy::kNever;
-  EXPECT_THAT(
-      TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0},
-                 Stamps),
-      IsOkAndHolds(AtimeTouch::kNotDue));
+  EXPECT_THAT(Touch(ctx_, r.id,
+                    {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0}, Stamps),
+              IsOkAndHolds(AtimeTouch::kNotDue));
   EXPECT_EQ(atime(), a_second.tv_sec);
   ctx_.atime = AtimePolicy::kRelative;
   // Unknown attributes are left alone, and said to be so.
   ASSERT_THAT(MarkAttrsUnknown(ctx_, r.id), IsOk());
-  EXPECT_THAT(
-      TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0},
-                 Stamps),
-      IsOkAndHolds(AtimeTouch::kUnknownAttrs));
+  EXPECT_THAT(Touch(ctx_, r.id,
+                    {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0}, Stamps),
+              IsOkAndHolds(AtimeTouch::kUnknownAttrs));
   // No row.
-  EXPECT_THAT(TouchAtime(ctx_, 9999, soon, Stamps),
+  EXPECT_THAT(Touch(ctx_, 9999, soon, Stamps),
               StatusIs(absl::StatusCode::kNotFound));
   ctx_.atime = AtimePolicy::kNever;
-  EXPECT_THAT(TouchAtime(ctx_, 9999, soon, Stamps),
+  EXPECT_THAT(Touch(ctx_, 9999, soon, Stamps),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -2496,18 +2503,18 @@ TEST_F(MetadataCacheTest, ATimeThatIsNotDueIsNotAskedForAgain) {
   ASSERT_OK_AND_ASSIGN(
       UpsertResult row,
       UpsertInode(ctx_, BeginFill(ctx_), Handle("h52"), Stx(kIno, S_IFDIR), 0));
-  ASSERT_THAT(TouchAtime(ctx_, row.id, kFirst, Stamps),
+  ASSERT_THAT(Touch(ctx_, row.id, kFirst, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
-  ASSERT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+  ASSERT_THAT(Touch(ctx_, row.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
   StepCount count;
   db_.set_observer(&count);
-  EXPECT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+  EXPECT_THAT(Touch(ctx_, row.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
   EXPECT_EQ(count.steps, 0);
   db_.set_observer(nullptr);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, row.id), IsOk());
-  EXPECT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+  EXPECT_THAT(Touch(ctx_, row.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kUnknownAttrs));
 
   constexpr uint64_t kLinkIno = 57;  // chosen
@@ -2515,18 +2522,18 @@ TEST_F(MetadataCacheTest, ATimeThatIsNotDueIsNotAskedForAgain) {
                        UpsertInode(ctx_, BeginFill(ctx_), Handle("h57"),
                                    Stx(kLinkIno, S_IFLNK), 0));
   ASSERT_THAT(SetSymlink(ctx_, link.id, "target"), IsOk());
-  ASSERT_THAT(TouchAtime(ctx_, link.id, kFirst, Stamps),
+  ASSERT_THAT(Touch(ctx_, link.id, kFirst, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
   ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("target"));
   count.steps = 0;
   db_.set_observer(&count);
-  EXPECT_THAT(TouchAtime(ctx_, link.id, kSecond, Stamps),
+  EXPECT_THAT(Touch(ctx_, link.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
   EXPECT_EQ(count.steps, 0);
   db_.set_observer(nullptr);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, link.id), IsOk());
   ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("target"));
-  EXPECT_THAT(TouchAtime(ctx_, link.id, kSecond, Stamps),
+  EXPECT_THAT(Touch(ctx_, link.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kUnknownAttrs));
 }
 
@@ -2544,11 +2551,11 @@ TEST_F(MetadataCacheTest, AnotherRowsTimeIsAskedFor) {
   ASSERT_OK_AND_ASSIGN(UpsertResult other,
                        UpsertInode(ctx_, BeginFill(ctx_), Handle("h54"),
                                    Stx(kOtherIno, S_IFDIR), 0));
-  ASSERT_THAT(TouchAtime(ctx_, row.id, kFirst, Stamps),
+  ASSERT_THAT(Touch(ctx_, row.id, kFirst, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
-  ASSERT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+  ASSERT_THAT(Touch(ctx_, row.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
-  EXPECT_THAT(TouchAtime(ctx_, other.id, kSecond, Stamps),
+  EXPECT_THAT(Touch(ctx_, other.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
 }
 
@@ -2563,7 +2570,7 @@ TEST_F(MetadataCacheTest, ATimeAtTheEndOfTheRangeIsNotDue) {
   ASSERT_OK_AND_ASSIGN(UpsertResult row, UpsertInode(ctx_, BeginFill(ctx_),
                                                      Handle("h55"), stx, 0));
   for (int i = 0; i < 2; ++i) {
-    EXPECT_THAT(TouchAtime(ctx_, row.id, kNow, Stamps),
+    EXPECT_THAT(Touch(ctx_, row.id, kNow, Stamps),
                 IsOkAndHolds(AtimeTouch::kNotDue));
   }
 }
@@ -2577,12 +2584,12 @@ TEST_F(MetadataCacheTest, ADueTimeThatTheSourceTakesNotIsNotRecorded) {
   ASSERT_OK_AND_ASSIGN(
       UpsertResult row,
       UpsertInode(ctx_, BeginFill(ctx_), Handle("h51"), Stx(kIno, S_IFREG), 0));
-  EXPECT_THAT(TouchAtime(ctx_, row.id, kSoon, [] { return false; }),
+  EXPECT_THAT(Touch(ctx_, row.id, kSoon, [] { return false; }),
               IsOkAndHolds(AtimeTouch::kNotDue));
-  EXPECT_THAT(TouchAtime(ctx_, row.id, kSoon,
-                         [] { return InternalErrorBuilder() << "no answer"; }),
+  EXPECT_THAT(Touch(ctx_, row.id, kSoon,
+                    [] { return InternalErrorBuilder() << "no answer"; }),
               StatusIs(absl::StatusCode::kInternal));
-  EXPECT_THAT(TouchAtime(ctx_, row.id, kSoon, Stamps),
+  EXPECT_THAT(Touch(ctx_, row.id, kSoon, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
 }
 
@@ -2618,7 +2625,7 @@ absl::StatusOr<AtimeTouch> Touched(Context &ctx, uint64_t ino,
       UpsertResult row,
       UpsertInode(ctx, BeginFill(ctx), Handle(absl::StrCat("t", ino)), stx, 0));
   struct timespec at = {.tv_sec = now, .tv_nsec = 0};
-  absl::StatusOr<AtimeTouch> touched = TouchAtime(ctx, row.id, at, Stamps);
+  absl::StatusOr<AtimeTouch> touched = Touch(ctx, row.id, at, Stamps);
 
   constexpr uint64_t kSymlinks = 1000;  // chosen: numbers of no other row
   stx.stx_ino = ino + kSymlinks;
@@ -2628,7 +2635,7 @@ absl::StatusOr<AtimeTouch> Touched(Context &ctx, uint64_t ino,
       UpsertInode(ctx, BeginFill(ctx), Handle(absl::StrCat("l", ino)), stx, 0));
   RETURN_IF_ERROR(SetSymlink(ctx, link.id, "target"));
   RETURN_IF_ERROR(CachedReadlink(ctx, link.id).status());
-  EXPECT_EQ(TouchAtime(ctx, link.id, at, Stamps), touched);
+  EXPECT_EQ(Touch(ctx, link.id, at, Stamps), touched);
   return touched;
 }
 

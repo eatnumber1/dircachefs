@@ -605,27 +605,23 @@ void DirCacheFS::EndHoldsNothingCanStoreTo(Request &request) {
   // Pinned: LeaseFactsTest.OverAnOverlayfsAMappingIsNotCounted
   bool tells = opts_.backing_stack_depth == StackDepth{} &&
                ctx_.filesystem.inode_answers_from_memory;
-  written_.ForEach([&](InodeId id, bool /*holds*/)
-                       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                         if (!tells) return;
-                         // One still open here is held for its open
-                         // (KeepHolds); one kept for a dead connection, until
-                         // that has gone.
-                         if (holds_.Holds(id) || ctx_.dead_held.contains(id)) {
-                           return;
-                         }
-                         absl::optional_ref<const FileDescriptor> held =
-                             written_.HeldOf(id);
-                         if (!held.has_value()) return;
-                         if (mount_gone_) {
-                           ended.push_back(id);
-                           return;
-                         }
-                         BackingCall(request, "NoOpenFileLeft");
-                         if (SaysNoOpenFile(id, NoOpenFileLeft(*held))) {
-                           ended.push_back(id);
-                         }
-                       });
+  std::vector<InodeId> files;
+  if (tells) {
+    written_.ForEach([&](InodeId id, bool /*holds*/) { files.push_back(id); });
+  }
+  for (InodeId id : files) {
+    // One still open here is held for its open (KeepHolds); one kept for a dead
+    // connection, until that has gone.
+    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) continue;
+    absl::optional_ref<const FileDescriptor> held = written_.HeldOf(id);
+    if (!held.has_value()) continue;
+    if (mount_gone_) {
+      ended.push_back(id);
+      continue;
+    }
+    BackingCall(request, "NoOpenFileLeft");
+    if (SaysNoOpenFile(id, NoOpenFileLeft(*held))) ended.push_back(id);
+  }
   absl::c_sort(ended);
   ReconcileWritten(request, ended);
   // (A failed record leaves its files in written_: ReconcileWritten.)
@@ -912,10 +908,11 @@ absl::Status DirCacheFS::GiveWay(Request &request, HiddenFiles &hidden_files,
     if (hidden.name == made) {
       return ChangeHiddenName(
           request, hidden_files, hidden,
-          [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-            return MoveHiddenTo(ctx_, request, hidden_files, hidden,
-                                name.directory);
-          });
+          DiskRef<absl::Status()>(
+              [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                return MoveHiddenTo(ctx_, request, hidden_files, hidden,
+                                    name.directory);
+              }));
     }
   }
   return absl::OkStatus();
@@ -936,11 +933,12 @@ absl::Status DirCacheFS::RemoveName(
                       UnlinkAt(ctx_, request, caller, parent, name, flags));
   };
   if (is_dir) {
-    return RemoveDirectory(request, parent, file,
-                           [&]()
-                               ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                                 return unlink(AT_REMOVEDIR);
-                               });
+    return RemoveDirectory(
+        request, parent, file,
+        DiskRef<absl::Status()>(
+            [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+              return unlink(AT_REMOVEDIR);
+            }));
   }
   if (!ctx_.hidden_files.has_value() || !file.has_value()) {
     return unlink(0);
@@ -961,7 +959,7 @@ absl::Status DirCacheFS::RemoveName(
 absl::Status DirCacheFS::RemoveDirectory(
     Request &request, InodeId parent,
     absl::optional_ref<const FileLosingName> directory,
-    absl::FunctionRef<absl::Status()> remove) {
+    DiskRef<absl::Status()> remove) {
   absl::Status removed = remove();
   if (!ctx_.hidden_files.has_value() || !directory.has_value()) return removed;
   HiddenFiles &hidden_files = *ctx_.hidden_files;
@@ -1042,7 +1040,8 @@ absl::Status DirCacheFS::RenameName(
     AskForNameOfClient(names.newparent, std::to_array({dst->id}));
   };
   if (S_ISDIR(dst->before.st.st_mode)) {
-    return RemoveDirectory(request, names.newparent, dst, rename);
+    return RemoveDirectory(request, names.newparent, dst,
+                           DiskRef<absl::Status()>(rename));
   }
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   hidden_files.BeginChange();
@@ -1099,17 +1098,19 @@ void DirCacheFS::RemoveHiddenName(Request &request, HiddenFiles &hidden_files,
 absl::Status DirCacheFS::TryRemoveHiddenName(
     Request &request, HiddenFiles &hidden_files,
     const HiddenFiles::HiddenName &hidden) {
-  return ChangeHiddenName(request, hidden_files, hidden,
-                          [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                            return RemoveHiddenAt(ctx_, request, hidden_files,
-                                                  hidden.ino, hidden.name);
-                          });
+  return ChangeHiddenName(
+      request, hidden_files, hidden,
+      DiskRef<absl::Status()>(
+          [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+            return RemoveHiddenAt(ctx_, request, hidden_files, hidden.ino,
+                                  hidden.name);
+          }));
 }
 
-absl::Status DirCacheFS::ChangeHiddenName(
-    Request &request, HiddenFiles &hidden_files,
-    const HiddenFiles::HiddenName &hidden,
-    absl::FunctionRef<absl::Status()> change) {
+absl::Status DirCacheFS::ChangeHiddenName(Request &request,
+                                          HiddenFiles &hidden_files,
+                                          const HiddenFiles::HiddenName &hidden,
+                                          DiskRef<absl::Status()> change) {
   // It may be the only name of a file that is to have its own back.
   RETURN_IF_ERROR(SettleTakenName(ctx_, request, hidden_files));
   InodeId directory = hidden.name.directory;
@@ -1414,10 +1415,11 @@ void DirCacheFS::SettleRemoval(AnswerMark mark, Request &request,
 void DirCacheFS::RetryRefusedDeletes(Request &request) {
   deletes_.Retry(
       request, [this](InodeId id) { return HasOpenFiles(id); },
-      [this, &request](InodeId id, std::optional<FileDescriptor> &held)
-          ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-            return RetireRemoved(request, id, held);
-          });
+      PendingDeletes::Retire(
+          [this, &request](InodeId id, std::optional<FileDescriptor> &held)
+              ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                return RetireRemoved(request, id, held);
+              }));
 }
 
 namespace {
@@ -1654,9 +1656,8 @@ bool DirCacheFS::RunDueSyncPoint(Request &request) {
   // (formal/subvol_pins.tla, Sweep).
   bool more = periodic_sync_.RunDueSyncPoint(
       request, now,
-      [this, &request]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-        SweepPins(request);
-      });
+      DiskRef<void()>([this, &request]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                          kMayWaitForDisk) { SweepPins(request); }));
   if (now.ok()) spinups_.Worked(ctx_.backing_calls, now);
   return more;
 }
@@ -1807,7 +1808,7 @@ absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(Request &request,
 absl::Status DirCacheFS::ServeMountpoint(Request &state, FuseRequest &req,
                                          const ProtocolRequest &request,
                                          std::string_view name,
-                                         DiskRef handler) {
+                                         DiskRef<absl::Status()> handler) {
   // INFO, once per name per run (russ, 2026-12-18: "INFO, once per name per
   // run"): systemd's check that a mount point is empty, before it mounts
   // the bind, reaches dcfs at every boot, so the line says what is known,
@@ -2635,7 +2636,7 @@ std::optional<absl::Status> DirCacheFS::TakeFailedMake(
 
 absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     Request &request, InodeId parent, std::string_view name,
-    absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
+    DiskRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
     const FuseRequest *absl_nullable asked_again, bool open_for_write) {
   RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));
 
@@ -3453,15 +3454,16 @@ absl::Status DirCacheFS::Mknod(Request &request, FuseRequest &req,
   // bind(2) of a Unix socket does not make its call again.
   // Pinned: FuseAbsentNameFactsTest.AFailedBindIsNotRepeatedAndLeavesTheNameAbsent
   bool repeats = !S_ISSOCK(mode);
-  ASSIGN_OR_RETURN(NewChild child,
-                   CreateChild(
-                       request, parent, name,
-                       [&](const FileDescriptor &parent_fd)
-                           ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                             return MknodAt(ctx_, request, caller, parent_fd,
-                                            name, mode, rdev);
-                           },
-                       repeats ? &req : nullptr));
+  ASSIGN_OR_RETURN(
+      NewChild child,
+      CreateChild(request, parent, name,
+                  DiskRef<absl::Status(const FileDescriptor &)>(
+                      [&](const FileDescriptor &parent_fd)
+                          ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                            return MknodAt(ctx_, request, caller, parent_fd,
+                                           name, mode, rdev);
+                          }),
+                  repeats ? &req : nullptr));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -3478,15 +3480,16 @@ absl::Status DirCacheFS::Mkdir(Request &request, FuseRequest &req,
                                mode_t mode) {
   if (IsStub(parent)) return RefuseStub(req, parent, "mkdir");
   ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
-  ASSIGN_OR_RETURN(NewChild child,
-                   CreateChild(
-                       request, parent, name,
-                       [&](const FileDescriptor &parent_fd)
-                           ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                             return MkdirAt(ctx_, request, caller, parent_fd,
-                                            name, mode);
-                           },
-                       &req));
+  ASSIGN_OR_RETURN(
+      NewChild child,
+      CreateChild(request, parent, name,
+                  DiskRef<absl::Status(const FileDescriptor &)>(
+                      [&](const FileDescriptor &parent_fd)
+                          ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                            return MkdirAt(ctx_, request, caller, parent_fd,
+                                           name, mode);
+                          }),
+                  &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -3621,15 +3624,16 @@ absl::Status DirCacheFS::Symlink(Request &request, FuseRequest &req,
                                  std::string_view name) {
   if (IsStub(parent)) return RefuseStub(req, parent, "symlink");
   ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
-  ASSIGN_OR_RETURN(NewChild child,
-                   CreateChild(
-                       request, parent, name,
-                       [&](const FileDescriptor &parent_fd)
-                           ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                             return SymlinkAt(ctx_, request, caller, parent_fd,
-                                              name, link);
-                           },
-                       &req));
+  ASSIGN_OR_RETURN(
+      NewChild child,
+      CreateChild(request, parent, name,
+                  DiskRef<absl::Status(const FileDescriptor &)>(
+                      [&](const FileDescriptor &parent_fd)
+                          ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                            return SymlinkAt(ctx_, request, caller, parent_fd,
+                                             name, link);
+                          }),
+                  &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -4868,11 +4872,12 @@ bool DirCacheFS::StampAtime(Request &request, InodeId id, SourceReads reads) {
   // Without a time none is recorded; RunDueSyncPoint, which reads the clock
   // after each request, logs why.
   if (!now.ok()) return true;
-  auto touch_atime = [&] {
-    return TouchAtime(
-        ctx_, id, absl::ToTimespec(*now),
-        std::bind_front(SourceStamps, std::ref(ctx_), std::ref(request),
-                        std::cref(opts_.proc_dir), id, *now));
+  auto source_stamps = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return SourceStamps(ctx_, request, opts_.proc_dir, id, *now);
+  };
+  auto touch_atime = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return TouchAtime(ctx_, id, absl::ToTimespec(*now),
+                      DiskRef<absl::StatusOr<bool>()>(source_stamps));
   };
   auto read_attrs = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(
                         kMayWaitForDisk) -> absl::StatusOr<struct stat> {
@@ -5877,13 +5882,13 @@ absl::StatusOr<std::vector<BackingDirent>> DirCacheFS::NamesBelow(
                      ReadDirectoryFrom(ctx_, request, dir, off, size));
     if (!ctx_.hidden_files.has_value() || listed.empty()) return listed;
     off = listed.back().next;
-    std::erase_if(listed,
-                  [&](const BackingDirent &dirent)
-                      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                        return IsNotShown(ctx_, request, dir, dirent.name);
-                      });
+    std::vector<BackingDirent> shown;
+    for (BackingDirent &dirent : listed) {
+      if (IsNotShown(ctx_, request, dir, dirent.name)) continue;
+      shown.push_back(std::move(dirent));
+    }
     // A reply with no name is the listing's end.
-    if (!listed.empty()) return listed;
+    if (!shown.empty()) return shown;
   }
 }
 
@@ -6115,10 +6120,12 @@ absl::Status DirCacheFS::Readdir(Request &request, FuseRequest &req,
   std::vector<FuseDirEntry> entries;
   RETURN_IF_ERROR(ListForOpen(
       dir, fh,
-      [&](OpenDirectory &open) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-        entries.clear();
-        return ListNames(request, dir, size, off, open, entries);
-      }));
+      DiskRef<absl::Status(OpenDirectory &)>(
+          [&](OpenDirectory &open)
+              ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                entries.clear();
+                return ListNames(request, dir, size, off, open, entries);
+              })));
   // The access time is stamped in the cache, wherever the listing came from: at
   // each reply, the last and empty one too, as each getdents64 does natively
   // (MountRuleTest.EachPartOfAListingStampsAsNatively compares the two).
@@ -6127,8 +6134,7 @@ absl::Status DirCacheFS::Readdir(Request &request, FuseRequest &req,
 }
 
 absl::Status DirCacheFS::ListForOpen(
-    InodeId dir, uint64_t fh,
-    absl::FunctionRef<absl::Status(OpenDirectory &)> list) {
+    InodeId dir, uint64_t fh, DiskRef<absl::Status(OpenDirectory &)> list) {
   OpenDirectory *found = open_files_.DirectoryOf(fh);
   OpenDirectory unopened = {.ino = dir};
   OpenDirectory &open = found != nullptr ? *found : unopened;
@@ -6226,10 +6232,12 @@ absl::Status DirCacheFS::Readdirplus(Request &request, FuseRequest &req,
   absl::Cleanup settle = drop;
   RETURN_IF_ERROR(ListForOpen(
       dir, fh,
-      [&](OpenDirectory &open) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-        drop();
-        return ListPlus(request, dir, size, off, open, entries);
-      }));
+      DiskRef<absl::Status(OpenDirectory &)>(
+          [&](OpenDirectory &open)
+              ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                drop();
+                return ListPlus(request, dir, size, off, open, entries);
+              })));
   // As for Readdir: once a reply, however often ListPlus listed for it.
   StampListing(request, dir, fh);
   return ReplyListed(request, req, entries, size);
@@ -6805,8 +6813,9 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
   ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   absl::StatusOr<NewChild> made = CreateChild(
       state, parent, name,
-      [&](const FileDescriptor &parent_fd)
-          ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) -> absl::Status {
+      DiskRef<absl::Status(const FileDescriptor &)>(
+          [&](const FileDescriptor &parent_fd) ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+              kMayWaitForDisk) -> absl::Status {
             absl::Status status = CreateAt(ctx_, state, caller, parent_fd, name,
                                            open_flags, request.mode)
                                       .status();
@@ -6817,7 +6826,7 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
             }
             return OpenFileAt(ctx_, state, caller, parent_fd, name, open_flags)
                 .status();
-          },
+          }),
       &req, writable);
   // ELOOP: the kernel took the name for absent, and something is there. A
   // caller that asks again (AskedAgain) is to find and open it itself: dcfs

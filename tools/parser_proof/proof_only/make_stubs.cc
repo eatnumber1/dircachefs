@@ -12,7 +12,6 @@
 #include <utility>
 
 #include "absl/base/nullability.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
@@ -21,6 +20,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
@@ -74,13 +74,13 @@ EntryReply Entry(InodeId id) {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`. (`void *`: DirCacheFS, whose members these are.)
 Raw<NewChild>
-MakeChild(void *absl_nonnull, Request &, InodeId, std::string_view, absl::FunctionRef<absl::Status(const FileDescriptor &)>, const FuseRequest *absl_nullable, bool) __asm__(
+MakeChild(void *absl_nonnull, Request &, InodeId, std::string_view, DiskRef<absl::Status(const FileDescriptor &)>, const FuseRequest *absl_nullable, bool) __asm__(
     "_ZN4dcfs10DirCacheFS11CreateChildERNS_7RequestElNSt3__117basic_string_v"
-    "iewIcNS3_11char_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS9_6Sta"
-    "tusERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb");
+    "iewIcNS3_11char_traitsIcEEEENS_7DiskRefIFN4absl12lts_202608176StatusERK"
+    "N7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb");
 Raw<NewChild> MakeChild(void *absl_nonnull, Request &, InodeId,
                         std::string_view,
-                        absl::FunctionRef<absl::Status(const FileDescriptor &)>,
+                        DiskRef<absl::Status(const FileDescriptor &)>,
                         const FuseRequest *absl_nullable, bool writable) {
   g_make.said_writable = writable;
   if (OpenFails("create")) {

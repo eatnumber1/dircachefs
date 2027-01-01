@@ -466,19 +466,22 @@ Call RunOnce(Context &ctx, PeriodicSync &sync) {
   Call call = {.no_time = Either("no-time")};
   ClockReading now = ClockReading(At(g_before.now));
   if (call.no_time) now = ClockReading::Failed(EPERM);
-  call.more = sync.RunDueSyncPoint(state, now, [&ctx] {
-    ++g_periodic.begins;
-    g_periodic.begun_at = ++g_periodic.events;
-    // (It may write the access times of listings, in rows younger than any.)
-    if (Either("begin-commits")) {
-      g_periodic.committed = true;
-      DirtyState &dirty = ctx.dirty;
-      dirty.seq = Any64("seq-as-one-begins");
-      dirty.atime = true;
-      if (dirty.atime_seq == 0) dirty.atime_seq = dirty.seq;
-      Assume(dirty.seq > g_periodic.old.atime);
-    }
-  });
+  call.more = sync.RunDueSyncPoint(state, now, DiskRef<void()>([&ctx] {
+                                     ++g_periodic.begins;
+                                     g_periodic.begun_at = ++g_periodic.events;
+                                     // (It may write the access times of
+                                     // listings, in rows younger than any.)
+                                     if (Either("begin-commits")) {
+                                       g_periodic.committed = true;
+                                       DirtyState &dirty = ctx.dirty;
+                                       dirty.seq = Any64("seq-as-one-begins");
+                                       dirty.atime = true;
+                                       if (dirty.atime_seq == 0) {
+                                         dirty.atime_seq = dirty.seq;
+                                       }
+                                       Assume(dirty.seq > g_periodic.old.atime);
+                                     }
+                                   }));
   call.begins = !call.no_time && Begins(kUnderWayBefore);
   call.steps =
       (!call.no_time && kUnderWayBefore) || (call.begins && g_before.old);
