@@ -407,14 +407,15 @@ ClearOnlyAfterSync ==
       ]_vars
 
 \* (iii) Recovery forgets everything a dirty inode's records hold: D's
-\* names, F's name, D's attributes; F's attributes and its dentry; E's
-\* names and attributes.
+\* names, F's name, D's attributes; F's attributes, and its dentry if F is
+\* dirty for a mutation; E's names and attributes.
 RecoveryForgetsDirty ==
     \A s \in dbOpts :
         LET r == RecoverDirty(s) IN
         /\ s.dirty => /\ \A n \in DNames : ReadState(r, n) = Unknown
                       /\ ~r.attrValid /\ r.fDent = "unknown"
-        /\ s.fDirty # "no" => ~r.fValid /\ r.fDent # "present"
+        /\ s.fDirty # "no" => ~r.fValid
+        /\ s.fDirty = "mut" => r.fDent # "present"
         /\ s.edirty => /\ \A n \in ENames : ReadState(r, n) = Unknown
                        /\ ~r.eattrValid
 
@@ -781,6 +782,11 @@ StopEndsUnreached == [][~StopEndsHold]_vars
 WriterStopCleanUnreached ==
     [][~(/\ mode = "up" /\ mode' = "stop_ckpt" /\ fm.writers > 0
          /\ ~StopKeepsF(dbCur'))]_vars
+\* F3029's (MC_atime_reach_keptname.cfg, expected violated): a recovery
+\* forgets what is known of an F that was only read, and keeps its name.
+RecoveredNameUnreached ==
+    [][~(/\ Recover /\ "F" \in DirtyObjects(ToRecover(dbCur))
+         /\ dbCur'.fDirty = "atime" /\ dbCur'.fDent = "present")]_vars
 
 \* Reach witnesses of step 25.28f's windows (MC_sync_*_window*.cfg; each
 \* is expected to be violated, the trace being the window). The write's:
