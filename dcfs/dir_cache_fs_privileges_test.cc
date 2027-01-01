@@ -245,6 +245,17 @@ TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
   EXPECT_EQ(TruncateAs(kStranger, secret, FATTR_FH), 0)
       << "by the descriptor's open";
 
+  // Made by the name, a truncate to the size that the file has may leave its
+  // mtime: that of now is then a change of its own.
+  constexpr struct timespec kLongAgo[] = {{.tv_sec = 1, .tv_nsec = 0},
+                                          {.tv_sec = 1, .tv_nsec = 0}};
+  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("secret"), kLongAgo, 0),
+              IsOk());
+  EXPECT_EQ(TruncateAs(0, secret, FATTR_MTIME | FATTR_MTIME_NOW), 0);
+  ASSERT_OK_AND_ASSIGN(struct stat touched,
+                       BackingFstatat(DirFd::Cwd(), Path("secret")));
+  EXPECT_GT(touched.st_mtim.tv_sec, 1);
+
   EXPECT_EQ(ListxattrAs(kStranger, program), 0) << "it has no user.* names";
 
   // Each open asks for what it is for.
