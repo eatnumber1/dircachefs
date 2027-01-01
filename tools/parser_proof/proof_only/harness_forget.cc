@@ -74,7 +74,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/disk_wait.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"

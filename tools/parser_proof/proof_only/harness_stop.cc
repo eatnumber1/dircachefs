@@ -77,10 +77,10 @@
 
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/disk_wait.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/open_file_state.h"

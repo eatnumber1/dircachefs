@@ -312,9 +312,9 @@ cc_library(
     hdrs = ["cache_vs_backing.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":assert_may_wait_for_disk",
         "//dcfs:backing",
         "//dcfs:context",
-        "//dcfs:disk_wait",
         "//dcfs:file_handle",
         "//dcfs:inline_io",
         "//dcfs:metadata_cache",
@@ -1332,6 +1332,7 @@ cc_library(
     copts = ["-O2"],  # as :sql_exhaustive
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":assert_may_wait_for_disk",
         ":sql_exhaustive_api",
         "//dcfs:change_clock",
         "//dcfs:context",
@@ -1735,6 +1736,21 @@ cc_test(
         "@bedrock//bedrock:sqlite",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# What a test or a proof says that calls what may wait for a disk.
+cc_library(
+    name = "assert_may_wait_for_disk",
+    hdrs = ["assert_may_wait_for_disk.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    deps = [
+        "//dcfs:disk_wait",
+        "@absl//absl/base:core_headers",
     ],
 )
 

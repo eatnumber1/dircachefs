@@ -5,11 +5,14 @@
 #ifndef DCFS_DISK_WAIT_H_
 #define DCFS_DISK_WAIT_H_
 
+#include <span>
+#include <string>
 #include <utility>
 
 #include "absl/base/attributes.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/functional/function_ref.h"
+#include "absl/status/statusor.h"
 
 namespace dcfs {
 
@@ -24,12 +27,33 @@ namespace dcfs {
 class ABSL_LOCKABLE DiskWait {};
 inline constexpr DiskWait kMayWaitForDisk;
 
-// Says that the caller holds no lock, and so may wait for a disk from here on:
-// for what nobody above it can say it, as what begins to serve a request.
-// Clang believes it, also under the write lock. No scoped object can say it:
-// for -Wthread-safety-negative each caller would have to lack the permission.
-inline void AssertMayWaitForDisk() ABSL_ASSERT_EXCLUSIVE_LOCK(kMayWaitForDisk) {
-}
+struct MountRequest;
+
+// Only what begins with no lock can make one: its friends, which begin to serve
+// a request or are a program's start. Whoever it is given to may wait for a
+// disk too. Clang believes AssertMayWaitForDisk, also under the write lock, so
+// it says it once, as it begins.
+class NoLockHeld {
+ public:
+  NoLockHeld(NoLockHeld &&) = delete;
+  NoLockHeld &operator=(NoLockHeld &&) = delete;
+  NoLockHeld(const NoLockHeld &) = delete;
+  NoLockHeld &operator=(const NoLockHeld &) = delete;
+  ~NoLockHeld() = default;
+
+  // From here on the caller may wait for a disk. (No scoped object can say so:
+  // for -Wthread-safety-negative each caller would have to lack the
+  // permission.)
+  void AssertMayWaitForDisk() const
+      ABSL_ASSERT_EXCLUSIVE_LOCK(kMayWaitForDisk) {}
+
+ private:
+  friend class FuseDispatch;
+  friend absl::StatusOr<int> RunDaemon(const MountRequest &request);
+  friend int FsckMain(std::span<const std::string> words);
+
+  NoLockHeld() = default;
+};
 
 template <typename Signature>
 class DiskRef;

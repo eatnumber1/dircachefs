@@ -35,10 +35,10 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
-#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/time_convert.h"
 #include "ringwork/co.h"
 

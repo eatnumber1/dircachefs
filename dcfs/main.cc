@@ -344,6 +344,8 @@ void SayHowTheMountIsLeft(const FileDescriptor &proc,
   SayMountLeft(*mountinfo, mountpoint, device);
 }
 
+}  // namespace
+
 // Everything one mount needs, as the wrapper parsed it.
 struct MountRequest {
   const HelperArgs &args;
@@ -359,6 +361,8 @@ struct MountRequest {
   // directory.
   DaemonDirs &dirs;
 };
+
+namespace {
 
 // The text of the last ERROR logged while it lives: SessionLoop logs why it
 // refuses the kernel's FUSE_INIT (DirCacheFS::Init's reason, or the
@@ -694,10 +698,12 @@ absl::Status LeaveCallersSession(const HelperOptions &options) {
   return syscalls::setsid().status();
 }
 
+}  // namespace
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
-  AssertMayWaitForDisk();
+  NoLockHeld().AssertMayWaitForDisk();
   const HelperArgs &args = request.args;
   const HelperOptions &options = request.options;
   if (!options.cache_db.has_value()) {
@@ -797,7 +803,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // No request can wait for what Migrate holds: MountFuse makes the connection
   // that they come by, and runs after it.
   auto look_at = [&](const CachedObject &object) {
-    AssertMayWaitForDisk();
+    NoLockHeld().AssertMayWaitForDisk();
     return LookAtObject(ctx, start, look_through, object);
   };
   auto may_start_cold = [&](std::string_view why) {
@@ -955,7 +961,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // wake-ups are the requests and the watch above), before the failure is
   // read: their late close commits.
   loop.SetEndCheck([&fs] {
-    AssertMayWaitForDisk();
+    NoLockHeld().AssertMayWaitForDisk();
     Request check;  // Its own: no request asked for it.
     fs.CheckDeadConnections(check);
     return fs.CacheFailure();
@@ -1042,6 +1048,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       << "dcfs stopped, as the storage of its cache failed";
   return DaemonOutcome(served, last_error.has_value() ? last_error->text : "");
 }
+
+namespace {
 
 // Why dcfs refuses to run as anyone but root (docs/manual.md, "Requirements";
 // decision 12): each of these needs a privilege no user has.

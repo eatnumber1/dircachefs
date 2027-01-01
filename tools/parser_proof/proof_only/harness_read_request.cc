@@ -45,7 +45,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/disk_wait.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/read_request_ghost.h"

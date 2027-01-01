@@ -25,7 +25,7 @@ class FuseDispatch final : public RequestHandler {
   void Serve(const DecodedRequest &request, ReplySink &sink) override;
   // The periodic sync point's next step, if one is under way or due.
   bool AfterRequest() override {
-    AssertMayWaitForDisk();
+    NoLockHeld().AssertMayWaitForDisk();
     Request request;  // The step's own: no request asked for it.
     return fs_.RunDueSyncPoint(request);
   }
