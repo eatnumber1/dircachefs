@@ -576,6 +576,7 @@ TEST_F(BackingTest, AGenerationThatTheHandleHoldsIsNotAskedFor) {
 
 // (Who else counts, a mapping above all: kernel_facts_lease_test.)
 TEST_F(BackingTest, NoOpenFileIsLeftOnlyWithoutAnotherOpen) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::kCwd, Path("file"), O_PATH));
   EXPECT_THAT(NoOpenFileLeft(path), IsOkAndHolds(true));
@@ -589,6 +590,7 @@ TEST_F(BackingTest, NoOpenFileIsLeftOnlyWithoutAnotherOpen) {
 // One that cannot be asked about, here a symlink, which no open reopens
 // (ELOOP), is a failure and not one with an open file left.
 TEST_F(BackingTest, AnObjectThatCannotBeOpenedCannotBeAskedAbout) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(BackingSymlinkat("file", DirFd::kCwd, Path("asked")), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
@@ -597,6 +599,7 @@ TEST_F(BackingTest, AnObjectThatCannotBeOpenedCannotBeAskedAbout) {
 }
 
 TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::kCwd, Path("file"), O_PATH));
 
@@ -626,6 +629,7 @@ absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
 // ListXattrsFdSized goes through /proc/self/fd, so an O_PATH descriptor on a
 // symlink lists the symlink's own xattrs, not its target's.
 TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
+  AssertMayWaitForDisk();
   if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                        BackingOpenat(DirFd::kCwd, Path("file"), O_PATH));
@@ -726,6 +730,7 @@ TEST_F(BackingTest, InitRootTwiceKeepsTheFirstMountFd) {
 // no fsync, so fsync(2) on one fails with EINVAL (the reopen, as a
 // directory, succeeds).
 TEST_F(BackingTest, FsyncDirFdReportsTheFsyncsFailure) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, syscalls::dup(SourceFd()));
   EXPECT_THAT(FsyncDirFd(source, false), IsOk());
   EXPECT_THAT(FsyncDirFd(source, true), IsOk());
@@ -1623,6 +1628,7 @@ absl::StatusOr<Place> Here() {
 // write(2) of it is: the bytes are in the file, and a caller told of an error
 // would write them again. Real, on a tmpfs with room for some of the pages.
 TEST_F(BackingTest, AWriteOfWhichAPartFitsIsAShortWrite) {
+  AssertMayWaitForDisk();
   constexpr size_t kPageBytes = 4096;
   constexpr size_t kFits = 3 * kPageBytes;
   ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("small"), 0755), IsOk());
@@ -2651,6 +2657,7 @@ TEST_F(WritebackWatchTest, FollowsAWriteAfterTheKernelDropsItsDentries) {
 // A descriptor that cannot be duplicated is an error, not a close that went
 // well.
 TEST(FlushFdTest, TellsTheErrorOfTheDup) {
+  AssertMayWaitForDisk();
   EXPECT_EQ(StatusToErrno(FlushFd(FileDescriptor())), EBADF);
 }
 

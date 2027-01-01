@@ -221,7 +221,7 @@ cc_library(
     deps = [
         ":io_ghost",
         "//dcfs:as_caller",
-        "@absl//absl/functional:function_ref",
+        "//dcfs:disk_wait",
         "@absl//absl/status",
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
@@ -250,6 +250,7 @@ AS_CALLER_TEST_DEPS = [
     ":real_thread",
     "@bedrock//bedrock:status",
     "@bedrock//bedrock/testonly:assert_ok_and_assign",
+    "//dcfs:disk_wait",
     "//dcfs:exit_status",
     "//tools/kernel_proof:credential_calls",
     "@absl//absl/log",
@@ -1703,7 +1704,7 @@ call_proof(
 # What the writes' proofs replace beside replaced_names.txt.
 RUN_AS_CALLER = (
     "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13Capability" +
-    "SetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"
+    "SetENS_16RootCapabilitiesENS_7DiskRefIFvvEEE"
 )
 
 # The copy of CopyFileRangeFd.
@@ -1788,7 +1789,10 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 call_proof(
@@ -1846,7 +1850,10 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 call_proof(
@@ -1895,7 +1902,10 @@ call_proof(
         ":align_stub",
         ":run_as_caller_stub",
     ],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 # A read and a write on the stand-ins that are proved against the kernel
@@ -1919,9 +1929,9 @@ cc_library(
         ":io_ghost",
         ":raw_answer",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "//tools/kernel_proof:io_calls",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -1948,6 +1958,7 @@ cc_library(
         source = "proof_only/harness_io_change.cc",
         deps = [
             ":io_change_ghost",
+            "//dcfs:disk_wait",
             "//tools/kernel_proof:io_calls",
             "@absl//absl/base:nullability",
             "@bedrock//bedrock:status",
@@ -2033,8 +2044,8 @@ cc_library(
         ":io_ghost",
         ":space_change_ghost",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "//tools/kernel_proof:space_calls",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -2064,6 +2075,7 @@ cc_library(
         stubs = [":space_change_stubs"],
         deps = [
             ":space_change_ghost",
+            "//dcfs:disk_wait",
             "//tools/kernel_proof:space_calls",
             "@absl//absl/base:nullability",
             "@bedrock//bedrock:status",
@@ -2176,6 +2188,7 @@ cc_library(
         ":calls_ghost",
         ":io_ghost",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -2191,6 +2204,7 @@ cc_library(
 )
 
 CALLS_DEPS = [
+    "//dcfs:disk_wait",
     "@bedrock//bedrock:status",
     ":calls_ghost",
     ":xattr_context",
@@ -2200,7 +2214,7 @@ CALLS_DEPS = [
 
 CALLS_STUBS = [
     "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetENS_" +
-    "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
+    "16RootCapabilitiesENS_7DiskRefIFvvEEE",
     "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
     "_ZN7bedrock16BackingFallocateERKNS_14FileDescriptorEill",
     "_ZN7bedrock19BackingPosixFadviseERKNS_14FileDescriptorElli",
@@ -7369,8 +7383,8 @@ cc_library(
         ":io_ghost",
         ":xattr_ghost",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -7592,7 +7606,7 @@ XATTR_STUBS = [
     "IcEEEEPvm",
     "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
     ("_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySet" +
-     "ENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
+     "ENS_16RootCapabilitiesENS_7DiskRefIFvvEEE"),
     ("_ZN7bedrock15BackingGetxattrENSt3__117basic_string_viewIcNS0_11cha" +
      "r_traitsIcEEEES4_Pvm"),
     ("_ZN7bedrock16BackingListxattrENSt3__117basic_string_viewIcNS0_11ch" +
@@ -7611,12 +7625,16 @@ call_proof(
         (
             "without_the_callers_groups",
             "switch-caller",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  Credentials without = caller;\n" +
             "  without.groups.clear();\n" +
-            "  read = AsCaller(without, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(without, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
         (
             "a_byte_too_much_room",
@@ -7692,8 +7710,10 @@ call_proof(
         (
             "a_list_after_the_switch",
             "list-as-another",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  absl::Status switched = AsCaller(caller, [] { return " +
             "absl::OkStatus(); });\n" +
             "  if (!switched.ok()) {\n" +
@@ -7773,22 +7793,30 @@ call_proof(
         (
             "a_list_as_the_daemon",
             "not-as-the-caller",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  if (caller.uid != 0) {\n" +
             "    read = ListXattrsFdSized(fd, size);\n" +
             "    return 0;\n" +
             "  }\n" +
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
         (
             "a_list_with_more_capabilities",
             "capabilities",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
-            "  read = AsCallerKeepingCapFsetid(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
+            "  read = AsCallerKeepingCapFsetid(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
     ],
     replaced = XATTR_STUBS,
@@ -8118,10 +8146,10 @@ call_proof(
             "as_the_daemon",
             "changed-as-the-daemon",
             "return SetXattrAsCaller(caller, name, [&] {\n" +
-            "          return SetXattrOPath(mutation, fd, name, value, flags);\n" +
-            "        });",
+            "      return SetXattrOPath(mutation, fd, name, value, flags);\n" +
+            "    });",
             "static_cast<void>(caller);\n" +
-            "        return SetXattrOPath(mutation, fd, name, value, flags);",
+            "    return SetXattrOPath(mutation, fd, name, value, flags);",
         ),
         (
             "an_acl_as_any_other",
@@ -8156,22 +8184,22 @@ call_proof(
         (
             "a_failure_is_ok",
             "answer",
-            "RETURN_IF_ERROR(apply_opath(opath_fd));",
-            "apply_opath(opath_fd).IgnoreError();",
+            "RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));",
+            "call.OnPath(mutation, opath_fd).IgnoreError();",
         ),
         (
             "another_errno",
             "errno",
-            "RETURN_IF_ERROR(apply_opath(opath_fd));",
-            "if (!apply_opath(opath_fd).ok()) return " +
+            "RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));",
+            "if (!call.OnPath(mutation, opath_fd).ok()) return " +
             "ErrnoToStatus(EIO, \"\");",
         ),
         (
             "a_failure_is_tried_again",
             "tried-again",
-            "RETURN_IF_ERROR(apply_opath(opath_fd));",
-            "if (!apply_opath(opath_fd).ok()) {\n" +
-            "      RETURN_IF_ERROR(apply_opath(opath_fd));\n    }",
+            "RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));",
+            "if (!call.OnPath(mutation, opath_fd).ok()) {\n" +
+            "      RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));\n    }",
         ),
         (
             "a_fifo_opened",
@@ -8184,16 +8212,16 @@ call_proof(
         (
             "the_opened_one_kept",
             "left-open",
-            "RETURN_IF_ERROR(apply_real(fd));",
-            "RETURN_IF_ERROR(apply_real(fd));\n" +
+            "RETURN_IF_ERROR(call.OnFile(mutation, fd));",
+            "RETURN_IF_ERROR(call.OnFile(mutation, fd));\n" +
             "      static_cast<void>(new FileDescriptor(std::move(fd)));",
         ),
         (
             "set_twice",
             "changed-twice",
-            "RETURN_IF_ERROR(apply_real(fd));",
-            "RETURN_IF_ERROR(apply_real(fd));\n" +
-            "      RETURN_IF_ERROR(apply_real(fd));",
+            "RETURN_IF_ERROR(call.OnFile(mutation, fd));",
+            "RETURN_IF_ERROR(call.OnFile(mutation, fd));\n" +
+            "      RETURN_IF_ERROR(call.OnFile(mutation, fd));",
         ),
         (
             "read_back_before_it",
@@ -8264,9 +8292,9 @@ call_proof(
             "the_open_one_unused",
             "changed-by",
             "    if (open_fd.has_value()) {\n" +
-            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));",
             "    if (open_fd.has_value() && type == 0) {\n" +
-            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));",
         ),
     ],
     replaced = XATTR_CHANGE_REPLACED,
@@ -8286,12 +8314,14 @@ call_proof(
             "the_flags_dropped",
             "flags",
             "                        std::string_view value, int flags) {\n" +
-            "  auto [apply_real, apply_opath] =\n" +
-            "      SetXattrOps(mutation, caller, name, BlobOf(value), flags);\n" +
+            "  SetXattrCall call = {\n" +
+            "      .caller = caller, .name = name, " +
+            ".value = BlobOf(value), .flags = flags};\n" +
             "  return",
             "                        std::string_view value, int flags) {\n" +
-            "  auto [apply_real, apply_opath] =\n" +
-            "      SetXattrOps(mutation, caller, name, BlobOf(value), flags & 0);\n" +
+            "  SetXattrCall call = {\n" +
+            "      .caller = caller, .name = name, " +
+            ".value = BlobOf(value), .flags = flags & 0};\n" +
             "  return",
         ),
     ],
@@ -8315,10 +8345,10 @@ call_proof(
             "as_the_daemon",
             "changed-as-the-daemon",
             "return AsCaller(caller,\n" +
-            "                        [&] { return RemoveXattrOPath(mutation, " +
+            "                    [&] { return RemoveXattrOPath(mutation, " +
             "fd, name); });",
             "static_cast<void>(caller);\n" +
-            "        return RemoveXattrOPath(mutation, fd, name);",
+            "    return RemoveXattrOPath(mutation, fd, name);",
         ),
         (
             "as_an_acl_is_set",
@@ -8326,7 +8356,7 @@ call_proof(
             "return AsCaller(caller, [&] { return " +
             "BackingFremovexattr(fd, name); });",
             "return AsCallerWithCapFsetidOf(\n" +
-            "            caller, [&] { return BackingFremovexattr(fd, " +
+            "        caller, [&] { return BackingFremovexattr(fd, " +
             "name); });",
         ),
     ],
@@ -8350,9 +8380,9 @@ call_proof(
             "the_open_one_unused",
             "changed-by",
             "    if (open_fd.has_value()) {\n" +
-            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));",
             "    if (open_fd.has_value() && type == 0) {\n" +
-            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));",
         ),
     ],
     replaced = XATTR_CHANGE_REPLACED,
@@ -8376,13 +8406,12 @@ call_proof(
             "another-change",
             "                           const FileDescriptor &fd, " +
             "std::string_view name) {\n" +
-            "  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, " +
-            "name);\n" +
+            "  RemoveXattrCall call = {.caller = caller, .name = name};\n" +
             "  return ApplyXattrOpOn(",
             "                           const FileDescriptor &fd, " +
             "std::string_view name) {\n" +
-            "  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, " +
-            "name.substr(1));\n" +
+            "  RemoveXattrCall call = " +
+            "{.caller = caller, .name = name.substr(1)};\n" +
             "  return ApplyXattrOpOn(",
         ),
     ],
@@ -8874,8 +8903,11 @@ call_proof(
             "as_the_daemon",
             "caller",
             "  absl::StatusOr<int> made = co_await co::Blocking(\n" +
-            "      [&] { return GetXattrAs(caller, *fd, name, size, " +
-            "read); });\n",
+            "      // NOLINTNEXTLINE(bedrock-unseen-lock-call): " +
+            "awaited by a marked coroutine\n" +
+            "      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "        return GetXattrAs(caller, *fd, name, size, read);\n" +
+            "      });\n",
             "  static_cast<void>(&GetXattrAs);\n" +
             "  static_cast<void>(caller);\n" +
             "  read = co_await CoGetXattr(*fd, name, size);\n" +
@@ -9778,8 +9810,8 @@ cc_library(
         ":attribute_change_ghost",
         ":io_ghost",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "//tools/kernel_proof:attribute_calls",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -9793,7 +9825,7 @@ cc_library(
 
 ATTRIBUTE_CHANGE_REPLACED = [
     ("_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetEN" +
-     "S_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
+     "S_16RootCapabilitiesENS_7DiskRefIFvvEEE"),
     "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
     ("_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
      "11char_traitsIcEEEEij"),
@@ -9821,6 +9853,7 @@ ATTRIBUTE_CHANGE_DEPS = [
     ":xattr_context",
     "//dcfs:metadata_cache",
     "//tools/kernel_proof:attribute_calls",
+    "//dcfs:disk_wait",
     "@fusewire//fusewire:fuse_wire",
     "@absl//absl/base:nullability",
     "@absl//absl/types:optional_ref",
@@ -27023,6 +27056,7 @@ cc_library(
         "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:file_holds",
         "//dcfs:held",
         "//dcfs:metadata_cache",
@@ -31610,9 +31644,9 @@ cc_library(
         "//dcfs:as_caller",
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -31770,8 +31804,8 @@ NAME_CALLS = {
                 "  return AsCaller(caller,\n" +
                 "                  [&] { return " +
                 "BackingUnlinkat(parent_fd, name, flags); });",
-                "  return AsCaller(caller, [&] {\n" +
-                "    AssertMayWaitForDisk();\n" +
+                "  return AsCaller(caller, [&]() " +
+                "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
                 "    absl::Status done = BackingUnlinkat(parent_fd, " +
                 "name, flags);\n" +
                 "    return done.ok() ? OpenNode(ctx, request, parent, " +
@@ -32029,6 +32063,7 @@ cc_library(
         "//dcfs:as_caller",
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:file_handle",
         "//dcfs:hidden_files",
         "//dcfs:hidden_names",

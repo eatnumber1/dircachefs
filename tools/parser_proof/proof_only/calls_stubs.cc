@@ -23,6 +23,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/disk_wait.h"
 #include "tools/parser_proof/calls_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 
@@ -54,8 +55,7 @@ absl::Status AnyFailure() {
 }  // namespace
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root,
-                         absl::FunctionRef<void()> body) {
+                         RootCapabilities root, DiskRef<void()> body) {
   Check(g_calls.switches && !g_calls.refused && g_calls.calls == 0,
         "another-switch");
   Check(caller.uid == g_calls.caller, "another-caller");

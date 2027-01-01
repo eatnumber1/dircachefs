@@ -14,7 +14,6 @@
 #include <utility>
 
 #include "absl/base/nullability.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
@@ -25,6 +24,7 @@
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/name_call_ghost.h"
@@ -116,8 +116,7 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &, Request &, InodeId id,
 }
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root,
-                         absl::FunctionRef<void()> body) {
+                         RootCapabilities root, DiskRef<void()> body) {
   Check(&caller == g_calls.caller, "as-another");
   uint64_t raised = 0;
   if (g_calls.call == Call::kLink) {

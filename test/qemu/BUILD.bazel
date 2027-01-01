@@ -5378,6 +5378,7 @@ cc_library(
         ":source_clone",
         ":timestamps",
         "//dcfs:clone_source",
+        "//dcfs:disk_wait",
         "//dcfs:nfs4_acl",
         "//dcfs:nfs_client",
         "@absl//absl/algorithm:container",

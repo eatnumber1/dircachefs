@@ -133,7 +133,8 @@ int InodeFlagsIn(std::string_view bytes) {
 // Whether the flags that a FS_IOC_SETFLAGS was sent, `wanted`, change `fd`'s
 // FS_CASEFOLD_FL.
 absl::StatusOr<bool> ChangesCasefold(const FileDescriptor &fd,
-                                     std::string_view wanted) {
+                                     std::string_view wanted)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(std::string current,
                    IoctlFd(fd, FS_IOC_GETFLAGS, "", sizeof(int)));
   return ((InodeFlagsIn(wanted) ^ InodeFlagsIn(current)) & FS_CASEFOLD_FL) != 0;

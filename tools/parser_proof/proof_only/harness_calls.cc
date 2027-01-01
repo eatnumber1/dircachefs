@@ -50,6 +50,7 @@
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/calls_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -95,6 +96,7 @@ void CheckFailure(const absl::Status &told) {
 int ResultOfTheCall() { return -g_calls.error; }
 
 absl::Status ProveRead(const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   CrucibleHavocMemory(g_calls.bytes.data(), g_calls.bytes.size());
   g_calls.file_size = Any64("file-size");
   g_calls.size = Any64("size");
@@ -114,6 +116,7 @@ absl::Status ProveRead(const FileDescriptor &fd) {
 }
 
 absl::Status ProveReadAhead(const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   g_calls.size = Any64("size");
   absl::Status told = ReadAhead(fd, g_calls.size, g_calls.offset);
   CheckFailure(told);
@@ -122,6 +125,7 @@ absl::Status ProveReadAhead(const FileDescriptor &fd) {
 
 absl::Status ProveCopy(const Credentials &caller, const FileDescriptor &from,
                        const FileDescriptor &to) {
+  AssertMayWaitForDisk();
   g_calls.size = Any64("size");
   absl::StatusOr<size_t> copied =
       CopyFileRangeFd(caller, from, g_calls.offset, to, g_calls.offset_out,
@@ -133,6 +137,7 @@ absl::Status ProveCopy(const Credentials &caller, const FileDescriptor &from,
 
 absl::Status ProveFallocate(const Credentials &caller,
                             const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   g_calls.size = Any64("size");
   absl::Status told =
       FallocateFd(caller, fd, static_cast<int>(g_calls.flags), g_calls.offset,
@@ -165,6 +170,7 @@ constexpr Sizes kTrimSizes[] = {
 absl::StatusOr<std::string> SetOrGet(const Credentials &caller,
                                      const FileDescriptor &fd, unsigned int cmd,
                                      std::string_view in, size_t out_size) {
+  AssertMayWaitForDisk();
   if (kCall == Call::kIoctl) return IoctlFd(fd, cmd, in, out_size);
   // (Only passed on here. Which one it is: the proof of the request.)
   Storage<Mutation> mutation;
@@ -176,6 +182,7 @@ absl::StatusOr<std::string> SetOrGet(const Credentials &caller,
 
 absl::Status ProveIoctl(const Credentials &caller, const FileDescriptor &fd,
                         const Sizes &sizes) {
+  AssertMayWaitForDisk();
   std::array<char, FSLABEL_MAX> bytes{};
   for (size_t i = 0; i < kWatched.size(); ++i) {
     size_t at = kWatched.at(i);
@@ -213,6 +220,7 @@ absl::Status ProveIoctls(const Credentials &caller, const FileDescriptor &fd) {
 }
 
 absl::Status ProveStop(const Credentials &caller, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   g_calls.request = kFsIocShutdown;
   g_calls.on_flag = true;
   g_calls.flags = Any32("flag");
