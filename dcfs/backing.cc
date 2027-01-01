@@ -364,12 +364,14 @@ co::Co<absl::StatusOr<std::vector<std::string>>> CoListXattrNamesAtOnce(
   co_return SplitXattrList(list->bytes);
 }
 
-absl::Status SetXattrOPath(const FileDescriptor &fd, std::string_view name,
+absl::Status SetXattrOPath(const Mutation &, const FileDescriptor &fd,
+                           std::string_view name,
                            std::span<const uint8_t> value, int flags) {
   return BackingSetxattr(ProcFdPath(fd), name, value, flags);
 }
 
-absl::Status RemoveXattrOPath(const FileDescriptor &fd, std::string_view name) {
+absl::Status RemoveXattrOPath(const Mutation &, const FileDescriptor &fd,
+                              std::string_view name) {
   return BackingRemovexattr(ProcFdPath(fd), name);
 }
 
@@ -379,7 +381,8 @@ absl::Status RemoveXattrOPath(const FileDescriptor &fd, std::string_view name) {
 // root, which may be closed to the caller.)
 // Pinned: BackingCallsFactsTest.AnEmptyPathIsTheObjectWhateverItsNamesAre
 // Pinned: BackingCallsFactsTest.AnEmptyPathAsksNothingOfTheRoot
-absl::Status FchmodOPath(const FileDescriptor &fd, mode_t mode) {
+absl::Status FchmodOPath(const Mutation &, const FileDescriptor &fd,
+                         mode_t mode) {
   return BackingFchmodat2(fd, "", mode, AT_EMPTY_PATH);
 }
 
@@ -2709,6 +2712,16 @@ absl::FixedArray<char> IoctlBuffer(std::string_view in, size_t out_size) {
   return buf;
 }
 
+// The ioctl `cmd`, which changes `fd`'s object.
+absl::StatusOr<std::string> SetByIoctl(const Mutation &,
+                                       const FileDescriptor &fd,
+                                       unsigned int cmd, std::string_view in,
+                                       size_t out_size) {
+  absl::FixedArray<char> buf = IoctlBuffer(in, out_size);
+  RETURN_IF_ERROR(BackingIoctl(fd, cmd, buf.data()).status());
+  return std::string(buf.data(), out_size);
+}
+
 }  // namespace
 
 absl::StatusOr<BackingId> BackingId::Register(const FileDescriptor &device,
@@ -2740,19 +2753,22 @@ absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
   return std::string(buf.data(), out_size);
 }
 
-absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
+absl::StatusOr<std::string> IoctlFd(const Mutation &mutation,
+                                    const Credentials &caller,
                                     const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size) {
-  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, in, out_size); });
+  return AsCaller(caller,
+                  [&] { return SetByIoctl(mutation, fd, cmd, in, out_size); });
 }
 
-absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
+absl::StatusOr<std::string> FlagsSetFd(const Mutation &mutation,
+                                       const Credentials &caller,
                                        const FileDescriptor &fd,
                                        std::string_view in, size_t out_size) {
   return AsCallerRaising(
       caller, CapabilitySet(),
       RootCapabilities::kTheDaemonsButItsOwnSysResource,
-      [&] { return IoctlFd(fd, FS_IOC_SETFLAGS, in, out_size); });
+      [&] { return SetByIoctl(mutation, fd, FS_IOC_SETFLAGS, in, out_size); });
 }
 
 absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
@@ -3273,28 +3289,31 @@ absl::Status SetXattrAsCaller(const Credentials &caller, std::string_view name,
 }
 
 // The setxattr and removexattr calls themselves, as the caller.
-auto SetXattrOps(const Credentials &caller, std::string_view name,
-                 std::span<const uint8_t> value, int flags) {
+auto SetXattrOps(const Mutation &mutation, const Credentials &caller,
+                 std::string_view name, std::span<const uint8_t> value,
+                 int flags) {
   return std::make_pair(
       [&caller, name, value, flags](const FileDescriptor &fd) {
         return SetXattrAsCaller(caller, name, [&] {
           return BackingFsetxattr(fd, name, value, flags);
         });
       },
-      [&caller, name, value, flags](const FileDescriptor &fd) {
+      [&mutation, &caller, name, value, flags](const FileDescriptor &fd) {
         return SetXattrAsCaller(caller, name, [&] {
-          return SetXattrOPath(fd, name, value, flags);
+          return SetXattrOPath(mutation, fd, name, value, flags);
         });
       });
 }
 
-auto RemoveXattrOps(const Credentials &caller, std::string_view name) {
+auto RemoveXattrOps(const Mutation &mutation, const Credentials &caller,
+                    std::string_view name) {
   return std::make_pair(
       [&caller, name](const FileDescriptor &fd) {
         return AsCaller(caller, [&] { return BackingFremovexattr(fd, name); });
       },
-      [&caller, name](const FileDescriptor &fd) {
-        return AsCaller(caller, [&] { return RemoveXattrOPath(fd, name); });
+      [&mutation, &caller, name](const FileDescriptor &fd) {
+        return AsCaller(caller,
+                        [&] { return RemoveXattrOPath(mutation, fd, name); });
       });
 }
 
@@ -3310,7 +3329,8 @@ namespace {
 // bits, nor where the mode shown is the ACL's, as it is on a Linux server
 // without a delegation. With one, nobody else changes the file meanwhile.
 // Pinned: NfsDelegationFactsTest.AChownHasTheClientAskForTheModeOfANewAcl
-absl::Status AskForModeAfterAcl(Context &ctx, Request &request, InodeId id) {
+absl::Status AskForModeAfterAcl(Context &ctx, Request &request,
+                                const Mutation &, InodeId id) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, request, "statx, getxattr, fchownat");
@@ -3332,40 +3352,41 @@ absl::Status AskForModeAfterAcl(Context &ctx, Request &request, InodeId id) {
 }  // namespace
 
 absl::StatusOr<XattrReadBack> SetXattr(
-    Context &ctx, Request &request, const Credentials &caller, InodeId id,
-    std::string_view name, std::string_view value, int flags,
+    Context &ctx, Request &request, const Mutation &mutation,
+    const Credentials &caller, InodeId id, std::string_view name,
+    std::string_view value, int flags,
     absl::optional_ref<const FileDescriptor> open_fd) {
   XattrReadBack read_back = std::nullopt;
   auto [apply_real, apply_opath] =
-      SetXattrOps(caller, name, BlobOf(value), flags);
+      SetXattrOps(mutation, caller, name, BlobOf(value), flags);
   RETURN_IF_ERROR(ApplyXattrOp(ctx, request, id, open_fd, name, apply_real,
                                apply_opath, &read_back));
   if (ctx.filesystem.nfs4_acls && name == kNfs4Acl) {
-    LogIfFailed(AskForModeAfterAcl(ctx, request, id),
+    LogIfFailed(AskForModeAfterAcl(ctx, request, mutation, id),
                 "the mode that a new ACL gave a file may be shown later");
   }
   return read_back;
 }
 
-absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
-                        std::string_view name, std::string_view value,
-                        int flags) {
+absl::Status SetXattrFd(const Mutation &mutation, const Credentials &caller,
+                        const FileDescriptor &fd, std::string_view name,
+                        std::string_view value, int flags) {
   auto [apply_real, apply_opath] =
-      SetXattrOps(caller, name, BlobOf(value), flags);
+      SetXattrOps(mutation, caller, name, BlobOf(value), flags);
   return ApplyXattrOpOn(fd, std::nullopt, name, apply_real, apply_opath);
 }
 
 absl::Status RemoveXattr(Context &ctx, Request &request,
-                         const Credentials &caller, InodeId id,
-                         std::string_view name,
+                         const Mutation &mutation, const Credentials &caller,
+                         InodeId id, std::string_view name,
                          absl::optional_ref<const FileDescriptor> open_fd) {
-  auto [apply_real, apply_opath] = RemoveXattrOps(caller, name);
+  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, name);
   return ApplyXattrOp(ctx, request, id, open_fd, name, apply_real, apply_opath);
 }
 
-absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
-                           std::string_view name) {
-  auto [apply_real, apply_opath] = RemoveXattrOps(caller, name);
+absl::Status RemoveXattrFd(const Mutation &mutation, const Credentials &caller,
+                           const FileDescriptor &fd, std::string_view name) {
+  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, name);
   return ApplyXattrOpOn(fd, std::nullopt, name, apply_real, apply_opath);
 }
 
@@ -7766,8 +7787,9 @@ namespace {
 
 // The chmod of `fd`, whose attributes are `stx`, that `caller` asks for: as the
 // caller, with what it holds in its own user namespace over the object's ids.
-absl::Status ChmodAsCaller(const Credentials &caller, const FileDescriptor &fd,
-                           const struct statx &stx, mode_t mode,
+absl::Status ChmodAsCaller(const Mutation &mutation, const Credentials &caller,
+                           const FileDescriptor &fd, const struct statx &stx,
+                           mode_t mode,
                            NamespacedCapabilitiesOver in_own_namespace) {
   CapabilitySet more = in_own_namespace(stx.stx_uid, stx.stx_gid);
   Credentials as = caller;
@@ -7776,7 +7798,7 @@ absl::Status ChmodAsCaller(const Credentials &caller, const FileDescriptor &fd,
   if (caller.groups_unknown && (mode & S_ISGID) != 0) {
     as.capabilities.Add(CAP_FSETID);
   }
-  return AsCaller(as, [&] { return FchmodOPath(fd, mode); });
+  return AsCaller(as, [&] { return FchmodOPath(mutation, fd, mode); });
 }
 
 // The setuid and setgid bits that a write by `caller`, who lacks
@@ -7804,7 +7826,8 @@ mode_t SuidgidClearedByWrite(const Credentials &caller, mode_t mode,
 // to a chmod of the mode by then. An id that would not reach the server as it
 // came is not named: EPERM if neither would.
 // Pinned: NfsFactsTest.AChownToTheIdItHasTakesSetuidFromTheServersMode
-absl::Status ClearSuidgidOnServer(const FileDescriptor &fd,
+absl::Status ClearSuidgidOnServer(const Mutation &mutation,
+                                  const FileDescriptor &fd,
                                   const struct statx &stx, mode_t cleared) {
   uid_t owner = static_cast<uid_t>(-1);
   gid_t group = static_cast<gid_t>(-1);
@@ -7821,7 +7844,7 @@ absl::Status ClearSuidgidOnServer(const FileDescriptor &fd,
                    BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE));
   mode_t mode = now.stx_mode & ALLPERMS;
   if ((mode & cleared) == 0) return absl::OkStatus();
-  return FchmodOPath(fd, mode & ~cleared);
+  return FchmodOPath(mutation, fd, mode & ~cleared);
 }
 
 // Whether `update`'s truncate clears itself the setuid and setgid bits that the
@@ -7836,25 +7859,26 @@ bool TruncateClearsSuidgid(const AttrUpdate &update) {
 // (AttrUpdate::kill_priv) where a write by the caller, without CAP_FSETID,
 // clears them; no chmod where none is set, the mode every truncate by such a
 // caller asks this for.
-absl::Status ChangeMode(const Credentials &caller, const FileDescriptor &fd,
-                        const struct statx &stx, const AttrUpdate &update,
+absl::Status ChangeMode(const Mutation &mutation, const Credentials &caller,
+                        const FileDescriptor &fd, const struct statx &stx,
+                        const AttrUpdate &update,
                         NamespacedCapabilitiesOver in_own_namespace) {
   if (update.request.changes.mode) {
     mode_t asked = static_cast<mode_t>(update.request.mode);
     // (A server of NFS hears of the caller's uid alone: what more it is given
     // here makes no difference there.)
-    return ChmodAsCaller(caller, fd, stx, asked, in_own_namespace);
+    return ChmodAsCaller(mutation, caller, fd, stx, asked, in_own_namespace);
   }
   if (TruncateClearsSuidgid(update)) return absl::OkStatus();
   mode_t mode = stx.stx_mode & ALLPERMS;
   mode_t cleared = mode & SuidgidClearedByWrite(caller, mode, stx.stx_gid);
   if (!update.kill_priv || cleared == 0) return absl::OkStatus();
   if (update.filesystem_checks_caller) {
-    return ClearSuidgidOnServer(fd, stx, cleared);
+    return ClearSuidgidOnServer(mutation, fd, stx, cleared);
   }
   // As root: a mode change that the caller, who need not own the file, could
   // not make.
-  return FchmodOPath(fd, mode & ~cleared);
+  return FchmodOPath(mutation, fd, mode & ~cleared);
 }
 
 // Runs `truncate`, one call on a file of the group `gid`, as the caller, with
@@ -7883,8 +7907,9 @@ absl::Status TruncateAsCaller(const Credentials &caller, bool clears, gid_t gid,
 // The truncate(2) of `fd`'s object. The kernel has checked on the FUSE side
 // that the caller may write to it: CAP_DAC_OVERRIDE keeps the backing
 // filesystem from asking again, but where it decides by itself.
-absl::Status TruncateByPath(const Credentials &caller, const FileDescriptor &fd,
-                            const AttrUpdate &update, gid_t gid) {
+absl::Status TruncateByPath(const Mutation &, const Credentials &caller,
+                            const FileDescriptor &fd, const AttrUpdate &update,
+                            gid_t gid) {
   auto truncate = [&] {
     return BackingTruncate(ProcFdPath(fd),
                            static_cast<off_t>(update.request.size));
@@ -7899,7 +7924,7 @@ absl::Status TruncateByPath(const Credentials &caller, const FileDescriptor &fd,
 // A SETATTR's size: only ever valid for a regular file, same as the
 // kernel's own VFS-level check (notify_change() rejects ATTR_SIZE on
 // anything else before a filesystem ever sees it).
-absl::Status ApplySize(const Credentials &caller,
+absl::Status ApplySize(const Mutation &mutation, const Credentials &caller,
                        const FileDescriptor &opath_fd, const struct statx &stx,
                        const AttrUpdate &update) {
   mode_t type = stx.stx_mode & S_IFMT;
@@ -7911,7 +7936,7 @@ absl::Status ApplySize(const Credentials &caller,
                          "truncate on a non-regular, non-directory file");
   }
   if (update.truncates_by_path) {
-    return TruncateByPath(caller, opath_fd, update, stx.stx_gid);
+    return TruncateByPath(mutation, caller, opath_fd, update, stx.stx_gid);
   }
   auto truncate = [&](const FileDescriptor &fd) {
     bool clears = TruncateClearsSuidgid(update);
@@ -7930,10 +7955,11 @@ absl::Status ApplySize(const Credentials &caller,
 
 // AttrUpdate::remove_capability. As root: any writer of the file takes the
 // capability away. Most files have none, and some filesystems no such xattr.
-absl::Status RemoveCapability(const FileDescriptor &fd,
+absl::Status RemoveCapability(const Mutation &mutation,
+                              const FileDescriptor &fd,
                               const AttrUpdate &update) {
   if (!update.remove_capability) return absl::OkStatus();
-  absl::Status removed = RemoveXattrOPath(fd, kCapabilityXattr);
+  absl::Status removed = RemoveXattrOPath(mutation, fd, kCapabilityXattr);
   return OkIfErrno(OkIfErrno(removed, ENODATA), EOPNOTSUPP);
 }
 
@@ -7944,7 +7970,8 @@ absl::Status RemoveCapability(const FileDescriptor &fd,
 // byte that has data, which allocates nothing, or else of the one after the
 // end, where the write will put some.
 // Pinned: SetidFactsTest.AFallocateInAnAppendOnlyFileTakesPrivilegeAsAWrite
-absl::Status ClearPrivilegeOfAppendOnly(const Credentials &caller,
+absl::Status ClearPrivilegeOfAppendOnly(const Mutation &,
+                                        const Credentials &caller,
                                         const FileDescriptor &fd,
                                         const struct statx &stx,
                                         const AttrUpdate &update) {
@@ -8026,17 +8053,18 @@ bool RunsAChown(const AttrUpdate &update) {
          SetsNothing(update);
 }
 
-absl::Status SetAttr(Context &ctx, Request &request, const Credentials &caller,
-                     InodeId id, const AttrUpdate &update,
+absl::Status SetAttr(Context &ctx, Request &request, const Mutation &mutation,
+                     const Credentials &caller, InodeId id,
+                     const AttrUpdate &update,
                      NamespacedCapabilitiesOver in_own_namespace) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, request, "SetAttrFd");
-  return SetAttrFd(caller, fd, update, in_own_namespace);
+  return SetAttrFd(mutation, caller, fd, update, in_own_namespace);
 }
 
-absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const AttrUpdate &update,
+absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
+                       const FileDescriptor &fd, const AttrUpdate &update,
                        NamespacedCapabilitiesOver in_own_namespace) {
   const SetattrRequest &attr = update.request;
   const AttrChanges &set = attr.changes;
@@ -8049,10 +8077,10 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
 
   if (update.remove_capability &&
       (stx.stx_attributes & STATX_ATTR_APPEND) != 0) {
-    return ClearPrivilegeOfAppendOnly(caller, fd, stx, update);
+    return ClearPrivilegeOfAppendOnly(mutation, caller, fd, stx, update);
   }
 
-  if (set.size) RETURN_IF_ERROR(ApplySize(caller, fd, stx, update));
+  if (set.size) RETURN_IF_ERROR(ApplySize(mutation, caller, fd, stx, update));
 
   // A SETATTR that sets nothing is a chown(path, -1, -1) (see SetAttr's
   // declaration comment).
@@ -8073,9 +8101,10 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
     }));
   }
 
-  RETURN_IF_ERROR(ChangeMode(caller, fd, stx, update, in_own_namespace));
+  RETURN_IF_ERROR(
+      ChangeMode(mutation, caller, fd, stx, update, in_own_namespace));
   // After the bits, which a server may refuse: the capability stays with them.
-  RETURN_IF_ERROR(RemoveCapability(fd, update));
+  RETURN_IF_ERROR(RemoveCapability(mutation, fd, update));
 
   return ChangeTimes(caller, fd, update);
 }

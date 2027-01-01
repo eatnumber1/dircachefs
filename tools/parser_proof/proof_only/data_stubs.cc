@@ -411,7 +411,10 @@ Mutation::Mutation(Mutation &&other) noexcept
 Mutation::~Mutation() {
   if (ctx_ != nullptr) End();
 }
-void Mutation::End() { g_data.in_flight = false; }
+void Mutation::End() {
+  g_data.in_flight = false;
+  ids_.clear();
+}
 bool Mutation::Owns(InodeId id) const {
   Check(id == kDataFile, "owns-another");
   // (Of a removed file it is one that only moves the guards.)

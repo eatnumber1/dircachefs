@@ -2191,6 +2191,8 @@ cc_library(
 CALLS_DEPS = [
     "@bedrock//bedrock:status",
     ":calls_ghost",
+    ":xattr_context",
+    "//dcfs:metadata_cache",
     "@bedrock//bedrock/proof:crucible",
 ]
 
@@ -2415,9 +2417,15 @@ call_proof(
         (
             "zeros_told",
             "other-bytes",
+            "                                    std::string_view in, size_t " +
+            "out_size) {\n" +
+            "  absl::FixedArray<char> buf = IoctlBuffer(in, out_size);\n" +
             "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
             "buf.data()).status());\n" +
             "  return std::string(buf.data(), out_size);\n",
+            "                                    std::string_view in, size_t " +
+            "out_size) {\n" +
+            "  absl::FixedArray<char> buf = IoctlBuffer(in, out_size);\n" +
             "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
             "buf.data()).status());\n" +
             "  return std::string(out_size, '\\0');\n",
@@ -2425,9 +2433,15 @@ call_proof(
         (
             "failure_told_as_done",
             "another-errno",
+            "                                    std::string_view in, size_t " +
+            "out_size) {\n" +
+            "  absl::FixedArray<char> buf = IoctlBuffer(in, out_size);\n" +
             "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
             "buf.data()).status());\n" +
             "  return std::string(buf.data(), out_size);\n",
+            "                                    std::string_view in, size_t " +
+            "out_size) {\n" +
+            "  absl::FixedArray<char> buf = IoctlBuffer(in, out_size);\n" +
             "  BackingIoctl(fd, cmd, " +
             "buf.data()).status().IgnoreError();\n" +
             "  return std::string(buf.data(), out_size);\n",
@@ -2454,12 +2468,24 @@ call_proof(
         (
             "as_root",
             "not-as-the-caller",
-            "  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, " +
-            "in, out_size); });\n",
+            "  return AsCaller(caller,\n" +
+            "                  [&] { return SetByIoctl(mutation, fd, cmd",
             "  if (caller.uid == 0) return IoctlFd(fd, cmd, in, " +
             "out_size);\n" +
-            "  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, " +
-            "in, out_size); });\n",
+            "  return AsCaller(caller,\n" +
+            "                  [&] { return SetByIoctl(mutation, fd, cmd",
+        ),
+        (
+            "failure_told_as_done",
+            "another-errno",
+            "                                       size_t out_size) {\n" +
+            "  absl::FixedArray<char> buf = IoctlBuffer(in, out_size);\n" +
+            "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
+            "buf.data()).status());\n",
+            "                                       size_t out_size) {\n" +
+            "  absl::FixedArray<char> buf = IoctlBuffer(in, out_size);\n" +
+            "  BackingIoctl(fd, cmd, " +
+            "buf.data()).status().IgnoreError();\n",
         ),
     ],
     replaced = CALLS_STUBS,
@@ -2482,8 +2508,8 @@ call_proof(
         (
             "another_request",
             "another-ioctl",
-            "IoctlFd(fd, FS_IOC_SETFLAGS, in, out_size)",
-            "IoctlFd(fd, FS_IOC_GETFLAGS, in, out_size)",
+            "SetByIoctl(mutation, fd, FS_IOC_SETFLAGS, in, out_size)",
+            "SetByIoctl(mutation, fd, FS_IOC_GETFLAGS, in, out_size)",
         ),
     ],
     replaced = CALLS_STUBS,
@@ -7762,6 +7788,7 @@ call_proof(
 
 XATTR_CHANGE_DEPS = [
     "//dcfs:context",
+    "//dcfs:metadata_cache",
     "@bedrock//bedrock:status",
     "@absl//absl/types:optional_ref",
     ":xattr_change_ghost",
@@ -7896,17 +7923,17 @@ call_proof(
         (
             "a_byte_short",
             "value-that-is-set",
-            "return SetXattrOPath(fd, name, value, flags);",
-            "return SetXattrOPath(fd, name, value.subspan(1), flags);",
+            "return SetXattrOPath(mutation, fd, name, value, flags);",
+            "return SetXattrOPath(mutation, fd, name, value.subspan(1), flags);",
         ),
         (
             "as_the_daemon",
             "changed-as-the-daemon",
             "return SetXattrAsCaller(caller, name, [&] {\n" +
-            "          return SetXattrOPath(fd, name, value, flags);\n" +
+            "          return SetXattrOPath(mutation, fd, name, value, flags);\n" +
             "        });",
             "static_cast<void>(caller);\n" +
-            "        return SetXattrOPath(fd, name, value, flags);",
+            "        return SetXattrOPath(mutation, fd, name, value, flags);",
         ),
         (
             "an_acl_as_any_other",
@@ -8070,13 +8097,13 @@ call_proof(
         (
             "the_flags_dropped",
             "flags",
-            "                        int flags) {\n" +
+            "                        std::string_view value, int flags) {\n" +
             "  auto [apply_real, apply_opath] =\n" +
-            "      SetXattrOps(caller, name, BlobOf(value), flags);\n" +
+            "      SetXattrOps(mutation, caller, name, BlobOf(value), flags);\n" +
             "  return",
-            "                        int flags) {\n" +
+            "                        std::string_view value, int flags) {\n" +
             "  auto [apply_real, apply_opath] =\n" +
-            "      SetXattrOps(caller, name, BlobOf(value), flags & 0);\n" +
+            "      SetXattrOps(mutation, caller, name, BlobOf(value), flags & 0);\n" +
             "  return",
         ),
     ],
@@ -8099,10 +8126,11 @@ call_proof(
         (
             "as_the_daemon",
             "changed-as-the-daemon",
-            "return AsCaller(caller, [&] { return RemoveXattrOPath(fd, " +
-            "name); });",
+            "return AsCaller(caller,\n" +
+            "                        [&] { return RemoveXattrOPath(mutation, " +
+            "fd, name); });",
             "static_cast<void>(caller);\n" +
-            "        return RemoveXattrOPath(fd, name);",
+            "        return RemoveXattrOPath(mutation, fd, name);",
         ),
         (
             "as_an_acl_is_set",
@@ -8158,12 +8186,14 @@ call_proof(
         (
             "of_another_name",
             "another-change",
-            "                           std::string_view name) {\n" +
-            "  auto [apply_real, apply_opath] = RemoveXattrOps(caller, " +
+            "                           const FileDescriptor &fd, " +
+            "std::string_view name) {\n" +
+            "  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, " +
             "name);\n" +
             "  return ApplyXattrOpOn(",
-            "                           std::string_view name) {\n" +
-            "  auto [apply_real, apply_opath] = RemoveXattrOps(caller, " +
+            "                           const FileDescriptor &fd, " +
+            "std::string_view name) {\n" +
+            "  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, " +
             "name.substr(1));\n" +
             "  return ApplyXattrOpOn(",
         ),
@@ -8981,9 +9011,7 @@ call_proof(
     replaced = XATTR_RECORD_REPLACED,
     source = "proof_only/harness_xattr_record.cc",
     stubs = XATTR_RECORD_STUBS,
-    deps = XATTR_RECORD_DEPS + [
-        "//dcfs:metadata_cache",
-    ],
+    deps = XATTR_RECORD_DEPS,
 )
 
 cc_library(
@@ -9039,6 +9067,7 @@ cc_library(
     deps = [
         ":cache_invariant",
         ":io_ghost",
+        ":mutation_names",
         ":xattr_ghost",
         ":xattr_request_ghost",
         "//dcfs:backing",
@@ -9083,20 +9112,20 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
     ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
      "ashMapPolicyIlN4dcfs11RemovedFileEEEJEE4findIlEENS7_8iterator" +
      "ERKl"),
-    ("_ZN4dcfs10SetXattrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptor" +
-     "ENSt3__117basic_string_viewIcNS7_11char_traitsIcEEEESB_i"),
+    ("_ZN4dcfs10SetXattrFdERKNS_8MutationERKN7bedrock11CredentialsERKNS3_14F" +
+     "ileDescriptorENSt3__117basic_string_viewIcNSA_11char_traitsIcEEEESE_i"),
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
-    ("_ZN4dcfs11RemoveXattrERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__1" +
-     "17basic_string_viewIcNS8_11char_traitsIcEEEEN4absl12lts_2026081712op" +
-     "tional_refIKNS4_14FileDescriptorEEE"),
+    ("_ZN4dcfs11RemoveXattrERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bed" +
+     "rock11CredentialsElNSt3__117basic_string_viewIcNSB_11char_traitsIcEEEE" +
+     "N4absl12lts_2026081712optional_refIKNS7_14FileDescriptorEEE"),
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
     "_ZN4dcfs12RefreshAttrsERNS_7ContextERNS_7RequestElP5statx",
     ("_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm18446744073709" +
      "551615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10Dir" +
      "tyNeedsES5_"),
-    ("_ZN4dcfs13RemoveXattrFdERKN7bedrock11CredentialsERKNS0_14FileDescrip" +
-     "torENSt3__117basic_string_viewIcNS7_11char_traitsIcEEEE"),
+    ("_ZN4dcfs13RemoveXattrFdERKNS_8MutationERKN7bedrock11CredentialsERKNS3_" +
+     "14FileDescriptorENSt3__117basic_string_viewIcNSA_11char_traitsIcEEEE"),
     ("_ZN4dcfs14CachedSetXattrERNS_7ContextElNSt3__117basic_string_viewIcN" +
      "S2_11char_traitsIcEEEES6_"),
     "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
@@ -9125,15 +9154,14 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
     "_ZN4dcfs8MutationC2EOS0_",
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
-    ("_ZN4dcfs8SetXattrERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__117ba" +
-     "sic_string_viewIcNS8_11char_traitsIcEEEESC_iN4absl12lts_2026081712op" +
-     "tional_refIKNS4_14FileDescriptorEEE"),
+    ("_ZN4dcfs8SetXattrERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock" +
+     "11CredentialsElNSt3__117basic_string_viewIcNSB_11char_traitsIcEEEESF_i" +
+     "N4absl12lts_2026081712optional_refIKNS7_14FileDescriptorEEE"),
     "_ZNK4dcfs11FuseRequest18CallerHasCapFsetidERKNS_7ProcDirE",
     ("_ZNK4dcfs11FuseRequest32CallerHasNamespacedCapFsetidOverERKNS_7ProcD" +
      "irEjj"),
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZNK7bedrock7sqlite310Connection13InTransactionEv",
-    "_ZNK4dcfs8Mutation3IdsEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
     "_ZNK8fusewire6Caller22IsShownWithoutAnywhereERKN4dcfs7ProcDirEi",
     "_ZNK8fusewire6Caller26IsShownInAChownOfNobodyNewERKN4dcfs7ProcDirE",
@@ -9391,14 +9419,23 @@ call_proof(
             "shared backing fd\n",
         ),
         (
+            "a_removed_ones_ended_before_the_syscall",
+            "under-no-mutation",
+            "    BackingCall(request, \"SetXattrFd\");\n",
+            "    mutation.End();\n" +
+            "    BackingCall(request, \"SetXattrFd\");\n",
+        ),
+        (
             "changed_before_phase_1",
             "changed-though-known",
             "  // ForgetXattr), and the attributes (setxattr(2) bumps " +
             "ctime).\n",
             "  // ForgetXattr), and the attributes (setxattr(2) bumps " +
             "ctime).\n" +
+            "  InodeId guarded[] = {id};\n" +
+            "  Mutation guards = BeginGuardsOnly(ctx_, guarded);\n" +
             "  absl::StatusOr<XattrReadBack> early =\n" +
-            "      SetXattr(ctx_, request, caller, id, name, value, " +
+            "      SetXattr(ctx_, request, guards, caller, id, name, value, " +
             "flags, " +
             "OpenFdOf(id));\n" +
             "  RETURN_IF_ERROR(early.status());\n",
@@ -9406,16 +9443,16 @@ call_proof(
         (
             "ended_before_the_syscall",
             "changed-not-dirty",
-            "  absl::StatusOr<XattrReadBack> stored =\n",
+            "  absl::StatusOr<XattrReadBack> stored = SetXattr(\n",
             "  mutation.End();\n" +
-            "  absl::StatusOr<XattrReadBack> stored =\n",
+            "  absl::StatusOr<XattrReadBack> stored = SetXattr(\n",
         ),
         (
             "as_root",
             "changed-as-another",
-            "  absl::StatusOr<XattrReadBack> stored =\n",
+            "  absl::StatusOr<XattrReadBack> stored = SetXattr(\n",
             "  caller.uid = 0;\n" +
-            "  absl::StatusOr<XattrReadBack> stored =\n",
+            "  absl::StatusOr<XattrReadBack> stored = SetXattr(\n",
         ),
         (
             "dropped_before_phase_3",
@@ -9443,7 +9480,8 @@ call_proof(
             "  MutationReturned(mutation, stored.status(), " +
             "/*journaled=*/true);\n",
             "  if (!stored.ok()) {\n" +
-            "    stored = SetXattr(ctx_, request, caller, id, name, " +
+            "    stored = SetXattr(ctx_, request, mutation, caller, " +
+            "id, name, " +
             "value, flags, " +
             "OpenFdOf(id));\n" +
             "  }\n" +
@@ -9454,9 +9492,9 @@ call_proof(
         (
             "the_open_file_unused",
             "descriptor",
-            "SetXattr(ctx_, request, caller, id, name, value, flags, " +
+            "ctx_, request, mutation, caller, id, name, value, flags, " +
             "OpenFdOf(id));",
-            "SetXattr(ctx_, request, caller, id, name, value, flags, " +
+            "ctx_, request, mutation, caller, id, name, value, flags, " +
             "std::nullopt);",
         ),
         (
@@ -9489,17 +9527,17 @@ call_proof(
         (
             "another_value",
             "value",
-            "SetXattr(ctx_, request, caller, id, name, value, flags, " +
+            "ctx_, request, mutation, caller, id, name, value, flags, " +
             "OpenFdOf(id));",
-            "SetXattr(ctx_, request, caller, id, name, value.substr(1), " +
+            "ctx_, request, mutation, caller, id, name, value.substr(1), " +
             "flags, OpenFdOf(id));",
         ),
         (
             "no_flags",
             "flags",
-            "SetXattr(ctx_, request, caller, id, name, value, flags, " +
+            "ctx_, request, mutation, caller, id, name, value, flags, " +
             "OpenFdOf(id));",
-            "SetXattr(ctx_, request, caller, id, name, value, flags * 0, " +
+            "ctx_, request, mutation, caller, id, name, value, flags * 0, " +
             "OpenFdOf(id));",
         ),
         (
@@ -9592,6 +9630,8 @@ ATTRIBUTE_CHANGE_REPLACED = [
 
 ATTRIBUTE_CHANGE_DEPS = [
     ":attribute_change_ghost",
+    ":xattr_context",
+    "//dcfs:metadata_cache",
     "//tools/kernel_proof:attribute_calls",
     "@fusewire//fusewire:fuse_wire",
     "@absl//absl/base:nullability",
@@ -9621,9 +9661,9 @@ ATTRIBUTE_CHANGE_DEPS = [
                 (
                     "as_the_daemon",
                     "answer",
-                    "return AsCaller(as, [&] { return FchmodOPath(fd, " +
-                    "mode); });",
-                    "return FchmodOPath(fd, mode);",
+                    "return AsCaller(as, [&] { return " +
+                    "FchmodOPath(mutation, fd, mode); });",
+                    "return FchmodOPath(mutation, fd, mode);",
                 ),
                 (
                     "what_its_own_namespace_gives_dropped",
@@ -9960,9 +10000,10 @@ ATTRIBUTE_CHANGE_DEPS = [
                 (
                     "setuid_alone",
                     "mode",
-                    "return FchmodOPath(fd, mode & ~cleared);\n}\n\n// Runs " +
-                    "`truncate`",
-                    "return FchmodOPath(fd, mode & ~(cleared & S_ISUID));\n" +
+                    "return FchmodOPath(mutation, fd, mode & ~cleared);\n}\n" +
+                    "\n// Runs `truncate`",
+                    "return FchmodOPath(mutation, fd, mode & ~(cleared & " +
+                    "S_ISUID));\n" +
                     "}\n\n// Runs `truncate`",
                 ),
                 (
@@ -10187,12 +10228,13 @@ SETATTR_REPLACED = [
     ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewI" +
      "cNS2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
     "_ZN4dcfs17RestoreAtimeStampERNS_7ContextElN4absl12lts_202608174TimeE",
-    ("_ZN4dcfs7SetAttrERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElRKNS_10AttrU" +
-     "pdateEN4absl12lts_2026081711FunctionRefIFNS4_13CapabilitySetEjjEEE"),
+    ("_ZN4dcfs7SetAttrERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock1" +
+     "1CredentialsElRKNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS7" +
+     "_13CapabilitySetEjjEEE"),
     "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl",
-    ("_ZN4dcfs9SetAttrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorER" +
-     "KNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS0_13Capability" +
-     "SetEjjEEE"),
+    ("_ZN4dcfs9SetAttrFdERKNS_8MutationERKN7bedrock11CredentialsERKNS3_14Fil" +
+     "eDescriptorERKNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS3_1" +
+     "3CapabilitySetEjjEEE"),
     "_ZNK8fusewire6Caller14IsShownWithoutERKN4dcfs7ProcDirEijj",
     "_ZNK8fusewire6Caller20ModeCapabilitiesOverERKN4dcfs7ProcDirEjj",
 ]
@@ -10291,12 +10333,12 @@ SETATTR_SHOWN_IN = {
                     "ended_before_the_syscall",
                     "changed-not-dirty",
                     "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "caller, id, update,\n" +
+                    "mutation, caller, id, update,\n" +
                     "                                    InItsOwnNamespace(re" +
                     "q, opts_.proc_dir));\n",
                     "  mutation.End();\n" +
                     "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "caller, id, update,\n" +
+                    "mutation, caller, id, update,\n" +
                     "                                    InItsOwnNamespace(re" +
                     "q, opts_.proc_dir));\n",
                 ),
@@ -10304,12 +10346,12 @@ SETATTR_SHOWN_IN = {
                     "as_root",
                     "changed-as-another",
                     "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "caller, id, update,\n" +
+                    "mutation, caller, id, update,\n" +
                     "                                    InItsOwnNamespace(re" +
                     "q, opts_.proc_dir));\n",
                     "  caller.uid = 0;\n" +
                     "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "caller, id, update,\n" +
+                    "mutation, caller, id, update,\n" +
                     "                                    InItsOwnNamespace(re" +
                     "q, opts_.proc_dir));\n",
                 ),
@@ -10317,15 +10359,16 @@ SETATTR_SHOWN_IN = {
                     "asked_again",
                     "a-second-change",
                     "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "caller, id, update,\n" +
+                    "mutation, caller, id, update,\n" +
                     "                                    InItsOwnNamespace(re" +
                     "q, opts_.proc_dir));\n",
                     "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "caller, id, update,\n" +
+                    "mutation, caller, id, update,\n" +
                     "                                    InItsOwnNamespace(re" +
                     "q, opts_.proc_dir));\n" +
                     "  if (!set_status.ok()) {\n" +
-                    "    set_status = SetAttr(ctx_, state, caller, id, " +
+                    "    set_status = SetAttr(ctx_, state, mutation, " +
+                    "caller, id, " +
                     "update,\n" +
                     "                         InItsOwnNamespace(req, " +
                     "opts_.proc_dir));\n" +
@@ -10378,6 +10421,13 @@ SETATTR_SHOWN_IN = {
                     "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a " +
                     "change (\", status, \")\"));\n",
                     "",
+                ),
+                (
+                    "a_removed_ones_ended_before_the_syscall",
+                    "under-no-mutation",
+                    "  BackingCall(request, \"SetAttrFd\");\n",
+                    "  mutation.End();\n" +
+                    "  BackingCall(request, \"SetAttrFd\");\n",
                 ),
                 (
                     "a_failure_of_a_removed_one_not_dropped",
@@ -11172,10 +11222,19 @@ call_proof(
             "    return req.ReplyErrno(0);\n",
         ),
         (
+            "a_removed_ones_ended_before_the_syscall",
+            "under-no-mutation",
+            "    BackingCall(request, \"RemoveXattrFd\");\n",
+            "    mutation.End();\n" +
+            "    BackingCall(request, \"RemoveXattrFd\");\n",
+        ),
+        (
             "the_open_file_unused",
             "descriptor",
-            "RemoveXattr(ctx_, request, caller, id, name, OpenFdOf(id));",
-            "RemoveXattr(ctx_, request, caller, id, name, std::nullopt);",
+            "RemoveXattr(ctx_, request, mutation, caller, id, name, " +
+            "OpenFdOf(id));",
+            "RemoveXattr(ctx_, request, mutation, caller, id, name, " +
+            "std::nullopt);",
         ),
         (
             "refreshed_in_the_mutation",
@@ -25235,6 +25294,15 @@ cc_library(
 )
 
 cc_library(
+    name = "mutation_names",
+    hdrs = ["proof_only/mutation_names.h"],
+    deps = [
+        ":io_ghost",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
     name = "raw_answer",
     hdrs = ["proof_only/raw_answer.h"],
     deps = ["@absl//absl/status"],
@@ -27660,6 +27728,7 @@ cc_library(
         ":data_ghost",
         ":io_ghost",
         ":ioctl_ghost",
+        ":mutation_names",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -27680,8 +27749,8 @@ cc_library(
 
 IOCTL_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIjEERS2_RKT_",
-    "_ZN4dcfs10FlagsSetFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorEN" +
-    "St3__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
+    "_ZN4dcfs10FlagsSetFdERKNS_8MutationERKN7bedrock11CredentialsERKNS3_14F" +
+    "ileDescriptorENSt3__117basic_string_viewIcNSA_11char_traitsIcEEEEm",
     "_ZN4dcfs11FuseRequest10ReplyIoctlEiNSt3__117basic_string_viewIcNS1_11c" +
     "har_traitsIcEEEE",
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
@@ -27692,8 +27761,8 @@ IOCTL_STUBS = [
     "_ZN4dcfs17FilesystemIoctlFdERKN7bedrock11CredentialsERKNS0_14FileDescr" +
     "iptorEjNSt3__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs7IoctlFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorEjNSt3" +
-    "__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
+    "_ZN4dcfs7IoctlFdERKNS_8MutationERKN7bedrock11CredentialsERKNS3_14FileD" +
+    "escriptorEjNSt3__117basic_string_viewIcNSA_11char_traitsIcEEEEm",
     "_ZN4dcfs7IoctlFdERKN7bedrock14FileDescriptorEjNSt3__117basic_string_vi" +
     "ewIcNS4_11char_traitsIcEEEEm",
     "_ZNK4dcfs11FuseRequest16ReadCallerMemoryEmNSt3__14spanIcLm184467440737" +
@@ -27775,33 +27844,35 @@ call_proof(
         (
             "no_phase_1",
             "asked-before-phase-1",
-            "  std::optional<Mutation> of_removed = " +
-            "GuardsOfRemoved(ctx_, removed_, id);\n" +
-            "  if (!removed) {\n" +
-            "    SideEffectXattrs xattrs = {.changed = side_effects",
-            "  std::optional<Mutation> of_removed = " +
-            "GuardsOfRemoved(ctx_, removed_, id);\n" +
-            "  if (!removed && arg != 0) {\n" +
-            "    SideEffectXattrs xattrs = {.changed = side_effects",
+            "  if (removed) return BeginGuardsOnly(ctx, ids);\n",
+            "  if (removed || cmd != 0) return BeginGuardsOnly(ctx, ids);\n",
+        ),
+        (
+            "ended_before_the_set",
+            "under-no-mutation",
+            "  BackingCall(request, \"IoctlFd\");\n" +
+            "  if (!removed) ",
+            "  mutation.End();\n" +
+            "  BackingCall(request, \"IoctlFd\");\n" +
+            "  if (!removed) ",
         ),
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
             "  BackingCall(request, \"IoctlFd\");\n" +
-            "  if (mutation.has_value()) " +
+            "  if (!removed) " +
             "ctx_.events->MutationSyscallStarting(ctx_);\n",
             "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  BackingCall(request, \"IoctlFd\");\n" +
-            "  if (mutation.has_value()) " +
+            "  if (!removed) " +
             "ctx_.events->MutationSyscallStarting(ctx_);\n",
         ),
         (
             "removed_files_failure_not_told",
             "the-kernels-kept",
-            "    return DropAfterChange(id, \"Ioctl\", " +
-            "std::move(status));",
-            "    return status;",
+            "return DropAfterChange(id, \"Ioctl\", std::move(status));",
+            "return status;",
         ),
         (
             "casefold_told_as_another",
@@ -27818,20 +27889,14 @@ call_proof(
         (
             "flags_of_another_change_kept",
             "flags-of-another-change-kept",
-            "    return (mutation.has_value() && mutation->Owns(id)) ||\n",
-            "    return mutation.has_value() ||\n",
-        ),
-        (
-            "flags_of_a_removed_ones_change_kept",
-            "flags-of-another-change-kept",
-            "(of_removed.has_value() && of_removed->Owns(id));",
-            "of_removed.has_value();",
+            "return mutation.Owns(id); });",
+            "return mutation.Owns(id) || id != 0; });",
         ),
         (
             "flags_xattr_not_forgotten",
             "asked-with-a-known-xattr",
-            "{.changed = side_effects, .removed = {}}",
-            "{.changed = {}, .removed = {}}",
+            "{.changed = XattrsChangedByIoctl(ctx.filesystem, cmd), ",
+            "{.changed = XattrsChangedByIoctl(ctx.filesystem, cmd + 1), ",
         ),
         (
             "a_capability_added",
@@ -27864,7 +27929,8 @@ call_proof(
         (
             "set_as_root",
             "forwarded-as-another",
-            "                 : IoctlFd(caller, fd, cmd, in, out_size);",
+            "                 : IoctlFd(mutation, caller, fd, cmd, in, " +
+            "out_size);",
             "                 : IoctlFd(fd, cmd, in, out_size);",
         ),
         (
@@ -27877,40 +27943,40 @@ call_proof(
         (
             "refreshed_in_flight",
             "refresh-before-the-end",
-            "  mutation->End();\n" +
+            "  mutation.End();\n" +
             "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
             "                 RefreshAttrsFromFd(ctx_, request, id, fd));\n",
             "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
             "                 RefreshAttrsFromFd(ctx_, request, id, fd));\n" +
-            "  mutation->End();\n",
+            "  mutation.End();\n",
         ),
         (
             "another_errno_told",
             "another-errno",
-            "  if (!out.ok()) {\n" +
-            "    return AfterFailedIoctl(request, id, fd, mutation, " +
-            "out.status());\n" +
-            "  }",
-            "  if (!out.ok()) {\n" +
-            "    return AfterFailedIoctl(request, id, fd, mutation, " +
-            "ErrnoToStatus(EIO, \"ioctl\"));\n" +
-            "  }",
+            "return AfterFailedIoctl(request, id, fd, mutation, " +
+            "out.status());",
+            "return AfterFailedIoctl(request, id, fd, mutation, " +
+            "ErrnoToStatus(EIO, \"ioctl\"));",
         ),
         (
             "attributes_read_before_the_call",
             "attributes-old",
             "  absl::StatusOr<std::string> out =\n" +
-            "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
-            "                 : IoctlFd(caller, fd, cmd, in, out_size);\n",
+            "      sets_flags ? FlagsSetFd(mutation, caller, fd, in, " +
+            "out_size)\n" +
+            "                 : IoctlFd(mutation, caller, fd, cmd, in, " +
+            "out_size);\n",
             "  std::vector<AttrsRead> early;\n" +
-            "  if (mutation.has_value()) ReadAttrs(request, id, fd, " +
+            "  if (!removed) ReadAttrs(request, id, fd, " +
             "\"Ioctl\", early);\n" +
             "  absl::StatusOr<std::string> out =\n" +
-            "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
-            "                 : IoctlFd(caller, fd, cmd, in, out_size);\n" +
-            "  if (mutation.has_value()) {\n" +
+            "      sets_flags ? FlagsSetFd(mutation, caller, fd, in, " +
+            "out_size)\n" +
+            "                 : IoctlFd(mutation, caller, fd, cmd, in, " +
+            "out_size);\n" +
+            "  if (!removed) {\n" +
             "    NoteBestEffort(\"Ioctl\", ctx_.db.Transaction([&] {\n" +
-            "      return RecordAttrs(*mutation, early, \"Ioctl\");\n" +
+            "      return RecordAttrs(mutation, early, \"Ioctl\");\n" +
             "    }));\n" +
             "  }\n",
         ),

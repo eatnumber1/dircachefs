@@ -43,6 +43,7 @@
 #include "ringwork/co.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
 
@@ -186,6 +187,10 @@ void CheckMayRun(InodeId id) {
   Check(id == kRequestInode, "statement-of-another");
   Check(!g_request.removed, "statement-of-a-removed-object");
   Check(!g_request.ended, "statement-after-the-end");
+}
+
+void CheckIsUnder(const Mutation &mutation) {
+  CheckNames(mutation, kRequestInode);
 }
 
 namespace {
@@ -499,12 +504,14 @@ Mutation::Mutation(Mutation &&other) noexcept
 Mutation::~Mutation() {
   if (ctx_ != nullptr) End();
 }
-void Mutation::End() { g_request.in_flight = false; }
+void Mutation::End() {
+  g_request.in_flight = false;
+  ids_.clear();
+}
 bool Mutation::Owns(InodeId id) const {
   Check(id == kRequestInode, "owner-of-another");
   return g_request.in_flight && g_request.owns;
 }
-std::vector<InodeId> Mutation::Ids() const { return {kRequestInode}; }
 // NOLINTEND(readability-convert-member-functions-to-static)
 
 // No such request looks for its interrupt: it is served to its end.
@@ -515,6 +522,7 @@ absl::Status CheckInterrupted(Context &, const Request &, InterruptionPoint) {
 
 // Phase 2.
 absl::StatusOr<XattrReadBack> SetXattr(Context &, Request &,
+                                       const Mutation &mutation,
                                        const Credentials &caller, InodeId id,
                                        std::string_view name,
                                        std::string_view value, int flags,
@@ -522,6 +530,7 @@ absl::StatusOr<XattrReadBack> SetXattr(Context &, Request &,
   CheckMayChange(caller, name);
   CheckTheSet(caller, value, flags);
   CheckUnknown(id, open_fd);
+  CheckIsUnder(mutation);
   CheckWhatIsKnownIsTrue();
   RETURN_IF_ERROR(Changes());
   if (Fails(Step::kReadBack)) return XattrReadBack(TheError());
@@ -529,29 +538,33 @@ absl::StatusOr<XattrReadBack> SetXattr(Context &, Request &,
   return XattrReadBack(std::string(g_request.after.value.view()));
 }
 
-absl::Status RemoveXattr(Context &, Request &, const Credentials &caller,
-                         InodeId id, std::string_view name, FdRef open_fd) {
+absl::Status RemoveXattr(Context &, Request &, const Mutation &mutation,
+                         const Credentials &caller, InodeId id,
+                         std::string_view name, FdRef open_fd) {
   CheckMayChange(caller, name);
   Check(g_request.remove, "remove-for-a-set");
   CheckUnknown(id, open_fd);
+  CheckIsUnder(mutation);
   CheckWhatIsKnownIsTrue();
   return Changes();
 }
 
 // ... of a removed object.
-absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
-                        std::string_view name, std::string_view value,
-                        int flags) {
+absl::Status SetXattrFd(const Mutation &mutation, const Credentials &caller,
+                        const FileDescriptor &fd, std::string_view name,
+                        std::string_view value, int flags) {
   CheckMayChange(caller, name);
   CheckTheSet(caller, value, flags);
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
+  CheckIsUnder(mutation);
   return Changes();
 }
-absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
-                           std::string_view name) {
+absl::Status RemoveXattrFd(const Mutation &mutation, const Credentials &caller,
+                           const FileDescriptor &fd, std::string_view name) {
   CheckMayChange(caller, name);
   Check(g_request.remove, "remove-for-a-set");
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
+  CheckIsUnder(mutation);
   return Changes();
 }
 absl::StatusOr<struct statx> StatFd(Context &, Request &,
