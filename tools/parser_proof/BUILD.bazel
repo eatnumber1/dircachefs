@@ -16015,20 +16015,21 @@ call_proof(
         (
             "rows_looked_at_after",
             "cleared-not-durable",
-            "    ctx.events->SyncSnapshotTaken(ctx);\n" +
-            "    ctx.events->SyncfsStarting(ctx);\n" +
-            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));\n",
-            "    ctx.events->SyncSnapshotTaken(ctx);\n" +
-            "    ctx.events->SyncfsStarting(ctx);\n" +
-            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));\n" +
-            "    synced = BeginSync(ctx);\n",
+            "        ctx.events->SyncSnapshotTaken(ctx);\n" +
+            "        ctx.events->SyncfsStarting(ctx);\n" +
+            "        RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));\n",
+            "        ctx.events->SyncSnapshotTaken(ctx);\n" +
+            "        ctx.events->SyncfsStarting(ctx);\n" +
+            "        RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));\n" +
+            "        synced = BeginSync(ctx);\n",
         ),
         (
             "read_only_since_the_start",
             "cleared-not-durable",
-            "    // The program has the source's own answer; the rows s" +
-            "tay (CanMakeDurable).\n" +
-            "    if (ctx.source_read_only_at_start) return absl::OkStat" +
+            "        // The program has the source's own answer; the rows s" +
+            "tay\n" +
+            "        // (CanMakeDurable).\n" +
+            "        if (ctx.source_read_only_at_start) return absl::OkStat" +
             "us();\n",
             "",
         ),
@@ -16058,21 +16059,21 @@ call_proof(
         (
             "open_for_writing",
             "cleared-while-written",
-            "    if (ctx.open_for_write != nullptr) {\n" +
-            "      keep.insert(keep.end(), ctx.open_for_write->begin()," +
+            "        if (ctx.open_for_write != nullptr) {\n" +
+            "          keep.insert(keep.end(), ctx.open_for_write->begin()," +
             "\n" +
-            "                  ctx.open_for_write->end());\n" +
-            "    }\n",
+            "                      ctx.open_for_write->end());\n" +
+            "        }\n",
             "",
         ),
         (
             "held_unmarked",
             "cleared-while-written",
-            "    if (ctx.unmarked_holds != nullptr) {\n" +
-            "      keep.insert(keep.end(), ctx.unmarked_holds->begin()," +
+            "        if (ctx.unmarked_holds != nullptr) {\n" +
+            "          keep.insert(keep.end(), ctx.unmarked_holds->begin()," +
             "\n" +
-            "                  ctx.unmarked_holds->end());\n" +
-            "    }\n",
+            "                      ctx.unmarked_holds->end());\n" +
+            "        }\n",
             "",
         ),
         (
@@ -16153,21 +16154,21 @@ call_proof(
         (
             "rows_left",
             "answer-rows",
-            "    int64_t cleared = 0;\n" +
-            "    RETURN_IF_ERROR(ClearDirty(",
-            "    int64_t cleared = 0;\n" +
-            "    if (keep.size() > 1) return absl::OkStatus();\n" +
-            "    RETURN_IF_ERROR(ClearDirty(",
+            "        int64_t cleared = 0;\n" +
+            "        RETURN_IF_ERROR(ClearDirty(",
+            "        int64_t cleared = 0;\n" +
+            "        if (keep.size() > 1) return absl::OkStatus();\n" +
+            "        RETURN_IF_ERROR(ClearDirty(",
         ),
         (
             "an_error_after_the_clear",
             "error-but-cleared",
-            "    // Model: SyncClearDirty.\n" +
-            "    ctx.events->SyncCleared(ctx);\n" +
-            "    // A VLOG",
-            "    RETURN_IF_ERROR(ctx.mounts.Get().status());\n" +
-            "    ctx.events->SyncCleared(ctx);\n" +
-            "    // A VLOG",
+            "        // Model: SyncClearDirty.\n" +
+            "        ctx.events->SyncCleared(ctx);\n" +
+            "        // A VLOG",
+            "        RETURN_IF_ERROR(ctx.mounts.Get().status());\n" +
+            "        ctx.events->SyncCleared(ctx);\n" +
+            "        // A VLOG",
         ),
         (
             "found_read_only_since_the_start",
@@ -16180,10 +16181,14 @@ call_proof(
         (
             "a_frame_with_no_answer",
             "frame-answer",
-            "  return scope.Finish([&]() -> absl::Status {\n" +
-            "    // A failed sync point",
-            "  return ([&]() -> absl::Status {\n" +
-            "    // A failed sync point",
+            "  return scope.Finish(\n" +
+            "      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) " +
+            "-> absl::Status {\n" +
+            "        // A failed sync point",
+            "  return (\n" +
+            "      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) " +
+            "-> absl::Status {\n" +
+            "        // A failed sync point",
         ),
     ],
     replaced = DURABLE_STUBS,

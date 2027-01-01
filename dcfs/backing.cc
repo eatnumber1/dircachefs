@@ -146,7 +146,8 @@ int ErrnoOf(const absl::Status &status) { return CarriedErrno(status); }
 // hold. Code without a Context cannot open a transaction, so nothing it
 // does in between can break it. `what` names the call for the message.
 void BackingCall(Context &ctx, Request &request, std::string_view what,
-                 absl::SourceLocation site = absl::SourceLocation::current()) {
+                 absl::SourceLocation site = absl::SourceLocation::current())
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ctx.NoteBackingCall(request, what);
   ctx.events->BackingCall(ctx, what, site);
 }
@@ -462,7 +463,8 @@ absl::Status RefuseIfNamesCannotBeKept(const BackingFilesystem &filesystem,
 // pins the object it cannot have been replaced, so there is nothing to
 // verify.
 absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, Request &request,
-                                        int flags, bool quietly = false) {
+                                        int flags, bool quietly = false)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(const FileDescriptor *mount_fd,
                    quietly ? ctx.mounts.GetNoAtime() : ctx.mounts.Get());
   BackingCall(ctx, request, "openat");
@@ -763,7 +765,8 @@ class DirectoryToList {
 // Reads the next part of `names`, as one getdents64 into `buf` returns it.
 // Whether there may be more.
 absl::StatusOr<bool> ReadNames(Context &ctx, Request &request,
-                               std::span<uint64_t> buf, DirectoryNames &names) {
+                               std::span<uint64_t> buf, DirectoryNames &names)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "getdents64");
   absl::StatusOr<ssize_t> got =
       BackingGetdents64(names.fd(), buf.data(), buf.size_bytes());
@@ -1103,7 +1106,8 @@ struct RootProbe {
 };
 
 absl::StatusOr<RootProbe> Probe(Context &ctx, Request &request,
-                                const FileDescriptor &source_fd) {
+                                const FileDescriptor &source_fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   RootProbe probe;
   // No database access below: one check covers every call.
   BackingCall(ctx, request,
@@ -1181,7 +1185,8 @@ absl::StatusOr<ObjectNow> LookAtObject(Context &ctx, Request &request,
 
 namespace {
 // The sync a fresh database owes (defined below, beside SyncEveryBacking).
-absl::Status SyncIfOwed(Context &ctx, Request &request);
+absl::Status SyncIfOwed(Context &ctx, Request &request)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 }  // namespace
 
 absl::Status InitRoot(Context &ctx, Request &request,
@@ -1515,7 +1520,8 @@ co::Co<absl::StatusOr<ReachedObject>> AskQuietly(
 }
 
 // Notes the calls of AskOpened for a row of `attr`, before they are made.
-void NoteAskOpened(Context &ctx, Request &request, const CachedAttr &attr) {
+void NoteAskOpened(Context &ctx, Request &request, const CachedAttr &attr)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "statx");
   if (attr.backing_gen != 0 && !ctx.filesystem.handle_format.has_value()) {
     BackingCall(ctx, request, "ReadGeneration");
@@ -1524,7 +1530,8 @@ void NoteAskOpened(Context &ctx, Request &request, const CachedAttr &attr) {
 
 absl::StatusOr<ReachedObject> Reach(Context &ctx, Request &request,
                                     const AttrAndHandle &row, int flags,
-                                    OpenBy by) {
+                                    OpenBy by)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "open_by_handle_at");
   NoteAskOpened(ctx, request, row.attr);
   return AskByHandle(ctx, row, flags, by);
@@ -1539,7 +1546,8 @@ struct FoundByName {
 // The object of `handle`, `id`'s, on the dentry of the name that the cache has
 // for it. An error if it has none, or the name does not lead there.
 absl::StatusOr<FoundByName> FindByName(Context &ctx, Request &request,
-                                       InodeId id, const FileHandle &handle) {
+                                       InodeId id, const FileHandle &handle)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(std::optional<NamedIn> named, PresentName(ctx, id));
   if (!named.has_value()) {
     return NotFoundErrorBuilder() << "no name in the cache";
@@ -1583,8 +1591,8 @@ void NoteOpenedBy(Context &ctx, InodeId id,
 // As Reach, by the descriptor `fd` of the object, which stays on its dentry.
 absl::StatusOr<ReachedObject> ReachThrough(Context &ctx, Request &request,
                                            const FileDescriptor &fd,
-                                           const AttrAndHandle &row,
-                                           int flags) {
+                                           const AttrAndHandle &row, int flags)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "ReopenFd");
   NoteAskOpened(ctx, request, row.attr);
   return AskOpened(ctx.filesystem, ReopenFd(fd, flags), row);
@@ -1594,7 +1602,8 @@ absl::StatusOr<ReachedObject> ReachThrough(Context &ctx, Request &request,
 // cannot is no matter, as the handle tells what is wrong with the object.
 absl::StatusOr<ReachedObject> ReachByName(Context &ctx, Request &request,
                                           InodeId id, const AttrAndHandle &row,
-                                          int flags) {
+                                          int flags)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::StatusOr<FoundByName> found = FindByName(ctx, request, id, row.handle);
   NoteOpenedBy(ctx, id, found);
   if (found.ok()) {
@@ -1735,7 +1744,8 @@ bool IsBareEstale(Context &ctx, InodeId id, const absl::Status &status) {
 absl::Status CheckNameHoldsAnother(Context &ctx, Request &request,
                                    const FileDescriptor &dir,
                                    const NamedIn &named,
-                                   const FileHandle &handle) {
+                                   const FileHandle &handle)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "FileHandle::FromDirEntry");
   absl::StatusOr<FileHandle> now = FileHandle::FromDirEntry(dir, named.name);
   if (ErrnoOf(now.status()) == ENOENT) return absl::OkStatus();
@@ -3585,7 +3595,8 @@ namespace {
 // failed.
 // Pinned: NfsFactsTest.NamesAfterAStatxOfTheDirectoryAreTheServers
 absl::Status AskForNamesAgain(Context &ctx, Request &request,
-                              const FileDescriptor &dir_fd) {
+                              const FileDescriptor &dir_fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "statx");
   return BackingStatx(dir_fd, "", AT_EMPTY_PATH | AT_STATX_FORCE_SYNC,
                       STATX_CTIME)
@@ -3614,7 +3625,8 @@ absl::Status ListParts(const DirectoryNames &names, size_t first, size_t last,
 
 // Reads one part of `names`, as PartReading has it. Whether there may be more.
 absl::StatusOr<bool> ReadPart(Context &ctx, Request &request,
-                              DirectoryNames &names) {
+                              DirectoryNames &names)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   // uint64_t elements, not char: a FixedArray's destructor visits each one in
   // an unoptimized build.
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
@@ -3703,7 +3715,8 @@ absl::StatusOr<std::vector<std::string>> NamesHeld(
 // the server.
 absl::StatusOr<bool> LooksForNamesOfClient(Context &ctx, Request &request,
                                            InodeId dir,
-                                           const FileDescriptor &dir_fd) {
+                                           const FileDescriptor &dir_fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (!ctx.hidden_files.has_value()) return false;
   HiddenFiles &hidden_files = *ctx.hidden_files;
   ASSIGN_OR_RETURN(bool missed_removals, MissedRemovalsIn(ctx, dir));
@@ -4130,7 +4143,8 @@ struct FoundByNumber {
 // The object that `id` names, asked of the backing: ESTALE if there is none, or
 // if it is a directory outside SOURCE.
 absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, Request &request,
-                                           const ProcDir &proc, InodeId id) {
+                                           const ProcDir &proc, InodeId id)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   RET_CHECK(ctx.filesystem.handle_format.has_value());
   HandleFormat format = *ctx.filesystem.handle_format;
   HandleIdentity wanted = {.ino =
@@ -4696,7 +4710,8 @@ namespace {
 // order. Whether there may be more: not after an error, which `reading` has.
 bool ReadMoreNames(Context &ctx, Request &request, const DirectoryToList &dir,
                    std::span<uint64_t> buf, DirectoryReading &reading,
-                   std::vector<std::string> &names) {
+                   std::vector<std::string> &names)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "getdents64");
   absl::StatusOr<ssize_t> got =
       BackingGetdents64(dir.fd(), buf.data(), buf.size_bytes());
@@ -5180,7 +5195,8 @@ namespace {
 // The handle of what `name` in `dir_fd` holds, or nullopt.
 absl::StatusOr<std::optional<FileHandle>> HeldBy(Context &ctx, Request &request,
                                                  const FileDescriptor &dir_fd,
-                                                 std::string_view name) {
+                                                 std::string_view name)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "openat, FileHandle::FromFd");
   absl::StatusOr<FileDescriptor> fd =
       BackingOpenat(dir_fd, name, O_PATH | O_NOFOLLOW);
@@ -5240,7 +5256,8 @@ namespace {
 absl::StatusOr<bool> KeepTime(Context &ctx, Request &request,
                               HiddenFiles &hidden_files, InodeId dir,
                               const CachedAttr &before,
-                              const FileDescriptor &dir_fd) {
+                              const FileDescriptor &dir_fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (hidden_files.KeptTime(before.backing_ino).has_value()) return false;
   std::optional<StatxTimeSet> times = before.times;
   if (!before.valid) {
@@ -5277,7 +5294,8 @@ void WasNotMade(HiddenFiles &hidden_files, InodeId parent,
 // one too high after a power loss.
 absl::StatusOr<std::optional<FileHandle>> NoteHiddenNameIn(
     Context &ctx, Request &request, HiddenFiles &hidden_files, InodeId dir,
-    const FileDescriptor &dir_fd, bool linked) {
+    const FileDescriptor &dir_fd, bool linked)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   // As a later run will read it.
   BackingCall(ctx, request, "FileHandle::FromFd");
   ASSIGN_OR_RETURN(FileHandle directory, FileHandle::FromFd(dir_fd));
@@ -5328,7 +5346,8 @@ absl::StatusOr<bool> IsHidden(Context &ctx, Request &request,
                               HiddenFiles &hidden_files, InodeId parent,
                               std::string_view name,
                               const NewHiddenName &hidden,
-                              const absl::Status &asked) {
+                              const absl::Status &asked)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (asked.ok()) return true;
   NameInDirectory hidden_name = {.directory = parent, .name = hidden.name};
   hidden_files.Doubt(hidden.file.ino, hidden_name);
@@ -5350,7 +5369,8 @@ absl::StatusOr<bool> RenameToHidden(Context &ctx, Request &request,
                                     const Mutation &, HiddenFiles &hidden_files,
                                     const Credentials &caller, InodeId parent,
                                     std::string_view name,
-                                    const NewHiddenName &hidden) {
+                                    const NewHiddenName &hidden)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "renameat2");
   absl::Status renamed = AsCaller(caller, [&] {
     return BackingRenameat2(hidden.dir_fd, name, hidden.dir_fd, hidden.name, 0);
@@ -5501,7 +5521,8 @@ absl::Status AfterTakenName(Context &ctx, Request &request,
 // Opens the directory `id` and has the client ask the server again for its
 // names. What is reached is not compared with the row (OpenOnce): that would
 // have doubts settled, which this is for.
-OpenedOnce OpenToAsk(Context &ctx, Request &request, InodeId id) {
+OpenedOnce OpenToAsk(Context &ctx, Request &request, InodeId id)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   OpenedOnce opened = {.row = {}, .fd = FileDescriptor()};
   if (id == kRootInode) {
     opened.fd =
@@ -5578,7 +5599,8 @@ absl::StatusOr<struct statx> PutTimeBack(Context &ctx, Request &request,
                                          const Mutation &mutation,
                                          const FileDescriptor &fd,
                                          const struct statx &stx,
-                                         absl::Time modified) {
+                                         absl::Time modified)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   struct timespec times[] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                              absl::ToTimespec(modified)};
   BackingCall(ctx, request, "utimensat, statx");
@@ -5810,7 +5832,8 @@ absl::Status ReturnNameTakenBefore(Context &ctx, Request &request,
 
 // Every name in the directory `opened`, from the server.
 absl::StatusOr<DirectoryNames> NamesNow(Context &ctx, Request &request,
-                                        DirectoryToList opened) {
+                                        DirectoryToList opened)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   RETURN_IF_ERROR(AskForNamesAgain(ctx, request, opened.fd()));
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   DirectoryNames names = std::move(opened).ReadFrom(/*epoch=*/0);
@@ -5832,7 +5855,8 @@ absl::StatusOr<std::vector<ListedName>> AllOf(const DirectoryNames &names) {
 // hidden, known from here on.
 absl::StatusOr<std::vector<HiddenFiles::HiddenName>> HiddenAmong(
     Context &ctx, Request &request, const FileDescriptor &dir_fd, InodeId dir,
-    std::span<const ListedName> names) {
+    std::span<const ListedName> names)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   std::vector<HiddenFiles::HiddenName> hidden;
   for (const ListedName &listed : names) {
     if (!MayBeHiddenName(listed.name)) continue;
@@ -6527,7 +6551,8 @@ namespace {
 // start answers a sync as natively, OK, but no row is cleared by it
 // (CanMakeDurable).
 absl::Status NotGoneReadOnly(Context &ctx, Request &request,
-                             const FileDescriptor &fd) {
+                             const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(fd));
   if ((vfs.f_flag & ST_RDONLY) != 0) {
@@ -6547,7 +6572,8 @@ absl::Status NotGoneReadOnly(Context &ctx, Request &request,
 // filesystem read-only from the start on may have an earlier run's change in
 // memory alone, if a disk error made it so (row F3121).
 absl::Status CanMakeDurable(Context &ctx, Request &request,
-                            const FileDescriptor &fd) {
+                            const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   RETURN_IF_ERROR(NotGoneReadOnly(ctx, request, fd));
   if (!ctx.source_read_only_at_start) return absl::OkStatus();
   return ProducedErrnoToStatus(
@@ -6558,7 +6584,8 @@ absl::Status CanMakeDurable(Context &ctx, Request &request,
 }
 
 absl::StatusOr<uint64_t> StartCommit(Context &ctx, Request &request,
-                                     const FileDescriptor &fd) {
+                                     const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "BTRFS_IOC_START_SYNC");
   return StartFilesystemCommit(fd);
 }
@@ -6576,7 +6603,8 @@ absl::StatusOr<uint64_t> StartCommit(Context &ctx, Request &request,
 // kernel's code for both. A source read-only from the start is not fsynced:
 // some read-only filesystems have no fsync of a directory (erofs: EINVAL).
 absl::Status SyncfsMadeDurable(Context &ctx, Request &request,
-                               const FileDescriptor &fd) {
+                               const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   RETURN_IF_ERROR(NotGoneReadOnly(ctx, request, fd));
   if (ctx.source_read_only_at_start) return absl::OkStatus();
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommit) {
@@ -6603,7 +6631,8 @@ absl::Status SyncfsMadeDurable(Context &ctx, Request &request,
 // (BackingFilesystem::syncfs_leaves_commits; formal/nfs_sync.tla, Start). They
 // miss a page that the client had to write again, as the server had restarted
 // before the COMMIT (formal/limitations/nfs_sync_restart).
-absl::Status SyncEveryBacking(Context &ctx, Request &request) {
+absl::Status SyncEveryBacking(Context &ctx, Request &request)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
   BackingCall(ctx, request, "syncfs");
   RETURN_IF_ERROR(BackingSyncfs(*fd));
@@ -6621,7 +6650,8 @@ absl::Status SyncEveryBacking(Context &ctx, Request &request) {
 // writes, and a statx that read the disk would pass it too.
 // Pinned: XfsLogFailureFactsTest.ADirectoryFsyncAnswersZeroAfterASyncfsFailed
 absl::Status RootAnswers(Context &ctx, Request &request,
-                         const FileDescriptor &root) {
+                         const FileDescriptor &root)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "statx");
   absl::Status asked =
       BackingStatx(root, "", AT_EMPTY_PATH, STATX_INO).status();
@@ -6709,7 +6739,8 @@ absl::Status MarkedWritten(Context &ctx, absl::Status synced) {
   return synced;
 }
 
-absl::Status SyncOrMarkWritten(Context &ctx, Request &request) {
+absl::Status SyncOrMarkWritten(Context &ctx, Request &request)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   return MarkedWritten(ctx, SyncEveryBacking(ctx, request));
 }
 
@@ -6752,52 +6783,54 @@ absl::Status SyncBacking(Context &ctx, Request &request, SyncPointLog log) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
   // The frame's result is its End's status.
-  return scope.Finish([&]() -> absl::Status {
-    // A failed sync point returns before ClearDirty, which empties
-    // Context::dirty.durable; this empties it, before the frame's End,
-    // whatever the result, as the model's S2 does whichever steps failed
-    // (formal/dcfs_sync.tla, SyncKeepsDurable). Kept, the set would grow
-    // by every inode a phase 1 marks for as long as the backing cannot be
-    // synced (row F150); emptied, a phase 1 pays the WAL fsync it pays
-    // after any sync point. Dropping entries is safe: the set only lets a
-    // phase 1 skip that fsync (BeginMutation).
-    absl::Cleanup forget_durable = [&] { ctx.dirty.durable.clear(); };
-    // Taken before the first syncfs: whatever is dirty now, is not mutated
-    // again before ClearDirty and is not open for writing at either end is
-    // covered by the syncfs calls below (see BeginSync).
-    SyncSnapshot synced = BeginSync(ctx);
-    // Model: the sync request's first step (S1From).
-    ctx.events->SyncSnapshotTaken(ctx);
-    ctx.events->SyncfsStarting(ctx);
-    RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));
-    ctx.events->SyncfsDone(ctx);
-    // The program has the source's own answer; the rows stay (CanMakeDurable).
-    if (ctx.source_read_only_at_start) return absl::OkStatus();
-    // Kept: open for writing now, held with no held_inodes row
-    // (Context::unmarked_holds), or kept for a dead connection
-    // (Context::dead_held; formal/dcfs_sync.tla, SyncKeepsWriting).
-    std::vector<InodeId> keep;
-    if (ctx.open_for_write != nullptr) {
-      keep.insert(keep.end(), ctx.open_for_write->begin(),
-                  ctx.open_for_write->end());
-    }
-    if (ctx.unmarked_holds != nullptr) {
-      keep.insert(keep.end(), ctx.unmarked_holds->begin(),
-                  ctx.unmarked_holds->end());
-    }
-    keep.insert(keep.end(), ctx.dead_held.begin(), ctx.dead_held.end());
-    int64_t cleared = 0;
-    RETURN_IF_ERROR(ClearDirty(ctx, synced, keep, &cleared));
-    // Model: SyncClearDirty.
-    ctx.events->SyncCleared(ctx);
-    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style check counts
-    // a VLOG as a const local (tools/style_checks_allow.txt).
-    if (log == SyncPointLog::kInfo || VLOG_IS_ON(1)) {
-      LOG(INFO) << "sync point: cleared " << cleared << " dirty rows in "
-                << TimeSince(ctx, began);
-    }
-    return absl::OkStatus();
-  }());
+  return scope.Finish(
+      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) -> absl::Status {
+        // A failed sync point returns before ClearDirty, which empties
+        // Context::dirty.durable; this empties it, before the frame's End,
+        // whatever the result, as the model's S2 does whichever steps failed
+        // (formal/dcfs_sync.tla, SyncKeepsDurable). Kept, the set would grow
+        // by every inode a phase 1 marks for as long as the backing cannot be
+        // synced (row F150); emptied, a phase 1 pays the WAL fsync it pays
+        // after any sync point. Dropping entries is safe: the set only lets a
+        // phase 1 skip that fsync (BeginMutation).
+        absl::Cleanup forget_durable = [&] { ctx.dirty.durable.clear(); };
+        // Taken before the first syncfs: whatever is dirty now, is not mutated
+        // again before ClearDirty and is not open for writing at either end is
+        // covered by the syncfs calls below (see BeginSync).
+        SyncSnapshot synced = BeginSync(ctx);
+        // Model: the sync request's first step (S1From).
+        ctx.events->SyncSnapshotTaken(ctx);
+        ctx.events->SyncfsStarting(ctx);
+        RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));
+        ctx.events->SyncfsDone(ctx);
+        // The program has the source's own answer; the rows stay
+        // (CanMakeDurable).
+        if (ctx.source_read_only_at_start) return absl::OkStatus();
+        // Kept: open for writing now, held with no held_inodes row
+        // (Context::unmarked_holds), or kept for a dead connection
+        // (Context::dead_held; formal/dcfs_sync.tla, SyncKeepsWriting).
+        std::vector<InodeId> keep;
+        if (ctx.open_for_write != nullptr) {
+          keep.insert(keep.end(), ctx.open_for_write->begin(),
+                      ctx.open_for_write->end());
+        }
+        if (ctx.unmarked_holds != nullptr) {
+          keep.insert(keep.end(), ctx.unmarked_holds->begin(),
+                      ctx.unmarked_holds->end());
+        }
+        keep.insert(keep.end(), ctx.dead_held.begin(), ctx.dead_held.end());
+        int64_t cleared = 0;
+        RETURN_IF_ERROR(ClearDirty(ctx, synced, keep, &cleared));
+        // Model: SyncClearDirty.
+        ctx.events->SyncCleared(ctx);
+        // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style check counts
+        // a VLOG as a const local (tools/style_checks_allow.txt).
+        if (log == SyncPointLog::kInfo || VLOG_IS_ON(1)) {
+          LOG(INFO) << "sync point: cleared " << cleared << " dirty rows in "
+                    << TimeSince(ctx, began);
+        }
+        return absl::OkStatus();
+      }());
 }
 
 namespace {
@@ -7157,7 +7190,8 @@ absl::StatusOr<ClosedMountpoints> ReadClosedMountpoints(Context &ctx) {
 // an object is, having to recover it. Returns the record for the next start,
 // for the transaction that ends this one's: until then it is all done again.
 absl::StatusOr<std::string> ForgetForMountpoints(Context &ctx, Request &request,
-                                                 bool rebooted) {
+                                                 bool rebooted)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   MountpointNames &mountpoints = ctx.mountpoints;
   ASSIGN_OR_RETURN(ClosedMountpoints last, ReadClosedMountpoints(ctx));
   ClosedMountpoints now;
@@ -7230,7 +7264,8 @@ constexpr int kLateObjectsNamed = 3;
 // Says what a killed run's last request may still change, once SOURCE can be
 // read. After a second kill that is also all that was made there in between.
 void LogLateObjects(Context &ctx, Request &request,
-                    const HiddenFiles &hidden_files) {
+                    const HiddenFiles &hidden_files)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   int64_t changed = absl::c_count_if(hidden_files.late(), [](const auto &late) {
     return late.second.changed;
   });
