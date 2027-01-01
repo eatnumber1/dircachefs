@@ -410,6 +410,13 @@ TEST_F(DirCacheFSTest, AMarkLeftBehindIsAViolation) {
   }
   EXPECT_THAT(checker_->violations(),
               ElementsAre(HasSubstr("answer-marks: inode 1 is marked")));
+  {
+    AllAnswerMark mark(ctx_.answers);
+    EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  }
+  EXPECT_THAT(checker_->violations(),
+              ElementsAre(HasSubstr("answer-marks: inode 1 is marked"),
+                          HasSubstr("answer-marks: all files are marked")));
 }
 
 // held-unknown (formal/dcfs.tla, HeldUnknown): a held file's attributes

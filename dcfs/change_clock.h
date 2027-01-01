@@ -18,11 +18,13 @@ struct ChangeClock {
   // A logical clock, advanced by every change.
   uint64_t seq = 0;
   // Times older than this are invalid for every inode (set when `touched` is
-  // pruned).
+  // pruned or a change of all inodes ends).
   uint64_t floor = 0;
   // Inode id -> number of changes begun and not ended. Entries are erased when
   // they reach 0.
   absl::flat_hash_map<int64_t, int> inflight = {};
+  // Changes of every inode, counted separately from per-inode changes.
+  int all_inflight = 0;
   // Inode id -> `seq` at its latest change (a Move, Begin or End). Pruned
   // (cleared, raising `floor`) when it would grow past `max_touched` entries.
   absl::flat_hash_map<int64_t, uint64_t> touched = {};
@@ -40,6 +42,9 @@ struct ChangeClock {
   // A change of `id` that lasts until End(id).
   void Begin(int64_t id);
   void End(int64_t id);
+  // A change of all inodes that lasts until EndAll, without visiting them.
+  void BeginAll();
+  void EndAll();
   // Whether `id` is not being changed and has not changed since `since`, a
   // value of `seq`.
   bool UnchangedSince(int64_t id, uint64_t since) const;
@@ -75,6 +80,23 @@ class AnswerMark {
   // Sorted, each once. None once moved from.
   // Inline for one, which most marks are of: no allocation at each open.
   absl::InlinedVector<int64_t, 1> ids_;
+};
+
+// The answer mark for a change that affects every inode. Like AnswerMark,
+// it spans the transaction and the in-memory change. Its clock outlives it.
+class AllAnswerMark {
+ public:
+  explicit AllAnswerMark(ChangeClock &answers) : answers_(answers) {
+    answers_.BeginAll();
+  }
+  AllAnswerMark(const AllAnswerMark &) = delete;
+  AllAnswerMark &operator=(const AllAnswerMark &) = delete;
+  AllAnswerMark(AllAnswerMark &&) = delete;
+  AllAnswerMark &operator=(AllAnswerMark &&) = delete;
+  ~AllAnswerMark() { answers_.EndAll(); }
+
+ private:
+  ChangeClock &answers_;
 };
 
 }  // namespace dcfs

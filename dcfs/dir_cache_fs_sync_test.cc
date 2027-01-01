@@ -665,6 +665,78 @@ INSTANTIATE_TEST_SUITE_P(
                       .writes_row = true}),
     bedrock::CaseName());
 
+// The commit that ends a dead mount's hold must see the file marked, even
+// when the commit fails and the file goes back into the set.
+// No proof, and none was tried: this observes a real SQLite commit and the
+// rollback of the late close by its caller.
+TEST_F(DeadConnectionTest, TheLateCloseCommitSeesItsAnswerMark) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId file, KeepAHeldFile());
+  ASSERT_NO_FATAL_FAILURE(EndConnection(kConnection));
+  struct Commit {
+    const Context *absl_nonnull ctx;
+    InodeId file;
+    bool fail;
+    std::vector<bool> marked;
+  };
+  for (bool fail : {true, false}) {
+    SCOPED_TRACE(fail);
+    uint64_t before = ctx_.answers.seq;
+    Commit commit{.ctx = &ctx_, .file = file, .fail = fail, .marked = {}};
+    sqlite3_commit_hook(
+        db_.Get(),
+        [](void *absl_nonnull at) {
+          auto &seen = *static_cast<Commit *>(at);
+          if (seen.ctx->dead_held.contains(seen.file)) return 0;
+          seen.marked.push_back(seen.ctx->answers.inflight.contains(seen.file));
+          return seen.fail ? 1 : 0;
+        },
+        &commit);
+    fs_->CheckDeadConnections(request_);
+    sqlite3_commit_hook(db_.Get(), nullptr, nullptr);
+    EXPECT_THAT(commit.marked, ElementsAre(true));
+    EXPECT_EQ(ctx_.dead_held.contains(file), fail);
+    EXPECT_TRUE(ctx_.answers.inflight.empty());
+    EXPECT_FALSE(ctx_.answers.UnchangedSince(file, before));
+  }
+}
+
+// The commit that forgets owners must invalidate every file's answer,
+// including answers built since the mark began.
+// No proof, and none was tried: this observes a real SQLite commit.
+TEST_F(FullCacheTest, TheOverflowIdCommitSeesAnAllFilesAnswerMark) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  // Only the proc settings and the cache are used by this check.
+  mounts_.SetNoAtime(FileDescriptor(), std::string(kIdMapNotShown));
+  ctx_.overflow_ids = {.uid = 1, .gid = 1};  // chosen: not the guest's values
+  uint64_t before = ctx_.answers.seq;
+  uint64_t fill_before = ctx_.fills.seq;
+  struct Commit {
+    const Context *absl_nonnull ctx;
+    InodeId file;
+    std::vector<bool> marked;
+  };
+  Commit commit{.ctx = &ctx_, .file = f_, .marked = {}};
+  sqlite3_commit_hook(
+      db_.Get(),
+      [](void *absl_nonnull at) {
+        auto &seen = *static_cast<Commit *>(at);
+        const auto &clock = seen.ctx->answers;
+        seen.marked.push_back(!clock.UnchangedSince(seen.file, clock.seq));
+        return 0;
+      },
+      &commit);
+  absl::Status followed = fs_->FollowOverflowIds();
+  sqlite3_commit_hook(db_.Get(), nullptr, nullptr);
+  // Restore the test's mount before teardown.
+  ASSERT_THAT(SetNoAtime(ctx_.mounts), IsOk());
+  ASSERT_THAT(followed, IsOk());
+  EXPECT_THAT(commit.marked, ElementsAre(true));
+  EXPECT_GT(ctx_.answers.floor, before);
+  EXPECT_TRUE(ctx_.answers.UnchangedSince(g_, ctx_.answers.seq));
+  EXPECT_EQ(ctx_.fills.seq, fill_before);
+}
+
 // The mark cannot be removed durably: the open fails as it did, and the next
 // one, when it can be, does not.
 TEST_F(FullCacheTest, WithTheMarkNotDurablyGoneTheOpenFails) {
@@ -886,9 +958,14 @@ TEST_F(FullCacheTest, NoFileIsKnownWhileADeadMountMayRead) {
   EXPECT_TRUE(ctx_.files_unseen) << "the source is not synced";
   std::vector<bool> known_at_syncs;
   SyncfsHook() = [&] { known_at_syncs.push_back(*RowSaysKnown(f_)); };
+  uint64_t before = ctx_.answers.seq;
+  uint64_t fill_before = ctx_.fills.seq;
   fs_->CheckDeadConnections(request_);
   EXPECT_THAT(known_at_syncs, Not(::testing::IsEmpty()));
   EXPECT_FALSE(ctx_.files_unseen);
+  EXPECT_GT(ctx_.answers.floor, before);
+  EXPECT_TRUE(ctx_.answers.UnchangedSince(g_, ctx_.answers.seq));
+  EXPECT_EQ(ctx_.fills.seq, fill_before);
   EXPECT_EQ(ServedAtime(f_), BackingAtime(Path("f")));
   EXPECT_THAT(RowSaysKnown(f_), IsOkAndHolds(true));
   EXPECT_TRUE(MarkIsThere());

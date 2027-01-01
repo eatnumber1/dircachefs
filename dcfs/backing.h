@@ -1653,7 +1653,8 @@ std::string IdMapRecord(const SourceIdMap &id_map, const OverflowIds &shown);
 // On an idmapped source: makes `now` the ids by which the rows show owners and
 // groups that have no mapping (Context::overflow_ids), and forgets every owner
 // that was read when they were others, both or neither.
-absl::Status ChangeOverflowIds(Context &ctx, const OverflowIds &now);
+absl::Status ChangeOverflowIds(Context &ctx, const AllAnswerMark &mark,
+                               const OverflowIds &now);
 
 // The whole start, after Migrate(), in the one order main.cc and the tests
 // use: StartRun, InitRoot(source_fd) (with the sync a fresh database owes),
