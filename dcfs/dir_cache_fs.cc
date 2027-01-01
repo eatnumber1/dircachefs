@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cerrno>
 #include <cstdint>
@@ -1642,7 +1643,9 @@ bool DirCacheFS::RunDueSyncPoint(Request &request) {
   // (formal/subvol_pins.tla, Sweep).
   bool more = periodic_sync_.RunDueSyncPoint(
       request, now, [this, &request] { SweepPins(request); });
-  if (now.ok()) spinups_.Worked(ctx_.backing_calls, now);
+  if (now.ok()) {
+    spinups_.Worked(ctx_.backing_calls.load(std::memory_order_relaxed), now);
+  }
   return more;
 }
 
@@ -5047,8 +5050,8 @@ void DirCacheFS::HoldUntilForget(Request &request, const AnswerMark &mark,
   }
   if (!written_.HasRoom()) {
     // At cap 0 the constructor said so already.
-    if (!held_cap_logged_ && written_.max_held() > 0) {
-      held_cap_logged_ = true;
+    if (written_.max_held() > 0 &&
+        !held_cap_logged_.exchange(true, std::memory_order_relaxed)) {
       LOG(WARNING) << "Release: " << written_.held()
                    << " written files already "
                    << "hold a descriptor (the cap); files written from now "
@@ -7370,8 +7373,8 @@ absl::Status DirCacheFS::StopBacking(Request &request, FuseRequest &req,
     // dcfs cannot read the flag, so it does not forward the ioctl, and
     // answers what it answered before it forwarded it, ENOTTY.
     if (StatusToErrno(read) == ENOSYS) {
-      if (!no_process_vm_readv_logged_) {
-        no_process_vm_readv_logged_ = true;
+      if (!no_process_vm_readv_logged_.exchange(true,
+                                                std::memory_order_relaxed)) {
         LOG(WARNING) << "FS_IOC_SHUTDOWN answered ENOTTY: this kernel has no "
                         "process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH), "
                         "with which dcfs reads the caller's flag; logged once "

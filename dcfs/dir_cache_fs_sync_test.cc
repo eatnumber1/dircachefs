@@ -163,7 +163,7 @@ TEST_F(WatchedDisksTest, TheSyncTimersIoIsAtItsTime) {
   EndSyncPoint();
   Watch();
   now_ += absl::Hours(2);
-  used_ = [this, before = ctx_.backing_calls] {
+  used_ = [this, before = ctx_.backing_calls.load()] {
     return ctx_.backing_calls != before;
   };
   fs_->OnSyncTimer();
@@ -178,7 +178,7 @@ TEST_F(WatchedDisksTest, TheSyncIoctlsIoIsAtItsTime) {
   Start();
   Watch();
   now_ += absl::Hours(2);
-  used_ = [this, before = ctx_.backing_calls] {
+  used_ = [this, before = ctx_.backing_calls.load()] {
     return ctx_.backing_calls != before;
   };
   ASSERT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error, 0);
