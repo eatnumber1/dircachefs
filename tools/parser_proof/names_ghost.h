@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string_view>
 
 #include "absl/base/nullability.h"
@@ -311,9 +312,14 @@ absl::Status RefusedSyscall();
 // `failed`, which a TMPFILE's caller is to be told of, also after the file is
 // made: nobody else sees it.
 absl::Status ToldOfTheUnnamed(absl::Status failed);
+// `mutation`, under which a request makes its syscall, names each of `ids`, and
+// has not ended. (A stand-in that is compared with the kernel's has no
+// request.)
+void CheckIsUnder(const Mutation &mutation, std::initializer_list<InodeId> ids);
 // Phase 2 of a request of `caller` that makes an object of the name `name`: it
 // is there, or the errno says why not.
-absl::Status MakeObject(const Credentials &caller, std::string_view name);
+absl::Status MakeObject(const Mutation &mutation, const Credentials &caller,
+                        std::string_view name);
 // The reply of `entry`, which is sent once, and what it says is so.
 absl::Status ReplyWithEntry(const EntryReply &entry);
 // The number that the kernel has for the file of a passthrough open.

@@ -4871,24 +4871,24 @@ CapabilitySet RequiredToMakeAFile(const Context &ctx,
 
 }  // namespace
 
-absl::Status MkdirAt(Context &ctx, Request &request, const Credentials &caller,
-                     const FileDescriptor &parent_fd, std::string_view name,
-                     mode_t mode) {
+absl::Status MkdirAt(Context &ctx, Request &request, const Mutation &,
+                     const Credentials &caller, const FileDescriptor &parent_fd,
+                     std::string_view name, mode_t mode) {
   BackingCall(ctx, request, "mkdirat");
   return AsCaller(caller,
                   [&] { return BackingMkdirat(parent_fd, name, mode); });
 }
 
-absl::Status MknodAt(Context &ctx, Request &request, const Credentials &caller,
-                     const FileDescriptor &parent_fd, std::string_view name,
-                     mode_t mode, dev_t rdev) {
+absl::Status MknodAt(Context &ctx, Request &request, const Mutation &,
+                     const Credentials &caller, const FileDescriptor &parent_fd,
+                     std::string_view name, mode_t mode, dev_t rdev) {
   BackingCall(ctx, request, "mknodat");
   return AsCallerRaising(
       caller, RequiredToMakeAFile(ctx, caller), RootCapabilities::kTheDaemons,
       [&] { return BackingMknodat(parent_fd, name, mode, rdev); });
 }
 
-absl::Status SymlinkAt(Context &ctx, Request &request,
+absl::Status SymlinkAt(Context &ctx, Request &request, const Mutation &,
                        const Credentials &caller,
                        const FileDescriptor &parent_fd, std::string_view name,
                        std::string_view target) {
@@ -4898,6 +4898,7 @@ absl::Status SymlinkAt(Context &ctx, Request &request,
 }
 
 absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, Request &request,
+                                        const Mutation &,
                                         const Credentials &caller,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name, int flags,
@@ -4931,6 +4932,7 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, Request &request,
 }
 
 absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx, Request &request,
+                                          const Mutation &,
                                           const Credentials &caller,
                                           const FileDescriptor &parent_fd,
                                           std::string_view name, int flags) {
@@ -4994,9 +4996,9 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
   return result;
 }
 
-absl::Status LinkFd(Context &ctx, Request &request, const Credentials &caller,
-                    const FileDescriptor &fd, InodeId newparent,
-                    std::string_view newname) {
+absl::Status LinkFd(Context &ctx, Request &request, const Mutation &,
+                    const Credentials &caller, const FileDescriptor &fd,
+                    InodeId newparent, std::string_view newname) {
   ASSIGN_OR_RETURN(FileDescriptor newparent_fd,
                    OpenNode(ctx, request, newparent, O_RDONLY | O_DIRECTORY));
   CapabilitySet judged;
@@ -5009,11 +5011,12 @@ absl::Status LinkFd(Context &ctx, Request &request, const Credentials &caller,
   });
 }
 
-absl::Status LinkAt(Context &ctx, Request &request, const Credentials &caller,
-                    InodeId src, InodeId newparent, std::string_view newname) {
+absl::Status LinkAt(Context &ctx, Request &request, const Mutation &mutation,
+                    const Credentials &caller, InodeId src, InodeId newparent,
+                    std::string_view newname) {
   ASSIGN_OR_RETURN(FileDescriptor src_fd,
                    OpenNode(ctx, request, src, O_PATH | O_NOFOLLOW));
-  return LinkFd(ctx, request, caller, src_fd, newparent, newname);
+  return LinkFd(ctx, request, mutation, caller, src_fd, newparent, newname);
 }
 
 absl::StatusOr<struct statx> RecordRelinked(
@@ -5105,8 +5108,9 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx, Request &request,
   return stx;
 }
 
-absl::Status UnlinkAt(Context &ctx, Request &request, const Credentials &caller,
-                      InodeId parent, std::string_view name, int flags) {
+absl::Status UnlinkAt(Context &ctx, Request &request, const Mutation &,
+                      const Credentials &caller, InodeId parent,
+                      std::string_view name, int flags) {
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    OpenNode(ctx, request, parent, O_RDONLY | O_DIRECTORY));
   BackingCall(ctx, request, "unlinkat");
@@ -5608,8 +5612,8 @@ absl::Status ReplaceAt(Context &ctx, Request &request, const Mutation &mutation,
     ASSIGN_OR_RETURN(bool taken, TakeName(ctx, request, mutation, hidden_files,
                                           caller, newparent, newname, file));
     if (taken) {
-      absl::Status renamed =
-          RenameAt(ctx, request, caller, parent, name, newparent, newname, 0);
+      absl::Status renamed = RenameAt(ctx, request, mutation, caller, parent,
+                                      name, newparent, newname, 0);
       return AfterTakenName(ctx, request, mutation, hidden_files,
                             std::move(renamed));
     }
@@ -5619,8 +5623,8 @@ absl::Status ReplaceAt(Context &ctx, Request &request, const Mutation &mutation,
     ASSIGN_OR_RETURN(hidden, LinkToHidden(ctx, request, mutation, hidden_files,
                                           newparent, newname, file));
   }
-  absl::Status renamed =
-      RenameAt(ctx, request, caller, parent, name, newparent, newname, 0);
+  absl::Status renamed = RenameAt(ctx, request, mutation, caller, parent, name,
+                                  newparent, newname, 0);
   if (!hidden.has_value()) {
     return UnlessDone(ctx, request, parent, name, std::move(renamed));
   }
@@ -5959,8 +5963,9 @@ absl::StatusOr<bool> HasShownName(Context &ctx, Request &request,
   return stx.stx_nlink > 0;
 }
 
-absl::Status RenameAt(Context &ctx, Request &request, const Credentials &caller,
-                      InodeId parent, std::string_view name, InodeId newparent,
+absl::Status RenameAt(Context &ctx, Request &request, const Mutation &,
+                      const Credentials &caller, InodeId parent,
+                      std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags) {
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    OpenNode(ctx, request, parent, O_RDONLY | O_DIRECTORY));

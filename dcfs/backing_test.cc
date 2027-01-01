@@ -1162,7 +1162,8 @@ TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
       OpenNode(ctx_, request_, kRootInode, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   ASSERT_THAT(parent, IsOk());
   const Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
-  ASSERT_THAT(MkdirAt(ctx_, request_, root, *parent, "new", 0755), IsOk());
+  ASSERT_THAT(MkdirAt(ctx_, request_, none_, root, *parent, "new", 0755),
+              IsOk());
   ASSERT_OK_AND_ASSIGN(
       NewChild child,
       RecordNewChild(ctx_, request_, mutation, kRootInode, *parent, "new"));
@@ -1876,12 +1877,15 @@ TEST_F(BackingTest, CreateFamilyRunsAsTheCaller) {
   const Credentials alice{
       .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
 
-  ASSERT_THAT(MkdirAt(ctx_, request_, alice, parent, "d", 0755), IsOk());
-  ASSERT_THAT(MknodAt(ctx_, request_, alice, parent, "p", S_IFIFO | 0644, 0),
+  ASSERT_THAT(MkdirAt(ctx_, request_, none_, alice, parent, "d", 0755), IsOk());
+  ASSERT_THAT(
+      MknodAt(ctx_, request_, none_, alice, parent, "p", S_IFIFO | 0644, 0),
+      IsOk());
+  ASSERT_THAT(SymlinkAt(ctx_, request_, none_, alice, parent, "l", "d"),
               IsOk());
-  ASSERT_THAT(SymlinkAt(ctx_, request_, alice, parent, "l", "d"), IsOk());
-  ASSERT_THAT(CreateAt(ctx_, request_, alice, parent, "f", O_WRONLY, 0644),
-              IsOk());
+  ASSERT_THAT(
+      CreateAt(ctx_, request_, none_, alice, parent, "f", O_WRONLY, 0644),
+      IsOk());
   for (const char *name : {"d", "p", "l", "f"}) {
     struct statx stx = StatPath(Path(absl::StrCat("pub/", name)));
     EXPECT_EQ(stx.stx_uid, 1000u) << name;
@@ -1897,14 +1901,16 @@ TEST_F(BackingTest, CallerGetsNoFilesystemCapabilities) {
   FileDescriptor parent = MakeParent(Path("rootonly"), kOwnerWrites, 0);
   const Credentials alice{
       .uid = 1000, .gid = 1000, .groups = {}, .capabilities = {}};
-  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, request_, alice, parent, "d", 0755)), EACCES);
-  EXPECT_EQ(ErrnoOf(CreateAt(ctx_, request_, alice, parent, "f", O_WRONLY, 0644)
+  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, request_, none_, alice, parent, "d", 0755)),
+            EACCES);
+  EXPECT_EQ(ErrnoOf(CreateAt(ctx_, request_, none_, alice, parent, "f",
+                             O_WRONLY, 0644)
                         .status()),
             EACCES);
   ExpectRootAgain(groups);
   // ... and root is root again: the same mkdir now succeeds.
   const Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
-  EXPECT_THAT(MkdirAt(ctx_, request_, root, parent, "d", 0755), IsOk());
+  EXPECT_THAT(MkdirAt(ctx_, request_, none_, root, parent, "d", 0755), IsOk());
 }
 
 // Of a file that is there, the caller's own permissions count, and of anything
@@ -1917,17 +1923,22 @@ TEST_F(BackingTest, OpenFileAtOpensARegularFileAsTheCaller) {
   Credentials alice{
       .uid = kAlice, .gid = kAlice, .groups = {}, .capabilities = {}};
   Credentials bob{.uid = kBob, .gid = kBob, .groups = {}, .capabilities = {}};
-  ASSERT_THAT(CreateAt(ctx_, request_, alice, parent, "f", O_WRONLY, 0600),
+  ASSERT_THAT(
+      CreateAt(ctx_, request_, none_, alice, parent, "f", O_WRONLY, 0600),
+      IsOk());
+  ASSERT_THAT(
+      MknodAt(ctx_, request_, none_, alice, parent, "p", S_IFIFO | 0666, 0),
+      IsOk());
+  ASSERT_THAT(SymlinkAt(ctx_, request_, none_, alice, parent, "l", "f"),
               IsOk());
-  ASSERT_THAT(MknodAt(ctx_, request_, alice, parent, "p", S_IFIFO | 0666, 0),
-              IsOk());
-  ASSERT_THAT(SymlinkAt(ctx_, request_, alice, parent, "l", "f"), IsOk());
   auto open = [&](const Credentials &caller, std::string_view name) {
     return ErrnoOf(
-        OpenFileAt(ctx_, request_, caller, parent, name, O_WRONLY).status());
+        OpenFileAt(ctx_, request_, none_, caller, parent, name, O_WRONLY)
+            .status());
   };
 
-  EXPECT_THAT(OpenFileAt(ctx_, request_, alice, parent, "f", O_WRONLY), IsOk());
+  EXPECT_THAT(OpenFileAt(ctx_, request_, none_, alice, parent, "f", O_WRONLY),
+              IsOk());
   EXPECT_EQ(open(bob, "f"), EACCES);
   EXPECT_EQ(open(alice, "p"), EEXIST);
   EXPECT_EQ(open(alice, "l"), EEXIST);
@@ -1944,9 +1955,11 @@ TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
                            .capabilities = {}};
   const Credentials outsider{
       .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
-  EXPECT_THAT(MkdirAt(ctx_, request_, member, parent, "in", 0755), IsOk());
-  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, request_, outsider, parent, "out", 0755)),
-            EACCES);
+  EXPECT_THAT(MkdirAt(ctx_, request_, none_, member, parent, "in", 0755),
+              IsOk());
+  EXPECT_EQ(
+      ErrnoOf(MkdirAt(ctx_, request_, none_, outsider, parent, "out", 0755)),
+      EACCES);
   ExpectRootAgain(groups);
 }
 
@@ -1954,7 +1967,7 @@ TEST_F(BackingTest, SetgidParentGroupIsInherited) {
   FileDescriptor parent = MakeParent(Path("sgid"), kSetgidForAll, kSharedGroup);
   const Credentials alice{
       .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
-  ASSERT_THAT(MkdirAt(ctx_, request_, alice, parent, "d", 0755), IsOk());
+  ASSERT_THAT(MkdirAt(ctx_, request_, none_, alice, parent, "d", 0755), IsOk());
   struct statx stx = StatPath(Path("sgid/d"));
   EXPECT_EQ(stx.stx_uid, 1000u);
   EXPECT_EQ(stx.stx_gid, kSharedGroup);
@@ -1975,10 +1988,10 @@ TEST_F(BackingTest, CallerIdentityThatDoesNotTakeIsRefused) {
                             .gid = static_cast<gid_t>(-1),
                             .groups = {},
                             .capabilities = {}};
-  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, request_, bad_uid, parent, "d", 0755)),
+  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, request_, none_, bad_uid, parent, "d", 0755)),
             EINVAL);
   ExpectRootAgain(groups);
-  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, request_, bad_gid, parent, "d", 0755)),
+  EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, request_, none_, bad_gid, parent, "d", 0755)),
             EINVAL);
   ExpectRootAgain(groups);
   EXPECT_FALSE(BackingFstatat(DirFd::kCwd, Path("pub/d")).ok());
@@ -1991,22 +2004,25 @@ TEST_F(BackingTest, UnlinkAndRenameHonorTheStickyBit) {
       .uid = 1000, .gid = 1000, .groups = {}, .capabilities = {}};
   const Credentials bob{
       .uid = 1001, .gid = 1001, .groups = {}, .capabilities = {}};
-  ASSERT_THAT(CreateAt(ctx_, request_, bob, sticky, "bf", O_WRONLY, 0644),
-              IsOk());
+  ASSERT_THAT(
+      CreateAt(ctx_, request_, none_, bob, sticky, "bf", O_WRONLY, 0644),
+      IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("sticky"));
 
   BackingCallNames calls;
   ctx_.events = &calls;
-  EXPECT_EQ(ErrnoOf(UnlinkAt(ctx_, request_, alice, dir, "bf", 0)), EPERM);
+  EXPECT_EQ(ErrnoOf(UnlinkAt(ctx_, request_, none_, alice, dir, "bf", 0)),
+            EPERM);
   EXPECT_THAT(calls.names, Contains("unlinkat"))
       << "a refused unlink still announces its syscall";
-  EXPECT_EQ(
-      ErrnoOf(RenameAt(ctx_, request_, alice, dir, "bf", dir, "stolen", 0)),
-      EPERM);
+  EXPECT_EQ(ErrnoOf(RenameAt(ctx_, request_, none_, alice, dir, "bf", dir,
+                             "stolen", 0)),
+            EPERM);
   EXPECT_THAT(calls.names, Contains("renameat2"));
-  EXPECT_THAT(RenameAt(ctx_, request_, bob, dir, "bf", dir, "bf2", 0), IsOk());
+  EXPECT_THAT(RenameAt(ctx_, request_, none_, bob, dir, "bf", dir, "bf2", 0),
+              IsOk());
   calls.names.clear();
-  EXPECT_THAT(UnlinkAt(ctx_, request_, bob, dir, "bf2", 0), IsOk());
+  EXPECT_THAT(UnlinkAt(ctx_, request_, none_, bob, dir, "bf2", 0), IsOk());
   EXPECT_THAT(calls.names, Contains("unlinkat"));
   ctx_.events = &NoProtocolEvents();
   ExpectRootAgain(groups);
