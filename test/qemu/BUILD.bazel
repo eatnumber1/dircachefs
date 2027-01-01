@@ -2905,6 +2905,43 @@ kernel_facts_test(
     ],
 )
 
+# What the kernel shows of a file whose data the disk refused, and what the disk
+# has (guest/kernel_facts_failed_data_test.cc).
+kernel_facts_test(
+    name = "kernel_facts_failed_data_test",
+    size = "small",
+    srcs = [
+        "guest/kernel_facts_failed_data_test.cc",
+        "guest/xfs_bulkstat_header.h",
+    ],
+    # As kernel_facts_xfs_bulkstat_test.
+    copts = ["-D__user="],
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("sda", "xfs", "320M"),
+        ("sdb", "btrfs", "320M"),
+    ],
+    mem = MEM_BIG_MODULES,
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
+        "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@xfsprogs//:xfs_fs_header",
+    ],
+)
+
 # The unique mount id dcfs's start compares (guest/kernel_facts_mount_id_test.cc):
 # new for every mount, kept for a descriptor's life and over a remount, read
 # with no request to the disk.
