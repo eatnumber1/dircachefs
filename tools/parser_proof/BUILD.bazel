@@ -2722,9 +2722,51 @@ NO_SQLITE_STUBS = [
     "sqlite3_step",
 ]
 
+# absl's first insertion into a table, as crux can follow it.
+cc_library(
+    name = "small_table_stub",
+    srcs = ["proof_only/small_table_stub.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:raw_hash_set",
+        "@absl//absl/functional:function_ref",
+    ],
+)
+
+# The symbols that small_table_stub.cc defines.
+SMALL_TABLE_STUB = [
+    "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNonSooER" +
+    "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
+    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
+]
+
+# Marks that leave their clock as it is.
+cc_library(
+    name = "answer_mark_stubs",
+    srcs = ["proof_only/answer_mark_stubs.cc"],
+    deps = [
+        "//dcfs:change_clock",
+        "@absl//absl/algorithm:container",
+    ],
+)
+
+# The symbols that answer_mark_stubs.cc defines. (Not inlined: AnswerMark is in
+# their own file.)
+ANSWER_MARK_STUBS = [
+    "_ZN4dcfs10AnswerMarkC1ERNS_11ChangeClockENSt3__14spanIKlLm1844674407370" +
+    "9551615EEE",
+    "_ZN4dcfs10AnswerMarkC2ERNS_11ChangeClockENSt3__14spanIKlLm1844674407370" +
+    "9551615EEE",
+    "_ZN4dcfs11ChangeClock3EndEl",
+    "_ZN4dcfs11ChangeClock5BeginEl",
+    "_ZNK4dcfs10AnswerMark5NamesEl",
+]
+
 call_proof(
     name = "refresh_attrs",
     src = "backing.cc",
+    not_inlined = ANSWER_MARK_STUBS,
     plants = [
         (
             "fill_not_asked",
@@ -2758,6 +2800,20 @@ call_proof(
             "(ctx.files_unseen && S_ISREG(mode) && id == 0) || ",
         ),
         (
+            "a_written_file_not_asked",
+            "known-though-stored-to-unseen",
+            "         (ctx.written != nullptr && ctx.written->Contains(id)) ||\n" +
+            "         (ctx.removed",
+            "         (ctx.removed",
+        ),
+        (
+            "a_file_with_its_row_back_not_asked",
+            "known-though-stored-to-unseen",
+            "         (ctx.removed != nullptr && ctx.removed->Reinstated(id)) ||\n" +
+            "         (ctx.files_unseen",
+            "         (ctx.files_unseen",
+        ),
+        (
             "removed_file",
             "known-though-removed",
             "if (may_change || stx.stx_nlink == 0) {",
@@ -2787,11 +2843,14 @@ call_proof(
             "    return absl::OkStatus();",
         ),
     ],
-    replaced = CACHE_STUBS + NO_SQLITE_STUBS + [IS_SUSPECT],
+    replaced = ANSWER_MARK_STUBS + CACHE_STUBS + SMALL_TABLE_STUB +
+               NO_SQLITE_STUBS + [IS_SUSPECT],
     source = "proof_only/harness_refresh_attrs.cc",
     stubs = [
+        ":answer_mark_stubs",
         ":cache_stubs",
         ":no_sqlite_stubs",
+        ":small_table_stub",
         ":suspect_stubs",
     ],
     deps = [
@@ -2799,10 +2858,12 @@ call_proof(
         ":cleared",
         ":suspect_ghost",
         ":xattr_context",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
+        "//dcfs:written_files",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
         "@bedrock//bedrock:sqlite",
@@ -2814,7 +2875,7 @@ call_proof(
     name = "refresh_attrs_on_nfs",
     src = "backing.cc",
     defines = ["ON_NFS"],
-    not_inlined = [SETTLE_STAT],
+    not_inlined = ANSWER_MARK_STUBS + [SETTLE_STAT],
     plants = [
         (
             "a_suspect_file",
@@ -2832,15 +2893,18 @@ call_proof(
             ),
         ),
     ],
-    replaced = CACHE_STUBS + NO_SQLITE_STUBS + [
+    replaced = ANSWER_MARK_STUBS + CACHE_STUBS + SMALL_TABLE_STUB +
+               NO_SQLITE_STUBS + [
         IS_SUSPECT,
         SETTLE_STAT,
     ],
     source = "proof_only/harness_refresh_attrs.cc",
     stubs = [
+        ":answer_mark_stubs",
         ":cache_stubs",
         ":no_sqlite_stubs",
         ":settle_stat_stub",
+        ":small_table_stub",
         ":suspect_stubs",
     ],
     deps = [
@@ -2848,10 +2912,12 @@ call_proof(
         ":cleared",
         ":suspect_ghost",
         ":xattr_context",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
+        "//dcfs:written_files",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
         "@bedrock//bedrock:sqlite",
@@ -2909,47 +2975,6 @@ cc_library(
         "@fusewire//fusewire:proc_dir",
     ],
 )
-
-# absl's first insertion into a table, as crux can follow it.
-cc_library(
-    name = "small_table_stub",
-    srcs = ["proof_only/small_table_stub.cc"],
-    deps = [
-        ":io_ghost",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:raw_hash_set",
-        "@absl//absl/functional:function_ref",
-    ],
-)
-
-# The symbols that small_table_stub.cc defines.
-SMALL_TABLE_STUB = [
-    "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNonSooER" +
-    "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
-    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
-]
-
-# Marks that leave their clock as it is.
-cc_library(
-    name = "answer_mark_stubs",
-    srcs = ["proof_only/answer_mark_stubs.cc"],
-    deps = [
-        "//dcfs:change_clock",
-        "@absl//absl/algorithm:container",
-    ],
-)
-
-# The symbols that answer_mark_stubs.cc defines. (Not inlined: AnswerMark is in
-# their own file.)
-ANSWER_MARK_STUBS = [
-    "_ZN4dcfs10AnswerMarkC1ERNS_11ChangeClockENSt3__14spanIKlLm1844674407370" +
-    "9551615EEE",
-    "_ZN4dcfs10AnswerMarkC2ERNS_11ChangeClockENSt3__14spanIKlLm1844674407370" +
-    "9551615EEE",
-    "_ZN4dcfs11ChangeClock3EndEl",
-    "_ZN4dcfs11ChangeClock5BeginEl",
-    "_ZNK4dcfs10AnswerMark5NamesEl",
-]
 
 # The symbols that log_stubs.cc defines.
 LOG_STUBS = [
@@ -16493,7 +16518,10 @@ NFS_FILE_MEMBERS = [
     "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesERNS_7RequestEm",
 ]
 
-NFS_FILE_STUBS = NFS_FILE_MEMBERS + ["_ZN4dcfs11HiddenFiles9ForgottenEl"]
+NFS_FILE_STUBS = NFS_FILE_MEMBERS + [
+    "_ZN4dcfs11HiddenFiles9ForgottenEl",
+    IS_SUSPECT,
+]
 
 cc_library(
     name = "release_file_stubs",
@@ -16659,6 +16687,7 @@ call_proof(
     defines = ["OTHERS=false"],
     last = [":log_ghost_stubs"],
     lines = True,
+    not_inlined = NFS_FILE_MEMBERS,
     plants = [
         (
             "told_of_what_was_told",
@@ -16683,6 +16712,20 @@ call_proof(
             "another-flush",
             "          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};\n",
             "          .no_flush = backing_id.has_value() && !CloseCanFail(!writable)};\n",
+        ),
+        (
+            "a_suspect_file",
+            "known-though-others-may-change-it",
+            SUSPICION,
+            NO_SUSPICION,
+            "backing.cc",
+        ),
+        (
+            "a_dead_mounts_reader",
+            "known-though-others-may-change-it",
+            "(ctx.files_unseen && S_ISREG(mode)) || ",
+            "(ctx.files_unseen && S_ISREG(mode) && id == 0) || ",
+            "backing.cc",
         ),
         (
             "flags_read_of_any_refused_one",
@@ -17064,10 +17107,11 @@ call_proof(
             "undo takes it out).\n",
         ),
     ],
-    replaced = OPEN_STUBS,
+    replaced = NFS_FILE_STUBS + OPEN_STUBS,
     source = "proof_only/harness_open_file.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
+        ":nfs_file_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -17084,6 +17128,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=true"],
     last = [":log_ghost_stubs"],
+    not_inlined = NFS_FILE_MEMBERS,
     plants = [
         (
             "not_asked_beside_a_writer",
@@ -17245,10 +17290,11 @@ call_proof(
             "namespace {",
         ),
     ],
-    replaced = OPEN_STUBS,
+    replaced = NFS_FILE_STUBS + OPEN_STUBS,
     source = "proof_only/harness_open_file.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
+        ":nfs_file_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -17268,6 +17314,7 @@ call_proof(
         "OTHERS=false",
     ],
     last = [":log_ghost_stubs"],
+    not_inlined = NFS_FILE_MEMBERS,
     plants = [
         (
             "told_as_across",
@@ -17276,10 +17323,11 @@ call_proof(
             "return RefuseStub(req, id, \"open\", EXDEV);",
         ),
     ],
-    replaced = OPEN_STUBS,
+    replaced = NFS_FILE_STUBS + OPEN_STUBS,
     source = "proof_only/harness_open_file.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
+        ":nfs_file_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -18270,6 +18318,7 @@ call_proof(
     name = "reconcile_attrs",
     src = "backing.cc",
     lines = True,
+    not_inlined = ANSWER_MARK_STUBS,
     plants = [
         (
             "row_not_valid",
@@ -18445,6 +18494,20 @@ call_proof(
             "",
         ),
         (
+            "a_written_file_not_asked",
+            "known-though-stored-to-unseen",
+            "         (ctx.written != nullptr && ctx.written->Contains(id)) ||\n" +
+            "         (ctx.removed",
+            "         (ctx.removed",
+        ),
+        (
+            "a_file_with_its_row_back_not_asked",
+            "known-though-stored-to-unseen",
+            "         (ctx.removed != nullptr && ctx.removed->Reinstated(id)) ||\n" +
+            "         (ctx.files_unseen",
+            "         (ctx.files_unseen",
+        ),
+        (
             "attributes_in_their_own_transaction",
             "nothing-changes",
             "  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {\n" +
@@ -18468,7 +18531,8 @@ call_proof(
             "    if (relist) {\n",
         ),
     ],
-    replaced = CACHE_STUBS + LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
+    replaced = ANSWER_MARK_STUBS + CACHE_STUBS + LOG_STUBS +
+               SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
         "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
         "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Untyp" +
         "edFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
@@ -18485,6 +18549,7 @@ call_proof(
     source = "proof_only/harness_reconcile_attrs.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
+        ":answer_mark_stubs",
         ":cache_stubs",
         ":reconcile_stubs",
         ":no_sqlite_stubs",
@@ -18493,10 +18558,12 @@ call_proof(
     deps = [
         ":cache_ghost",
         ":cleared",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
+        "//dcfs:written_files",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
         "@absl//absl/time",

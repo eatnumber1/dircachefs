@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The edge of dcfs for the proofs of a close, a last FORGET and a stop on NFS
-// (harness_release_file.cc, harness_forget.cc and harness_stop.cc with NFS),
-// beside open_stubs.cc: what dcfs does with the hidden names of a file, as
-// hidden_change_of_a_file and hidden_change_leave show it, and what it
-// remembers of them (hidden_memory_*).
+// The edge of dcfs for the proofs of an open, a close, a last FORGET and a stop
+// on NFS (harness_open_file.cc, and harness_release_file.cc, harness_forget.cc
+// and harness_stop.cc with NFS), beside open_stubs.cc: what dcfs does with the
+// hidden names of a file, as hidden_change_of_a_file and hidden_change_leave
+// show it, and what it remembers of them (hidden_memory_*).
 #include <cstdint>
 #include <utility>
 
@@ -33,10 +33,14 @@ void PutHiddenFiles(Context &ctx) {
 }
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
-// dcfs's own, whose member this is.
+// dcfs's own, whose members these are.
 void HiddenFiles::Forgotten(int64_t id) {
   Check(id == g_open.id, "another-forgotten");
   g_nfs_file.forgotten = true;
+}
+bool HiddenFiles::IsSuspect(int64_t id) const {
+  Check(id == g_open.id, "suspicion-of-another");
+  return g_open.suspect;
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
 
