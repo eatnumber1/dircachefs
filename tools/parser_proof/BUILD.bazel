@@ -13152,9 +13152,9 @@ LISTING_PLANTS = {
         (
             "names_before_the_failure_given_twice",
             "a-name-twice",
-            "        entries.clear();\n" +
-            "        return ListNames(",
-            "        return ListNames(",
+            "                entries.clear();\n" +
+            "                return ListNames(",
+            "                return ListNames(",
         ),
     ],
     "list_one_backing_from_23": [
@@ -19180,10 +19180,10 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/types:optional_ref",
@@ -19198,8 +19198,8 @@ cc_library(
 # The symbols that make_stubs.cc defines.
 MAKE_STUBS = [
     "_ZN4dcfs10DirCacheFS11CreateChildERNS_7RequestElNSt3__117basic_string_v" +
-    "iewIcNS3_11char_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS9_6Sta" +
-    "tusERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
+    "iewIcNS3_11char_traitsIcEEEENS_7DiskRefIFN4absl12lts_202608176StatusERK" +
+    "N7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
     "_ZN4dcfs10DirCacheFS11RequireAttrEl",
     "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ERNS_7RequestElRK5statxN4absl12lt" +
     "s_2026081712optional_refIS4_EE",
@@ -20249,10 +20249,10 @@ call_proof(
         (
             "asks_of_a_gone_mount",
             "asked",
-            "if (mount_gone_) {\n" +
-            "                           ended.push_back(id);\n" +
-            "                           return;\n" +
-            "                         }\n",
+            "    if (mount_gone_) {\n" +
+            "      ended.push_back(id);\n" +
+            "      continue;\n" +
+            "    }\n",
             "",
         ),
         (
@@ -20286,9 +20286,9 @@ call_proof(
             "read_before_the_answer",
             "read-though-held",
             "BackingCall(request, \"NoOpenFileLeft\");\n" +
-            "                         if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
+            "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
             "StatFd(ctx_, request, *held).status().IgnoreError();\n" +
-            "                         if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
+            "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
         ),
         (
             "read_again",
@@ -21400,10 +21400,10 @@ call_proof(
             "the_data_alone",
             "data-alone",
             "return FsyncFd(fd, /*datasync=*/false);\n" +
-            "                           }));\n" +
+            "                               })));\n" +
             "  if (!synced) return false;",
             "return FsyncFd(fd, /*datasync=*/true);\n" +
-            "                           }));\n" +
+            "                               })));\n" +
             "  if (!synced) return false;",
         ),
         (
@@ -21610,25 +21610,6 @@ SYNC_DIRECTORY_ABOVE_PLANTS = [
     ]
 ]
 
-# A call through a pointer to a member function (member_call_stubs.cc).
-cc_library(
-    name = "member_call_stubs",
-    srcs = ["proof_only/member_call_stubs.cc"],
-    deps = [
-        ":io_ghost",
-        "@absl//absl/base:nullability",
-    ],
-)
-
-# The symbol that member_call_stubs.cc defines.
-MEMBER_CALL_STUBS = [
-    "_ZN4absl12lts_2026081719functional_internal12InvokeObjectIRNSt3__114__" +
-    "bind_front_tIMN4dcfs9SyncPointEFNS0_8StatusOrINS6_6LookedEEERNS5_" +
-    "7ContextERNS5_7RequestERKNS5_8DirtyRowEEJPS6_NS3_17reference_" +
-    "wrapperISA_EENSK_ISC_EEEEES9_JSG_EEET0_NS1_7VoidPtrEDpNS1_8ForwardTI" +
-    "T1_E4typeE",
-]
-
 # The walks of a sync point (sync_table_stubs.cc).
 cc_library(
     name = "sync_table_ghost",
@@ -21781,10 +21762,9 @@ SYNC_WALKS_EVENTFUL = [
             first,
             [],
         ) if third == SYNC_WALKS_CASES else [],
-        replaced = MEMBER_CALL_STUBS + SYNC_TABLE_STUBS,
+        replaced = SYNC_TABLE_STUBS,
         source = "proof_only/harness_sync_walks.cc",
         stubs = [
-            ":member_call_stubs",
             ":sync_table_stubs",
         ],
         deps = [
@@ -22042,7 +22022,7 @@ SYNC_COMMIT_PLANTS = {
             "the_data_alone_for_held_times",
             "cleared-without-its-fsync",
             "return fsyncs ? FsyncFd(fd, /*datasync=*/false)\n" +
-            "                                 : BackingWriteOut(fd);",
+            "                                     : BackingWriteOut(fd);",
             "return BackingWriteOut(fd);",
         ),
     ],
@@ -22063,12 +22043,10 @@ SYNC_COMMIT_PLANTS = {
             "BETWEEN=" + between,
         ],
         plants = SYNC_COMMIT_PLANTS.get(name, []),
-        replaced = LOG_STUBS + MEMBER_CALL_STUBS + SYNC_COMMIT_STUBS +
-                   SYNC_OBJECT_STUBS,
+        replaced = LOG_STUBS + SYNC_COMMIT_STUBS + SYNC_OBJECT_STUBS,
         source = "proof_only/harness_sync_commit.cc",
         stubs = [
             "@bedrock//bedrock/proof:log_stubs",
-            ":member_call_stubs",
             ":sync_commit_stubs",
             ":sync_object_stubs",
         ],
@@ -24447,7 +24425,7 @@ call_proof(
             "step-before-the-beginning",
             "!BeginDueSyncPoint(now, as_one_begins)) return false;\n" +
             "  }\n",
-            "!BeginDueSyncPoint(now, [] {})) return false;\n" +
+            "!BeginDueSyncPoint(now, DiskRef<void()>([] {}))) return false;\n" +
             "    bool more = StepSyncPoint(request, now);\n" +
             "    as_one_begins();\n" +
             "    return more;\n" +
@@ -24834,7 +24812,7 @@ call_proof(
             "a-point-begins",
             "  uint64_t seq_before = ctx_.dirty.seq;\n",
             "  uint64_t seq_before = ctx_.dirty.seq;\n" +
-            "  static_cast<void>(RunDueSyncPoint(request, now, [] {}));\n",
+            "  static_cast<void>(RunDueSyncPoint(request, now, DiskRef<void()>([] {})));\n",
         ),
         (
             "another_errno_answered",
@@ -29894,9 +29872,9 @@ MAKE_PLANTS = {
         (
             "writes_not_foretold",
             "dirty-needs",
-            "      },\n" +
+            "          }),\n" +
             "      &req, writable);",
-            "      },\n" +
+            "          }),\n" +
             "      &req, false);",
         ),
         (
@@ -33303,15 +33281,15 @@ OPEN_NODE_PLANTS = {
         (
             "any_error_is_gone",
             "gone-though-there",
-            "  return row.ok() && Gone",
-            "  return !row.ok() || Gone",
+            "  return row.ok() &&\n         Gone",
+            "  return !row.ok() ||\n         Gone",
         ),
         (
             "one_without_a_handle",
             "gone-though-there",
-            "  return row.ok() && Gone",
+            "  return row.ok() &&\n         Gone",
             "  if (absl::IsNotFound(row.status())) return true;\n" +
-            "  return row.ok() && Gone",
+            "  return row.ok() &&\n         Gone",
         ),
     ],
     "is_gone_on_server_in_root_3": [
@@ -33326,8 +33304,8 @@ OPEN_NODE_PLANTS = {
         (
             "an_export_that_is_not_loaded_yet",
             "gone-though-there",
-            ".row = *std::move(row)}, open)\n                         .ok();\n",
-            ".row = *std::move(row)}, open)\n" +
+            "DiskRef<OpenedOnce(InodeId)>(open))\n             .ok();\n",
+            "DiskRef<OpenedOnce(InodeId)>(open))\n" +
             "             .status().raw_code() >= 0;\n",
         ),
     ],
@@ -34361,7 +34339,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS13HasReinstatedEv",
     "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_7RequestERNS_11FuseRequestERK" +
     "NS_15ProtocolRequestENSt3__117basic_string_viewIcNS8_11char_traitsIcEEE" +
-    "ENS_7DiskRefE",
+    "ENS_7DiskRefIFN4absl12lts_202608176StatusEvEEE",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17ReconcileUnmarkedEv",
     "_ZN4dcfs10DirCacheFS33FollowOverflowIdsOfIdmappedSourceEv",

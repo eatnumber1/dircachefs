@@ -17,7 +17,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -795,8 +794,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Which instance of the backing filesystem this run serves: SOURCE's own
   // mount, held for the run.
   ASSIGN_OR_RETURN(uint64_t mount_id, SourceMountId(held_source));
-  auto look_at = std::bind_front(LookAtObject, std::ref(ctx), std::ref(start),
-                                 std::cref(look_through));
+  // No request can wait for what Migrate holds: MountFuse makes the connection
+  // that they come by, and runs after it.
+  auto look_at = [&](const CachedObject &object) {
+    AssertMayWaitForDisk();
+    return LookAtObject(ctx, start, look_through, object);
+  };
   auto may_start_cold = [&](std::string_view why) {
     return RefuseColdStartOverLiveMount(db, cache_db, fusectl, why);
   };

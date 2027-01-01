@@ -68,10 +68,9 @@ bool PendingDeletes::IsRowOf(InodeId id, const Refused &refused) {
   return !row.ok() || std::cmp_equal(row->fuse_gen, refused.fuse_gen);
 }
 
-void PendingDeletes::Retry(
-    Request &request, absl::FunctionRef<bool(InodeId)> is_open,
-    absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-        retire) {
+void PendingDeletes::Retry(Request &request,
+                           absl::FunctionRef<bool(InodeId)> is_open,
+                           Retire retire) {
   for (InodeId id : SortedKeys(unread_)) {
     auto unread = unread_.find(id);
     // (Of an open one the last release sees to the row.)
@@ -89,10 +88,7 @@ void PendingDeletes::Retry(
   for (InodeId id : SortedKeys(refused_)) RetryRefused(request, id, retire);
 }
 
-void PendingDeletes::RetryRefused(
-    Request &request, InodeId id,
-    absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-        retire) {
+void PendingDeletes::RetryRefused(Request &request, InodeId id, Retire retire) {
   Refused &refused = refused_.at(id);
   if (!IsRowOf(id, refused)) {
     refused_.erase(id);

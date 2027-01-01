@@ -472,7 +472,8 @@ class DirCacheFS : private Bookkeeping {
   // run is logged at INFO (mountpoints_logged_).
   absl::Status ServeMountpoint(Request &state, FuseRequest &req,
                                const ProtocolRequest &request,
-                               std::string_view name, DiskRef handler)
+                               std::string_view name,
+                               DiskRef<absl::Status()> handler)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
  private:
@@ -781,7 +782,7 @@ class DirCacheFS : private Bookkeeping {
   absl::Status RemoveDirectory(
       Request &request, InodeId parent,
       absl::optional_ref<const FileLosingName> directory,
-      absl::FunctionRef<absl::Status()> remove)
+      DiskRef<absl::Status()> remove)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Whether nothing is left in it: false if it has another name.
   absl::StatusOr<bool> EmptyOfHiddenNames(Request &request,
@@ -854,7 +855,7 @@ class DirCacheFS : private Bookkeeping {
   // program asked for: the directory gets its modification time back.
   absl::Status ChangeHiddenName(Request &request, HiddenFiles &hidden_files,
                                 const HiddenFiles::HiddenName &hidden,
-                                absl::FunctionRef<absl::Status()> change)
+                                DiskRef<absl::Status()> change)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status TryRemoveHiddenName(Request &request, HiddenFiles &hidden_files,
                                    const HiddenFiles::HiddenName &hidden)
@@ -1281,9 +1282,9 @@ class DirCacheFS : private Bookkeeping {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Runs `list`, a READDIR's or READDIRPLUS's, for the open `fh`; once more,
   // with no inode read, if the backing fails a read that it needs.
-  absl::Status ListForOpen(
-      InodeId dir, uint64_t fh,
-      absl::FunctionRef<absl::Status(OpenDirectory &)> list);
+  absl::Status ListForOpen(InodeId dir, uint64_t fh,
+                           DiskRef<absl::Status(OpenDirectory &)> list)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // `current` (id's row, or a removed object's statx) if valid, else
   // refreshed (RefreshAttrsOf) and answered from the fresh statx itself,
@@ -1504,8 +1505,7 @@ class DirCacheFS : private Bookkeeping {
   // writable access mode).
   absl::StatusOr<NewChild> CreateChild(
       Request &request, InodeId parent, std::string_view name,
-      absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)>
-          do_create,
+      DiskRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
       const FuseRequest *absl_nullable asked_again, bool open_for_write = false)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 

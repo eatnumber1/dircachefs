@@ -10,7 +10,6 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "bedrock/clock_reading.h"
@@ -52,7 +51,7 @@ class PeriodicSync {
   // `now` is Context::now, read after the reply.
   // `as_one_begins` is called as a point begins, before its first step.
   bool RunDueSyncPoint(Request &request, ClockReading now,
-                       absl::FunctionRef<void()> as_one_begins)
+                       DiskRef<void()> as_one_begins)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The sync timer (docs/rules/style/no-timers.md; russ, 2026-12-23: "Yes, I
   // approve that one timer."): `set` makes OnSyncTimer be called once, that
@@ -80,10 +79,10 @@ class PeriodicSync {
   bool SyncDue(const DirtyBounds &old) const;
   // Begins a sync point if one is due: whether it did.
   bool GoOnWithSyncPoint(Request &request, absl::Time now,
-                         absl::FunctionRef<void()> as_one_begins)
+                         DiskRef<void()> as_one_begins)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
-  bool BeginDueSyncPoint(absl::Time now,
-                         absl::FunctionRef<void()> as_one_begins);
+  bool BeginDueSyncPoint(absl::Time now, DiskRef<void()> as_one_begins)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The next step of the one under way, or its end: whether more is left.
   bool StepSyncPoint(Request &request, absl::Time now)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
