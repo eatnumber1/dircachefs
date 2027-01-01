@@ -275,11 +275,11 @@ inline bool IsAWrittenFile(DirCacheFS &fs) {
                  RemovedObjects(fs).identities().Reinstated(kId)));
 }
 
-// The file, `rows` of it, and what dcfs has of it in memory.
+// The file, `rows` of it, and what dcfs has of it in memory; `writing`, whether
+// an open of it may write.
 inline ObjectState ObjectIn(DirCacheFS &fs, const FileRows &rows,
-                            bool reads_move_nothing) {
+                            bool reads_move_nothing, bool writing) {
   ObjectState file = StateOf(rows);
-  bool writing = OpenForWrite(fs).contains(kId);
   // (One whose last release could not be recorded stays in OpenFilesHeld.)
   file.open = SharedFdOf(fs, kId).held;
   file.written = IsAWrittenFile(fs);
@@ -293,18 +293,26 @@ inline ObjectState ObjectIn(DirCacheFS &fs, const FileRows &rows,
                               Any(g_open.mark_gone, reads_move_nothing))));
   return file;
 }
+inline ObjectState ObjectIn(DirCacheFS &fs, const FileRows &rows,
+                            bool reads_move_nothing) {
+  return ObjectIn(fs, rows, reads_move_nothing,
+                  /*writing=*/OpenForWrite(fs).contains(kId));
+}
 
 // The kernel may have stored to a file that dcfs has as one written to. (Not
 // one that has no link, or is removed and has no row: a power cut leaves
 // nothing of it, or its removal undone, which the removal's dirty row tells the
 // next start: change-not-owed.)
-inline void MayBeStoredTo(DirCacheFS &fs) {
+inline void MayBeStoredTo(DirCacheFS &fs, bool writing) {
   if (g_open.links_there == 0) return;
   if (!g_open.exists && RemovedObjects(fs).Contains(kId)) return;
-  if (!OpenForWrite(fs).contains(kId) && !IsAWrittenFile(fs)) return;
+  if (!writing && !IsAWrittenFile(fs)) return;
   g_open.store_unsynced = true;
   g_open.current = false;
   g_open.on_disk.current = false;
+}
+inline void MayBeStoredTo(DirCacheFS &fs) {
+  MayBeStoredTo(fs, /*writing=*/OpenForWrite(fs).contains(kId));
 }
 
 // What the invariant says of a removed object's record beside its rows
@@ -346,13 +354,16 @@ inline FileRows AnyRows() {
   rows.store_row = Either("store-row");
   return rows;
 }
-inline void AnyRowsWithTheInvariant(DirCacheFS &fs, Before &before,
-                                    std::string_view without) {
+inline void AnyRowsAtAll() {
   static_cast<FileRows &>(g_open) = AnyRows();
   g_open.on_disk = AnyRows();
   g_open.links_there = Any64("links");
   g_open.change_unsynced = Either("change-unsynced");
   g_open.store_unsynced = Either("store-unsynced");
+}
+inline void AnyRowsWithTheInvariant(DirCacheFS &fs, Before &before,
+                                    std::string_view without) {
+  AnyRowsAtAll();
   MayBeStoredTo(fs);
   ObjectState file = ObjectIn(fs, g_open, before.reads_move_nothing);
   AllClauses clauses(without);
