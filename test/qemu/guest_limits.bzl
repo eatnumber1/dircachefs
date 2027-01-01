@@ -581,6 +581,8 @@ GUEST_LIMITS = {
     "//test/qemu:kernel_facts_ext4_fsync_test_latest": ("short", 10, 8.5, 18, "2026-12-23", "plain"),
     "//test/qemu:kernel_facts_ext4_nojournal_test": ("short", 10, 5, 12, "2026-12-23", "plain"),
     "//test/qemu:kernel_facts_ext4_nojournal_test_latest": ("short", 10, 5, 11, "2026-12-23", "plain"),
+    "//test/qemu:kernel_facts_failed_data_test": ("short", 10, 5.6, 7.2, "2027-01-01", "plain"),
+    "//test/qemu:kernel_facts_failed_data_test_latest": ("short", 10, 6.4, 9.4, "2027-01-01", "plain"),
     "//test/qemu:kernel_facts_special_fsync_test_btrfs": ("short", 10, 6, 9, "2026-12-23", "plain"),
     "//test/qemu:kernel_facts_special_fsync_test_btrfs_latest": ("short", 10, 5, 7, "2026-12-23", "plain"),
     "//test/qemu:kernel_facts_special_fsync_test_ext4": ("short", 10, 5, 11, "2026-12-23", "plain"),
