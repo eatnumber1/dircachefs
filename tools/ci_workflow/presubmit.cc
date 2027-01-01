@@ -36,15 +36,15 @@ constexpr std::string_view kChecksOutTheTip =
 constexpr std::string_view kBuildsThePresubmit =
     R"re(tools/bazel run --config=remote --script_path="$HOME/history_gate" //tools:history_gate -- "$(git rev-parse refs/presubmit/base)" "$(git rev-parse refs/presubmit/tip)")re";
 constexpr std::string_view kRunsThePresubmit = R"('"$HOME/history_gate"')";
-constexpr std::string_view kWritesOwnMistakesRc =
-    R"re(printf '%s\n' "common --config=remote" >"$HOME/own_mistakes.bazelrc")re";
-constexpr std::string_view kBuildsOwnMistakes =
-    R"re(tools/bazel run --config=remote --script_path="$HOME/own_mistakes" @bedrock//tools/own_mistakes -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/own_mistakes.bazelrc")re";
-constexpr std::string_view kRunsOwnMistakes = R"('"$HOME/own_mistakes"')";
-// own_mistakes is being renamed to redundant_tests, so the queue takes its
-// check under either name. The way in without that check is for the pull
-// requests from before it: their branches never report it, and their
-// //:presubmit ran own_mistakes itself.
+constexpr std::string_view kWritesRedundantTestsRc =
+    R"re(printf '%s\n' "common --config=remote" >"$HOME/redundant_tests.bazelrc")re";
+constexpr std::string_view kBuildsRedundantTests =
+    R"re(tools/bazel run --config=remote --script_path="$HOME/redundant_tests" //:redundant_tests -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/redundant_tests.bazelrc")re";
+constexpr std::string_view kRunsRedundantTests = R"('"$HOME/redundant_tests"')";
+// The check was //:own_mistakes before it was //:redundant_tests, so the queue
+// takes it under either name. The way in without it is for the pull requests
+// from before it: their branches never report it, and their //:presubmit ran
+// the tool itself.
 constexpr std::string_view kQueueConditions =
     ":\n      - base = main\n      - -draft\n"
     "      - -from-fork\n"
@@ -62,14 +62,14 @@ constexpr std::string_view kQueueConditions =
 // without one.
 constexpr std::string_view kWritesTheKey =
     R"re(printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${BUILDBUDDY_API_KEY:?this is a fork; to submit it, push its commits to a branch of this repository}" "common:remote --bes_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >"$HOME/.bazelrc")re";
-// How //:own_mistakes starts, what its token may do, and its one job. Without a
-// condition, as GitHub counts a job that is skipped as passed.
-constexpr std::string_view kOwnMistakesStarts =
+// How //:redundant_tests starts, what its token may do, and its one job.
+// Without a condition, as GitHub counts a job that is skipped as passed.
+constexpr std::string_view kRedundantTestsStarts =
     "\non:\n  pull_request:\n    branches: [main]\n\n";
 constexpr std::string_view kMayOnlyRead =
     "\npermissions:\n  contents: read\n\n";
-constexpr std::string_view kOwnMistakesJob =
-    "    name: //:own_mistakes\n"
+constexpr std::string_view kRedundantTestsJob =
+    "    name: //:redundant_tests\n"
     "    runs-on: ubuntu-24.04\n"
     "    timeout-minutes: 360\n"
     "    env:\n"
@@ -213,39 +213,39 @@ Problems DependentProblems(std::string_view buildbuddy) {
       "whether or not the tests pass"};
 }
 
-Problems OwnMistakesProblems(std::string_view buildbuddy,
-                             const Workflow &workflow) {
+Problems RedundantTestsProblems(std::string_view buildbuddy,
+                                const Workflow &workflow) {
   std::vector<WorkflowStep> steps = PresubmitSteps(buildbuddy);
   Problems problems;
   Require(absl::c_none_of(steps,
                           [](const WorkflowStep &step) {
                             return absl::StrContains(step.script,
-                                                     "own_mistakes");
+                                                     "redundant_tests");
                           }),
-          "//:presubmit runs own_mistakes too: one run's hour does not hold "
+          "//:presubmit runs redundant_tests too: one run's hour does not hold "
           "both",
           problems);
   std::string code = CodeLines(workflow.text);
-  Require(absl::StrContains(code, kOwnMistakesStarts),
-          "//:own_mistakes does not run on every pull request to main",
+  Require(absl::StrContains(code, kRedundantTestsStarts),
+          "//:redundant_tests does not run on every pull request to main",
           problems);
   Require(absl::StrContains(code, kMayOnlyRead) && !workflow.jobs.empty() &&
               !absl::StrContains(workflow.jobs[0].block, "permissions:"),
-          "the token of //:own_mistakes may do more than read", problems);
-  Require(
-      workflow.jobs.size() == 1 &&
-          absl::StartsWith(CodeLines(workflow.jobs[0].block), kOwnMistakesJob),
-      "the one job is not //:own_mistakes, which always runs", problems);
+          "the token of //:redundant_tests may do more than read", problems);
+  Require(workflow.jobs.size() == 1 &&
+              absl::StartsWith(CodeLines(workflow.jobs[0].block),
+                               kRedundantTestsJob),
+          "the one job is not //:redundant_tests, which always runs", problems);
   // First the pull request's own commits and the key, which fails for a fork.
   // Then the presubmit's steps after its key up to the checkout of the base, so
-  // it judges the same commits, and then own_mistakes and nothing else.
+  // it judges the same commits, and then redundant_tests and nothing else.
   std::vector<std::string_view> expected = {"", ""};
   size_t base = PlaceOf(steps, kChecksOutTheBase);
   for (size_t at = 1; at <= base && at < steps.size(); ++at) {
     expected.push_back(steps[at].script);
   }
-  for (std::string_view step : {kWritesOwnMistakesRc, kBuildsOwnMistakes,
-                                kChecksOutTheTip, kRunsOwnMistakes}) {
+  for (std::string_view step : {kWritesRedundantTestsRc, kBuildsRedundantTests,
+                                kChecksOutTheTip, kRunsRedundantTests}) {
     expected.push_back(step);
   }
   const std::vector<WorkflowStep> &own = workflow.steps;
@@ -258,8 +258,8 @@ Problems OwnMistakesProblems(std::string_view buildbuddy,
               absl::StrContains(own[0].body, kItsOwnCommits) &&
               own[1].uses == kKeyAction && !absl::StrContains(code, " if: ") &&
               !absl::StrContains(code, "continue-on-error"),
-          "//:own_mistakes does not run own_mistakes alone on the commits the "
-          "presubmit judges",
+          "//:redundant_tests does not run redundant_tests alone on the "
+          "commits the presubmit judges",
           problems);
   return problems;
 }

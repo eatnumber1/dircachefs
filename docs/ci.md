@@ -30,12 +30,12 @@ main runs the rest. So a new finding of `osv` shows on main, not before.
 ## The presubmit
 
 Two checks decide whether a pull request may be submitted: `//:presubmit`
-(`buildbuddy.yaml`) and `//:own_mistakes`
-(`.github/workflows/own_mistakes.yml`). `//:presubmit` runs the presubmit that
-also judges a submission by hand (`tools/history_gate_main.cc`), whole: the
-checks of the range, the coverage of the changed lines and every test, over the
-commits that the pull request adds to main. So it runs more than a target of
-that name does. BuildBuddy runs it on [a machine of its
+(`buildbuddy.yaml`) and `//:redundant_tests`
+(`.github/workflows/redundant_tests.yml`). `//:presubmit` runs the presubmit
+that also judges a submission by hand (`tools/history_gate_main.cc`), whole:
+the checks of the range, the coverage of the changed lines and every test, over
+the commits that the pull request adds to main. So it runs more than a target
+of that name does. BuildBuddy runs it on [a machine of its
 own](https://www.buildbuddy.io/docs/workflows-config) and reports the result to
 GitHub, so it takes none of GitHub's runners. The builds and tests run on
 BuildBuddy's executors (`--config=remote`), so what an earlier presubmit,
@@ -43,14 +43,14 @@ worktree or pull request built is served from the cache. The tests tagged
 `no-remote-exec` run on the machine, which has no KVM. One step analyzes a
 module that depends on this one (`test/non_root_module`).
 
-`//:own_mistakes` runs `@bedrock//tools/own_mistakes`, built from the base, to
-refuse any new unit test that catches no mistake missed by the existing tests
-and proofs. It judges the commits that `//:presubmit` judges, with the builds
-and tests on BuildBuddy's executors too, but it is a job on a runner of
-GitHub's: BuildBuddy's free tier ends a run after 1h, and has a quota for its
-machines, while GitHub allows 6 hours. Its Bazel starts cold, which takes 2
-minutes of it; a cache of GitHub's saved nothing (2027-01-01). A change of a
-pull request's base alone does not start it. If a pull request is based on
+`//:redundant_tests` runs the target of that name, bedrock's tool, built from
+the base, to refuse any new unit test that catches no mistake missed by the
+existing tests and proofs. It judges the commits that `//:presubmit` judges,
+with the builds and tests on BuildBuddy's executors too, but it is a job on a
+runner of GitHub's: BuildBuddy's free tier ends a run after 1h, and has a quota
+for its machines, while GitHub allows 6 hours. Its Bazel starts cold, which
+takes 2 minutes of it; a cache of GitHub's saved nothing (2027-01-01). A change
+of a pull request's base alone does not start it. If a pull request is based on
 another one, change its base to `main` first and push then. If it is pushed
 already, close it and reopen it.
 
@@ -111,15 +111,14 @@ to be up to date" off, which would stop the parallel checks: the queue itself
 tests a pull request on top of what `main` will hold. `//:presubmit` is required
 from BuildBuddy's app alone, so that no other app can report it; GitHub offers
 that source once the check has run.
-`.mergify.yml` names `//:presubmit` and `//:own_mistakes` twice, to enter the
-queue and to be submitted, so the queue asks for them whatever GitHub's settings
-say. `own_mistakes` is being renamed to `redundant_tests`, so the queue takes
-the second check under either name. For the change-over, a pull request up to
-800 also enters without that check while nothing reports it: an older branch's
-`//:presubmit` ran `own_mistakes` itself, and its batch has the check and must
-pass it. The
-ruleset covers `main` only: other branches, `badges` among them, and release
-tags are pushed as before.
+`.mergify.yml` names `//:presubmit` and `//:redundant_tests` twice, to enter
+the queue and to be submitted, so the queue asks for them whatever GitHub's
+settings say. The second check was `//:own_mistakes` before, so the queue takes
+it under either name. For the change-over, a pull request up to 800 also enters
+without that check while nothing reports it: an older branch's `//:presubmit`
+ran the tool itself, and its batch has the check and must pass it. The ruleset
+covers `main` only: other branches, `badges` among them, and release tags are
+pushed as before.
 
 `//:presubmit` runs once somebody has linked the repository to BuildBuddy
 (https://app.buildbuddy.io/workflows/, which installs its GitHub app).
@@ -128,7 +127,7 @@ token can push a branch, as whoever may change the steps can too. BuildBuddy
 gives the steps its key too, and shows their log to everyone. The first step
 writes the key to `~/.bazelrc`, and no other names it. A pull request from a
 fork gets no key: the check fails there at its first step. To submit it, push
-its commits to a branch of this repository. `//:own_mistakes` and the jobs of
+its commits to a branch of this repository. `//:redundant_tests` and the jobs of
 ci.yml take the key from the secret `BUILDBUDDY_API_KEY` of the repository
 (Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
 cache and run actions. Only `.github/actions/buildbuddy-key` gets it.
