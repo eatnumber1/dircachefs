@@ -3892,6 +3892,30 @@ tlc_test(
     ]
 ]
 
+# The same with two requests that list the directory at once (listing_two.tla;
+# F4161), what goes wrong if one's whole listing leaves the other's reading, and
+# the witness that both are amid the names.
+[
+    tlc_test(
+        name = "%s_test" % config.replace(
+            "known_bugs/",
+            "known_bug_",
+        ).removeprefix("MC_"),
+        size = "small",
+        timeout = "moderate",
+        srcs = ["listing.tla"],
+        config = "%s.cfg" % config,
+        expect_violation = violation,
+        resources = "small",
+        spec = "listing_two.tla",
+    )
+    for config, violation in {
+        "MC_listing_two": "",
+        "MC_listing_two_reach_both": "Invariant NoBothReadReached is violated",
+        "known_bugs/listing_others_go_on": "Invariant RowsTrue is violated",
+    }.items()
+]
+
 # A failed reading's names left behind the reader (F3253): the code before.
 tlc_test(
     name = "known_bug_listing_passed_over_stay_test",
@@ -3914,6 +3938,7 @@ LISTING_VIOLATIONS = {
     "known_bugs/listing_ends_early": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_forget_deletes": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_gives_unknown": "Invariant NoneThatNeverWas is violated",
+    "known_bugs/listing_in_use_misses": "Invariant RowsTrue is violated",
     "known_bugs/listing_loses_place": "Temporal properties were violated.",
     "known_bugs/listing_part_is_whole": "Invariant RowsTrue is violated",
     "known_bugs/listing_passes_unknown": "Invariant GivenByTheEnd is violated",

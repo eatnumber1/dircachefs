@@ -97,6 +97,10 @@ CONSTANTS
                  \*    is given every known row, in the reading or not
                  \*  "passed_over_stay": the rows that a reader with a cut
                  \*    reading passes keep their numbers (the code before)
+                 \*  "in_use_misses": a reading that a request uses is not told
+                 \*    of a change of names (the code before)
+                 \*  "others_go_on": a completed listing leaves the other
+                 \*    readings of D (listing_two.tla)
 
 VARIABLES
     there,     \* the names in D, on the backing filesystem
@@ -342,6 +346,10 @@ ReadFails ==
 \* The name n made (now) or removed; its row says so, or, if the change's
 \* phase 3 could not record it, is unknown, as phase 1 left it.
 Said(n, now) == {IF now THEN "known" ELSE "absent", "unknown"}
+\* What a reading has yet to read, of `left`, once D's names are s: it may meet
+\* a name made since or not.
+Left(left, s) ==
+    {(left \cap s) \cup new : new \in IF left = {} THEN {{}} ELSE {{}, s \ there}}
 \* D's names become s, by a change of names.
 Changed(s, names) ==
     /\ changes < MaxChanges /\ changes' = changes + 1
@@ -353,10 +361,15 @@ Changed(s, names) ==
     \* the names goes on: it may meet a name made since, and no row that a
     \* change wrote is pruned at its end.
     /\ \/ /\ UNCHANGED <<fill, mine, got>>
+          /\ "in_use_misses" \in Bugs => fill # "on"
           /\ listed' = IF fill = "none" \/ complete \/ "prunes_unlisted" \in Bugs
                        THEN listed ELSE listed \cup names
-          /\ \E new \in {{}, s \ there} :
-               ahead' = (ahead \cap s) \cup IF ahead = {} THEN {} ELSE new
+          /\ ahead' \in Left(ahead, s)
+       \* The guard keeps this request from recording what it read, and the
+       \* reading waits for the next, which nothing keeps from it.
+       \/ /\ "in_use_misses" \in Bugs /\ fill = "on" /\ ahead # {}
+          /\ fill' = "waits" /\ mine' = {} /\ got' = FALSE /\ UNCHANGED listed
+          /\ ahead' \in Left(ahead, s) \ {{}}
        \/ fill = "on" /\ ahead = {} /\ NoFill
     /\ UNCHANGED <<complete, reader, off, alone, seen, given, forgets>>
 
