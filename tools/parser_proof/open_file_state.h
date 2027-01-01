@@ -428,8 +428,9 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   bool writes = before.writable_refs > 0;
   before.removed = Either("removed");
   if (before.removed) {
-    RemovedObjects(fs).Keep(AnswerMark(ctx.answers, kId), kId,
-                            {.row = {}, .fd = NewDescriptor(ctx, O_PATH)});
+    RemovedObjects(fs).Keep(
+        AnswerMark(ctx.answers, kId), kId,
+        {.row = {}, .fd = HeldFd(NewDescriptor(ctx, O_PATH))});
   }
   before.written = !before.removed && (writes || Either("written"));
   if (before.written) Written(fs).Add(AnswerMark(ctx.answers, kId), kId);
@@ -442,7 +443,7 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
     std::optional<FileDescriptor> object;
     before.refused_holds = Either("refused-held");
     if (before.refused_holds) object = NewDescriptor(ctx);
-    RefusedDeletes(fs).emplace(kId, std::move(object));
+    RefusedDeletes(fs).emplace(kId, HeldFd(std::move(object)));
   }
   g_open.mark_gone = Either("mark-gone");
   before.reads_move_nothing =

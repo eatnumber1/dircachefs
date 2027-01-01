@@ -2568,9 +2568,9 @@ cc_library(
         ":change_clock",
         ":context",
         ":metadata_cache",
+        ":open_files",
         ":sorted_keys",
         "@absl//absl/container:flat_hash_map",
-        "@bedrock//bedrock:syscalls",
     ],
 )
 
@@ -2602,6 +2602,7 @@ cc_library(
         ":backing",
         ":context",
         ":metadata_cache",
+        ":open_files",
         ":protocol_events",
         ":sorted_keys",
         "@absl//absl/container:flat_hash_map",
@@ -2623,6 +2624,7 @@ qemu_cc_test(
         ":metadata_cache",
         ":migrate",
         ":mount_fds",
+        ":open_files",
         ":pending_deletes",
         "//dcfs/testonly:seeded_bitgen",
         "@absl//absl/log:check",

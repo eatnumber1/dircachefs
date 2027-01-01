@@ -1110,10 +1110,9 @@ void KeepRecord(void *absl_nonnull, const void *absl_nonnull, InodeId id,
 // is here: harness_tmpfile.cc and harness_release_file.cc prove what it notes,
 // with it as it is. (Here crux took from 3 to over 15 minutes for its entry in
 // PendingDeletes, a table that no request here reads again. `void *`: a
-// std::optional<FileDescriptor>, which the caller ends.)
+// HeldFd, which the caller ends.)
 void NoteRefused(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
-    "_ZN4dcfs14PendingDeletes11NoteRefusedElNSt3__18optionalIN7bedrock14"
-    "FileDescriptorEEE");
+    "_ZN4dcfs14PendingDeletes11NoteRefusedElNS_6HeldFdE");
 void NoteRefused(void *absl_nonnull, InodeId id, void *absl_nonnull) {
   CheckMayRun();
   Place(id);

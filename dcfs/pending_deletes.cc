@@ -16,6 +16,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sorted_keys.h"
 
@@ -35,8 +36,7 @@ absl::StatusOr<struct statx> StatHeld(
 
 }  // namespace
 
-void PendingDeletes::NoteRefused(InodeId id,
-                                 std::optional<FileDescriptor> held) {
+void PendingDeletes::NoteRefused(InodeId id, HeldFd held) {
   Refused refused{.held = std::move(held)};
   if (absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id); row.ok()) {
     refused.fuse_gen = row->fuse_gen;
@@ -52,14 +52,14 @@ void PendingDeletes::Drop(InodeId id) { refused_.erase(id); }
 
 void PendingDeletes::Forgotten(InodeId id) {
   if (auto refused = refused_.find(id); refused != refused_.end()) {
-    refused->second.held.reset();
+    refused->second.held = HeldFd();
   }
   unread_.erase(id);
 }
 
 bool PendingDeletes::IsRowOf(InodeId id, const Refused &refused) {
   // (The object it holds has its inode number still.)
-  if (refused.held.has_value()) return true;
+  if (refused.held != nullptr) return true;
   absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
   // One that cannot be read is tried, and refused again.
   return !row.ok() || std::cmp_equal(row->fuse_gen, refused.fuse_gen);
@@ -67,8 +67,7 @@ bool PendingDeletes::IsRowOf(InodeId id, const Refused &refused) {
 
 void PendingDeletes::Retry(
     Request &request, absl::FunctionRef<bool(InodeId)> is_open,
-    absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-        retire) {
+    absl::FunctionRef<absl::Status(InodeId, HeldFd &)> retire) {
   for (InodeId id : SortedKeys(unread_)) {
     auto unread = unread_.find(id);
     // (Of an open one the last release sees to the row.)
@@ -79,7 +78,9 @@ void PendingDeletes::Retry(
         LogPhase3Failure("the retry of a removal", stx.status());
         continue;
       }
-      if (stx->stx_nlink == 0) NoteRefused(id, std::move(unread->second));
+      if (stx->stx_nlink == 0) {
+        NoteRefused(id, HeldFd(std::move(unread->second)));
+      }
     }
     unread_.erase(unread);
   }
@@ -88,14 +89,13 @@ void PendingDeletes::Retry(
 
 void PendingDeletes::RetryRefused(
     Request &request, InodeId id,
-    absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-        retire) {
+    absl::FunctionRef<absl::Status(InodeId, HeldFd &)> retire) {
   Refused &refused = refused_.at(id);
   if (!IsRowOf(id, refused)) {
     refused_.erase(id);
     return;
   }
-  if (refused.held.has_value()) {
+  if (refused.held != nullptr) {
     absl::StatusOr<struct statx> stx = StatHeld(ctx_, request, *refused.held);
     if (!stx.ok()) {
       LogPhase3Failure("the retry of a refused delete", stx.status());

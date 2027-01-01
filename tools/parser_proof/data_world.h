@@ -215,7 +215,7 @@ class World {
       ChangeClock answers;
       (fs.*MemberOf(RemovedObjectsTag()))
           .Keep(AnswerMark(answers, kDataFile), kDataFile,
-                {.row = {}, .fd = NewDescriptor(kRemovedFd, O_RDONLY)});
+                {.row = {}, .fd = HeldFd(NewDescriptor(kRemovedFd, O_RDONLY))});
       return;
     }
     g_data.row.known = Either("known");

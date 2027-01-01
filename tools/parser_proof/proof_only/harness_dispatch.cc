@@ -78,6 +78,7 @@
 #include "dcfs/interrupts.h"
 #include "dcfs/lifetime.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/data_world.h"
@@ -597,7 +598,7 @@ void ProveMethod() {
       ChangeClock answers;
       (run.fs().*MemberOf(RemovedObjectsTag()))
           .Keep(AnswerMark(answers, expected.call.node), expected.call.node,
-                {.row = {}, .fd = FileDescriptor()});
+                {.row = {}, .fd = HeldFd(FileDescriptor())});
       expected.told.op = Op::kLinkTmpfile;
     }
   }

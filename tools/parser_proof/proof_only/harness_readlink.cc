@@ -27,6 +27,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/disk_wait.h"
+#include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/removed_files.h"
 #include "ringwork/co.h"
@@ -144,7 +145,7 @@ void Remove(Context &ctx, DirCacheFS &fs) {
   if (!g_link.exists || !g_link.is_link || Removed(fs).Contains(kLink)) return;
   RemovedByOthers(ctx);
   Removed(fs).Keep(AnswerMark(ctx.answers, kLink), kLink,
-                   {.row = {}, .fd = Numbered(kLinkFd)});
+                   {.row = {}, .fd = HeldFd(Numbered(kLinkFd))});
 }
 
 // In which wait of a request, from 0, another removes the link, and in which
@@ -337,7 +338,7 @@ void Prove() {
     g_link.exists = true;
     g_link.is_link = true;
     Removed(fs.value).Keep(AnswerMark(ctx.value.answers, kLink), kLink,
-                           {.row = {}, .fd = Numbered(kLinkFd)});
+                           {.row = {}, .fd = HeldFd(Numbered(kLinkFd))});
   }
   Serve(ctx.value, fs.value, removed);
 }

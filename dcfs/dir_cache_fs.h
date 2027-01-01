@@ -738,8 +738,7 @@ class DirCacheFS : private Bookkeeping {
   // removed_ record, kept until the kernel's last FORGET (RetiredInMemory).
   // `held` is moved from only if the row is gone: a refused delete is tried
   // again with it (deletes_).
-  absl::Status RetireRemoved(Request &request, InodeId id,
-                             std::optional<FileDescriptor> &held);
+  absl::Status RetireRemoved(Request &request, InodeId id, HeldFd &held);
 
   // An O_PATH descriptor on `id` to hold across its removal, if the kernel
   // holds its nodeid (otherwise nothing will ask about it afterwards);
@@ -1588,8 +1587,7 @@ class DirCacheFS : private Bookkeeping {
   // no written file, and becomes a removed record if `held` and `row` and
   // the kernel still holds its nodeid.
   void RetiredInMemory(const AnswerMark &mark, Request &request, InodeId id,
-                       const std::optional<CachedAttr> &row,
-                       std::optional<FileDescriptor> held);
+                       const std::optional<CachedAttr> &row, HeldFd held);
 
   // Phase 3 of a change of `id`'s attributes (Setattr, Setxattr,
   // Removexattr, Fallocate, CopyFileRange, Ioctl), after a syscall that

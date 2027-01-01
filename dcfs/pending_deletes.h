@@ -11,6 +11,7 @@
 #include "bedrock/fd.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 
 namespace dcfs {
 
@@ -29,7 +30,7 @@ class PendingDeletes {
   // the descriptor held on the object, if any: it may be all that keeps the
   // object, which the row's handle reaches until the retry, and a removed
   // record after it.
-  void NoteRefused(InodeId id, std::optional<FileDescriptor> held);
+  void NoteRefused(InodeId id, HeldFd held);
   // One of the names of `id` is gone, and nobody could read the object since:
   // whether it has a name is read through `held` at the next Retry. Until then
   // `held` keeps the object for its row's handle.
@@ -45,17 +46,15 @@ class PendingDeletes {
   // once. `is_open` says whether a program has the object open: its last
   // release sees to the row. `retire` deletes the row and, once that worked,
   // calls Drop; it takes the descriptor only then.
-  void Retry(
-      Request &request, absl::FunctionRef<bool(InodeId)> is_open,
-      absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-          retire);
+  void Retry(Request &request, absl::FunctionRef<bool(InodeId)> is_open,
+             absl::FunctionRef<absl::Status(InodeId, HeldFd &)> retire);
 
  private:
   // `fuse_gen` is the row's generation, -1 if it could not be read, which is no
   // row's: with no descriptor the object's inode number, and with it the
   // nodeid, may be another object's by the retry.
   struct Refused {
-    std::optional<FileDescriptor> held;
+    HeldFd held;
     int64_t fuse_gen = -1;
   };
 
@@ -63,10 +62,8 @@ class PendingDeletes {
   bool IsRowOf(InodeId id, const Refused &refused);
   // Tries one again, unless the descriptor held on the object says that it has
   // a name again (a link behind dcfs), or cannot say: then it waits.
-  void RetryRefused(
-      Request &request, InodeId id,
-      absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-          retire);
+  void RetryRefused(Request &request, InodeId id,
+                    absl::FunctionRef<absl::Status(InodeId, HeldFd &)> retire);
 
   Context &ctx_;
   absl::flat_hash_map<InodeId, Refused> refused_;
