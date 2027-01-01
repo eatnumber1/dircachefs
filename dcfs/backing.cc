@@ -386,7 +386,7 @@ absl::Status FchmodOPath(const Mutation &, const FileDescriptor &fd,
   return BackingFchmodat2(fd, "", mode, AT_EMPTY_PATH);
 }
 
-absl::Status FutimensOPath(const FileDescriptor &fd,
+absl::Status FutimensOPath(const Mutation &, const FileDescriptor &fd,
                            const struct timespec times[2]) {
   return BackingUtimensat(fd, "", times, AT_EMPTY_PATH);
 }
@@ -5284,7 +5284,7 @@ absl::StatusOr<bool> IsHidden(Context &ctx, Request &request,
 
 // Renames `name` to `hidden`, as `caller`: IsHidden of that.
 absl::StatusOr<bool> RenameToHidden(Context &ctx, Request &request,
-                                    HiddenFiles &hidden_files,
+                                    const Mutation &, HiddenFiles &hidden_files,
                                     const Credentials &caller, InodeId parent,
                                     std::string_view name,
                                     const NewHiddenName &hidden) {
@@ -5300,8 +5300,8 @@ absl::StatusOr<bool> RenameToHidden(Context &ctx, Request &request,
 // (proc(5), protected_hardlinks). nullopt if that is refused: the file goes
 // without.
 absl::StatusOr<std::optional<NewHiddenName>> LinkToHidden(
-    Context &ctx, Request &request, HiddenFiles &hidden_files, InodeId parent,
-    std::string_view name, const FileLosingName &child) {
+    Context &ctx, Request &request, const Mutation &, HiddenFiles &hidden_files,
+    InodeId parent, std::string_view name, const FileLosingName &child) {
   ASSIGN_OR_RETURN(
       std::optional<NewHiddenName> hidden,
       PrepareHiddenName(ctx, request, hidden_files, parent, child));
@@ -5319,6 +5319,7 @@ absl::StatusOr<std::optional<NewHiddenName>> LinkToHidden(
 // `hidden`, failed as `renamed` says: OK if the server had done it all the
 // same. Else the file has its name, and loses the hidden one.
 absl::Status AfterRefusedRename(Context &ctx, Request &request,
+                                const Mutation &mutation,
                                 HiddenFiles &hidden_files, InodeId parent,
                                 std::string_view name,
                                 const NewHiddenName &hidden,
@@ -5331,8 +5332,8 @@ absl::Status AfterRefusedRename(Context &ctx, Request &request,
   // other's.
   if (!there.has_value()) return renamed;
   NameInDirectory hidden_name = {.directory = parent, .name = hidden.name};
-  if (absl::Status removed = RemoveHiddenAt(ctx, request, hidden_files,
-                                            hidden.file.ino, hidden_name);
+  if (absl::Status removed = RemoveHiddenAt(
+          ctx, request, mutation, hidden_files, hidden.file.ino, hidden_name);
       !removed.ok()) {
     LOG(WARNING)
         << "could not remove a hidden name that a refused rename made: "
@@ -5354,6 +5355,7 @@ void GiveBack(HiddenFiles &hidden_files) {
 // gets it, noted for a run after a kill. False if that cannot be done and it
 // has the name still.
 absl::StatusOr<bool> TakeName(Context &ctx, Request &request,
+                              const Mutation &mutation,
                               HiddenFiles &hidden_files,
                               const Credentials &caller, InodeId parent,
                               std::string_view name,
@@ -5375,8 +5377,8 @@ absl::StatusOr<bool> TakeName(Context &ctx, Request &request,
     return false;
   }
   ASSIGN_OR_RETURN(bool is_hidden,
-                   RenameToHidden(ctx, request, hidden_files, caller, parent,
-                                  name, *hidden));
+                   RenameToHidden(ctx, request, mutation, hidden_files, caller,
+                                  parent, name, *hidden));
   if (!is_hidden) GiveBack(hidden_files);
   return is_hidden;
 }
@@ -5385,7 +5387,7 @@ absl::StatusOr<bool> TakeName(Context &ctx, Request &request,
 // not, the other file has it, as the server had done the rename all the same.
 // After an error the note of it stays.
 absl::StatusOr<bool> ReturnName(Context &ctx, Request &request,
-                                HiddenFiles &hidden_files,
+                                const Mutation &, HiddenFiles &hidden_files,
                                 const HiddenFiles::Unreturned &taken) {
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
@@ -5415,12 +5417,13 @@ absl::StatusOr<bool> ReturnName(Context &ctx, Request &request,
 // What a rename over the name that was taken comes to, which answered
 // `renamed`.
 absl::Status AfterTakenName(Context &ctx, Request &request,
-                            HiddenFiles &hidden_files, absl::Status renamed) {
+                            const Mutation &mutation, HiddenFiles &hidden_files,
+                            absl::Status renamed) {
   std::optional<HiddenFiles::Unreturned> taken = hidden_files.unreturned();
   RET_CHECK(taken.has_value());
   if (!renamed.ok()) {
     ASSIGN_OR_RETURN(bool returned,
-                     ReturnName(ctx, request, hidden_files, *taken));
+                     ReturnName(ctx, request, mutation, hidden_files, *taken));
     if (!returned) renamed = absl::OkStatus();
   }
   GiveBack(hidden_files);
@@ -5502,13 +5505,14 @@ absl::Status SettleDoubts(Context &ctx, Request &request,
 // `modified`, that of the last change which a program made in it, and its
 // attributes from then.
 absl::StatusOr<struct statx> PutTimeBack(Context &ctx, Request &request,
+                                         const Mutation &mutation,
                                          const FileDescriptor &fd,
                                          const struct statx &stx,
                                          absl::Time modified) {
   struct timespec times[] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                              absl::ToTimespec(modified)};
   BackingCall(ctx, request, "utimensat, statx");
-  if (absl::Status put = FutimensOPath(fd, times); !put.ok()) {
+  if (absl::Status put = FutimensOPath(mutation, fd, times); !put.ok()) {
     LOG(WARNING) << "could not give a directory its modification time back, "
                     "which the removal of a hidden name moved: "
                  << put;
@@ -5528,14 +5532,14 @@ bool MayUnlinkPlainly(const HiddenFiles &hidden_files, InodeId parent,
 }
 
 absl::StatusOr<bool> HideAt(Context &ctx, Request &request,
-                            HiddenFiles &hidden_files,
+                            const Mutation &mutation, HiddenFiles &hidden_files,
                             const Credentials &caller, InodeId parent,
                             std::string_view name, const FileLosingName &file) {
   ASSIGN_OR_RETURN(std::optional<NewHiddenName> hidden,
                    PrepareHiddenName(ctx, request, hidden_files, parent, file));
   if (!hidden.has_value()) return false;
-  return RenameToHidden(ctx, request, hidden_files, caller, parent, name,
-                        *hidden);
+  return RenameToHidden(ctx, request, mutation, hidden_files, caller, parent,
+                        name, *hidden);
 }
 
 namespace {
@@ -5562,7 +5566,8 @@ absl::Status SettleTakenName(Context &ctx, Request &request,
   InodeId directories[] = {taken->name.directory};
   ASSIGN_OR_RETURN(Mutation mutation,
                    BeginHiddenNameChange(ctx, directories, taken->ino));
-  RETURN_IF_ERROR(ReturnName(ctx, request, hidden_files, *taken).status());
+  RETURN_IF_ERROR(
+      ReturnName(ctx, request, mutation, hidden_files, *taken).status());
   return hidden_files.GiveBack();
 }
 
@@ -5571,9 +5576,12 @@ absl::Status SettleNameTakenBefore(Context &ctx, Request &request,
   std::optional<HiddenFiles::Unreturned> resumed = hidden_files.unreturned();
   RET_CHECK(resumed.has_value());
   RETURN_IF_ERROR(KeepTimeOfTaken(ctx, request, hidden_files, *resumed));
-  // No Mutation, unlike SettleTakenName: this runs at the start, before
+  // Only guards, unlike SettleTakenName: this runs at the start, before
   // anything is served, so no fill is under way that the rename could pass.
-  RETURN_IF_ERROR(ReturnName(ctx, request, hidden_files, *resumed).status());
+  InodeId directories[] = {resumed->name.directory};
+  Mutation mutation = BeginGuardsOnly(ctx, directories);
+  RETURN_IF_ERROR(
+      ReturnName(ctx, request, mutation, hidden_files, *resumed).status());
   return hidden_files.GiveBack();
 }
 
@@ -5588,7 +5596,7 @@ absl::Status SettleNamesIn(Context &ctx, Request &request, InodeId dir) {
   return SettleTakenName(ctx, request, hidden_files);
 }
 
-absl::Status ReplaceAt(Context &ctx, Request &request,
+absl::Status ReplaceAt(Context &ctx, Request &request, const Mutation &mutation,
                        HiddenFiles &hidden_files, const Credentials &caller,
                        const RenamedNames &names, const FileLosingName &file) {
   hidden_files.BeginChange();
@@ -5597,18 +5605,19 @@ absl::Status ReplaceAt(Context &ctx, Request &request,
   bool opened_by_it = hidden_files.MayBeOpenBy(
       file.id, {.directory = newparent, .name = std::string(newname)});
   if (opened_by_it && (file.is_open || file.before.st.st_nlink > 1)) {
-    ASSIGN_OR_RETURN(bool taken, TakeName(ctx, request, hidden_files, caller,
-                                          newparent, newname, file));
+    ASSIGN_OR_RETURN(bool taken, TakeName(ctx, request, mutation, hidden_files,
+                                          caller, newparent, newname, file));
     if (taken) {
       absl::Status renamed =
           RenameAt(ctx, request, caller, parent, name, newparent, newname, 0);
-      return AfterTakenName(ctx, request, hidden_files, std::move(renamed));
+      return AfterTakenName(ctx, request, mutation, hidden_files,
+                            std::move(renamed));
     }
   }
   std::optional<NewHiddenName> hidden;
   if (!file.before.valid || file.before.st.st_nlink <= 1) {
-    ASSIGN_OR_RETURN(hidden, LinkToHidden(ctx, request, hidden_files, newparent,
-                                          newname, file));
+    ASSIGN_OR_RETURN(hidden, LinkToHidden(ctx, request, mutation, hidden_files,
+                                          newparent, newname, file));
   }
   absl::Status renamed =
       RenameAt(ctx, request, caller, parent, name, newparent, newname, 0);
@@ -5616,8 +5625,8 @@ absl::Status ReplaceAt(Context &ctx, Request &request,
     return UnlessDone(ctx, request, parent, name, std::move(renamed));
   }
   if (renamed.ok()) return renamed;
-  return AfterRefusedRename(ctx, request, hidden_files, newparent, newname,
-                            *hidden, std::move(renamed));
+  return AfterRefusedRename(ctx, request, mutation, hidden_files, newparent,
+                            newname, *hidden, std::move(renamed));
 }
 
 absl::Status KeepTimeOf(Context &ctx, Request &request,
@@ -5641,7 +5650,7 @@ namespace {
 // Removes `name`, whose directory is open as `dir`. OK too if the directory is
 // gone, and the name with it: the client opens one that it still has in memory
 // without asking the server.
-absl::Status UnlinkHiddenName(Context &ctx, Request &request,
+absl::Status UnlinkHiddenName(Context &ctx, Request &request, const Mutation &,
                               const FileDescriptor &dir,
                               const NameInDirectory &name) {
   BackingCall(ctx, request, "unlinkat");
@@ -5657,15 +5666,16 @@ absl::Status UnlinkHiddenName(Context &ctx, Request &request,
 }  // namespace
 
 absl::Status RemoveHiddenAt(Context &ctx, Request &request,
-                            HiddenFiles &hidden_files, uint64_t ino,
-                            const NameInDirectory &name) {
+                            const Mutation &mutation, HiddenFiles &hidden_files,
+                            uint64_t ino, const NameInDirectory &name) {
   absl::StatusOr<FileDescriptor> dir =
       OpenNode(ctx, request, name.directory, O_RDONLY | O_DIRECTORY);
   // The name went with its directory.
   bool is_gone = ErrnoOf(dir.status()) == ESTALE && !MayBeGone(dir.status());
   if (!is_gone) RETURN_IF_ERROR(dir.status());
   absl::Status removed =
-      is_gone ? absl::OkStatus() : UnlinkHiddenName(ctx, request, *dir, name);
+      is_gone ? absl::OkStatus()
+              : UnlinkHiddenName(ctx, request, mutation, *dir, name);
   // ENOENT: an earlier try did it, or this one, which the client sent twice.
   if (!removed.ok() && ErrnoOf(removed) != ENOENT) {
     // The server may have done it all the same.
@@ -5884,7 +5894,7 @@ OnlyHiddenNamesIn(Context &ctx, Request &request, InodeId dir) {
   return hidden;
 }
 
-absl::Status MoveHiddenTo(Context &ctx, Request &request,
+absl::Status MoveHiddenTo(Context &ctx, Request &request, const Mutation &,
                           HiddenFiles &hidden_files,
                           const HiddenFiles::HiddenName &hidden, InodeId to) {
   const auto &[ino, from] = hidden;
@@ -6028,7 +6038,7 @@ absl::StatusOr<struct statx> SettleStat(Context &ctx, Request &request,
     ASSIGN_OR_RETURN(
         Mutation mutation,
         BeginAttrChange(ctx, hidden_files.DirectoryOfTime(stx.stx_ino)));
-    ASSIGN_OR_RETURN(stx, PutTimeBack(ctx, request, fd, stx, *kept));
+    ASSIGN_OR_RETURN(stx, PutTimeBack(ctx, request, mutation, fd, stx, *kept));
     hidden_files.DropTimeOf(stx.stx_ino);
   }
   return WithoutHiddenLinks(ctx, stx);
@@ -8001,8 +8011,8 @@ struct timespec TimespecOf(uint64_t seconds, uint32_t nanoseconds) {
 // and both for a writer by a group that dcfs does not know. Neither lets a
 // given time by.
 // Pinned: NfsFactsTest.AWriterWhoIsNotTheOwnerTruncatesAndSetsTheMtimeToNow
-absl::Status ChangeTimes(const Credentials &caller, const FileDescriptor &fd,
-                         const AttrUpdate &update) {
+absl::Status ChangeTimes(const Mutation &mutation, const Credentials &caller,
+                         const FileDescriptor &fd, const AttrUpdate &update) {
   const SetattrRequest &attr = update.request;
   const AttrChanges &set = attr.changes;
   struct timespec times[2] = {
@@ -8036,7 +8046,7 @@ absl::Status ChangeTimes(const Credentials &caller, const FileDescriptor &fd,
     }
   }
   return AsCallerRaising(caller, required, RootCapabilities::kTheDaemons,
-                         [&] { return FutimensOPath(fd, times); });
+                         [&] { return FutimensOPath(mutation, fd, times); });
 }
 
 }  // namespace
@@ -8106,7 +8116,7 @@ absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
   // After the bits, which a server may refuse: the capability stays with them.
   RETURN_IF_ERROR(RemoveCapability(mutation, fd, update));
 
-  return ChangeTimes(caller, fd, update);
+  return ChangeTimes(mutation, caller, fd, update);
 }
 
 }  // namespace dcfs

@@ -26,6 +26,7 @@
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/nfs_removal_ghost.h"
+#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/removal_ghost.h"
 
@@ -124,13 +125,16 @@ absl::Status SettleNamesIn(Context &, Request &, InodeId dir) {
 // The name goes and the file keeps a hidden one; or neither, and that is known;
 // or an error, after which either may be so.
 RawBool
-Hide(Context &, Request &, HiddenFiles &hidden_files, const Credentials &caller, InodeId parent, std::string_view, const FileLosingName &file) __asm__(
-    "_ZN4dcfs6HideAtERNS_7ContextERNS_7RequestERNS_11HiddenFilesERKN7bedr"
-    "ock11CredentialsElNSt3__117basic_string_viewIcNSA_11char_traitsIcEEE"
-    "ERKNS_14FileLosingNameE");
-RawBool Hide(Context &, Request &, HiddenFiles &hidden_files,
-             const Credentials &caller, InodeId parent, std::string_view,
-             const FileLosingName &file) {
+Hide(Context &, Request &, const Mutation &mutation, HiddenFiles &hidden_files, const Credentials &caller, InodeId parent, std::string_view, const FileLosingName &file) __asm__(
+    "_ZN4dcfs6HideAtERNS_7ContextERNS_7RequestERKNS_8MutationERNS_11HiddenF"
+    "ilesERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNSD_11char_"
+    "traitsIcEEEERKNS_14FileLosingNameE");
+RawBool Hide(Context &, Request &, const Mutation &mutation,
+             HiddenFiles &hidden_files, const Credentials &caller,
+             InodeId parent, std::string_view, const FileLosingName &file) {
+  for (InodeId id : {parent, file.id}) {
+    CheckNames(mutation, id);
+  }
   CheckMayRemove(caller.uid, parent);
   Check(hidden_files.Changing(), "hidden-unannounced");
   Check(!g_removal.is_dir && file.id == g_removal.child, "hides-another");

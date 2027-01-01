@@ -3527,6 +3527,7 @@ cc_library(
     deps = [
         ":cache_invariant",
         ":io_ghost",
+        ":mutation_names",
         ":nfs_removal_ghost",
         ":raw_answer",
         ":removal_ghost",
@@ -3574,9 +3575,9 @@ NFS_REMOVAL_STUBS = NFS_REMOVAL_MEMBERS + [
     "_ZN4dcfs17ServerHasAsBeforeERNS_7ContextERNS_7RequestElNSt3__117basic_string_view" +
     "IcNS4_11char_traitsIcEEEERKNS_12LookupResultE",
     "_ZN4dcfs19InterruptedReadings4DropEl",
-    "_ZN4dcfs6HideAtERNS_7ContextERNS_7RequestERNS_11HiddenFilesERKN7bedrock11Credenti" +
-    "alsElNSt3__117basic_string_viewIcNSA_11char_traitsIcEEEERKNS_14FileL" +
-    "osingNameE",
+    "_ZN4dcfs6HideAtERNS_7ContextERNS_7RequestERKNS_8MutationERNS_11HiddenF" +
+    "ilesERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNSD_11char_" +
+    "traitsIcEEEERKNS_14FileLosingNameE",
     "_ZNK4dcfs11HiddenFiles11MayBeOpenByElRKNS_15NameInDirectoryE",
     "_ZNK4dcfs11HiddenFiles13MarkSuspectedERNS_11ChangeClockEl",
     "_ZNK4dcfs11HiddenFiles7NamesOfEm",
@@ -3584,6 +3585,12 @@ NFS_REMOVAL_STUBS = NFS_REMOVAL_MEMBERS + [
 ]
 
 NFS_REMOVE_FILE_PLANTS = [
+    (
+        "ended_before_the_file_is_hidden",
+        "under-no-mutation",
+        "  absl::Status unlinked = RemoveName(",
+        "  mutation.End();\n  absl::Status unlinked = RemoveName(",
+    ),
     (
         "directory_not_marked",
         "not-marked",
@@ -9791,10 +9798,10 @@ ATTRIBUTE_CHANGE_DEPS = [
                     "  return AsCallerRaising(caller, required, " +
                     "RootCapabilities::kTheDaemons,\n" +
                     "                         [&] { return " +
-                    "FutimensOPath(fd, times); });\n",
+                    "FutimensOPath(mutation, fd, times); });\n",
                     "  static_cast<void>(caller);\n" +
                     "  static_cast<void>(required);\n" +
-                    "  return FutimensOPath(fd, times);\n",
+                    "  return FutimensOPath(mutation, fd, times);\n",
                 ),
                 (
                     "a_server_held_to_the_owner",
@@ -28478,7 +28485,7 @@ RENAME_PLANTS = {
         (
             "recorded_before_the_syscall",
             "syscall-attributes-cached",
-            "  absl::Status renamed = RenameName(request, caller,",
+            "  absl::Status renamed = RenameName(request, mutation, caller,",
             "  if (absl::StatusOr<struct statx> early =\n" +
             "          ReadPhase3Attrs(ctx_, request, src.id, " +
             "std::nullopt);\n" +
@@ -28486,7 +28493,7 @@ RENAME_PLANTS = {
             "    RecordPhase3Attrs(ctx_, mutation, src.id, " +
             "*early).IgnoreError();\n" +
             "  }\n" +
-            "  absl::Status renamed = RenameName(request, caller,",
+            "  absl::Status renamed = RenameName(request, mutation, caller,",
         ),
         (
             "the_new_directory_not_marked",
@@ -29555,6 +29562,7 @@ cc_library(
     deps = [
         ":cache_invariant",
         ":io_ghost",
+        ":mutation_names",
         ":names_ghost",
         ":nfs_names_ghost",
         ":raw_answer",
@@ -29620,8 +29628,9 @@ NFS_RENAME_STUBS = NFS_RENAME_MEMBERS + [
     "_ZN4dcfs17ServerHasAsBeforeERNS_7ContextERNS_7RequestElNSt3__117basic_string_view" +
     "IcNS4_11char_traitsIcEEEERKNS_12LookupResultE",
     "_ZN4dcfs19InterruptedReadings4DropEl",
-    "_ZN4dcfs9ReplaceAtERNS_7ContextERNS_7RequestERNS_11HiddenFilesERKN7bedrock11Creden" +
-    "tialsERKNS_12RenamedNamesERKNS_14FileLosingNameE",
+    "_ZN4dcfs9ReplaceAtERNS_7ContextERNS_7RequestERKNS_8MutationERNS_11Hidd" +
+    "enFilesERKN7bedrock11CredentialsERKNS_12RenamedNamesERKNS_14FileLosing" +
+    "NameE",
     "_ZNK4dcfs11HiddenFiles13MarkSuspectedERNS_11ChangeClockEl",
     "_ZNK4dcfs11HiddenFiles7NamesOfEm",
 ]
@@ -30385,6 +30394,12 @@ NFS_MAKE_PLANTS = {
 # NFS_REMOVE_DIR_PLANTS. Those of PrepareNames are of a link.)
 NFS_RENAME_PLANTS = {
     "rename_onto_a_file_in_one_directory": [
+        (
+            "ended_before_the_file_is_hidden",
+            "under-no-mutation",
+            "  absl::Status renamed = RenameName(",
+            "  mutation.End();\n  absl::Status renamed = RenameName(",
+        ),
         (
             "a_replaced_file_lost",
             "file-lost",
@@ -31919,6 +31934,8 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
     "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
+    "_ZN4dcfs15BeginGuardsOnlyERNS_7ContextENSt3__14spanIKlLm1844" +
+    "6744073709551615EEE",
     "_ZN4dcfs21BeginHiddenNameChangeERNS_7ContextENSt3__14spanIKlLm18446744" +
     "073709551615EEEm",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
@@ -31958,6 +31975,12 @@ BEGIN_TIME_CHANGE = (
     "        Mutation mutation,\n" +
     "        BeginAttrChange(ctx, " +
     "hidden_files.DirectoryOfTime(stx.stx_ino)));\n"
+)
+
+# The guards alone in its place.
+GUARD_TIME_CHANGE = (
+    "    InodeId ids[] = {hidden_files.DirectoryOfTime(stx.stx_ino)};\n" +
+    "    Mutation mutation = BeginGuardsOnly(ctx, ids);\n"
 )
 
 # dcfs's steps with hidden names (harness_hidden_step.cc), and the mistakes that
@@ -32271,9 +32294,10 @@ HIDDEN_STEPS = {
             (
                 "a_name_not_given_back",
                 "note-ended-too-soon",
-                "  RETURN_IF_ERROR(ReturnName(ctx, request, hidden_files, " +
+                "  RETURN_IF_ERROR(\n" +
+                "      ReturnName(ctx, request, mutation, hidden_files, " +
                 "*taken).status());\n",
-                "  ReturnName(ctx, request, hidden_files, " +
+                "  ReturnName(ctx, request, mutation, hidden_files, " +
                 "*taken).IgnoreError();\n",
             ),
             (
@@ -32292,11 +32316,19 @@ HIDDEN_STEPS = {
             (
                 "no_mutation_over_the_rename",
                 "renamed-without-a-mutation",
-                "  InodeId directories[] = {taken->name.directory};\n" +
+                "                   BeginHiddenNameChange(ctx, directories, " +
+                "taken->ino));\n",
+                "                   BeginHiddenNameChange(ctx, directories, " +
+                "taken->ino));\n" +
+                "  mutation.End();\n",
+            ),
+            (
+                "guards_alone_over_the_rename",
+                "guards-alone-in-a-request",
                 "  ASSIGN_OR_RETURN(Mutation mutation,\n" +
                 "                   BeginHiddenNameChange(ctx, directories, " +
                 "taken->ino));\n",
-                "",
+                "  Mutation mutation = BeginGuardsOnly(ctx, directories);\n",
             ),
         ],
     ),
@@ -32309,6 +32341,13 @@ HIDDEN_STEPS = {
                 "  RETURN_IF_ERROR(KeepTimeOfTaken(ctx, request, " +
                 "hidden_files, *resumed));\n",
                 "",
+            ),
+            (
+                "no_guards_over_the_rename",
+                "renamed-without-a-mutation",
+                "  Mutation mutation = BeginGuardsOnly(ctx, directories);\n",
+                "  Mutation mutation = BeginGuardsOnly(ctx, directories);\n" +
+                "  mutation.End();\n",
             ),
         ],
     ),
@@ -32390,15 +32429,13 @@ HIDDEN_STEPS = {
                 "a_change_without_a_mark",
                 "changed-though-unmarked",
                 BEGIN_TIME_CHANGE,
-                "",
+                GUARD_TIME_CHANGE,
             ),
             (
                 "the_row_still_known",
                 "changed-though-known",
                 BEGIN_TIME_CHANGE,
-                "    InodeId ids[] = " +
-                "{hidden_files.DirectoryOfTime(stx.stx_ino)};\n" +
-                "    RETURN_IF_ERROR(MarkDirty(ctx, ids));\n",
+                GUARD_TIME_CHANGE + "    RETURN_IF_ERROR(MarkDirty(ctx, ids));\n",
             ),
             (
                 "ended_before_the_time_is_put",
@@ -32503,6 +32540,7 @@ cc_library(
     deps = [
         ":hidden_change_ghost",
         ":io_ghost",
+        ":mutation_names",
         ":raw_answer",
         "//dcfs:backing",
         "//dcfs:change_clock",
@@ -32536,14 +32574,14 @@ HIDDEN_CHANGE_STUBS = LOG_STUBS + [
     "_ZN4dcfs11HiddenFiles4WaitEmRKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles7SuspectERKNS_10AnswerMarkElNSt3__14spanIKlLm1844" +
     "6744073709551615EEE",
-    "_ZN4dcfs12MoveHiddenToERNS_7ContextERNS_7RequestERNS_11HiddenFilesERKNS4_10HiddenNa" +
-    "meEl",
+    "_ZN4dcfs12MoveHiddenToERNS_7ContextERNS_7RequestERKNS_8MutationERNS_11" +
+    "HiddenFilesERKNS7_10HiddenNameEl",
     "_ZN4dcfs12SillyRenames14MayHaveMadeOneEv",
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
-    "_ZN4dcfs14RemoveHiddenAtERNS_7ContextERNS_7RequestERNS_11HiddenFilesEmRKNS_15NameIn" +
-    "DirectoryE",
+    "_ZN4dcfs14RemoveHiddenAtERNS_7ContextERNS_7RequestERKNS_8MutationERNS_" +
+    "11HiddenFilesEmRKNS_15NameInDirectoryE",
     "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
     "_ZN4dcfs15MayBeHiddenNameENSt3__117basic_string_viewIcNS0_11char_trait" +
     "sIcEEEE",
@@ -32588,6 +32626,13 @@ HIDDEN_CHANGES = {
                 "  RETURN_IF_ERROR(SettleTakenName(ctx_, request, " +
                 "hidden_files));\n",
                 "",
+            ),
+            (
+                "ended_before_the_change",
+                "under-no-mutation",
+                "  absl::Status changed = change(mutation);\n",
+                "  mutation.End();\n" +
+                "  absl::Status changed = change(mutation);\n",
             ),
             (
                 "the_kernel_not_told",
@@ -32769,10 +32814,12 @@ HIDDEN_CHANGES = {
             (
                 "moved_within_the_directory",
                 "moved-elsewhere",
-                "            : MoveHiddenTo(ctx_, request, hidden_files, " +
-                "hidden, parent);\n",
-                "            : MoveHiddenTo(ctx_, request, hidden_files, " +
-                "hidden, directory.id);\n",
+                "            : MoveHiddenTo(ctx_, request, mutation, " +
+                "hidden_files, hidden,\n" +
+                "                           parent);\n",
+                "            : MoveHiddenTo(ctx_, request, mutation, " +
+                "hidden_files, hidden,\n" +
+                "                           directory.id);\n",
             ),
             (
                 "the_other_time_not_kept",

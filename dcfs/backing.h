@@ -1303,7 +1303,7 @@ struct FileLosingName {
 // done and `name` is there still: the unlinkat then does what it may. An error
 // if it is not known what has become of the name.
 absl::StatusOr<bool> HideAt(Context &ctx, Request &request,
-                            HiddenFiles &hidden_files,
+                            const Mutation &mutation, HiddenFiles &hidden_files,
                             const Credentials &caller, InodeId parent,
                             std::string_view name, const FileLosingName &file);
 // The file of the hidden name `hidden` on the dentry of that name (rule 1),
@@ -1318,15 +1318,15 @@ absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx, Request &request,
 absl::Status SettleTakenName(Context &ctx, Request &request,
                              HiddenFiles &hidden_files);
 absl::Status SettleNamesIn(Context &ctx, Request &request, InodeId dir);
-// SettleTakenName for the start, where nothing is served yet, so without a
-// Mutation: of the name that HiddenFiles::Resume was given.
+// SettleTakenName for the start, where nothing is served yet, so with guards
+// alone: of the name that HiddenFiles::Resume was given.
 absl::Status SettleNameTakenBefore(Context &ctx, Request &request,
                                    HiddenFiles &hidden_files);
 // Removes the hidden name `name` of the file `ino`, as dcfs itself. After an
 // error the name is still known.
 absl::Status RemoveHiddenAt(Context &ctx, Request &request,
-                            HiddenFiles &hidden_files, uint64_t ino,
-                            const NameInDirectory &name);
+                            const Mutation &mutation, HiddenFiles &hidden_files,
+                            uint64_t ino, const NameInDirectory &name);
 // The hidden names in directory `dir`, or nullopt if the server has another
 // name there.
 absl::StatusOr<std::optional<std::vector<HiddenFiles::HiddenName>>>
@@ -1334,7 +1334,7 @@ OnlyHiddenNamesIn(Context &ctx, Request &request, InodeId dir);
 // Renames the hidden name `hidden` to one in directory `to`, as dcfs itself
 // (rule 14). After an error it is where it was, or that is not known.
 absl::Status MoveHiddenTo(Context &ctx, Request &request,
-                          HiddenFiles &hidden_files,
+                          const Mutation &mutation, HiddenFiles &hidden_files,
                           const HiddenFiles::HiddenName &hidden, InodeId to);
 // Before that, or another change of dcfs's own: keeps the directory's
 // modification time, which StatFd gives back before it tells of it (rule 7).
@@ -1368,7 +1368,7 @@ struct RenamedNames {
 // file with its last name (rule 4): it has a hidden name after, unless it has
 // another, or the server refuses that. If a program may have it open by the
 // name, it loses that first, for a moment.
-absl::Status ReplaceAt(Context &ctx, Request &request,
+absl::Status ReplaceAt(Context &ctx, Request &request, const Mutation &mutation,
                        HiddenFiles &hidden_files, const Credentials &caller,
                        const RenamedNames &names, const FileLosingName &file);
 
