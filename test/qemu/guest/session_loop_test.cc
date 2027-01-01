@@ -29,6 +29,7 @@
 #include <signal.h>
 #include <sys/poll.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -140,6 +141,10 @@ struct Script {
   // The errno the device's write of a notification fails with (0: none),
   // as the kernel's for one it refuses.
   int notify_errno = 0;
+  // The same of the write of the reply to the request `refused_reply`, which
+  // is recorded as the event "refused" (0: none).
+  int reply_errno = 0;
+  uint64_t refused_reply = 0;
   // Whether the termination flag was set when Run returned.
   bool exited = false;
   // Whether Run found the device gone (SessionLoop::DeviceGone).
@@ -232,14 +237,20 @@ ssize_t FakeWritev(std::span<const struct iovec> parts,
   auto out = Load<struct fuse_out_header>(
       SpanOf(static_cast<const char *>(first.iov_base), first.iov_len));
   // A notification is the one write of unique 0 (include/uapi/linux/fuse.h).
-  if (out.unique == 0) {
+  bool notification = out.unique == 0;
+  int refusal = 0;
+  if (notification) {
     script->events.emplace_back("notify");
-    if (script->notify_errno != 0) {
-      errno = script->notify_errno;
-      return -1;
-    }
-    return total;
+    refusal = script->notify_errno;
+  } else if (script->reply_errno != 0 && out.unique == script->refused_reply) {
+    script->events.emplace_back("refused");
+    refusal = script->reply_errno;
   }
+  if (refusal != 0) {
+    errno = refusal;
+    return -1;
+  }
+  if (notification) return total;
   // EAGAIN, which no op here replies: libfuse's answer to an INTERRUPT of a
   // request it has not begun (3.18.2 lib/fuse_lowlevel.c:check_interrupt).
   if (out.error == -EAGAIN) {
@@ -329,7 +340,9 @@ class FakeStatfs final : public RequestHandler {
     if (script_.statfs_drops) {
       script_.drops.push_back(script_.loop->DropAttributes(FUSE_ROOT_ID));
     }
-    EXPECT_THAT(fr.ReplyErrno(ENOENT), IsOk());
+    EXPECT_EQ(fr.ReplyErrno(ENOENT).ok(),
+              script_.reply_errno == 0 ||
+                  script_.refused_reply != request.header.unique);
     if (script_.forgets_first_after_statfs) script_.forgets_first = true;
   }
   bool ForgetsFirst() const override { return script_.forgets_first; }
@@ -1632,6 +1645,88 @@ TEST(SessionLoopWaitTest, AWaitThatFailsEndsTheLoop) {
   EXPECT_EQ(StatusToErrno(served), EINVAL) << served;
   EXPECT_THAT(script.events, ::testing::IsEmpty());
 }
+
+// A reply that the kernel does not take leaves a program waiting for ever, and
+// attributes that it does not drop are shown to programs for as long as it
+// keeps them. So the loop ends after the request, and with it the connection,
+// which ends each wait. ENOMEM: the page with the message was swapped out, and
+// there is no memory to read it into (fs/fuse/dev.c:fuse_copy_fill, Linux
+// v7.3). Read, not pinned: no test can have the memory run out just there.
+// No proof, and none tried: the loop's own calls of the kernel wait.
+struct NotTaken {
+  std::string name;
+  uint64_t reply = 0;
+  int reply_errno = 0;
+  bool drops = false;
+  int notify_errno = 0;
+  // Whether the loop ends with that errno, and what it did.
+  bool ends = false;
+  std::vector<std::string> events;
+};
+
+class SessionLoopNotTakenTest : public ::testing::TestWithParam<NotTaken> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SessionLoopNotTakenTest, EndsTheLoopIfSomethingWaitsForIt) {
+  const NotTaken &param = GetParam();
+  Script script;
+  script.requests = {InitRequest(), StatfsRequest(),
+                     StatfsRequest(kInitUnique + (2 * kUniqueStep))};
+  script.draining_statfs = 0;
+  script.statfs_drops = param.drops;
+  script.notify_errno = param.notify_errno;
+  script.reply_errno = param.reply_errno;
+  script.refused_reply = param.reply;
+  absl::Status served = RunLoop(script);
+  EXPECT_EQ(StatusToErrno(served),
+            param.ends ? std::max(param.reply_errno, param.notify_errno) : 0)
+      << served;
+  EXPECT_EQ(script.events, param.events);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Writes, SessionLoopNotTakenTest,
+    ::testing::Values(
+        NotTaken{.name = "AReply",
+                 .reply = kInitUnique + kUniqueStep,
+                 .reply_errno = ENOMEM,
+                 .ends = true,
+                 .events = {"init", "write", "on_init", "refused"}},
+        // The kernel waits for it no more.
+        NotTaken{.name = "AReplyThatNothingWaitsFor",
+                 .reply = kInitUnique + kUniqueStep,
+                 .reply_errno = ENOENT,
+                 .events = {"init", "write", "on_init", "refused", "write"}},
+        // The kernel refused its body, and has ended the request with EIO.
+        NotTaken{.name = "AReplyWithAWrongBody",
+                 .reply = kInitUnique + kUniqueStep,
+                 .reply_errno = EINVAL,
+                 .events = {"init", "write", "on_init", "refused", "write"}},
+        // mount.dcfs's wrapper is not told that dcfs serves.
+        NotTaken{.name = "TheInitReply",
+                 .reply = kInitUnique,
+                 .reply_errno = ENOMEM,
+                 .ends = true,
+                 .events = {"init", "refused"}},
+        NotTaken{.name = "ADropThatIsTaken",
+                 .drops = true,
+                 .events = {"init", "write", "on_init", "notify", "write",
+                            "notify", "write"}},
+        NotTaken{.name = "ADrop",
+                 .drops = true,
+                 .notify_errno = ENOMEM,
+                 .ends = true,
+                 .events = {"init", "write", "on_init", "notify", "write"}},
+        // The connection was aborted: the next read says so.
+        NotTaken{.name = "ADropAfterAnAbort",
+                 .drops = true,
+                 .notify_errno = EINVAL,
+                 .events = {"init", "write", "on_init", "notify", "write",
+                            "notify", "write"}}),
+    [](const ::testing::TestParamInfo<NotTaken> &write) {
+      return write.param.name;
+    });
 
 // A drop of the attributes of an inode the kernel does not hold is no
 // error: the kernel has nothing of it to drop, and refuses the
