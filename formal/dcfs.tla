@@ -406,6 +406,19 @@ ClearOnlyAfterSync ==
               \/ (dbCur'.fHeldMark /\ ~dbCur'.fValid)
       ]_vars
 
+\* A COMMIT whose fsync fails is told as failed, but its bytes may stay in the
+\* WAL, and a power loss may leave it (row F3273). There is no step for it here:
+\* what follows is what follows the same commit when it succeeds. The run is
+\* then poisoned (durability.tla, Serving): it serves no more, so
+\* it makes no more changes, and no start takes its cache before a reboot. A
+\* power loss then finds the database with the commit or without it, over what
+\* the backing filesystem may be left as. A commit that succeeds leaves the
+\* choice of both (CommitAfter), and this says that its step leaves the backing
+\* filesystem as it was. So each such state is one that CrashSafe has seen.
+CommitChangesNoBacking ==
+    [][~CrashStep /\ <<dbCur, dbOpts>>' # <<dbCur, dbOpts>> =>
+         UNCHANGED <<bCur, bSeq, bStop>>]_vars
+
 \* (iii) Recovery forgets everything a dirty inode's records hold: D's
 \* names, F's name, D's attributes; F's attributes, and its dentry if F is
 \* dirty for a mutation; E's names and attributes.

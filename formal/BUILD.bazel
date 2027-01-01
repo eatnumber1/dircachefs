@@ -1293,6 +1293,7 @@ KNOWN_BUGS = {
     # Step 12.7: an effect point too early (phase 1 records the outcome)
     # and too late (crash F3's create: the change shows at a later fill).
     "effect_before_syscall": "Action property EffectAtSyscall is violated",
+    "commit_with_the_syscall": "Action property CommitChangesNoBacking is violated",
     "effect_after_syscall": "Action property EffectAtSyscall is violated",
     # Step 12.6b's first version: the start clears the recovered rows with
     # no syncfs since the crashed run's backing syscalls.
