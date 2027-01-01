@@ -415,5 +415,29 @@ TEST_F(FullBackingTest, AMappingsWritebackThatFillsTheBackingIsAnError) {
   EXPECT_THAT(syscalls::munmap(pages, kBytes), IsOk());
 }
 
+// Without an msync(2) a close is all that tells a program that its stores were
+// lost, and the kernel tells one close alone, the first of any open of the file
+// that has a FLUSH (fs/fuse/file.c:fuse_flush, Linux v6.18 and v7.3). A
+// reader's must not be that one: natively it gives 0. (The writer has its
+// SIGBUS at the store there, which the kernel does not give it here.)
+// No proof tried: the kernel decides which close is told. That the reply to a
+// reader's open asks for no FLUSH is proved (//tools/parser_proof, open_first).
+TEST_F(FullBackingTest, AReadersCloseTakesNoWritersError) {
+  constexpr size_t kBytes = kWrittenPages * kPage;
+  std::string path = Path(mnt_, "read");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       syscalls::open(path, O_RDWR | O_CREAT, 0600));
+  ASSERT_THAT(BackingFtruncate(writer, kBytes), IsOk());
+  ASSERT_OK_AND_ASSIGN(void *absl_nonnull pages,
+                       syscalls::mmap(nullptr, kBytes, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, writer, 0));
+  std::ranges::fill(SpanOf(static_cast<char *absl_nonnull>(pages), kBytes),
+                    'm');
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader, syscalls::open(path, O_RDONLY));
+  EXPECT_EQ(Outcome(reader.Close()), "0");
+  EXPECT_EQ(Outcome(writer.Close()), "-1 ENOSPC");
+  EXPECT_THAT(syscalls::munmap(pages, kBytes), IsOk());
+}
+
 }  // namespace
 }  // namespace dcfs

@@ -462,10 +462,10 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
 // sync_flags (CheckItsSyncFlags).
 inline void CheckWhatItKeeps(const Context &ctx, const OpenFile &open) {
   Check(open.write_errors_seen == g_open.told_so_far, "told-of-too-much");
-  // The kernel leaves out the FLUSH exactly of an open that has no pages in its
-  // cache and whose close can tell of no write.
-  bool tells = open.writable && ctx.filesystem.flushes_at_close;
-  Check(g_open.no_flush == (g_open.with_backing_id && !tells), "another-flush");
+  // The kernel leaves out the FLUSH exactly of an open that cannot write, and
+  // of one that has no pages in its cache and whose close can tell of no write.
+  bool tells = !g_open.with_backing_id || ctx.filesystem.flushes_at_close;
+  Check(g_open.no_flush == !(open.writable && tells), "another-flush");
 }
 
 // Apart, as crux itself fails on it, with an assertion of What4 and no path
