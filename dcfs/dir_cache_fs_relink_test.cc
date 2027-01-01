@@ -508,7 +508,7 @@ TEST_F(DirCacheFSTest, ARelinkOfAReopenedRemovedObjectIsTraced) {
 // the model's step and dcfs's table, but not the daemon's own records.
 TEST_F(DirCacheFSTest, ARemovalOfANameThatARelinkCouldNotRecordIsTraced) {
   Start();
-  StartTrace(Traced::kLifetimes);
+  StartTrace();
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);

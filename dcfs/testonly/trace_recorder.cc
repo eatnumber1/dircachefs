@@ -1672,6 +1672,28 @@ void TraceRecorder::MutationEnding(Context & /*ctx*/, IdsFn ids,
   // committed, and its line is MutationEnded's (one model step).
 }
 
+namespace {
+
+// The generation of `id`'s row; NotFound: it has no row.
+absl::StatusOr<uint32_t> RowGeneration(Context &ctx, Ino id) {
+  absl::StatusOr<uint32_t> gen = GetGeneration(ctx, id);
+  CHECK(gen.ok() || absl::IsNotFound(gen.status())) << gen.status();
+  return gen;
+}
+
+// The generation that an entry reply of `id` carried: the row's (EntryFor read
+// it, and nothing wrote it since), or with no row the removed record's (a LINK
+// that could not record: LinkRemoved). Empty if there is neither: the model
+// rejects a reply without one.
+std::string RepliedGeneration(Context &ctx, Ino id, const Lifetime &kept) {
+  absl::StatusOr<uint32_t> row = RowGeneration(ctx, id);
+  if (row.ok()) return absl::StrCat(*row);
+  if (!kept.removed_generation.has_value()) return "";
+  return absl::StrCat(*kept.removed_generation);
+}
+
+}  // namespace
+
 void TraceRecorder::MutationEnded(Context &ctx, IdsFn ids) {
   Enter("MutationEnded");
   for (Ino dir : Distinct(ids)) {
@@ -1690,7 +1712,14 @@ void TraceRecorder::MutationEnded(Context &ctx, IdsFn ids) {
       MutationLine(dir, /*begun=*/false);
       continue;
     }
-    Emit(ctx, dir, &req, "end", absl::StrCat(",\"owned\":", Bool(req.owned)));
+    std::string fields = absl::StrCat(",\"owned\":", Bool(req.owned));
+    // A removed object's link gives its row back in phase 3's transaction
+    // (RecordRelinked): no row, so phase 3 recorded nothing.
+    if (req.kind == "linkcreate" && req.syscall_ok &&
+        !RowGeneration(ctx, InnermostRequest()->ino).ok()) {
+      absl::StrAppend(&fields, R"(,"unrecorded":true)");
+    }
+    Emit(ctx, dir, &req, "end", fields);
     MutationLine(dir, /*begun=*/false);
     // Row F1513: its phase 3 read and recorded before the end; the reply
     // is next, and nothing of the model's request remains.
@@ -2525,14 +2554,9 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, LifetimeStep step,
       via = "dot";
     }
   }
-  // The generation the reply carried: the row's (EntryFor read it, and
-  // nothing wrote it since). None if the row is gone (the model rejects a
-  // reply without one).
-  absl::StatusOr<uint32_t> gen = GetGeneration(ctx, id);
-  CHECK(gen.ok() || absl::IsNotFound(gen.status())) << gen.status();
   IdentLine(ctx, id, "LifetimeChanged", "reply",
-            absl::StrCat(",\"via\":", JsonStr(via), R"(,"fgen":")",
-                         gen.ok() ? absl::StrCat(*gen) : "", "\""),
+            absl::StrCat(",\"via\":", JsonStr(via), ",\"fgen\":",
+                         JsonStr(RepliedGeneration(ctx, id, kept))),
             lk);
 }
 
