@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/credentials.h"
@@ -243,14 +242,20 @@ AnswerMark HiddenFiles::MarkSuspected(ChangeClock &answers,
                                       int64_t directory) const {
   return {answers, directory};
 }
-absl::btree_set<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
-                                                   int64_t directory) {
+std::vector<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
+                                               int64_t directory) {
   Check(mark.Names(directory), "not-marked");
   Check(directory == g_removal.child && g_removal.backing.removed,
         "suspicion-lost");
   g_nfs.suspicion_ended = true;
   g_removal.child_suspect = false;
   return {};
+}
+// Of the files whose suspicion ended. (Which ones: SuspicionChangeTest.)
+Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId>) {
+  g_nfs.fills_refused = g_nfs.suspicion_ended;
+  g_removal.guards_only = true;
+  return Mutation(&ctx);
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
 

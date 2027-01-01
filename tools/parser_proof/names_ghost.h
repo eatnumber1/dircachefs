@@ -237,6 +237,8 @@ struct Names {
   // Whether phase 1 made the names unknown, and until the mutation ends.
   bool begun = false;
   bool in_flight = false;
+  // One of BeginGuardsOnly is too, which ends before that one.
+  bool guards_only = false;
   // Whether the syscall was made, and whether it said OK.
   bool asked = false;
   bool done = false;
