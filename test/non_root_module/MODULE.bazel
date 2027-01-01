@@ -30,13 +30,13 @@ git_override(
 
 git_override(
     module_name = "fusewire",
-    commit = "1f565860b99469238c963a619ab02c5e1e7f5d46",
+    commit = "4fe072951ee4dd379ca2c694b3821bbfc19bfa54",
     remote = "https://github.com/eatnumber1/fusewire.git",
 )
 
 git_override(
     module_name = "ringwork",
-    commit = "d593d9492884c55236bcd55c0af087a8c29c7169",
+    commit = "026772bed031fc4bb0130ec74a5cf28bf8621b8c",
     remote = "https://github.com/eatnumber1/ringwork.git",
 )
 
