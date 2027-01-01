@@ -273,7 +273,8 @@ TEST_F(MutateRunTest, AKillThatPassesWhenItRunsAgainIsFlaky) {
 // Bazel runs every action again when --disk_cache changes between two builds:
 // the first mutant of a shard took 1,069 to 1,800 s (CI run 51371972206). And a
 // target that the platform cannot run ends a run that names it: every mutant of
-// run 51801083608 was an error.
+// run 51801083608 was an error. Without the flag of //formal a guest that fails
+// on a mutant fails a build, and mutant 103 of run 53132170607 was an error.
 TEST_F(MutateRunTest, EveryRunOfTheTestsHasTheSameFlags) {
   constexpr int kJobs = 4;
   harness_->flags().jobs = kJobs;
@@ -282,7 +283,8 @@ TEST_F(MutateRunTest, EveryRunOfTheTestsHasTheSameFlags) {
   EXPECT_THAT(
       TestRuns(),
       Each(AllOf(HasSubstr(" --jobs=4 "), HasSubstr(" --local_test_jobs=4 "),
-                 HasSubstr(" --skip_incompatible_explicit_targets "))));
+                 HasSubstr(" --skip_incompatible_explicit_targets "),
+                 HasSubstr(" --//formal:trace_guest_in_test "))));
   EXPECT_THAT(harness_->host().CallsOf("gate"),
               Each(Not(HasSubstr("disk_cache"))));
 }

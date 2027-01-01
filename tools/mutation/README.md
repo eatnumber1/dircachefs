@@ -285,7 +285,10 @@ tools/bazel test --notest_keep_going --test_output=errors //dcfs:dir_cache_fs_tr
 (two phases, the second only for a mutant the first did not kill: a size
 filter such as `--config=fast` applies to every target of an invocation and
 would drop the medium trace test; `--killers "phase;phase"` replaces them) and
-restores the file. Exit status 3 (a test failed or timed out) is `killed`, but
+restores the file. Each run has `--//formal:trace_guest_in_test` too: a trace
+test records its guest in a build action otherwise, and a guest that fails on
+the mutant is then a failed build, which is an `error`, and not a kill. Exit
+status 3 (a test failed or timed out) is `killed`, but
 the killing target is rerun with `--nocache_test_results` and a pass makes it
 `flaky` (listed as `FLAKY`, not a kill); 0 is `survived`; 1 is `invalid` (the
 mutant does not compile; not counted) only when the compiler's error is in the

@@ -31,6 +31,9 @@ namespace {
 // model checks the large ones too.
 constexpr std::string_view kSelectedAlone = "--build_tests_only";
 constexpr std::string_view kFast = "--config=fast";
+// A trace test records its guest in a build action. A guest that fails on the
+// mutant then reads as a build that failed, which names no test that noticed.
+constexpr std::string_view kGuestInTest = "--//formal:trace_guest_in_test";
 constexpr std::string_view kSmallAndMedium = "--test_size_filters=small,medium";
 
 constexpr std::string_view kDaemonQuery =
@@ -110,7 +113,10 @@ absl::StatusOr<ProgramOutcome> Killers::Test(
   // No run names a disk cache: Bazel runs every action again when --disk_cache
   // changes between two builds.
   std::vector<std::string> all = {
-      "test", "--skip_incompatible_explicit_targets", "--test_output=errors",
+      "test",
+      "--skip_incompatible_explicit_targets",
+      "--test_output=errors",
+      std::string(kGuestInTest),
       absl::StrCat("--jobs=", command_.jobs),
       absl::StrCat("--local_test_jobs=", command_.jobs)};
   absl::c_move(flags, std::back_inserter(all));
