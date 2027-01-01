@@ -3698,7 +3698,7 @@ void TellOfRead(Context &ctx, InodeId dir, const DirectoryNames &names) {
 // reading (DirCacheFS::AskForNameOfClient). The rows of `files`, which it may
 // have kept, may be cleared from now on.
 void AfterSuspicion(Context &ctx, Request &request,
-                    const absl::btree_set<InodeId> &files) {
+                    std::span<const InodeId> files) {
   NoteMutationRow(ctx);
   for (InodeId file : files) {
     absl::Status asked = AfterClientsName(ctx, request, file);
@@ -3789,8 +3789,11 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
   };
   if (ctx.hidden_files.has_value() && mark.has_value() && result.cached &&
       !result.waits && absl::c_none_of(held, of_client)) {
-    absl::btree_set<InodeId> files = ctx.hidden_files->EndSuspicion(*mark, dir);
+    std::vector<InodeId> files = ctx.hidden_files->EndSuspicion(*mark, dir);
     mark.reset();
+    // What a fill read while they were suspect may have had the client's name.
+    BeginGuardsOnly(ctx, files).End();
+    BeginGuardsOnly(ctx, {{dir}}).End();
     AfterSuspicion(ctx, request, files);
   }
   // Model: PopulateCommit.

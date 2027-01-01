@@ -1009,8 +1009,10 @@ absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
                                          const SideEffectXattrs &xattrs = {});
 // A listing or a probe of `directory` found a hidden name of the file with the
 // inode number `ino` that an earlier run left: marks the attributes of the
-// file's row, if any, unknown, whose count may have the name. Dirty: both. It
-// is no change: what the caller read is recorded as it would be without.
+// file's row, if any, unknown, whose count may have the name, and has CanFill
+// refuse what was read of the file before, which may too. Dirty: both. It is no
+// change: what the caller read of the directory is recorded as it would be
+// without.
 absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory, uint64_t ino);
 // A change that dcfs makes for itself to a hidden name of the file with the
 // inode number `ino` in `directories` (dcfs/hidden_names.h): marks their

@@ -2689,6 +2689,8 @@ absl::StatusOr<std::vector<InodeId>> RowsOfNumber(Context &ctx, uint64_t ino) {
 absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory,
                                  uint64_t ino) {
   ASSIGN_OR_RETURN(std::vector<InodeId> ids, RowsOfNumber(ctx, ino));
+  // (Over the transaction: the name is known already.)
+  Mutation links_of_before = BeginGuardsOnly(ctx, ids);
   return ctx.db.Transaction([&]() -> absl::Status {
     for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     ids.push_back(directory);
