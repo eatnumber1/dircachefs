@@ -2899,6 +2899,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
+        "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
@@ -3213,6 +3214,28 @@ call_proof(
     lines = True,
     plants = [
         (
+            "what_a_group_allows_lost",
+            "unlink-capabilities",
+            "    caller.capabilities.Add(CAP_DAC_OVERRIDE);\n  }\n" +
+            "  return caller;",
+            "  }\n  return caller;",
+        ),
+        (
+            "a_known_caller_let_by",
+            "unlink-capabilities",
+            "  if (caller.groups_unknown && caller.uid != 0 &&\n" +
+            "      !ctx_.filesystem.checks_the_requester) {",
+            "  if (caller.uid != 0 &&\n" +
+            "      !ctx_.filesystem.checks_the_requester) {",
+        ),
+        (
+            "a_servers_judgement_passed_by",
+            "unlink-capabilities",
+            "  if (caller.groups_unknown && caller.uid != 0 &&\n" +
+            "      !ctx_.filesystem.checks_the_requester) {",
+            "  if (caller.groups_unknown && caller.uid != 0) {",
+        ),
+        (
             "name_not_owned",
             "name-not-owned",
             "    if (mutation.Owns(parent)) {\n" +
@@ -3281,12 +3304,12 @@ call_proof(
             "another-errno",
             "  RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
-            "req.Caller(opts_.proc_dir));\n" +
+            "CallerTheKernelJudged(req));\n" +
             "\n" +
             "  // The child's id is needed",
             "  RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
-            "req.Caller(opts_.proc_dir), ErrnoToStatus(EIO, \"\"));\n" +
+            "CallerTheKernelJudged(req), ErrnoToStatus(EIO, \"\"));\n" +
             "\n" +
             "  // The child's id is needed",
         ),
@@ -30699,6 +30722,26 @@ NAME_CALLS = {
     "mknod": (
         "kMknod",
         [
+            (
+                "setgid_kept_for_everyone",
+                "capabilities",
+                "  if (caller.groups_unknown && " +
+                "!ctx.filesystem.checks_the_requester) {\n" +
+                "    required.Add(CAP_FSETID);",
+                "  static_cast<void>(caller);\n" +
+                "  if (!ctx.filesystem.checks_the_requester) {\n" +
+                "    required.Add(CAP_FSETID);",
+            ),
+            (
+                "setgid_kept_where_a_server_judges",
+                "capabilities",
+                "  if (caller.groups_unknown && " +
+                "!ctx.filesystem.checks_the_requester) {\n" +
+                "    required.Add(CAP_FSETID);",
+                "  static_cast<void>(ctx);\n" +
+                "  if (caller.groups_unknown) {\n" +
+                "    required.Add(CAP_FSETID);",
+            ),
             (
                 "a_device_not_made",
                 "no-syscall",

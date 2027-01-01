@@ -51,6 +51,7 @@
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/disk_requests.h"
+#include "test/qemu/guest/group_member_changes.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/kernel_log.h"
@@ -64,6 +65,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -357,6 +359,28 @@ TEST_F(NfsTest, AWriterWhoIsNotTheOwnerChangesAFileAsNatively) {
       ChangesByAnother(OverNfs("/shared")),
       IsOkAndHolds(ElementsAre("truncate 0 size 3", "O_TRUNC 0 size 0",
                                "mtime 0 size 0", "mtime moved, atime left")));
+}
+
+// A client that may change a directory by one of its other groups alone
+// changes it as over an export of the disk itself (NfsFactsTest's
+// AMemberOfADirectorysGroupChangesIt). dcfs cannot know those groups: /proc
+// shows nfsd's own.
+// No proof: tried tools/parser_proof/proof_only/harness_name_call.cc, which
+// proves what each of these calls is made with, but runs neither nfsd, which
+// takes the client's groups on, nor the FUSE side, which judges by them.
+TEST_F(NfsTest, AMemberOfADirectorysGroupChangesItAsNatively) {
+  EXPECT_THAT(ChangesByAGroupMember(Outside(kNfs)),
+              IsOkAndHolds(ElementsAreArray(kChangesByAGroupMember)));
+}
+
+// What dcfs makes for such a client has CAP_FSETID, so the disk takes setgid
+// from no mode: the kernel has to have taken it where the client is not in the
+// directory's group (NfsFactsTest's AFileOfAnothersGroupIsNotSetgid).
+// No proof: tried harness_name_call.cc, as above: what the kernel sends is
+// its premise.
+TEST_F(NfsTest, AFileOfAnothersGroupIsNotSetgidAsNatively) {
+  EXPECT_THAT(SetgidFilesByAnother(Outside(kNfs), source_),
+              IsOkAndHolds(ElementsAreArray(kSetgidFilesByAnother)));
 }
 
 // An export of a bind mount of dcfs (README.md, "NFS"): the bind mount keeps

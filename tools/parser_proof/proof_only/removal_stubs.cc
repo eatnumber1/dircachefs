@@ -4,6 +4,7 @@
 // is the contract of the function it is linked over: any answer that it may
 // give, failures included, and its change of the ghost (removal_ghost.h).
 #include <asm-generic/errno.h>
+#include <linux/capability.h>
 #include <linux/stat.h>
 
 #include <array>
@@ -23,6 +24,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/capability_set.h"
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/proof/crucible.h"
@@ -534,6 +536,13 @@ absl::Status CheckInterrupted(Context &, const Request &, InterruptionPoint) {
 absl::Status UnlinkAt(Context &, Request &, const Credentials &caller,
                       InodeId parent, std::string_view, int flags) {
   CheckMayRemove(caller.uid, parent);
+  // The kernel has judged it by the groups that dcfs does not know.
+  CapabilitySet judged;
+  if (g_removal.groups_unknown && !g_removal.server_judges && caller.uid != 0) {
+    judged.Add(CAP_DAC_OVERRIDE);
+  }
+  Check(caller.capabilities.ToKernel() == judged.ToKernel(),
+        "unlink-capabilities");
   Check((flags != 0) == g_removal.is_dir, "unlink-flags");
   g_removal.backing.asked = true;
   const UnlinkChoice &choice = g_removal.unlink;
@@ -759,8 +768,11 @@ absl::Status DeleteInode(Context &, InodeId id,
 // class of dcfs's own.
 absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
   if (Fails("caller")) return Told(AnyErrno());
-  return Credentials{
-      .uid = g_removal.caller, .gid = 0, .groups = {}, .capabilities = {}};
+  return Credentials{.uid = g_removal.caller,
+                     .gid = 0,
+                     .groups = {},
+                     .groups_unknown = g_removal.groups_unknown,
+                     .capabilities = {}};
 }
 
 // What the reply says is so when it is sent.
