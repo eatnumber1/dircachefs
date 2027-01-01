@@ -81,6 +81,7 @@ unmapped: durability_sync_before_expiry
 unmapped: durability_sync_point_skips_checkpoint
 unmapped: durability_zero_period_every_request
 unmapped: effect_after_syscall
+commit_with_the_syscall | //tools/parser_proof:make_dir_proof_test | //tools/parser_proof:make_open_file_proof_test
 unmapped: effect_before_syscall
 unmapped: fgetattr_while_writing_records_current
 unmapped: file_setattr_end_skipped
