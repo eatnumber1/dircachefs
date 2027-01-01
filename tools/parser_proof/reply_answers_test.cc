@@ -42,6 +42,7 @@ namespace {
 
 using ::testing::AnyOf;
 using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Not;
 
@@ -201,19 +202,22 @@ Names NamesOf(std::string_view code, std::string_view name) {
   return names;
 }
 
-// The notifications dcfs may send: every one that a source of our own that the
-// daemon is built from names.
-Names Sent() {
-  Names sent;
+// The names that start with `prefix` in the sources of our own that the daemon
+// is built from.
+Names NamedByTheDaemon(std::string_view prefix) {
+  Names named;
   for (const std::string &path : LinesOf("SHIPPED_SOURCES")) {
     if (absl::StartsWith(path, "dcfs/") ||
         absl::StartsWith(path, "../bedrock+/bedrock/") ||
         absl::StartsWith(path, "../fusewire+/fusewire/")) {
-      sent.merge(NamesOf(CodeOf(path), "FUSE_NOTIFY_"));
+      named.merge(NamesOf(CodeOf(path), prefix));
     }
   }
-  return sent;
+  return named;
 }
+
+// The notifications dcfs may send.
+Names Sent() { return NamedByTheDaemon("FUSE_NOTIFY_"); }
 
 // The heading `text` as its link has it: lower case, hyphens for spaces, and
 // no other sign.
@@ -390,6 +394,17 @@ TEST(ReplyAnswersTest, WhatAnAnswerCitesIsThere) {
 // write(2) for later, so that each count dcfs answers goes to the program.
 TEST(ReplyAnswersTest, NoWritebackCacheIsGranted) {
   EXPECT_EQ(FlagsDcfsGrants() & FUSE_WRITEBACK_CACHE, 0u);
+}
+
+// What the answers of the device's other ioctls rest on, and those of the
+// extent maps that one of them makes. Our ioctls are typed by their name
+// (bedrock/backing_syscalls.h), so none is made that no source names. No proof:
+// tried a harness as reply_init's, but it runs one function, and this is of all
+// that the daemon is built from.
+TEST(ReplyAnswersTest, TheDeviceGetsTwoIoctlsAlone) {
+  EXPECT_THAT(
+      NamedByTheDaemon("FUSE_DEV_IOC_"),
+      ElementsAre("FUSE_DEV_IOC_BACKING_CLOSE", "FUSE_DEV_IOC_BACKING_OPEN"));
 }
 
 }  // namespace
