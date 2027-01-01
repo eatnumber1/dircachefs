@@ -598,16 +598,18 @@ class BackingId {
 // The ioctls DirCacheFS::Ioctl forwards (step 23.4), on a real fd on the
 // object: `cmd` with `in` as its input and an output buffer of `out_size`
 // bytes (zeroed first), which it returns. Only for the allowlist in
-// dir_cache_fs.cc, whose arguments are plain buffers (no pointers).
+// dir_cache_fs.cc, whose arguments are plain buffers (no pointers), and only
+// for one that changes nothing.
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size);
-// IoctlFd as `caller` (AsCaller): for FS_IOC_FSSETXATTR, whose checks the
-// backing filesystem makes on the caller's capabilities beyond those the
-// kernel made on the FUSE side (xfs's keeps setuid only for CAP_FSETID; a
-// uid-0 caller keeps the daemon's: F1471). FS_IOC_SETFLAGS goes through
-// FlagsSetFd. `fd` is opened before, by root, as for the other calls on a
-// descriptor.
-absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
+// An ioctl that changes the object, under its `mutation`, as `caller`
+// (AsCaller): for FS_IOC_FSSETXATTR, whose checks the backing filesystem makes
+// on the caller's capabilities beyond those the kernel made on the FUSE side
+// (xfs's keeps setuid only for CAP_FSETID; a uid-0 caller keeps the daemon's:
+// F1471). FS_IOC_SETFLAGS goes through FlagsSetFd. `fd` is opened before, by
+// root, as for the other calls on a descriptor.
+absl::StatusOr<std::string> IoctlFd(const Mutation &mutation,
+                                    const Credentials &caller,
                                     const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size);
 
@@ -621,7 +623,8 @@ absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
 // overlay_over_dcfs_test.cc:AnUpperOnDcfsTakesFileFlagsAsOnTheDisk).
 // Read, not pinned: the backing makes whatever check ext4 has on the
 // caller's credentials, and its answer reaches the caller as it does natively.
-absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
+absl::StatusOr<std::string> FlagsSetFd(const Mutation &mutation,
+                                       const Credentials &caller,
                                        const FileDescriptor &fd,
                                        std::string_view in, size_t out_size);
 
@@ -908,12 +911,13 @@ using XattrReadBack = absl::StatusOr<std::optional<std::string>>;
 // SetXattr's error is the setxattr's; on success it returns the read-back
 // (see XattrReadBack), which phase 3 records instead of `value`.
 absl::StatusOr<XattrReadBack> SetXattr(
-    Context &ctx, Request &request, const Credentials &caller, InodeId id,
-    std::string_view name, std::string_view value, int flags,
+    Context &ctx, Request &request, const Mutation &mutation,
+    const Credentials &caller, InodeId id, std::string_view name,
+    std::string_view value, int flags,
     absl::optional_ref<const FileDescriptor> open_fd);
 absl::Status RemoveXattr(Context &ctx, Request &request,
-                         const Credentials &caller, InodeId id,
-                         std::string_view name,
+                         const Mutation &mutation, const Credentials &caller,
+                         InodeId id, std::string_view name,
                          absl::optional_ref<const FileDescriptor> open_fd);
 
 // The statvfs of the source's filesystem, which every object dcfs serves is
@@ -1504,14 +1508,14 @@ absl::Status StampOnSource(Context &ctx, Request &request, InodeId id);
 // `flags` through /proc/self/fd (an open of /proc/<pid>/fd/<n> of an
 // O_PATH descriptor on an unlinked file, or an open of a removed working
 // directory, which the kernel sends as OPEN or OPENDIR of the nodeid).
-absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const AttrUpdate &update,
+absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
+                       const FileDescriptor &fd, const AttrUpdate &update,
                        NamespacedCapabilitiesOver in_own_namespace);
-absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
-                        std::string_view name, std::string_view value,
-                        int flags);
-absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
-                           std::string_view name);
+absl::Status SetXattrFd(const Mutation &mutation, const Credentials &caller,
+                        const FileDescriptor &fd, std::string_view name,
+                        std::string_view value, int flags);
+absl::Status RemoveXattrFd(const Mutation &mutation, const Credentials &caller,
+                           const FileDescriptor &fd, std::string_view name);
 absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync);
 absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
 
@@ -1756,8 +1760,9 @@ absl::Status FinishRun(Context &ctx,
 // The steps run in that order: size, owner, mode, times. A failure says nothing
 // of what changed: an earlier step may have, and so may the one that failed
 // (DirCacheFS::MutationReturned).
-absl::Status SetAttr(Context &ctx, Request &request, const Credentials &caller,
-                     InodeId id, const AttrUpdate &update,
+absl::Status SetAttr(Context &ctx, Request &request, const Mutation &mutation,
+                     const Credentials &caller, InodeId id,
+                     const AttrUpdate &update,
                      NamespacedCapabilitiesOver in_own_namespace);
 
 // Whether a SETATTR asks for nothing but (perhaps) the ctime, which cannot

@@ -339,8 +339,9 @@ absl::Status RestoreAtimeStamp(Context &, InodeId id, absl::Time stamp) {
 }
 
 // Phase 2.
-absl::Status SetAttr(Context &, Request &, const Credentials &caller,
-                     InodeId id, const AttrUpdate &update,
+absl::Status SetAttr(Context &, Request &, const Mutation &mutation,
+                     const Credentials &caller, InodeId id,
+                     const AttrUpdate &update,
                      NamespacedCapabilitiesOver in_own_namespace) {
   CheckIsAsked(caller, update, in_own_namespace);
   Check(id == kRequestInode && !g_request.removed, "changed-another");
@@ -352,13 +353,15 @@ absl::Status SetAttr(Context &, Request &, const Credentials &caller,
   Check(g_request.other_stays || db.other == Known::kNo, "other-though-known");
   Check(db.attributes == Known::kNo, "attributes-though-known");
   CheckWhatIsKnownIsTrue();
+  CheckIsUnder(mutation);
   return Changes();
 }
-absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const AttrUpdate &update,
+absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
+                       const FileDescriptor &fd, const AttrUpdate &update,
                        NamespacedCapabilitiesOver in_own_namespace) {
   CheckIsAsked(caller, update, in_own_namespace);
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
+  CheckIsUnder(mutation);
   return Changes();
 }
 

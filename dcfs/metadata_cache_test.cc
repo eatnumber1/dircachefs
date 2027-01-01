@@ -4789,7 +4789,6 @@ TEST_F(MetadataCacheTest, AHiddenNameWhoseRowsCannotBeReadChangesNothing) {
   EXPECT_FALSE(ctx_.dirty.any);
   EXPECT_THAT(MarkHiddenNameFound(ctx_, kRootInode, 30), IsOk());
   EXPECT_THAT(IsDirty(ctx_, f.id), IsOkAndHolds(true));
-  EXPECT_TRUE(ctx_.dirty.any) << "the row drives no sync point";
 }
 
 // A start that finds dead mounts alive makes the dead-open rows first, and

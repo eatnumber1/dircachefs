@@ -35,6 +35,7 @@
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/ioctl_ghost.h"
+#include "tools/parser_proof/proof_only/mutation_names.h"
 
 namespace dcfs {
 
@@ -82,9 +83,11 @@ absl::Status AnyFailure() {
 
 // An ioctl that changes the file: a mutation, as the caller. It may have
 // changed it though it fails.
-absl::StatusOr<std::string> AnySet(const Credentials &caller,
+absl::StatusOr<std::string> AnySet(const Mutation &mutation,
+                                   const Credentials &caller,
                                    const FileDescriptor &fd) {
   CheckMayCall(fd);
+  CheckNames(mutation, kDataFile);
   Check(caller.uid == g_data.caller, "not-as-the-caller");
   Check(g_data.removed || g_data.marked, "asked-before-phase-1");
   Check(!g_data.row.known, "asked-with-known-attributes");
@@ -143,14 +146,16 @@ absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
   if (Either("get")) return AnyFailure();
   return AnyOutput();
 }
-absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
+absl::StatusOr<std::string> IoctlFd(const Mutation &mutation,
+                                    const Credentials &caller,
                                     const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size) {
   CheckIsTheRequest(cmd, in, out_size);
   g_ioctl.forwarded = Forwarded::kAsTheCaller;
-  return AnySet(caller, fd);
+  return AnySet(mutation, caller, fd);
 }
-absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
+absl::StatusOr<std::string> FlagsSetFd(const Mutation &mutation,
+                                       const Credentials &caller,
                                        const FileDescriptor &fd,
                                        std::string_view in, size_t out_size) {
   CheckIsTheRequest(FS_IOC_SETFLAGS, in, out_size);
@@ -163,7 +168,7 @@ absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
   Check(((wanted ^ g_ioctl.current_flags) & FS_CASEFOLD_FL) == 0,
         "casefold-changed");
   g_ioctl.forwarded = Forwarded::kFlagsSet;
-  return AnySet(caller, fd);
+  return AnySet(mutation, caller, fd);
 }
 // A failure of the filesystem is an answer, with the buffer as it was left: as
 // it came, or written.
