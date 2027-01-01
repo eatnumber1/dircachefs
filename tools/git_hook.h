@@ -32,14 +32,15 @@ inline constexpr std::array<std::string_view, 4> kCommitMsgHookSources = {
     "tools/text_files.*",
 };
 
-// MODULE.bazel pins bedrock, which most of weakens_tool is made from.
+// MODULE.bazel pins bedrock, which grows_tool and most of weakens_tool are made
+// from.
 inline constexpr std::array<std::string_view, 2> kWeakensToolSources = {
     "tools/weakens_*",
     "MODULE.bazel",
 };
 
 inline constexpr std::array<std::string_view, 1> kGrowsToolSources = {
-    "tools/grows*",
+    "MODULE.bazel",
 };
 
 inline constexpr std::array<HookProgram, 3> kInstalledHookPrograms = {{

@@ -887,9 +887,9 @@ TEST_F(HistoryGateTest, ARaisedTransactionCountNeedsAWeakensTrailer) {
 }
 
 // A list that says it only shrinks (its header has a `# shrink-only:` line,
-// tools/grows.h) is read by the grows check: a commit that adds a row to it is
-// refused without a `Grows:` trailer and passes with one; one that removes a
-// row needs none. The real tool judges.
+// grows.h of bedrock) is read by the grows check: a commit that adds a row to
+// it is refused without a `Grows:` trailer and passes with one; one that
+// removes a row needs none. The real tool judges.
 TEST_F(HistoryGateTest, AGrownShrinkOnlyListNeedsAGrowsTrailer) {
   Branch("grown", base_);
   Put("tools/known_allow.txt", "# shrink-only: lines\nold_one\n");

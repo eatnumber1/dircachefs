@@ -27,8 +27,8 @@
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
 #include "groundrules/refusal_testonly.h"
+#include "grows/grows.h"
 #include "gtest/gtest.h"
-#include "tools/grows.h"
 #include "tools/guest_test_graph.h"
 #include "tools/test_environment.h"
 
@@ -1183,7 +1183,7 @@ TEST(RealTreeTest, TheUnmappedRowsOnlyShrink) {
   const dcfs::ShrinkMarker &found = **marker;
   EXPECT_EQ(found.format, dcfs::ListFormat::kBars);
   EXPECT_EQ(found.key_fields, 1);
-  EXPECT_EQ(found.prefix, dcfs::kKnownBugUnmappedPrefix);
+  EXPECT_THAT(found.prefixes, ElementsAre(dcfs::kKnownBugUnmappedPrefix));
 }
 
 TEST(RealTreeTest, TheModelOnlyClaimsOnlyShrink) {
@@ -1193,7 +1193,7 @@ TEST(RealTreeTest, TheModelOnlyClaimsOnlyShrink) {
   if (!marker->has_value()) FAIL() << "no marker";
   const dcfs::ShrinkMarker &found = **marker;
   EXPECT_EQ(found.format, dcfs::ListFormat::kLines);
-  EXPECT_EQ(found.prefix, "");
+  EXPECT_THAT(found.prefixes, IsEmpty());
 }
 
 }  // namespace
