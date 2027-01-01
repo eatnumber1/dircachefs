@@ -97,8 +97,10 @@ struct statx Stx(uint64_t ino, uint16_t mode) {
 class TraceRecorderTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(std::string dir,
+                         MakeTempDirectory(::testing::TempDir(), "cache_"));
     ASSERT_OK_AND_ASSIGN(db_,
-                         sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+                         OpenCacheDatabase(absl::StrCat(dir, "/cache.sqlite")));
     ASSERT_THAT(Migrate(db_, RootIdentity{.source = Source(),
                                           .backing_ino = 2,
                                           .btime = std::nullopt}),
