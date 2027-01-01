@@ -9000,6 +9000,11 @@ cc_library(
 )
 
 cc_library(
+    name = "part",
+    hdrs = ["part.h"],
+)
+
+cc_library(
     name = "xattr_request_ghost",
     hdrs = ["xattr_request_ghost.h"],
     deps = [
@@ -10195,6 +10200,8 @@ SETATTR_REPLACED = [
 SETATTR_DEPS = [
     ":cache_invariant",
     ":noted_opens",
+    ":part",
+    ":read_attrs_ghost",
     "//dcfs:context",
     "@bedrock//bedrock:status",
     ":cleared",
@@ -10216,6 +10223,37 @@ SETATTR_DEPS = [
     "@absl//absl/time",
 ]
 
+# The run that shows a mistake, where the first does not (shown_in of
+# call_proof): found by trying each. A request more or less in the list may
+# change it.
+SETATTR_SHOWN_IN = {
+    "atime": {"a_removed_ones_stamp_lost": 2},
+    "atime_reply": {
+        "another_stamp_back": 3,
+        "the_stamp_back_though_taken": 1,
+    },
+    "mode": {"a_failure_of_a_removed_one_not_dropped": 1},
+    "mode_reply": {
+        "another_failure_told": 1,
+        "another_owner_kept": 2,
+        "never_kept": 3,
+        "no_time_kept": 3,
+        "the_row_told": 2,
+        "unread_not_told": 1,
+        "what_was_not_read_kept": 1,
+    },
+    "owner": {
+        "another_capability": 1,
+        "cap_fowner_over_another": 1,
+    },
+    "size": {
+        "a_server_not_told_the_caller": 1,
+        "cap_fsetid_not_asked": 3,
+        "nfsds_by_the_path": 2,
+        "the_write_descriptor_for_a_path": 1,
+    },
+}
+
 [
     call_proof(
         name = "setattr_" + name,
@@ -10228,9 +10266,11 @@ SETATTR_DEPS = [
             ":setattr_stubs",
         ],
         not_inlined = SETATTR_NOT_INLINED,
+        parts = 4,
         plant_defines = ["PLANTED"],
         plants = plants,
         replaced = SETATTR_REPLACED,
+        shown_in = SETATTR_SHOWN_IN.get(name, {}),
         source = "proof_only/harness_setattr.cc",
         stubs = SETATTR_STUBS,
         deps = SETATTR_DEPS,
@@ -10489,6 +10529,13 @@ SETATTR_DEPS = [
             [],
             [
                 (
+                    "a_read_of_attributes_not_ended",
+                    "attributes-read-left-open",
+                    "      EndReadAttrs(ctx_, request, std::move(question), " +
+                    "std::move(answer));\n",
+                    "      StatNode(ctx_, request, id);\n",
+                ),
+                (
                     "a_failed_cap_fsetid_passed_over",
                     "changed-after-a-failure",
                     "    RETURN_IF_ERROR(\n" +
@@ -10627,9 +10674,9 @@ SETATTR_DEPS = [
             ],
         ),
         (
-            "size_callers",
+            "size",
             "kSize",
-            ["THE_CALLERS"],
+            [],
             [
                 (
                     "a_server_not_left_to_decide",
@@ -10646,13 +10693,6 @@ SETATTR_DEPS = [
                     "  if (!update.kill_priv || caller.uid != 0) return " +
                     "absl::OkStatus();\n",
                 ),
-            ],
-        ),
-        (
-            "size",
-            "kSize",
-            [],
-            [
                 (
                     "another_size",
                     "values",
@@ -10667,13 +10707,6 @@ SETATTR_DEPS = [
                     "ctx_.filesystem.checks_the_requester,\n",
                     "      .filesystem_checks_caller = false,\n",
                 ),
-            ],
-        ),
-        (
-            "size_ways",
-            "kSize",
-            ["THE_WAYS"],
-            [
                 (
                     "every_one_through_a_descriptor",
                     "how-truncated",
@@ -10844,6 +10877,7 @@ SETATTR_DEPS = [
             ":setattr_stubs",
         ],
         not_inlined = SETATTR_NOT_INLINED,
+        parts = 4,
         plant_defines = ["PLANTED"],
         plants = plants,
         replaced = SETATTR_REPLACED + [
@@ -10887,12 +10921,6 @@ SETATTR_DEPS = [
         ("owner", "kOwner", [], []),
         ("nothing", "kNothing", [], []),
         ("size", "kSize", [], []),
-        (
-            "size_callers",
-            "kSize",
-            ["THE_CALLERS"],
-            [],
-        ),
         ("atime", "kAtime", [], []),
         (
             "atime_reply",
@@ -12205,11 +12233,17 @@ cc_library(
 )
 
 cc_library(
+    name = "read_attrs_ghost",
+    hdrs = ["read_attrs_ghost.h"],
+)
+
+cc_library(
     name = "read_attrs_stubs",
     srcs = ["proof_only/read_attrs_stubs.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":io_ghost",
+        ":read_attrs_ghost",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",

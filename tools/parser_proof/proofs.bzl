@@ -146,6 +146,13 @@ def lines_of_proofs(name):
 def _proved_header(path):
     return ["PROVED_HEADER=\\\"%s\\\"" % path]
 
+def _part(part, parts):
+    """The defines of run `part` of `parts` (part.h)."""
+    return ["PART=%d" % part, "PARTS=%d" % parts] if parts > 1 else []
+
+def _part_name(name, part):
+    return name if part == 0 else "%s_part_%d" % (name, part)
+
 def call_proof(
         name,
         source,
@@ -163,6 +170,8 @@ def call_proof(
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
+        parts = 1,
+        shown_in = {},
         deps = [],
         test = None,
         sometimes = [],
@@ -199,6 +208,14 @@ def call_proof(
     unless it knows what is in it. With `stop_at_first` the canaries and the
     vacuity runs end at their first find, which must then be the one named.
 
+    With `parts` the cases of `source` are proved in that many runs, for what a
+    case costs crux grows with the cases before it. `source` asks
+    IsOfPart<PART, PARTS> (part.h) at each case, so that each is in one of the
+    runs. NAME_proof_test is of run 0, NAME_part_1_proof_test of run 1, and so
+    on. Each has its own vacuity runs (NAME_part_1_vacuity_accept_test), which
+    are red for a part that has no case. A canary needs one of the runs: run 0,
+    or what `shown_in` says for the name of the plant.
+
     `test` is the "Suite.Name" of a PROVED_TEST or a PROOF of `source`
     (bedrock/proof/proved_test.h), a test that is built here a second time; its
     checks are named by their text, and each of `sometimes`, the text of its
@@ -219,25 +236,33 @@ def call_proof(
     as_it_is = defines
     if header:
         as_it_is = defines + _proved_header("dcfs/" + src)
-    call_run(
-        name,
-        source,
-        as_it_is,
-        stubs,
-        last = last,
-        not_inlined = not_inlined,
-        config = config,
-        rewrite = rewrite,
-        flags = flags,
-        deps = deps,
-        asserts = asserts,
-        strategy = strategy,
-        test = test,
-        lines = lines,
-        line_ends = line_ends,
-    )
+    if test and parts > 1:
+        fail("%s: `parts` is for a list of cases, not for the body of a test" %
+             name)
+    for shown in shown_in:
+        if shown not in [plant[0] for plant in plants]:
+            fail("%s: %s is in shown_in, not in plants" % (name, shown))
     proved = "merged" if strategy == "always-merge" else "valid"
-    verdict_test(name + "_proof_test", name, [proved])
+    for part in range(parts):
+        run = _part_name(name, part)
+        call_run(
+            run,
+            source,
+            as_it_is + _part(part, parts),
+            stubs,
+            last = last,
+            not_inlined = not_inlined,
+            config = config,
+            rewrite = rewrite,
+            flags = flags,
+            deps = deps,
+            asserts = asserts,
+            strategy = strategy,
+            test = test,
+            lines = lines,
+            line_ends = line_ends,
+        )
+        verdict_test(run + "_proof_test", run, [proved])
     replaced_names(name + "_replaced", ":" + name + "_bc")
     cc_test(
         name = name + "_replaced_names_test",
@@ -288,12 +313,18 @@ def call_proof(
                 run,
                 ["found", "'sometimes %s'" % condition],
             )
-    for side in ["accept", "refuse"] if not test else []:
-        run = "%s_vacuity_%s" % (name, side)
+    for part, side in [
+        (part, side)
+        for part in range(parts)
+        for side in ["accept", "refuse"]
+        if not test
+    ]:
+        run = "%s_vacuity_%s" % (_part_name(name, part), side)
         call_run(
             run,
             source,
-            as_it_is + ["VACUITY_" + side.upper()],
+            as_it_is + ["VACUITY_" + side.upper()] +
+            _part(part, parts),
             stubs,
             last = last,
             not_inlined = not_inlined,
@@ -332,7 +363,7 @@ def call_proof(
             source,
             defines + plant_defines + (_proved_header(
                 native.package_name() + "/" + run + "_plant.cc",
-            ) if header else []),
+            ) if header else []) + _part(shown_in.get(plant, 0), parts),
             stubs,
             [] if header else plant_lib,
             # A run that prints its whole memory for each find keeps the lines
