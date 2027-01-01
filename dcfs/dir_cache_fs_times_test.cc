@@ -2448,6 +2448,65 @@ TEST_F(ClockTest, WithoutAClockThePeriodicSyncPointWaits) {
   EXPECT_THAT(Dirty(), IsEmpty());
 }
 
+// A sync point that has begun when the clock fails does nothing more, keeps
+// the rows it has not synced, and goes on where it was once the clock works,
+// though no time has passed since.
+// No proof: it is an order of requests over a real cache and a backing. Tried:
+// formal/writeback.tla has the point's steps, but no clock that fails.
+TEST_F(ClockTest, ABegunSyncPointGoesOnOnceTheClockWorks) {
+  std::vector<std::string> names = {"f", "g", "h"};
+  for (const std::string &name : names) WriteFile(Path(name));
+  Start();
+  for (const std::string &name : names) {
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id(name));
+    ASSERT_EQ(Chmod(id, 0600).error, 0);
+  }
+  SyncCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [&observers = *observers_, &syncs] {
+    observers.Remove(&syncs);
+  };
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  ASSERT_TRUE(fs_->RunDueSyncPoint(request_));
+  ASSERT_EQ(syncs.count, 1);
+  std::vector<InodeId> left = Dirty();
+  ASSERT_THAT(left, SizeIs(2));
+
+  clock_failure_ = EPERM;
+  Tick();
+  Tick();
+  EXPECT_EQ(syncs.count, 1);
+  EXPECT_EQ(Dirty(), left);
+
+  clock_failure_ = 0;
+  Tick();
+  EXPECT_EQ(syncs.count, 3);
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// On btrfs, a snapshot's placeholder that dcfs has never made cannot be made
+// without the time: a READDIRPLUS gives its name with the nodeid 0, and goes
+// on.
+// No proof: it is a reply built from a real listing and a cache. Tried: no
+// model has a placeholder's times, or a clock that fails.
+TEST_F(ClockTest, WithoutAClockAListingGivesANewPlaceholderNoNodeid) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), kDirMode), IsOk());
+  WriteFile(Path("f"));
+  Start();
+  // Recorded first: after the fake, a file's handle is not read as btrfs's.
+  ASSERT_THAT(Id("f"), IsOk());
+  FakePlaceholder("p");
+  clock_failure_ = EPERM;
+  ASSERT_OK_AND_ASSIGN(auto listed, PlusEntries(kRootInode));
+  ASSERT_TRUE(listed.contains("p"));
+  EXPECT_EQ(listed["p"].nodeid, 0U);
+  EXPECT_TRUE(listed.contains("f"));
+
+  clock_failure_ = 0;
+  ASSERT_OK_AND_ASSIGN(auto again, PlusEntries(kRootInode));
+  EXPECT_GE(again["p"].nodeid, kPlaceholderNodeidBase);
+}
+
 // Nor does a listing, which records no access time, or a backing access, after
 // which no idle time is told.
 TEST_F(ClockTest, WithoutAClockNoTimeIsRecorded) {
