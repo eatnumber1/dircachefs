@@ -4285,13 +4285,15 @@ absl::Status SettleSide(Context &ctx, Request &request, InodeId id) {
     ASSIGN_OR_RETURN(bool below, FindSide(ctx, request, id));
     if (below) return absl::OkStatus();
   }
-  // It is outside (or no name can have anything below), so what an earlier look
-  // left goes: the record below must be taken. Not sooner, as it holds off
-  // every other record of this directory while the side is asked for.
+  // It is outside (or no name can have anything below): its attributes show
+  // that from now on, with rule C's mark, before any name in it is recorded.
+  CacheFill snapshot = BeginFill(ctx);
+  ASSIGN_OR_RETURN(struct statx stx, StatNode(ctx, request, id));
+  // What an earlier look left goes, or the record would be refused. Not sooner:
+  // until the mark is made it holds off every other record of this directory,
+  // so there is no wait between the two.
   ctx.mountpoints.unsettled.erase(id);
-  // Its attributes, which now show it to be outside, with rule C's mark: before
-  // any name in it is recorded.
-  RETURN_IF_ERROR(RefreshAttrs(ctx, request, id));
+  RETURN_IF_ERROR(FillAttrsFromStatx(ctx, id, snapshot, stx));
   ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
   if (known) return absl::OkStatus();
   return FailedPreconditionErrorBuilder()
