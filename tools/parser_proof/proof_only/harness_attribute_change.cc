@@ -34,7 +34,9 @@
 // write: the setuid and setgid bits and the file capability go exactly as they
 // go natively, by the same function of the kernel as before an ftruncate
 // (setattr_should_drop_suidgid), so that one of the size that the file has
-// stands for the write here.
+// stands for the write here, of an append-only file too. Of that dcfs has the
+// kernel remove it, by an fallocate that allocates nothing beside a byte that
+// has no data yet.
 //
 // The kernel's FUSE side sends a request once it has done its own part, which
 // the harness takes to be:
@@ -71,9 +73,11 @@
 //   of files in the kernel (refused, where the native one is not:
 //   docs/limitations.md); that such a server itself takes no setuid or setgid
 //   bit away at a truncate, which the FUSE side asks for;
-// - the removal of privilege before a write of a file that is append-only or
-//   immutable (refused, where the native write is not: docs/limitations.md), or
-//   that a filesystem refuses;
+// - the removal of privilege before a write of a file that is immutable
+//   (refused, where the native write is not: docs/limitations.md), or, of one
+//   that is not append-only, that a filesystem refuses; that an fallocate of an
+//   append-only file removes it as a write does (pinned: kernel_facts_test),
+//   and that there is an fallocate (docs/limitations.md);
 // - a chown or a set of the times by a caller in a user namespace of its own;
 // or
 //   one with more than one group beside its own;
@@ -355,8 +359,7 @@ int64_t Native(AttributeObject &object, AttributeCaller &caller,
       return KernelFtruncate(object, caller, /*writable=*/true, request.size,
                              fate);
     case Call::kWrite:
-      return KernelFtruncate(object, caller, /*writable=*/true, object.size,
-                             fate);
+      return KernelWritesRemoval(object, caller, fate);
   }
   __builtin_unreachable();
 }
@@ -442,11 +445,13 @@ void Prove() {
                     .refusal = AnyRefusal("refusal"),
                     .mount_first = Either("mount-first")},
            .write_refusal = AnyRefusal("write-refusal"),
+           .has_data = Either("has-data"),
+           .data_at = AnySize("data-at"),
            .as = TheDaemon()};
   if (kCall == Call::kWrite) {
     // What a truncate looks at and a write does not.
-    Assume(!world.object.append_only && !world.object.verity &&
-           !world.object.swap && world.fate.refusal == 0);
+    Assume(!world.object.verity && !world.object.swap);
+    Assume(world.object.append_only || world.fate.refusal == 0);
   }
   if (kResizes || kCall == Call::kWrite) Assume(S_ISREG(world.object.mode));
   if (kCall == Call::kFtruncate || kCall == Call::kTruncateOfServer ||
