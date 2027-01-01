@@ -7741,6 +7741,10 @@ absl::Status ApplySize(const Credentials &caller,
     });
   };
   if (update.writer.has_value()) return truncate(*update.writer);
+  // By root, and not by the caller: the bits may refuse by now a program that
+  // opened the file to write. Of a client of nfsd, which need have no file
+  // open, nfsd has asked them (fs/nfsd/vfs.c:nfsd_permission, Linux v6.18).
+  // Read, not pinned: else a client could cut a file that it may not write.
   ASSIGN_OR_RETURN(FileDescriptor fd, ReopenFd(opath_fd, O_WRONLY | O_CLOEXEC));
   return truncate(fd);
 }
@@ -7760,6 +7764,50 @@ struct timespec TimespecOf(uint64_t seconds, uint32_t nanoseconds) {
   time.tv_sec = static_cast<time_t>(seconds);
   time.tv_nsec = nanoseconds;
   return time;
+}
+
+// Sets the times of `update`, but for an mtime of now that an ftruncate(2) has
+// set with the size (AttrUpdate::truncates_by_path).
+//
+// One time alone, to now, has CAP_FOWNER: a utimensat(2) of it needs the owner
+// (fs/attr.c:setattr_prepare, Linux v6.18), and nfsd may ask for it for a
+// client that only may write (fs/nfsd/vfs.c:nfsd_setattr). The kernel's FUSE
+// side has judged every other caller. Not where the filesystem judges. Why no
+// other time has it is in docs/design.md.
+// Pinned: NfsTest.AWriterWhoIsNotTheOwnerChangesAFileAsNatively
+absl::Status ChangeTimes(const Credentials &caller, const FileDescriptor &fd,
+                         const AttrUpdate &update) {
+  const SetattrRequest &attr = update.request;
+  const AttrChanges &set = attr.changes;
+  struct timespec times[2] = {
+      {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+      {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+  };
+  if (set.atime_now) {
+    times[0].tv_nsec = UTIME_NOW;
+  } else if (set.atime) {
+    times[0] = TimespecOf(attr.atime, attr.atimensec);
+  }
+  if (set.mtime_now) {
+    bool is_set = set.size && !update.truncates_by_path;
+    times[1].tv_nsec = is_set ? UTIME_OMIT : UTIME_NOW;
+  } else if (set.mtime) {
+    times[1] = TimespecOf(attr.mtime, attr.mtimensec);
+  }
+  if (times[0].tv_nsec == UTIME_OMIT && times[1].tv_nsec == UTIME_OMIT) {
+    return absl::OkStatus();
+  }
+  auto is_one_alone = [](const struct timespec &time,
+                         const struct timespec &other) {
+    return time.tv_nsec == UTIME_NOW && other.tv_nsec == UTIME_OMIT;
+  };
+  CapabilitySet required;
+  if (!update.filesystem_checks_caller &&
+      (is_one_alone(times[0], times[1]) || is_one_alone(times[1], times[0]))) {
+    required.Add(CAP_FOWNER);
+  }
+  return AsCallerRaising(caller, required, RootCapabilities::kTheDaemons,
+                         [&] { return FutimensOPath(fd, times); });
 }
 
 }  // namespace
@@ -7814,24 +7862,7 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   // After the bits, which a server may refuse: the capability stays with them.
   RETURN_IF_ERROR(RemoveCapability(fd, update));
 
-  if (set.atime || set.mtime || set.atime_now || set.mtime_now) {
-    struct timespec times[2] = {
-        {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
-        {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
-    };
-    if (set.atime_now) {
-      times[0].tv_nsec = UTIME_NOW;
-    } else if (set.atime) {
-      times[0] = TimespecOf(attr.atime, attr.atimensec);
-    }
-    if (set.mtime_now) {
-      times[1].tv_nsec = UTIME_NOW;
-    } else if (set.mtime) {
-      times[1] = TimespecOf(attr.mtime, attr.mtimensec);
-    }
-    RETURN_IF_ERROR(AsCaller(caller, [&] { return FutimensOPath(fd, times); }));
-  }
-  return absl::OkStatus();
+  return ChangeTimes(caller, fd, update);
 }
 
 }  // namespace dcfs
