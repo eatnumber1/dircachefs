@@ -4801,10 +4801,10 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, Request &request,
   AnswerMark mountpoint_mark = ctx.MarkMountpointRow(record.stx.stx_ino);
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     bool below = ctx.mountpoints.Below(parent);
-    ASSIGN_OR_RETURN(
-        UpsertResult row,
-        UpsertInode(ctx, snapshot, record.handle, record.stx,
-                    record.backing_gen, below ? Born::kAnywhere : Born::kHere));
+    ASSIGN_OR_RETURN(UpsertResult row,
+                     UpsertInode(ctx, snapshot, record.handle, record.stx,
+                                 record.backing_gen,
+                                 below ? Born::kHereBelow : Born::kHere));
     created = row.created;
     RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx, parent, row.id));
     // The new object is a fill (another request may already have reached
