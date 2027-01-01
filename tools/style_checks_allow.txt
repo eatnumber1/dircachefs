@@ -70,20 +70,43 @@ bench/tree.h|BenchDeepPath|pointer_without_nullability|1
 dcfs/asan_runtime_test.cc|DeleteScalar|pointer_without_nullability|1
 dcfs/asan_runtime_test.cc|Escape|pointer_without_nullability|1
 dcfs/asan_runtime_test.cc|NewArray|pointer_without_nullability|1
+dcfs/backing.cc|<file scope>|change_without_mutation|1
+dcfs/backing.cc|ApplySize|change_without_mutation|1
 dcfs/backing.cc|ApplyXattrOp|pointer_without_nullability|1
 dcfs/backing.cc|ApplyXattrOpOn|pointer_without_nullability|1
+dcfs/backing.cc|AskForModeAfterAcl|change_without_mutation|1
+dcfs/backing.cc|BackingId::Register|change_without_mutation|1
+dcfs/backing.cc|BackingId::~BackingId|change_without_mutation|1
+dcfs/backing.cc|ClearSuidgidOnServer|change_without_mutation|1
+dcfs/backing.cc|ClearPrivilegeOfAppendOnly|change_without_mutation|1
+dcfs/backing.cc|CopyFileRangeFd|change_without_mutation|1
+dcfs/backing.cc|CreateAt|change_without_mutation|1
 dcfs/backing.cc|DecideReleaseRecord|pointer_without_nullability|2
+dcfs/backing.cc|FallocateFd|change_without_mutation|1
+dcfs/backing.cc|FchmodOPath|change_without_mutation|1
+dcfs/backing.cc|FilesystemIoctlFd|change_without_mutation|1
 dcfs/backing.cc|FillAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillAttrs|const_local_value|1
 dcfs/backing.cc|FillAttrs|pointer_without_nullability|1
+dcfs/backing.cc|For|bedrock-unstable-element|1
+dcfs/backing.cc|FutimensOPath|change_without_mutation|1
 dcfs/backing.cc|GenerationOrNone|const_local_value|1
 dcfs/backing.cc|GenerationOrNone|pointer_without_nullability|1
+dcfs/backing.cc|GetInodeGeneration|change_without_mutation|1
 dcfs/backing.cc|GetXattrOPath|const_local_value|1
 dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
+dcfs/backing.cc|IoctlFd|change_without_mutation|1
+dcfs/backing.cc|LearnAtimeFlag|change_without_mutation|1
+dcfs/backing.cc|LinkFd|change_without_mutation|1
+dcfs/backing.cc|LinkToHidden|change_without_mutation|1
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
 dcfs/backing.cc|LogXattrNotCached|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
+dcfs/backing.cc|MkdirAt|change_without_mutation|1
+dcfs/backing.cc|MknodAt|change_without_mutation|1
+dcfs/backing.cc|MoveHiddenTo|change_without_mutation|1
+dcfs/backing.cc|OpenRoot|change_without_mutation|1
 dcfs/backing.cc|OpenToResolve|pointer_without_nullability|1
 dcfs/backing.cc|ParentOf|const_local_value|2
 dcfs/backing.cc|ParentOf|pointer_without_nullability|1
@@ -103,10 +126,26 @@ dcfs/backing.cc|RefreshAttrs|const_local_value|1
 dcfs/backing.cc|RefreshAttrsFromFd|const_local_value|1
 dcfs/backing.cc|RefreshXattrs|const_local_value|2
 dcfs/backing.cc|RefreshXattrs|pointer_without_nullability|1
+dcfs/backing.cc|RemoveXattrOPath|change_without_mutation|1
+dcfs/backing.cc|RemoveXattrOps|change_without_mutation|1
+dcfs/backing.cc|RenameAt|change_without_mutation|1
+dcfs/backing.cc|RenameToHidden|change_without_mutation|1
+dcfs/backing.cc|ReopenFd|change_without_mutation|1
 dcfs/backing.cc|ResolveName|pointer_without_nullability|1
+dcfs/backing.cc|ReturnName|change_without_mutation|1
+dcfs/backing.cc|SetAttrFd|change_without_mutation|1
+dcfs/backing.cc|SetXattrOPath|change_without_mutation|1
+dcfs/backing.cc|SetXattrOps|change_without_mutation|1
 dcfs/backing.cc|StartRun|const_local_value|2
+dcfs/backing.cc|StopFilesystemFd|change_without_mutation|1
+dcfs/backing.cc|SymlinkAt|change_without_mutation|1
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
+dcfs/backing.cc|TmpfileAt|change_without_mutation|1
+dcfs/backing.cc|TruncateByPath|change_without_mutation|1
+dcfs/backing.cc|UnlinkAt|change_without_mutation|1
+dcfs/backing.cc|UnlinkHiddenName|change_without_mutation|1
+dcfs/backing.cc|WriteAt|change_without_mutation|2
 dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|12
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1
@@ -118,6 +157,9 @@ dcfs/backing_fault_test.cc|__wrap_sqlite3_bind_int64|pointer_without_nullability
 dcfs/backing_fault_test.cc|__wrap_sqlite3_prepare_v3|pointer_without_nullability|4
 dcfs/backing_fault_test.cc|__wrap_sqlite3_step|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|__wrap_statx|pointer_without_nullability|2
+dcfs/backing_filesystem.cc|AskHowToSync|change_without_mutation|1
+dcfs/backing_filesystem.cc|StartFilesystemCommit|change_without_mutation|1
+dcfs/backing_filesystem.cc|WaitFilesystemCommit|change_without_mutation|1
 dcfs/backing_subvolume_fault_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/backing_subvolume_fault_test.cc|WrapGet|pointer_without_nullability|1
 dcfs/backing_test.cc|<file scope>|pointer_without_nullability|3
@@ -136,6 +178,7 @@ dcfs/clone_source_test.cc|<file scope>|pointer_without_nullability|14
 dcfs/clone_source_test.cc|WrapMount|pointer_without_nullability|3
 dcfs/clone_source_test.cc|WrapReadlinkat|pointer_without_nullability|1
 dcfs/clone_source_test.cc|WrapThinMount|pointer_without_nullability|3
+dcfs/context.h|ReinstatedIds|bedrock-unstable-element|1
 dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|GetFaults|static_new_state|1
@@ -167,6 +210,7 @@ dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1
 dcfs/dir_cache_fs.h|<file scope>|optional_ref_argument|1
+dcfs/dir_cache_fs.h|DeadConnectionEvents|bedrock-unstable-element|1
 dcfs/dir_cache_fs_boundary_test.cc|TEST_F|const_local_value|5
 dcfs/dir_cache_fs_failed_restore_test.cc|RecoveryDone|failure_dropped|1
 dcfs/dir_cache_fs_failed_restore_test.cc|Serve|failure_dropped|1
@@ -236,6 +280,7 @@ dcfs/dir_cache_fs_times_test.cc|TEST_F|const_local_value|23
 dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|1
 dcfs/dir_cache_fs_times_test.cc|TEST_F|status_without_builder|1
 dcfs/dir_cache_fs_xattr_test.cc|TEST_F|status_dropped|1
+dcfs/file_holds.h|Writing|bedrock-unstable-element|1
 dcfs/fsck.cc|FsckMain|const_local_value|1
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
@@ -250,9 +295,13 @@ dcfs/fsck_test.cc|Install|const_local_value|1
 dcfs/fsck_test.cc|TEST|const_local_value|13
 dcfs/fsck_test.cc|TEST_F|const_local_value|7
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
+dcfs/hidden_files.h|late|bedrock-unstable-element|1
 dcfs/instance_lock_test.cc|Acquire|status_without_builder|1
 dcfs/instruction_counts_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
 dcfs/instruction_counts_test.cc|TEST_P|misc-override-with-different-visibility|1
+dcfs/interrupted_readings.h|changed|bedrock-unstable-element|1
+dcfs/ioctl_allowing_o_path.h|IoctlAllowingOPath|change_without_mutation|2
+dcfs/lifetime_table.h|Counts|bedrock-unstable-element|1
 dcfs/log_open_flags_test.cc|TEST|const_local_value|1
 dcfs/main.cc|<file scope>|pointer_without_nullability|1
 dcfs/main.cc|Main|const_local_value|3
@@ -318,12 +367,21 @@ dcfs/mount_flags.cc|ApplyOne|status_without_builder|1
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
 dcfs/mounts_below.cc|UnescapeMountinfoPath|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|2
+dcfs/nfs_client.cc|RemoveNobodysXattr|change_without_mutation|1
+dcfs/open_files.cc|OpenFiles::Add|bedrock-unstable-element|1
+dcfs/open_files.cc|OpenFiles::DirectoryOf|bedrock-unstable-element|1
+dcfs/open_files.cc|OpenFiles::FileOf|bedrock-unstable-element|2
+dcfs/open_files.cc|OpenFiles::Find|bedrock-unstable-element|1
 dcfs/protocol_events.h|<file scope>|pointer_without_nullability|1
 dcfs/protocol_events.h|<file scope>|function_pointer|1
 dcfs/protocol_events.h|Scope|function_pointer|2
+dcfs/remount.cc|RemountDcfs|change_without_mutation|1
 dcfs/remount.cc|RemountDcfs|google-runtime-int|1
+dcfs/removed_files.h|Find|bedrock-unstable-element|2
+dcfs/removed_files.h|end|bedrock-unstable-element|1
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/startup_channel.cc|DescribeWaitStatus|misc-include-cleaner|3
+dcfs/stats.cc|StatsOfMount|change_without_mutation|1
 dcfs/subprocess_test.cc|<file scope>|char_pointer_string|1
 dcfs/subprocess_test.cc|<file scope>|pointer_without_nullability|3
 dcfs/subprocess_test.cc|RunSh|const_local_value|1
@@ -565,6 +623,15 @@ dcfs/ubsan_runtime_test.cc|CallThroughDerived|pointer_without_nullability|1
 dcfs/ubsan_runtime_test.cc|Escape|pointer_without_nullability|1
 dcfs/ubsan_runtime_test.cc|LoadInt|pointer_without_nullability|1
 dcfs/umount_helper.cc|RunUmount|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/written_files.cc|WrittenFiles::HeldOf|bedrock-unstable-element|1
+dcfs/xfs_generation.cc|XfsGeneration|change_without_mutation|1
+dcfs/xfs_generation.cc|XfsRootInode|change_without_mutation|1
+formal/spec_check/frame.cc|Frame::Find|bedrock-unstable-element|1
+formal/spec_check/model.cc|Model::ConfigEntries|bedrock-unstable-element|1
+formal/spec_check/model.cc|Model::Declarations|bedrock-unstable-element|1
+formal/spec_check/model.h|entries|bedrock-unstable-element|1
+formal/spec_check/model.h|files|bedrock-unstable-element|1
+formal/spec_check/model.h|scope|bedrock-unstable-element|1
 test/qemu/guest/btrfs_root_item.cc|Unsupported|status_without_builder|1
 test/qemu/guest/caller_capabilities_test.cc|<file scope>|pointer_without_nullability|4
 test/qemu/guest/caller_capabilities_test.cc|<file scope>|function_pointer|2
@@ -629,6 +696,8 @@ test/qemu/guest/kernel_facts_held_fd_test.cc|StatRepeatedly|status_without_build
 test/qemu/guest/kernel_facts_mapping_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_mount_id_test.cc|MountId|status_without_builder|1
 test/qemu/guest/kernel_facts_mount_id_test.cc|Requests|status_without_builder|1
+test/qemu/guest/kernel_facts_nfs_test.cc|steps|bedrock-unstable-element|1
+test/qemu/guest/kernel_facts_passthrough_rights_test.cc|opcodes|bedrock-unstable-element|1
 test/qemu/guest/kernel_facts_remount_test.cc|SrcOptions|status_without_builder|1
 test/qemu/guest/kernel_facts_shutdown_test.cc|VariantFs|status_without_builder|1
 test/qemu/guest/kernel_facts_sync_calls_test.cc|Unmaps|switch_exhaustive|1
@@ -807,6 +876,7 @@ tools/history_gate_main.cc|Gate::WeakensLines|pointer_without_nullability|1
 tools/history_gate_main.cc|main|pointer_without_nullability|1
 tools/history_gate_main.cc|Gate::BazelOutput|status_without_builder|2
 tools/install_hooks.cc|main|pointer_without_nullability|1
+tools/kernel_pins.cc|Of|bedrock-unstable-element|1
 tools/known_bug_tests.cc|CodeOf|pointer_without_nullability|1
 tools/known_bug_tests.cc|ConsumeInstantiate|pointer_without_nullability|1
 tools/known_bug_tests.cc|ConsumeTestMacro|pointer_without_nullability|2
@@ -835,6 +905,10 @@ tools/last_judged.cc|ParsePage|status_without_builder|3
 tools/last_judged_main.cc|main|pointer_without_nullability|1
 tools/last_judged_test.cc|Run|status_without_builder|1
 tools/mutation/command_harness.cc|TextSink|log_sink_outside_main|1
+tools/mutation/cpp_arid.cc|CppAridRules::FunctionReason|bedrock-unstable-element|1
+tools/mutation/cpp_arid.cc|CppAridRules::SpansIn|bedrock-unstable-element|1
+tools/mutation/cpp_operators_test.cc|skipped|bedrock-unstable-element|1
+tools/mutation/reach.cc|seen|bedrock-unstable-element|1
 tools/noisy_verdicts.cc|ParseRunDirectory|pointer_without_nullability|2
 bench/dcfs_bench.cc|RegisterBenchmarks|char_pointer_string|2
 bench/dcfs_bench.cc|RegisterBenchmarks|function_pointer|3
@@ -888,6 +962,7 @@ tools/release/notices.cc|ParseComponents|status_without_builder|2
 tools/release/notices.cc|SbomVersions|status_without_builder|3
 tools/release/notices.cc|SectionsOf|status_without_builder|1
 tools/release/notices.cc|VersionOf|status_without_builder|1
+tools/sbom/sbom.cc|SbomComponent::Property|bedrock-unstable-element|1
 tools/stage.h|<file scope>|pointer_without_nullability|1
 tools/stage_main_test.cc|TEST_F|pointer_without_nullability|1
 tools/stage_probe_test.cc|main|pointer_without_nullability|1
@@ -998,6 +1073,7 @@ tools/tree_checks.cc|Push|pointer_without_nullability|1
 tools/tree_checks.cc|ReadTreeWideList|pointer_without_nullability|1
 tools/tree_checks.h|<file scope>|pointer_without_nullability|1
 tools/tree_files_test.cc|Tracked|function_pointer|1
+tools/trim_disk_cache.cc|blobs|bedrock-unstable-element|1
 tools/trim_disk_cache_main.cc|main|pointer_without_nullability|1
 tools/weakens_lists.cc|AddedRule|switch_exhaustive|1
 tools/weakens_lists.cc|Loosening|pointer_without_nullability|2
@@ -1009,6 +1085,7 @@ tools/weakens_main_test.cc|FakeGit|status_without_builder|1
 tools/weakens_skips.cc|CompareSite|pointer_without_nullability|1
 tools/weakens_skips.cc|CompareUnreadable|pointer_without_nullability|1
 tools/weakens_skips.cc|Loosening|pointer_without_nullability|2
+tools/weakens_skips.cc|operator[]|bedrock-unstable-element|1
 tools/weakens_test.cc|FindingsOf|optional_ref_argument|2
 tools/weakens_test.cc|Run|status_without_builder|1
 bench/dcfs_bench.cc|BM_Recovery|failure_dropped|2

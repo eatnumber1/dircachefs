@@ -7,6 +7,9 @@
 bedrock+//bedrock/testonly:fd_census
 bedrock+//bedrock/testonly:files
 
+# the program runner of bedrock's checks of a repository (weakens, grows): it reads what git says on its standard error back from a file of its own
+bedrock+//weakens:process_runner
+
 # the builder of the tree of a guest's disk image (testonly)
 bedrock+//third_party/debian:rootfs_tree
 

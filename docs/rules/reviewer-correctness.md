@@ -266,6 +266,11 @@ the guide. A rule a check enforces is in
 - [Keys stay on this
   machine](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
 
+## 1.1 Enforced mechanically
+
+- [LLVM passes instead of complicated
+  code](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/llvm-passes.md)
+
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under

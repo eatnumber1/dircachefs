@@ -35,6 +35,7 @@ drift. Each rule is what most of the code does, or is in `AGENTS.md`,
 ### 1.1 Enforced mechanically
 
 <!-- rules: 1.1 -->
+<!-- rules: llvm-passes -->
 
 ### 1.2 Narrowing Google's rules
 

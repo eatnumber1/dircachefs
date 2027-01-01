@@ -147,8 +147,11 @@ absl::StatusOr<std::vector<std::string>> ChangedFilesToFormat(
     CommandRunner &runner, std::string_view root) {
   // A lane's origin is a checkout on this disk, and nothing else refreshes the
   // lane's origin/main. One that cannot be fetched leaves the ref as it is.
+  // `remote get-url` complains of a checkout with no origin, and the runner
+  // logs what git complains of. This one prints the word "origin" there, which
+  // is no path, so nothing is fetched.
   ASSIGN_OR_RETURN(CommandResult origin,
-                   Git(runner, root, {"remote", "get-url", "origin"}));
+                   Git(runner, root, {"ls-remote", "--get-url", "origin"}));
   // git may print a warning beside what it is asked for.
   if (origin.exit_code == 0 &&
       absl::c_any_of(Lines(origin.output), [](std::string_view line) {
