@@ -4484,10 +4484,18 @@ bool DirCacheFS::CloseCanFail(bool writable) const {
 
 OpenReply DirCacheFS::OpenReplyOf(absl::optional_ref<const int32_t> backing_id,
                                   bool writable) const {
-  // A declined open keeps its FLUSH: the kernel holds pages of the file, which
-  // it writes at a close, telling of one that failed, only where it sends one.
+  // A declined open for writing keeps its FLUSH: the kernel holds pages of the
+  // file, which it writes at a close, telling of one that failed, only where it
+  // sends one. It tells the first close alone, whoever's it is
+  // (mm/filemap.c:filemap_check_errors, Linux v6.18 and v7.3): so a reader's,
+  // which natively fails on none of a writer's pages, has no FLUSH.
+  // FullBackingTest.AReadersCloseTakesNoWritersError shows it through dcfs.
+  // Read, not pinned: filemap_check_errors clears the inode's error at the
+  // first close that asks; if it did not, a writer would hear of it all the
+  // same, and a reader still has nothing to hear
   return {.backing_id = backing_id.as_optional(),
-          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};
+          .no_flush =
+              !writable || (backing_id.has_value() && !CloseCanFail(writable))};
 }
 
 absl::StatusOr<FileDescriptor> DirCacheFS::OpenToWrite(
