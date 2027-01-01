@@ -80,30 +80,29 @@ dcfs::Context::AtimeNotDue::changes|written|an answer that is kept for later req
 dcfs::Context::AtimeNotDue::id|written|an answer that is kept for later requests
 dcfs::Context::backing_calls|written|counted for people, and no answer depends on it
 dcfs::Context::dead_held|written|holds for all requests: it needs a guard
-dcfs::Context::derived_xattr_names|written|set before or after all requests: it could be const
 dcfs::Context::files_unseen|written|holds for all requests: it needs a guard
-dcfs::Context::fine_now|callable|set before or after all requests: it could be const
+dcfs::Context::fine_now|callable|it reads a clock and writes nothing
 dcfs::Context::held_generations|written|holds for all requests: it needs a guard
-dcfs::Context::keeps_atime|written|an answer that is kept, and no rule yet against a stale one
+dcfs::Context::keeps_atime|written|an answer that is kept for later requests
 dcfs::Context::last_uncached_warning|written|counted for people, and no answer depends on it
 dcfs::Context::last_unread_warning|written|counted for people, and no answer depends on it
-dcfs::Context::lookup_counts|pointer|set before or after all requests: it could be const
-dcfs::Context::lookup_counts|written|set before or after all requests: it could be const
-dcfs::Context::now|callable|set before or after all requests: it could be const
-dcfs::Context::open_files|pointer|set before or after all requests: it could be const
-dcfs::Context::open_files|written|set before or after all requests: it could be const
-dcfs::Context::open_for_write|pointer|set before or after all requests: it could be const
-dcfs::Context::open_for_write|written|set before or after all requests: it could be const
-dcfs::Context::owner_is_mapped|written|an answer that is kept, and no rule yet against a stale one
-dcfs::Context::removed|written|set before or after all requests: it could be const
+dcfs::Context::lookup_counts|pointer|to a set that is written while dcfs serves: that set needs a guard
+dcfs::Context::lookup_counts|written|written as the filesystem starts and stops, never while it serves
+dcfs::Context::now|callable|it reads a clock and writes nothing
+dcfs::Context::open_files|pointer|to a set that is written while dcfs serves: that set needs a guard
+dcfs::Context::open_files|written|written as the filesystem starts and stops, never while it serves
+dcfs::Context::open_for_write|pointer|to a set that is written while dcfs serves: that set needs a guard
+dcfs::Context::open_for_write|written|written as the filesystem starts and stops, never while it serves
+dcfs::Context::owner_is_mapped|written|an answer that is kept for later requests
+dcfs::Context::removed|written|written as the filesystem starts and stops, never while it serves
 dcfs::Context::rng|opaque|holds for all requests: it needs a guard
 dcfs::Context::rng|written|holds for all requests: it needs a guard
 dcfs::Context::said_root_is_refused|written|counted for people, and no answer depends on it
 dcfs::Context::source_read_only_at_start|written|holds for all requests: it needs a guard
-dcfs::Context::unmarked_holds|pointer|set before or after all requests: it could be const
-dcfs::Context::unmarked_holds|written|set before or after all requests: it could be const
+dcfs::Context::unmarked_holds|pointer|to a set that is written while dcfs serves: that set needs a guard
+dcfs::Context::unmarked_holds|written|written as the filesystem starts and stops, never while it serves
 dcfs::Context::unnamed_rows|written|holds for all requests: it needs a guard
-dcfs::Context::written|written|set before or after all requests: it could be const
+dcfs::Context::written|written|written as the filesystem starts and stops, never while it serves
 dcfs::DeadConnections::connections_dir_|written|holds for all requests: it needs a guard
 dcfs::DeadConnections::connections_|written|holds for all requests: it needs a guard
 dcfs::DeadConnections::late_close_warned_|written|counted for people, and no answer depends on it
@@ -112,7 +111,6 @@ dcfs::DirCacheFS::FailedMake::name|written|holds for all requests: it needs a gu
 dcfs::DirCacheFS::FailedMake::opcode|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::parent|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::thread|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::Options::mount_options|written|set before or after all requests: it could be const
 dcfs::DirCacheFS::bad_time_warned_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::failed_make_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::held_cap_logged_|written|counted for people, and no answer depends on it
@@ -206,10 +204,10 @@ dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::pending_|written
 dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::records_|written|holds for all requests: it needs a guard
 dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::written_|written|holds for all requests: it needs a guard
 dcfs::MountFds::unmapped_|written|holds for all requests: it needs a guard
-dcfs::MountpointNames::below|written|an answer that is kept, and no rule yet against a stale one
+dcfs::MountpointNames::below|written|an answer that is kept for later requests
 dcfs::MountpointNames::ids|written|holds for all requests: it needs a guard
-dcfs::MountpointNames::outside|written|an answer that is kept, and no rule yet against a stale one
-dcfs::MountpointNames::unsettled|written|of one request alone: it moves into the Request
+dcfs::MountpointNames::outside|written|an answer that is kept for later requests
+dcfs::MountpointNames::unsettled|written|holds for all requests: it needs a guard
 dcfs::NameInDirectory::directory|written|a local variable of this type is written
 dcfs::NameInDirectory::name|written|a local variable of this type is written
 dcfs::ObjectSnapshot::seq|written|a local variable of this type is written
@@ -244,8 +242,7 @@ dcfs::PeriodicSync::last_sync_|written|the session loop's own
 dcfs::PeriodicSync::point_began_at_seq_|written|the session loop's own
 dcfs::PeriodicSync::point_was_proved_|written|the session loop's own
 dcfs::PeriodicSync::said_may_be_gone_|written|counted for people, and no answer depends on it
-dcfs::PeriodicSync::set_timer_|callable|set before or after all requests: it could be const
-dcfs::PeriodicSync::set_timer_|written|set before or after all requests: it could be const
+dcfs::PeriodicSync::set_timer_|callable|it sets a timer of the kernel and writes nothing of dcfs
 dcfs::PeriodicSync::sync_point_|written|the session loop's own
 dcfs::PeriodicSync::timer_came_|written|the session loop's own
 dcfs::PeriodicSync::timer_due_|written|the session loop's own
@@ -278,7 +275,7 @@ dcfs::SessionLoop::on_init_|callable|the session loop's own
 dcfs::SessionLoop::on_init_|written|the session loop's own
 dcfs::SessionLoop::queued_|written|the session loop's own
 dcfs::SessionLoop::refusals_logged_|written|counted for people, and no answer depends on it
-dcfs::SessionLoop::serving_|written|of one request alone: it moves into the Request
+dcfs::SessionLoop::serving_|written|the session loop's own
 dcfs::SessionLoop::state_|written|the session loop's own
 dcfs::SessionLoop::stray_interrupt_logged_|written|counted for people, and no answer depends on it
 dcfs::SessionLoop::unanswered_|written|holds for all requests: it needs a guard
@@ -296,8 +293,7 @@ dcfs::SpinupMonitor::from_cache_|written|counted for people, and no answer depen
 dcfs::SpinupMonitor::last_look_|written|counted for people, and no answer depends on it
 dcfs::SpinupMonitor::let_go_|written|counted for people, and no answer depends on it
 dcfs::SpinupMonitor::metadata_requests_|written|counted for people, and no answer depends on it
-dcfs::SpinupMonitor::read_ios_|callable|set before or after all requests: it could be const
-dcfs::SpinupMonitor::read_ios_|written|set before or after all requests: it could be const
+dcfs::SpinupMonitor::read_ios_|callable|it reads counters of the kernel and writes nothing of dcfs
 dcfs::SqlRenumber::but|pointer|to a literal or a table that is never written
 dcfs::SqlRenumber::set|pointer|to a literal or a table that is never written
 dcfs::SqlRenumber::table|pointer|to a literal or a table that is never written
