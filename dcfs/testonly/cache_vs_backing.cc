@@ -35,6 +35,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
@@ -326,6 +327,7 @@ absl::Status CheckListings(Context &ctx, std::vector<std::string> &found) {
 // ReadXattrFdSized, for a caller that is no coroutine.
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
     const FileDescriptor &fd, std::string_view name, size_t size) {
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadXattrFdSized(fd, name, size));

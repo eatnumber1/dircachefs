@@ -1363,6 +1363,8 @@ cc_library(
         "//tools/parser_proof:__pkg__",
     ],
     deps = [
+        ":disk_wait",
+        "@absl//absl/base:core_headers",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:ret_check",
         "@ringwork//ringwork:co",
@@ -1377,6 +1379,7 @@ cc_test(
     timeout = "short",
     srcs = ["inline_io_test.cc"],
     deps = [
+        ":disk_wait",
         ":inline_io",
         "//tools/parser_proof:inline_io_named",
         "@absl//absl/status:status_matchers",
@@ -1547,8 +1550,11 @@ cc_library(
     deps = [
         ":context",
         ":disk_wait",
+        ":inline_io",
         "@absl//absl/base:core_headers",
         "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -4782,6 +4788,7 @@ wrapped_qemu_cc_test(
         ":clone_source",
         ":context",
         ":device_id",
+        ":disk_wait",
         ":file_handle",
         ":handle_identity",
         ":inline_io",

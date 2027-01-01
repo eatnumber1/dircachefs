@@ -111,6 +111,7 @@ void ProveSync(Context &ctx, const FileDescriptor &fd) {
 
 // What AskSymlink says of the object that is asked for.
 absl::StatusOr<std::string> AskedSymlink(Context &ctx) {
+  AssertMayWaitForDisk();
   SymlinkQuestion question;
   question.id = kReadInode;
   question.row.handle.handle_type = kReadHandleType;
@@ -160,6 +161,7 @@ void ProveSymlinks(Context &ctx, const FileDescriptor &fd) {
 }
 
 void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   AttrsQuestion question;
   question.id = kReadInode;
   // The calls of one that is not held.
@@ -203,6 +205,7 @@ void ProveStatFd(Context &ctx, const FileDescriptor &fd) {
 // itself is asked for after a prefix that has no handler.)
 void ProveNoHandler(Context &ctx, std::string_view name,
                     std::string_view asked) {
+  AssertMayWaitForDisk();
   g_xattr = {};
   g_xattr.fd = static_cast<int>(ReadFd::kMount);
   g_xattr.count = 1;

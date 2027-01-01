@@ -55,6 +55,7 @@ void CheckSized(const XattrBytes &read, size_t size, std::string_view all) {
 }
 
 void ProveValue(size_t length, size_t size, bool fails) {
+  AssertMayWaitForDisk();
   g_xattr = {};
   g_xattr.count = 1;
   g_xattr.xattrs[0] = {.name = AnyName(1), .value = AnyValue(length)};

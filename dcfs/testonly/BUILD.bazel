@@ -314,6 +314,7 @@ cc_library(
     deps = [
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:file_handle",
         "//dcfs:inline_io",
         "//dcfs:metadata_cache",
