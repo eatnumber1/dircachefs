@@ -50,8 +50,10 @@
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
+#include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/calls_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 
 namespace dcfs {
 namespace {
@@ -164,8 +166,12 @@ absl::StatusOr<std::string> SetOrGet(const Credentials &caller,
                                      const FileDescriptor &fd, unsigned int cmd,
                                      std::string_view in, size_t out_size) {
   if (kCall == Call::kIoctl) return IoctlFd(fd, cmd, in, out_size);
-  if (kCall == Call::kSetFlags) return FlagsSetFd(caller, fd, in, out_size);
-  return IoctlFd(caller, fd, cmd, in, out_size);
+  // (Only passed on here. Which one it is: the proof of the request.)
+  Storage<Mutation> mutation;
+  if (kCall == Call::kSetFlags) {
+    return FlagsSetFd(mutation.value, caller, fd, in, out_size);
+  }
+  return IoctlFd(mutation.value, caller, fd, cmd, in, out_size);
 }
 
 absl::Status ProveIoctl(const Credentials &caller, const FileDescriptor &fd,

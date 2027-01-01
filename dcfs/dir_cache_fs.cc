@@ -136,19 +136,15 @@ absl::StatusOr<bool> ChangesCasefold(const FileDescriptor &fd,
   return ((InodeFlagsIn(wanted) ^ InodeFlagsIn(current)) & FS_CASEFOLD_FL) != 0;
 }
 
-// After an ioctl set the flags of `fd`, `id`'s, or failed to, in the one of the
-// mutations that there is; `ioctl_flags` are the request's. If another change
-// overlaps, which may be of the flags too, they are unknown.
-void LearnFlagsSet(Context &ctx, Request &request,
-                   absl::optional_ref<const Mutation> mutation,
-                   absl::optional_ref<const Mutation> of_removed, InodeId id,
-                   const FileDescriptor &fd, unsigned int ioctl_flags) {
+// After an ioctl set the flags of `fd`, `id`'s, or failed to, under `mutation`;
+// `ioctl_flags` are the request's. If another change overlaps, which may be of
+// the flags too, they are unknown.
+void LearnFlagsSet(Context &ctx, Request &request, const Mutation &mutation,
+                   InodeId id, const FileDescriptor &fd,
+                   unsigned int ioctl_flags) {
   if ((ioctl_flags & FUSE_IOCTL_DIR) == 0) return;
   ctx.keeps_atime.erase(id);
-  LearnAtimeFlag(ctx, request, id, fd, [&] {
-    return (mutation.has_value() && mutation->Owns(id)) ||
-           (of_removed.has_value() && of_removed->Owns(id));
-  });
+  LearnAtimeFlag(ctx, request, id, fd, [&] { return mutation.Owns(id); });
 }
 
 // A refresh made only on the way out of a failed operation, whose own error
@@ -2954,7 +2950,7 @@ absl::Status DirCacheFS::Setattr(Request &state, FuseRequest &req, InodeId id,
 
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status set_status = SetAttr(ctx_, state, caller, id, update,
+  absl::Status set_status = SetAttr(ctx_, state, mutation, caller, id, update,
                                     InItsOwnNamespace(req, opts_.proc_dir));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, set_status, /*journaled=*/false);
@@ -3015,13 +3011,12 @@ absl::Status DirCacheFS::AfterFailedSet(Request &request, InodeId id,
 
 absl::Status DirCacheFS::AfterFailedIoctl(Request &request, InodeId id,
                                           const FileDescriptor &fd,
-                                          std::optional<Mutation> &mutation,
+                                          Mutation &mutation,
                                           absl::Status status) {
-  if (!mutation.has_value()) {
-    return DropAfterChange(id, "Ioctl", std::move(status));
-  }
+  bool has_row = !removed_.Contains(id);
+  if (!has_row) return DropAfterChange(id, "Ioctl", std::move(status));
   // Best effort: a refresh, as a fill, after End().
-  mutation->End();
+  mutation.End();
   NoteBestEffort("refresh after a failed ioctl",
                  RefreshAttrsFromFd(ctx_, request, id, fd));
   return status;
@@ -3044,7 +3039,7 @@ absl::Status DirCacheFS::SetattrRemoved(Request &request, FuseRequest &req,
   InodeId ids[] = {id};
   Mutation mutation = BeginGuardsOnly(ctx_, ids);
   BackingCall(request, "SetAttrFd");
-  absl::Status set = SetAttrFd(caller, removed.fd, update,
+  absl::Status set = SetAttrFd(mutation, caller, removed.fd, update,
                                InItsOwnNamespace(req, opts_.proc_dir));
   if (!set.ok()) {
     // A refused set leaves the time as it was: the stamp stays.
@@ -6330,7 +6325,8 @@ absl::Status DirCacheFS::Setxattr(Request &request, FuseRequest &req,
     InodeId ids[] = {id};
     Mutation mutation = BeginGuardsOnly(ctx_, ids);
     BackingCall(request, "SetXattrFd");
-    absl::Status set = SetXattrFd(caller, it->second.fd, name, value, flags);
+    absl::Status set =
+        SetXattrFd(mutation, caller, it->second.fd, name, value, flags);
     if (!set.ok()) return DropAfterChange(id, "Setxattr", std::move(set));
     // As below.
     DropKernelAttrs(std::to_array({id}), "Setxattr");
@@ -6355,8 +6351,8 @@ absl::Status DirCacheFS::Setxattr(Request &request, FuseRequest &req,
   // XATTR_REPLACE in `flags`, and EPERM for "user." on a symlink or
   // special file, pass straight through from the real syscall.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::StatusOr<XattrReadBack> stored =
-      SetXattr(ctx_, request, caller, id, name, value, flags, OpenFdOf(id));
+  absl::StatusOr<XattrReadBack> stored = SetXattr(
+      ctx_, request, mutation, caller, id, name, value, flags, OpenFdOf(id));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, stored.status(), /*journaled=*/true);
   if (!stored.ok()) {
@@ -6692,7 +6688,7 @@ absl::Status DirCacheFS::Removexattr(Request &request, FuseRequest &req,
     InodeId ids[] = {id};
     Mutation mutation = BeginGuardsOnly(ctx_, ids);
     BackingCall(request, "RemoveXattrFd");
-    absl::Status gone = RemoveXattrFd(caller, it->second.fd, name);
+    absl::Status gone = RemoveXattrFd(mutation, caller, it->second.fd, name);
     if (!gone.ok()) return DropAfterChange(id, "Removexattr", std::move(gone));
     NoteXattrRemoved(id, name);
     // As Setxattr's.
@@ -6711,7 +6707,7 @@ absl::Status DirCacheFS::Removexattr(Request &request, FuseRequest &req,
   // through from the real syscall.
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status remove_status =
-      RemoveXattr(ctx_, request, caller, id, name, OpenFdOf(id));
+      RemoveXattr(ctx_, request, mutation, caller, id, name, OpenFdOf(id));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, remove_status, /*journaled=*/true);
   if (!remove_status.ok()) {
@@ -7180,14 +7176,16 @@ constexpr ForwardedIoctl kForwardedIoctls[] = {
 
 namespace {
 
-// A Mutation of removed `id` that only moves the guards; none if it has a
-// row. Ioctl holds it over a set that changes the object.
-std::optional<Mutation> GuardsOfRemoved(Context &ctx,
-                                        const RemovedFiles &removed,
-                                        InodeId id) {
-  if (!removed.Contains(id)) return std::nullopt;
+// The Mutation of the set that the ioctl `cmd` makes of `id`: of its
+// attributes, its flags being no part of the cache, and of the xattrs that go
+// with them. A `removed` object has no record: it moves the guards alone.
+absl::StatusOr<Mutation> BeginIoctlSet(Context &ctx, InodeId id, bool removed,
+                                       unsigned int cmd) {
   InodeId ids[] = {id};
-  return BeginGuardsOnly(ctx, ids);
+  if (removed) return BeginGuardsOnly(ctx, ids);
+  return BeginAttrChange(
+      ctx, id,
+      {.changed = XattrsChangedByIoctl(ctx.filesystem, cmd), .removed = {}});
 }
 
 }  // namespace
@@ -7293,36 +7291,25 @@ absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
                    sets_flags ? req.CallerWithItsCapabilities(opts_.proc_dir)
                               : req.Caller(opts_.proc_dir));
   // A set changes the inode's flags and its ctime, and a FS_IOC_SETFLAGS maybe
-  // xattrs: a mutation of its attributes and of those (none for a removed
-  // object, which has no row: see Setattr). A removed object still holds a
-  // Mutation that only moves the guards.
+  // xattrs.
   const bool removed = removed_.Contains(id);
-  std::span<const std::string_view> side_effects =
-      XattrsChangedByIoctl(ctx_.filesystem, cmd);
-  std::optional<Mutation> mutation;
-  std::optional<Mutation> of_removed = GuardsOfRemoved(ctx_, removed_, id);
-  if (!removed) {
-    SideEffectXattrs xattrs = {.changed = side_effects, .removed = {}};
-    ASSIGN_OR_RETURN(Mutation begun, BeginAttrChange(ctx_, id, xattrs));
-    mutation.emplace(std::move(begun));
-  }
+  ASSIGN_OR_RETURN(Mutation mutation, BeginIoctlSet(ctx_, id, removed, cmd));
   BackingCall(request, "IoctlFd");
-  if (mutation.has_value()) ctx_.events->MutationSyscallStarting(ctx_);
+  if (!removed) ctx_.events->MutationSyscallStarting(ctx_);
   absl::StatusOr<std::string> out =
-      sets_flags ? FlagsSetFd(caller, fd, in, out_size)
-                 : IoctlFd(caller, fd, cmd, in, out_size);
-  // Model: AttrChangeSyscall (of a mutation; none for a removed object).
-  if (mutation.has_value()) {
-    MutationReturned(*mutation, out.status(), /*journaled=*/false);
-  }
-  LearnFlagsSet(ctx_, request, mutation, of_removed, id, fd, flags);
+      sets_flags ? FlagsSetFd(mutation, caller, fd, in, out_size)
+                 : IoctlFd(mutation, caller, fd, cmd, in, out_size);
+  // Model: AttrChangeSyscall (none for a removed object).
+  if (!removed) MutationReturned(mutation, out.status(), /*journaled=*/false);
+  LearnFlagsSet(ctx_, request, mutation, id, fd, flags);
   if (!out.ok()) {
     return AfterFailedIoctl(request, id, fd, mutation, out.status());
   }
-  if (mutation.has_value()) {
+  if (!removed) {
     // Phase 3, one transaction (row F1513; AttrChangePhase3): the
     // attributes, read through `fd`. Failures are logged, never replied.
-    AttrChangePhase3(request, *mutation, id, fd, side_effects, "Ioctl",
+    AttrChangePhase3(request, mutation, id, fd,
+                     XattrsChangedByIoctl(ctx_.filesystem, cmd), "Ioctl",
                      [] { return absl::OkStatus(); });
   }
   // The kernel keeps the attributes it cached of `id` after a fileattr set

@@ -109,10 +109,12 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/kernel_proof/attribute_calls.h"
 #include "tools/parser_proof/attribute_change_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 
 namespace dcfs {
 namespace {
@@ -471,8 +473,10 @@ void Prove() {
   [[maybe_unused]] uint32_t before = native.mode;
   int64_t answer = Native(native, caller, request);
 
+  // (Only passed on here. Which one it is: the proof of the request.)
+  Storage<Mutation> mutation;
   absl::Status status = SetAttrFd(
-      asker.credentials, fd, Sent(request, caller, writer),
+      mutation.value, asker.credentials, fd, Sent(request, caller, writer),
       [&asker](uid_t owner, gid_t group) {
         Check(owner == world.object.owner && group == world.object.group,
               "asked-over-another");
