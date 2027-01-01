@@ -685,6 +685,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/dir_cache_fs.cc` | `if (writable && --file.writable_refs == 0) {` | GiveBackFailedOpen beside another writer: proved (`//tools/parser_proof:create_beside_others_proof_test`, planted mistakes write_descriptor_left and writes_not_ended are this line's) |
 | `dcfs/dir_cache_fs.cc` | `if (absl::Status ended = holds_.Reconcile(mark, id); !ended.ok()) {` | GiveBackFailedOpen: a hold's row that cannot be ended is proved (`//tools/parser_proof:give_back_proof_test`, planted mistake failed_ones_row_left); tests cover the same line of EndLastOpen |
 | `dcfs/dir_cache_fs.cc` | `holds_.Hold(mark, id);` | what the failure of the row above does; EndLastOpen's are proved too (`//tools/parser_proof:release_file_proof_test`, planted mistakes a_failed_ends_hold_let_go and a_failed_records_hold_let_go) |
+| `dcfs/backing.cc` | `if (fetched != nullptr) *fetched = stx;` | no caller gives RefreshAttrsFromFd a `fetched` yet; `//tools/parser_proof:refresh_attrs_proof_test` proves what it is given there (its plant `a_statx_not_given`). The same line of RefreshAttrs has tests |
 
 ## Known coverage artifacts
 
