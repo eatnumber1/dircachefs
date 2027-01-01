@@ -259,7 +259,7 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
 
 // Opens the cache database `path` as what serves it has it: with no other
 // connection beside it (ConnectionFactory::only_user), which is less work for
-// each request.
+// each request. Unavailable, and says so, if another program has it open.
 absl::StatusOr<sqlite3::Connection> OpenCacheDatabase(std::string path);
 
 // Creates the cache in `db` for `root`, or finds that it is `root`'s and can be
