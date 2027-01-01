@@ -369,7 +369,7 @@ class DirCacheFS : private Bookkeeping {
   // The periodic sync point, its timer and DCFS_IOC_SYNC (PeriodicSync).
   bool RunDueSyncPoint(Request &request)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
-  void UseSyncTimer(absl::AnyInvocable<void(absl::Duration after)> set) {
+  void UseSyncTimer(absl::AnyInvocable<void(absl::Duration after) const> set) {
     periodic_sync_.UseSyncTimer(std::move(set));
   }
   void OnSyncTimer() { periodic_sync_.OnSyncTimer(); }

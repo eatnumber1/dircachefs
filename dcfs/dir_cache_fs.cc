@@ -379,10 +379,11 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
   // attributes dcfs reports, but only under default_permissions. Without it
   // every caller could do anything the daemon (root) can. SessionLoop
   // refuses the INIT on an error.
-  if (!HasDefaultPermissions(opts_.mount_options)) {
+  const std::vector<std::string> &options = opts_.mount_options;
+  if (!HasDefaultPermissions(options)) {
     return FailedPreconditionErrorBuilder()
-           << "The mount options (" << absl::StrJoin(opts_.mount_options, ",")
-           << ") lack " << kDefaultPermissions
+           << "The mount options (" << absl::StrJoin(options, ",") << ") lack "
+           << kDefaultPermissions
            << ", which dcfs requires: the kernel would leave permission "
               "checks to dcfs, which makes none; refusing to mount";
   }
@@ -6646,11 +6647,11 @@ absl::Status DirCacheFS::Listxattr(Request &request, FuseRequest &req,
   if (ctx_.filesystem.nfs4_acls) {
     std::erase(*names, kAclAccessXattr);
   }
+  const std::vector<std::string> &derived = ctx_.derived_xattr_names;
   // The cache has none of the derived names, which every object lists but a
   // symlink (kernel_facts_nfs_test, EveryObjectButASymlinkListsTheAcl).
   if (!S_ISLNK(row.attr.st.st_mode)) {
-    names->insert(names->begin(), ctx_.derived_xattr_names.begin(),
-                  ctx_.derived_xattr_names.end());
+    names->insert(names->begin(), derived.begin(), derived.end());
   }
   // The cache holds the names root lists. A caller without CAP_SYS_ADMIN
   // may be listed fewer, as the backing filesystem's type decides

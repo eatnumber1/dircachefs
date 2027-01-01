@@ -55,7 +55,7 @@ class PeriodicSync {
   // approve that one timer."): `set` makes OnSyncTimer be called once, that
   // long from then, in place of any time set before, and RunDueSyncPoint after
   // it. It decides when a point begins, never what one may clear.
-  void UseSyncTimer(absl::AnyInvocable<void(absl::Duration after)> set) {
+  void UseSyncTimer(absl::AnyInvocable<void(absl::Duration after) const> set) {
     set_timer_ = std::move(set);
   }
   void OnSyncTimer();
@@ -128,7 +128,7 @@ class PeriodicSync {
   // The sync timer, if the daemon has given one: when it is set for, by
   // Context::now, or never; and whether it has come since the last point
   // began.
-  absl::AnyInvocable<void(absl::Duration after)> set_timer_;
+  absl::AnyInvocable<void(absl::Duration after) const> set_timer_;
   absl::Time timer_due_ = absl::InfiniteFuture();
   bool timer_came_ = false;
   // One that has committed and waits for a proof (SyncPoint::AwaitsProof).
