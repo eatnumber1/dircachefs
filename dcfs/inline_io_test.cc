@@ -6,7 +6,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "bedrock/proof/proved_test.h"
-#include "dcfs/disk_wait.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "ringwork/co.h"

@@ -52,6 +52,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
 #include "dcfs/subvolume.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/phase1_order_log.h"
 #include "dcfs/time_convert.h"
