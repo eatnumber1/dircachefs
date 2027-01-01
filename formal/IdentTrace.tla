@@ -54,9 +54,11 @@ VARIABLES
     stale,  \* a reopen answered ESTALE: its row must go next
     retired, \* its row went (a "gone" line) while the kernel held it, not
              \* after a stale or mismatched reopen (see T_IdReply)
+    named,  \* a LINK named the retired object again without recording it
+            \* (T_IdRelinkUnrecorded), and its row is not back
     l       \* the next event
 
-traceVars == <<row, rowBt, gone, fgen, held, stale, retired, l>>
+traceVars == <<row, rowBt, gone, fgen, held, stale, retired, named, l>>
 
 E == Events[l]
 Ev(name) == l <= NumEvents /\ E.ev = name
@@ -93,7 +95,7 @@ TraceInit ==
     /\ rowBt \in {"known", "unknown"}
     /\ Has(Log[1].st, "bt") => rowBt = Log[1].st.bt
     /\ gone = FALSE /\ fgen = "" /\ held = FALSE /\ stale = FALSE
-    /\ retired = FALSE
+    /\ retired = FALSE /\ named = FALSE
     /\ l = 1
 
 \* An entry reply (LOOKUP, a READDIRPLUS entry, LOOKUP of "." or "..",
@@ -123,14 +125,35 @@ T_IdReply ==
     /\ E.st.row /\ E.fgen # ""
     /\ fgen = "" \/ fgen = E.fgen \/ (gone /\ ~held)
     /\ fgen' = E.fgen /\ held' = TRUE /\ gone' = FALSE /\ retired' = FALSE
+    /\ named' = FALSE
     /\ UNCHANGED stale
     /\ Step
+
+\* The LINK of a retired object whose record failed after the linkat
+\* (ident.tla's RelinkUnrecorded, row F3291): the reply carries the nodeid's
+\* own generation, from the removed record, and there is still no row.
+T_IdRelinkUnrecorded ==
+    /\ Ev("reply") /\ ~stale /\ gone /\ Relinks(E) /\ E.via = "link"
+    /\ ~E.st.row
+    /\ held' = TRUE /\ named' = TRUE
+    /\ UNCHANGED <<gone, fgen, stale, retired>>
+    /\ Step
+
+\* Such an object's row comes back with the next resolve of its name, also one
+\* with no entry reply (an unlink's: ident.tla's Upsert), or with the last
+\* FORGET or DESTROY (Evict, LetGo). The line that shows it ends what the
+\* row's going began. The kernel's letting go ends the record, back or not.
+Back == named /\ E.st.row
+RowMayBeBack ==
+    /\ gone' = (gone /\ ~Back) /\ retired' = (retired /\ ~Back)
+    /\ named' = (named /\ ~Back /\ held')
 
 \* A FORGET (or a FORGET_MULTI entry): the lookups left.
 T_IdForget ==
     /\ Ev("forget") /\ ~stale
-    /\ UNCHANGED <<gone, fgen, stale, retired>>
+    /\ UNCHANGED <<fgen, stale>>
     /\ Step
+    /\ RowMayBeBack
 
 \* The abstract identities a resolve line's comparisons stand for.
 RowSide(c) == IF c = "unknown" THEN 0 ELSE 1
@@ -149,11 +172,12 @@ Served(e) ==
 \* the kernel does not hold (RecordByNumber), whose reply is still to come.
 MadeForHandle == ComesBack /\ gone /\ ~held
 T_IdResolve ==
-    /\ Ev("resolve") /\ ~stale /\ (row \/ MadeForHandle)
+    /\ Ev("resolve") /\ ~stale /\ (row \/ MadeForHandle \/ Back)
     /\ IF E.outcome = "stale_handle" THEN TRUE
        ELSE (E.outcome = "served") = Served(E)
     /\ stale' = (E.outcome # "served")
-    /\ UNCHANGED <<gone, fgen, held, retired>>
+    /\ UNCHANGED <<fgen, held>>
+    /\ RowMayBeBack
     /\ Step
 
 (***************************************************************************)
@@ -165,7 +189,7 @@ T_IdRefresh ==
     /\ Ev("refresh") /\ ~stale /\ row
     /\ Has(E.st, "bt")  \* a refresh line exists to carry it
     /\ rowBt = "known" => E.st.bt = "known"
-    /\ UNCHANGED <<gone, fgen, held, stale, retired>>
+    /\ UNCHANGED <<gone, fgen, held, stale, retired, named>>
     /\ Step
 
 \* Its row goes (InodeForgotten): after a stale or mismatched reopen
@@ -173,7 +197,7 @@ T_IdRefresh ==
 T_IdGone ==
     /\ Ev("gone") /\ row /\ ~E.st.row
     /\ gone' = TRUE /\ stale' = FALSE
-    /\ retired' = (~stale /\ held)
+    /\ retired' = (~stale /\ held) /\ named' = FALSE
     /\ UNCHANGED <<fgen, held>>
     /\ Step
 
@@ -184,9 +208,10 @@ T_IdRun ==
     /\ ~stale
     /\ Ev("restart") => ~held
     /\ held' = FALSE
-    /\ UNCHANGED <<gone, fgen, stale, retired>>
+    /\ RowMayBeBack
+    /\ UNCHANGED <<fgen, stale>>
     /\ StepAny
 
-TraceNext == T_IdReply \/ T_IdForget \/ T_IdResolve \/ T_IdRefresh
-             \/ T_IdGone \/ T_IdRun
+TraceNext == T_IdReply \/ T_IdRelinkUnrecorded \/ T_IdForget \/ T_IdResolve
+             \/ T_IdRefresh \/ T_IdGone \/ T_IdRun
 =============================================================================

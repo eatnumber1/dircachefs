@@ -9,6 +9,7 @@
 // depend on none of the events' dependencies.
 
 #include <cstdint>
+#include <optional>
 
 namespace dcfs {
 
@@ -25,6 +26,8 @@ struct Lifetime {
   Written written = Written::kNo;  // written_: no entry, one without or
                                    // with a held descriptor
   int refs = 0;                    // its open files (BackingFile::refs)
+  // The generation that the removed record answers with; nullopt: no record.
+  std::optional<uint32_t> removed_generation = std::nullopt;
 };
 
 // A step of a nodeid's lifetime (ProtocolEvents::LifetimeChanged).
