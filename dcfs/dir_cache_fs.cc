@@ -4830,6 +4830,15 @@ FileIo FileIoOf(int request_flags) {
 // Pinned: FuseRequestFactsTest.ASyncWriteIsFollowedByAnFsyncBeforeItReturns, FuseRequestFactsTest.AReadOrWriteCarriesTheFlagsTheFileHasThen
 constexpr int kOwnFdFlags = O_DIRECT | O_NOATIME;
 
+// Phase 1 of a change of a file's data. That of a removed file, which has no
+// row (see Setattr), only moves the guards.
+absl::StatusOr<Mutation> BeginDataChange(Context &ctx, InodeId id, bool removed,
+                                         const SideEffectXattrs &xattrs) {
+  if (!removed) return BeginAttrChange(ctx, id, xattrs);
+  InodeId ids[] = {id};
+  return BeginGuardsOnly(ctx, ids);
+}
+
 }  // namespace
 
 absl::StatusOr<std::reference_wrapper<const FileDescriptor>> DirCacheFS::IoFd(
@@ -4894,21 +4903,12 @@ absl::Status DirCacheFS::Write(Request &state, FuseRequest &req,
   // Phase 1: the size/mtime/ctime (and side-effect xattrs) this write is
   // about to change. (A writable open already made `id` durably dirty, so
   // this commits without a WAL fsync unless a sync point has cleared that
-  // meanwhile.) Phase 3 of the xattrs is the last writable Release(). A
-  // removed object has no row (see Setattr): no phases. It still holds a
-  // Mutation that only moves the guards.
-  std::optional<Mutation> mutation;
-  if (!removed_.Contains(id)) {
-    ASSIGN_OR_RETURN(
-        Mutation begun,
-        BeginAttrChange(
-            ctx_, id,
-            SideEffectXattrs{.changed = kXattrsRemovedByWrite, .removed = {}}));
-    mutation.emplace(std::move(begun));
-  } else {
-    InodeId ids[] = {id};
-    mutation.emplace(BeginGuardsOnly(ctx_, ids));
-  }
+  // meanwhile.) Phase 3 of the xattrs is the last writable Release().
+  ASSIGN_OR_RETURN(
+      Mutation mutation,
+      BeginDataChange(
+          ctx_, id, removed_.Contains(id),
+          SideEffectXattrs{.changed = kXattrsRemovedByWrite, .removed = {}}));
 
   // Phase 2: through the write descriptor, which is there while a file without
   // passthrough is open for writing (KeepsWriteFd), or the open's own (IoFd).
@@ -4917,7 +4917,7 @@ absl::Status DirCacheFS::Write(Request &state, FuseRequest &req,
       std::reference_wrapper<const FileDescriptor> fd,
       IoFd(state, found.open, *found.file, open_flags, /*write=*/true));
   BackingCall(state, "WriteFile");
-  ASSIGN_OR_RETURN(size_t n, WriteFile(caller, fd.get(), request.data,
+  ASSIGN_OR_RETURN(size_t n, WriteFile(mutation, caller, fd.get(), request.data,
                                        static_cast<off_t>(request.offset),
                                        request.cache ? FileIo::kWriteback
                                                      : FileIoOf(open_flags)));
@@ -6992,37 +6992,28 @@ absl::Status DirCacheFS::Fallocate(Request &state, FuseRequest &req, InodeId id,
   const FileDescriptor &fd =
       for_this_call.has_value() ? *for_this_call : found.file->WriteFd();
 
-  // Phase 1 (none for a removed object, which has no row: see Setattr).
-  // A removed object still holds a Mutation that only moves the guards.
+  // Phase 1.
   const bool removed = removed_.Contains(id);
-  std::optional<Mutation> mutation;
-  std::optional<Mutation> of_removed;
   // The side-effect xattrs phase 1 forgot, which phase 3 reads back.
   std::vector<std::string_view> read_back;
-  if (!removed) {
-    ASSIGN_OR_RETURN(
-        Mutation begun,
-        BeginAttrChange(ctx_, id,
-                        SideEffectXattrs{.changed = {},
-                                         .removed = kXattrsRemovedByWrite,
-                                         .forgotten = &read_back}));
-    mutation.emplace(std::move(begun));
-  } else {
-    InodeId ids[] = {id};
-    of_removed.emplace(BeginGuardsOnly(ctx_, ids));
-  }
+  ASSIGN_OR_RETURN(
+      Mutation mutation,
+      BeginDataChange(ctx_, id, removed,
+                      SideEffectXattrs{.changed = {},
+                                       .removed = kXattrsRemovedByWrite,
+                                       .forgotten = &read_back}));
 
   // Phase 2.
   BackingCall(state, "FallocateFd");
-  absl::Status status = FallocateFd(caller, fd, static_cast<int>(request.mode),
-                                    static_cast<off_t>(request.offset),
-                                    static_cast<off_t>(request.length));
+  absl::Status status = FallocateFd(
+      mutation, caller, fd, static_cast<int>(request.mode),
+      static_cast<off_t>(request.offset), static_cast<off_t>(request.length));
   if (!status.ok()) {
     // A failure's refresh runs as an ordinary fill, after End() (hence
     // status is carried across it). The kernel holds no attributes that could
     // be stale: the file is open for writing (KernelMayWrite).
-    if (mutation.has_value()) {
-      mutation->End();
+    if (!removed) {
+      mutation.End();
       NoteBestEffort("refresh after a failed fallocate",
                      RefreshAttrsFromFd(ctx_, state, id, fd));
     }
@@ -7033,8 +7024,8 @@ absl::Status DirCacheFS::Fallocate(Request &state, FuseRequest &req, InodeId id,
   // attributes and the xattrs phase 1 forgot, read through `fd`; none while
   // the file is open for writing and phase 1 forgot none. Failures are
   // logged, never replied (audit-races F7).
-  if (mutation.has_value()) {
-    AttrChangePhase3(state, *mutation, id, fd, read_back, "Fallocate");
+  if (!removed) {
+    AttrChangePhase3(state, mutation, id, fd, read_back, "Fallocate");
   }
   // Before the reply: from then on only the program's own open may keep a
   // program from starting (KeepsWriteFd).
@@ -7094,8 +7085,9 @@ constexpr size_t kCopyPiece = size_t{8} << 20;
 }  // namespace
 
 absl::StatusOr<size_t> DirCacheFS::CopyPieces(
-    Request &state, const Credentials &caller, const FileDescriptor &from,
-    const FileDescriptor &to, const CopyFileRangeRequest &request) const {
+    Request &state, const Mutation &mutation, const Credentials &caller,
+    const FileDescriptor &from, const FileDescriptor &to,
+    const CopyFileRangeRequest &request) const {
   size_t most =
       ctx_.filesystem.copy_ends_at_a_signal ? kCopyPiece : request.length;
   size_t copied = 0;
@@ -7103,7 +7095,7 @@ absl::StatusOr<size_t> DirCacheFS::CopyPieces(
     size_t piece = std::min<size_t>(most, request.length - copied);
     BackingCall(state, "CopyFileRangeFd");
     absl::StatusOr<size_t> more = CopyFileRangeFd(
-        caller, from, request.off_in + static_cast<off_t>(copied), to,
+        mutation, caller, from, request.off_in + static_cast<off_t>(copied), to,
         request.off_out + static_cast<off_t>(copied), piece,
         static_cast<unsigned int>(request.flags));
     if (!more.ok()) {
@@ -7151,35 +7143,25 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
       for_this_call.has_value() ? *for_this_call : to.file->WriteFd();
 
   // Phase 1, as a declined Write: the destination's attributes and the
-  // xattrs a write removes (none for a removed object, which has no row:
-  // see Setattr). A removed destination still holds a Mutation that only
-  // moves the guards. The destination is open for writing, so its
+  // xattrs a write removes. The destination is open for writing, so its
   // attributes stay unknown until its last release anyway.
   const bool removed = removed_.Contains(out);
-  std::optional<Mutation> mutation;
-  std::optional<Mutation> of_removed;
   // The side-effect xattrs phase 1 forgot, which phase 3 reads back.
   std::vector<std::string_view> read_back;
-  if (!removed) {
-    ASSIGN_OR_RETURN(
-        Mutation begun,
-        BeginAttrChange(ctx_, out,
-                        SideEffectXattrs{.changed = {},
-                                         .removed = kXattrsRemovedByWrite,
-                                         .forgotten = &read_back}));
-    mutation.emplace(std::move(begun));
-  } else {
-    InodeId ids[] = {out};
-    of_removed.emplace(BeginGuardsOnly(ctx_, ids));
-  }
+  ASSIGN_OR_RETURN(
+      Mutation mutation,
+      BeginDataChange(ctx_, out, removed,
+                      SideEffectXattrs{.changed = {},
+                                       .removed = kXattrsRemovedByWrite,
+                                       .forgotten = &read_back}));
   // Phase 2. Whatever the backing filesystem says is replied (EINVAL for
   // overlapping ranges of one file, ...); the kernel falls back to copying the
   // data itself for EOPNOTSUPP and EXDEV.
   absl::StatusOr<size_t> copied =
-      CopyPieces(state, caller, from.file->fd, out_fd, request);
+      CopyPieces(state, mutation, caller, from.file->fd, out_fd, request);
   if (!copied.ok()) {
-    if (mutation.has_value()) {
-      mutation->End();
+    if (!removed) {
+      mutation.End();
       NoteBestEffort("refresh after a failed copy_file_range",
                      RefreshAttrsFromFd(ctx_, state, out, out_fd));
     }
@@ -7190,8 +7172,8 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
   // and the xattrs phase 1 forgot, read through `out_fd`; none while it is
   // open for writing and phase 1 forgot none. Failures are logged, never
   // replied.
-  if (mutation.has_value()) {
-    AttrChangePhase3(state, *mutation, out, out_fd, read_back, "CopyFileRange");
+  if (!removed) {
+    AttrChangePhase3(state, mutation, out, out_fd, read_back, "CopyFileRange");
   }
   for_this_call.reset();  // before the reply, as Fallocate's
   // At the source's end there was nothing to copy, and nothing is synced

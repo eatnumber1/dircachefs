@@ -557,8 +557,10 @@ absl::Status ReadAhead(const FileDescriptor &fd, size_t size, off_t offset)
 // It writes at `offset`
 // even through an O_APPEND `fd` (an append-only file: see WriteAt). Runs as
 // the caller keeping CAP_FSETID (as_caller.h:AsCallerKeepingCapFsetid), so it
-// removes no setuid or setgid itself: the SETATTR before it did.
-absl::StatusOr<size_t> WriteFile(const Credentials &caller,
+// removes no setuid or setgid itself: the SETATTR before it did. `mutation`, as
+// of the two below, is that of the file that is written.
+absl::StatusOr<size_t> WriteFile(const Mutation &mutation,
+                                 const Credentials &caller,
                                  const FileDescriptor &fd,
                                  std::span<const char> buf, off_t offset,
                                  FileIo io)
@@ -567,8 +569,9 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller,
 // fallocate(2) on `fd` (as ReadFile/WriteFile, an already-open, identity
 // verified real fd -- DirCacheFS::Fallocate's shared per-inode backing fd).
 // Runs as the caller keeping CAP_FSETID, as WriteFile does.
-absl::Status FallocateFd(const Credentials &caller, const FileDescriptor &fd,
-                         int mode, off_t offset, off_t length)
+absl::Status FallocateFd(const Mutation &mutation, const Credentials &caller,
+                         const FileDescriptor &fd, int mode, off_t offset,
+                         off_t length)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // lseek(2) of a real fd (DirCacheFS::Lseek): the offset the backing
@@ -586,8 +589,9 @@ absl::StatusOr<off_t> LseekFd(const FileDescriptor &fd, off_t offset,
 // the extents (a reflink) where it can. Returns how many bytes it copied.
 // Runs as the caller keeping CAP_FSETID, as WriteFile does.
 absl::StatusOr<size_t> CopyFileRangeFd(
-    const Credentials &caller, const FileDescriptor &fd_in, off_t off_in,
-    const FileDescriptor &fd_out, off_t off_out, size_t len, unsigned int flags)
+    const Mutation &mutation, const Credentials &caller,
+    const FileDescriptor &fd_in, off_t off_in, const FileDescriptor &fd_out,
+    off_t off_out, size_t len, unsigned int flags)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // A file registered with the kernel for passthrough, by the id it gave

@@ -52,11 +52,13 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/metadata_cache.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "fusewire/init_choice.h"
 #include "tools/kernel_proof/io_calls.h"
 #include "tools/parser_proof/io_change_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 
 namespace dcfs {
 namespace {
@@ -128,8 +130,11 @@ int64_t ProveWrite(const FileDescriptor &fd) {
   constexpr int64_t kFar = int64_t{1} << 62;
   Assume(offset <= kFar && sent <= kFar);
 
+  // (Only passed on here. Which one it is: the proof of the request.)
+  Storage<Mutation> mutation;
   CheckAnswer(
       WriteFile(
+          mutation.value,
           {.uid = world.caller, .gid = 0, .groups = {}, .capabilities = {}}, fd,
           world.data, sent, FileIo::kBuffered),
       answer);
