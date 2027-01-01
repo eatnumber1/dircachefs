@@ -70,6 +70,7 @@
 #include "dcfs/sync_point.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/observers.h"
+#include "dcfs/testonly/own_request.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -121,7 +122,7 @@ uint64_t InoOf(const std::string &path) {
 }
 
 absl::Status EndPoint(Context &ctx, SyncPoint &point) {
-  Request request;
+  OwnRequest request;
   constexpr int kMostSteps = 1000;  // Chosen: more than any test has objects.
   for (int steps = 0; steps < kMostSteps; ++steps) {
     ASSIGN_OR_RETURN(bool more, point.Step(ctx, request));

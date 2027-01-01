@@ -7,15 +7,13 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
-#include "absl/functional/bind_front.h"
-#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -27,6 +25,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 
@@ -107,25 +106,31 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx,
                                                   Request &request, int most) {
   absl::StatusOr<Looked> found = Looked::kNothingLeft;
   Part next = Part::kEnd;
-  auto look_at_directory = absl::bind_front(&SyncPoint::LookAtDirectory, this,
-                                            std::ref(ctx), std::ref(request));
+  auto look_at_directory = [&](const DirtyRow &row)
+                               ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                                 return LookAtDirectory(ctx, request, row);
+                               };
   switch (part_) {
     case Part::kStart:
       next = Begin(ctx);
       break;
     case Part::kChangedDirectories:
-      found =
-          Walk(ctx, most, DirtyKind::kChangedDirectories, look_at_directory);
+      found = Walk(ctx, most, DirtyKind::kChangedDirectories,
+                   LookAtRow(look_at_directory));
       next = new_objects_ ? Part::kNewObjects : Part::kOthers;
       break;
     case Part::kNewObjects:
-      found = Walk(ctx, most, DirtyKind::kDirectories, look_at_directory);
+      found = Walk(ctx, most, DirtyKind::kDirectories,
+                   LookAtRow(look_at_directory));
       next = Part::kOthers;
       break;
     case Part::kOthers:
-      found = Walk(ctx, most, DirtyKind::kOthers,
-                   absl::bind_front(&SyncPoint::LookAtOther, this,
-                                    std::ref(ctx), std::ref(request)));
+      found =
+          Walk(ctx, most, DirtyKind::kOthers,
+               LookAtRow([&](const DirtyRow &row)
+                             ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                               return LookAtOther(ctx, request, row);
+                             }));
       if (!fsynced_.empty()) next = Part::kSyncfs;
       break;
     case Part::kSyncfs:
@@ -134,15 +139,18 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx,
       return Looked::kSynced;
     case Part::kFsyncedFiles:
       found = Walk(ctx, most, DirtyKind::kOthers,
-                   absl::bind_front(&SyncPoint::LookAtFsynced, this,
-                                    std::ref(ctx), std::ref(request)));
+                   LookAtRow([&](const DirtyRow &row) {
+                     return LookAtFsynced(ctx, request, row);
+                   }));
       break;
     case Part::kWriteOut:
       found = Walk(
           ctx, most,
           due_ && !times_held_back_ ? DirtyKind::kWritten : DirtyKind::kAll,
-          absl::bind_front(&SyncPoint::WriteOut, this, std::ref(ctx),
-                           std::ref(request)));
+          LookAtRow([&](const DirtyRow &row)
+                        ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                          return WriteOut(ctx, request, row);
+                        }));
       // With nothing due, no commit: it would write what other programs have
       // changed.
       if (due_) next = Part::kCommit;
@@ -150,9 +158,12 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx,
     case Part::kCommit:
       return Commit(ctx, request);
     case Part::kWrittenFiles:
-      found = Walk(ctx, most, DirtyKind::kWritten,
-                   absl::bind_front(&SyncPoint::SyncWritten, this,
-                                    std::ref(ctx), std::ref(request)));
+      found =
+          Walk(ctx, most, DirtyKind::kWritten,
+               LookAtRow([&](const DirtyRow &row)
+                             ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                               return SyncWritten(ctx, request, row);
+                             }));
       next = Part::kVerdict;
       break;
     case Part::kVerdict:
@@ -164,9 +175,10 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx,
       next = Part::kCommitted;
       break;
     case Part::kCommitted:
-      found = Walk(ctx, most, DirtyKind::kAll,
-                   absl::bind_front(&SyncPoint::LookAtCommitted, this,
-                                    std::ref(ctx), std::ref(request)));
+      found =
+          Walk(ctx, most, DirtyKind::kAll, LookAtRow([&](const DirtyRow &row) {
+                 return LookAtCommitted(ctx, request, row);
+               }));
       break;
     case Part::kEnd:
       break;
@@ -320,11 +332,16 @@ absl::StatusOr<bool> SyncPoint::WriteData(Context &ctx, Request &request,
   // (A time held back needs the file's own fsync, which writes its data too.)
   bool fsyncs = times_held_back_;
   std::string_view call = fsyncs ? "fsync" : "sync_file_range";
-  return Try(ctx, request, row, [&](const FileDescriptor &fd) {
-    ctx.NoteBackingCall(request, call);
-    ctx.events->BackingCall(ctx, call, absl::SourceLocation::current());
-    return fsyncs ? FsyncFd(fd, /*datasync=*/false) : BackingWriteOut(fd);
-  });
+  return Try(ctx, request, row,
+             DiskRef<absl::Status(const FileDescriptor &)>(
+                 [&](const FileDescriptor &fd)
+                     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                       ctx.NoteBackingCall(request, call);
+                       ctx.events->BackingCall(ctx, call,
+                                               absl::SourceLocation::current());
+                       return fsyncs ? FsyncFd(fd, /*datasync=*/false)
+                                     : BackingWriteOut(fd);
+                     }));
 }
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
@@ -345,12 +362,17 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
   // Read, not pinned: the end of a writeback racing the commit.
   ASSIGN_OR_RETURN(
       bool synced,
-      scope.Finish(Try(ctx, request, row, [&](const FileDescriptor &fd) {
-        ctx.events->ObjectSyncing(ctx, row.id);
-        ctx.NoteBackingCall(request, "fsync");
-        ctx.events->BackingCall(ctx, "fsync", absl::SourceLocation::current());
-        return FsyncFd(fd, /*datasync=*/false);
-      })));
+      scope.Finish(Try(ctx, request, row,
+                       DiskRef<absl::Status(const FileDescriptor &)>(
+                           [&](const FileDescriptor &fd)
+                               ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                                 ctx.events->ObjectSyncing(ctx, row.id);
+                                 ctx.NoteBackingCall(request, "fsync");
+                                 ctx.events->BackingCall(
+                                     ctx, "fsync",
+                                     absl::SourceLocation::current());
+                                 return FsyncFd(fd, /*datasync=*/false);
+                               }))));
   if (!synced) tried_.insert(row.id);
   return Looked::kSynced;
 }
@@ -466,7 +488,7 @@ absl::StatusOr<bool> SyncPoint::Sync(Context &ctx, Request &request,
 
 absl::StatusOr<bool> SyncPoint::Try(
     Context &ctx, Request &request, const DirtyRow &object,
-    absl::FunctionRef<absl::Status(const FileDescriptor &)> sync) {
+    DiskRef<absl::Status(const FileDescriptor &)> sync) {
   absl::StatusOr<FileDescriptor> fd =
       OpenNode(ctx, request, object.id,
                O_RDONLY | O_NONBLOCK | O_NOFOLLOW |
@@ -500,14 +522,20 @@ absl::StatusOr<bool> SyncPoint::Try(
 absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx, Request &request,
                                               const DirtyRow &object) {
   ObjectSnapshot before = BeginObjectSync(ctx);
-  ASSIGN_OR_RETURN(
-      bool synced, Try(ctx, request, object, [&](const FileDescriptor &fd) {
-        // Model: the sync request's first step (S1From).
-        ctx.events->ObjectSyncing(ctx, object.id);
-        ctx.NoteBackingCall(request, "fsync");
-        ctx.events->BackingCall(ctx, "fsync", absl::SourceLocation::current());
-        return FsyncFd(fd, /*datasync=*/false);
-      }));
+  ASSIGN_OR_RETURN(bool synced,
+                   Try(ctx, request, object,
+                       DiskRef<absl::Status(const FileDescriptor &)>(
+                           [&](const FileDescriptor &fd)
+                               ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                                 // Model: the sync request's first step
+                                 // (S1From).
+                                 ctx.events->ObjectSyncing(ctx, object.id);
+                                 ctx.NoteBackingCall(request, "fsync");
+                                 ctx.events->BackingCall(
+                                     ctx, "fsync",
+                                     absl::SourceLocation::current());
+                                 return FsyncFd(fd, /*datasync=*/false);
+                               })));
   if (!synced) return false;
   if (ctx.filesystem.syncfs_leaves_commits && S_ISREG(object.mode)) {
     fsynced_.insert(object.id);

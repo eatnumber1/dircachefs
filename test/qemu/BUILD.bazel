@@ -4976,6 +4976,7 @@ cc_library(
         "//dcfs:clone_source",
         "//dcfs:context",
         "//dcfs:device_id",
+        "//dcfs:disk_wait",
         "//dcfs:file_handle",
         "//dcfs:fsck_source",
         "//dcfs:metadata_cache",
@@ -10873,6 +10874,7 @@ wrapped_qemu_cc_test(
     wrappers = "suite",  # the one unfiltered target runs every fault's test
     deps = [
         ":dcfs_mount",
+        "//dcfs:disk_wait",
         "//dcfs:fsck",
         "//dcfs:fsck_source",
         "@absl//absl/base:no_destructor",
