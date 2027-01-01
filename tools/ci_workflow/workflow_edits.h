@@ -16,6 +16,7 @@ inline constexpr std::string_view kCi = "CI_WORKFLOW";
 inline constexpr std::string_view kRotation = "ROTATION_WORKFLOW";
 inline constexpr std::string_view kBackfill = "BACKFILL_WORKFLOW";
 inline constexpr std::string_view kOwnMistakes = "OWN_MISTAKES_WORKFLOW";
+inline constexpr std::string_view kRun = "RUN_WORKFLOW";
 inline constexpr std::string_view kPrepare = "PREPARE";
 inline constexpr std::string_view kBazelrc = "BAZELRC";
 

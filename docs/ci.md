@@ -27,6 +27,24 @@ from a fork. For a pull request from a branch of this repository, the merge
 queue's own among them, none does: the check below judges it, and the push to
 main runs the rest. So a new finding of `osv` shows on main, not before.
 
+## A command on a branch
+
+The workflow `.github/workflows/run.yml` runs one Bazel command on a pushed
+branch, for whoever may push to the repository. Bazel is on a runner of
+GitHub's, and the builds and tests are on BuildBuddy's executors, so it loads no
+machine of ours and needs no key:
+
+```bash
+gh workflow run run.yml --ref BRANCH -f command='test //tools/...'
+gh run list --workflow=run.yml --branch=BRANCH
+```
+
+With `-f commands='["test //a", "test //b"]'` instead, each command has a job of
+its own, and four of them run at once.
+
+A push to main takes up to 12 of GitHub's 20 runners for an hour or more, and
+`//:own_mistakes` one for each pull request. A run waits if none is free.
+
 ## The presubmit
 
 Two checks decide whether a pull request may be submitted: `//:presubmit`
@@ -128,10 +146,10 @@ token can push a branch, as whoever may change the steps can too. BuildBuddy
 gives the steps its key too, and shows their log to everyone. The first step
 writes the key to `~/.bazelrc`, and no other names it. A pull request from a
 fork gets no key: the check fails there at its first step. To submit it, push
-its commits to a branch of this repository. `//:own_mistakes` and the jobs of
-ci.yml take the key from the secret `BUILDBUDDY_API_KEY` of the repository
-(Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
-cache and run actions. Only `.github/actions/buildbuddy-key` gets it.
+its commits to a branch of this repository. `//:own_mistakes`, `run.yml` and the
+jobs of ci.yml take the key from the secret `BUILDBUDDY_API_KEY` of the
+repository (Settings, Secrets and variables, Actions), a BuildBuddy key that may
+write the cache and run actions. Only `.github/actions/buildbuddy-key` gets it.
 `//tools/ci_workflow:ci_workflow_test` holds `buildbuddy.yaml`, the workflows
 and the key's use to this.
 
