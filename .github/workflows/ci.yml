@@ -46,11 +46,13 @@
 # read` in the job's permissions, the only one besides `contents: read` that
 # any job has (no job may write actions). The `cold` input turns the restore
 # and the save off; a missing, broken or untrusted artifact never fails a job.
-# Retention is 2 days (the save's `retention-days`): GitHub's documentation
+# Retention is 3 days (the save's `retention-days`), so that a night that
+# saves nothing leaves the one before: GitHub's documentation
 # gives public repositories no storage quota for artifacts, only a retention of
 # 1 to 90 days (docs.github.com, "Configuring the retention period for GitHub
 # Actions artifacts and logs"), so the days bound the total, about
-# 5.4 GB for each push that reaches its saves (tools/ci_workflow/cache_budget.h).
+# 1.9 GB for each push that reaches its saves and 7.1 GB a night
+# (tools/ci_workflow/cache_budget.h).
 # A restore unpacks as it downloads (no zip beside the tree) and the save
 # streams the zip, because a runner has ~14 GB free.
 #
@@ -72,10 +74,10 @@
 # tools/ci_workflow/cache_budget.h holds at least 1 GB below the quota. The premise
 # that keeps them alive: keys carry the commit or the pins, so every push adds
 # entries and GitHub evicts the least recently accessed across all of them; the
-# fixed caches survive only because every push's `kernels` and presubmit jobs
-# restore (touch) the kernel, LLVM and repository caches, and the test pins
-# that. Only a push saves a cache or an artifact (`github.event_name ==
-# 'push'`); the nightly's artifact is the one other save. The repository cache
+# fixed caches survive only because every push's `kernels` job
+# restores (touches) the kernel, LLVM and repository caches, and the test pins
+# that. Only a push saves a cache (`github.event_name == 'push'`). Its jobs and
+# the nightly's save artifacts, and no pull request does. The repository cache
 # (the downloaded archives, without the 12 GB of extracted repositories that
 # prepare.sh puts in an unsaved directory) is saved once per lock-file change.
 #
@@ -244,9 +246,13 @@
 #
 # Pull requests: one from a branch of this repository is judged by the check
 # `//:presubmit` of buildbuddy.yaml, on BuildBuddy, and no job here runs for it.
-# One from a fork gets no BuildBuddy key, so the jobs of a push run for it here
-# (the `if:` of `kernels`, which the other test jobs wait for, and of the jobs
-# that wait for nothing).
+# One from a fork gets no BuildBuddy key, so every job runs for it here (the
+# `if:` of `kernels`, which the other test jobs wait for, and of the jobs that
+# wait for nothing).
+#
+# A push to main: the merge queue has run `//:presubmit` over its commits, so the
+# jobs that would run the same tests again do not run on it. `presubmit`, `full`
+# and `xfstests` run them at night, with KVM, which BuildBuddy's machines lack.
 name: CI
 
 on:
@@ -305,13 +311,14 @@ on:
   # The schedule exists only for what changes without a commit: OSV
   # advisories, the weekly sanitizer runs (step 5.13: expensive sanitizer variants
   # deferred from per-push CI), and the noisy run (step 26.14e: a weekly search for
-  # races, which needs no commit either). The push gate's test jobs are
-  # skipped on it.
+  # races, which needs no commit either), and what the merge queue ran without
+  # KVM. The push gate's test jobs are skipped on it.
   # Two crons, told apart by `github.event.schedule`: the weekly one above
   # (Mondays) runs those jobs and the push gate's jobs stay skipped; the
-  # nightly one runs only the kernel variants (`kernels-nightly`,
-  # `kernels-sanitizers-nightly`) and the
-  # manual tests (`manual-nightly` the guests, `formal-nightly` the models), and
+  # nightly one runs the kernel variants (`kernels-nightly`,
+  # `kernels-sanitizers-nightly`), the
+  # manual tests (`manual-nightly` the guests, `formal-nightly` the models) and
+  # the suite (`presubmit`, `full`, `xfstests`, after `kernels`), and
   # every job that runs on the weekly one tests for it by its cron string.
   schedule:
     - cron: "17 5 * * 1"
@@ -343,8 +350,9 @@ jobs:
     # 164 minutes (49.5 of them the kernel build) for caches that the then
     # `fast` job had saved at minute 50 or earlier. On a hit (the kernel key is unchanged
     # since an earlier push) this job ends in about ten minutes and nothing
-    # is built. coverage, history and reproducible need none of it.
-    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    # is built. coverage, history and reproducible need none of it. The nightly
+    # runs it for `presubmit`, `full` and `xfstests`, and saves no cache.
+    if: ${{ (github.event_name != 'schedule' || github.event.schedule == '11 8 * * *') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     # The jobs that wait for this one take the key from here: computing it took
     # each of them 32 to 59 s (run 51916027541).
     outputs:
@@ -449,10 +457,14 @@ jobs:
   presubmit:
     # Small and medium tests, in three shards (//tools:ci_test_driver
     # --shard=I/3: a deterministic partition of the suite's test targets, as
-    # in `full`; about 496 targets each, within 6% in measured time).
+    # in `full`; about 496 targets each, within 6% in measured time). Every
+    # night, and not on a push: the merge queue ran the same tests, without KVM.
+    # Its disk cache is the one that the other jobs and the mutation shards read.
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # One after another (kRunnersOfANight, tools/ci_workflow/push_jobs.h).
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2]
     # Limit = 2x the estimate (run 49463938087, 2026-12-15, one job of 1487 tests, cancelled at its 150 minute limit with 1458 done: set-up 3 min, build and analysis until the tests flow about 46 min, then 13.2 tests a minute at two test jobs, 105 min for the 1383 left; a shard's tests are a third of that, 35 min, 86 min with the cold part, or 91 with the cache saves, so 172 min doubled, 180 min as in `full`)
@@ -461,8 +473,8 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
-    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: [kernels, kernels-push, xfstests]
+    if: ${{ !cancelled() && github.event_name != 'push' && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: [kernels, xfstests]
     permissions:
       contents: read
       actions: read
@@ -489,7 +501,6 @@ jobs:
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
-        id: llvmcache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -505,7 +516,7 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-${{ matrix.shard }}
-          save: ${{ github.event_name == 'push' }}
+          save: ${{ github.ref == 'refs/heads/main' }}
       - name: Make an empty Android SDK
         if: ${{ matrix.shard == 0 }}
         run: mkdir "$RUNNER_TEMP/empty-android-sdk"
@@ -581,14 +592,6 @@ jobs:
           name: test-logs-presubmit-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
-          key: ${{ steps.llvmcache.outputs.cache-primary-key }}
       - name: Report disk use before the trim
         if: ${{ !cancelled() }}
         run: df -h /
@@ -608,7 +611,7 @@ jobs:
       # to save. If the restore failed too, the partial one is nearly empty
       # and the next run restores it: one slow run, accepted.
       - name: Save the Bazel disk cache
-        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        if: ${{ always() && inputs.cold != true && github.ref == 'refs/heads/main' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
         with:
           name: bazel-disk-v2-presubmit-${{ matrix.shard }}
@@ -1038,40 +1041,32 @@ jobs:
           if-no-files-found: ignore
 
   history:
-    # The history gate (tools/history_gate_main.cc) over the pushed range: the
-    # coverage baseline never drops and the gated lists change only with
+    # The history gate (tools/history_gate_main.cc) over a fork's pull request:
+    # the coverage baseline never drops and the gated lists change only with
     # russ's approval (gated_files_tool), and no test is weakened without a
-    # `Weakens:` trailer (weakens_tool). Diff coverage is the coverage job's.
-    # It runs neither the whole tree's tests (the gate's AFTER, in CI's modes
-    # --pushed and --pull-request): presubmit, full, asan and ubsan run them,
-    # and on this one runner with no remote cache they did not finish (run
-    # 49463938087: 75 of 1487 tests in 40 minutes), nor the eight tree checks
-    # (kAfterExtra): presubmit runs them on the same push and pull request
-    # (tools/ci_push_jobs_test.cc, TreeChecksTest), while here, with
-    # presubmit's disk cache alone, they rebuilt 4,321 actions of
-    # style_checks_test and took 5690 s of the 5805 s of run 51099173520.
-    # On a push presubmit checks out github.sha, which is the tip judged here;
-    # on a pull request it checks out GitHub's merge commit, and this job
-    # judges the head commit. The same gate runs before
-    # main moves on russ's machine (tools/githooks/reference-transaction), with
-    # AFTER; this job is the check of what got pushed. A pull request
-    # whose base this clone lacks is judged from where the tip left main; a push
-    # that rewrote main is refused.
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+    # `Weakens:` trailer (weakens_tool). Diff coverage is the coverage job's. A
+    # push needs none: the same gate, whole, judged its commits in the merge
+    # queue (`//:presubmit`), and a ruleset lets nothing else onto main.
+    # It runs neither the whole tree's tests (the gate's AFTER, in CI's mode
+    # --pull-request): presubmit, full, asan and ubsan run them, and on this one
+    # runner with no remote cache they did not finish (run 49463938087: 75 of
+    # 1487 tests in 40 minutes), nor the eight tree checks (kAfterExtra):
+    # presubmit runs them on the same pull request (tools/ci_push_jobs_test.cc,
+    # TreeChecksTest), while here, with presubmit's disk cache alone, they
+    # rebuilt 4,321 actions of style_checks_test and took 5690 s of the 5805 s of
+    # run 51099173520. presubmit checks out GitHub's merge commit, and this job
+    # judges the head commit. A pull request whose base this clone lacks is
+    # judged from where the tip left main.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ubuntu-24.04
-    # Only to end a hang. The range starts at the last commit this job passed,
-    # so a job cut off by its limit makes the next range longer: the limit
-    # leaves room. The gate leaves diff coverage to the coverage job in CI's
-    # modes, and a range takes minutes; the gate that judges is the one of the
-    # range's start, and one from before 2026-12-23 still runs it (4551 of
-    # the 4649 s of run 51236694270, 63 commits).
+    # Only to end a hang.
     timeout-minutes: 300
     permissions:
       contents: read
       actions: read
     env:
-      TIP: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-      PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+      TIP: ${{ github.event.pull_request.head.sha }}
+      PULL_REQUEST: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1101,44 +1096,17 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      # The range starts at the last commit of main this gate passed (the
-      # artifact `history-judged-since-bedrock` of its run), not at the previous
-      # push, so a cancelled or red run's range is judged by the next
-      # (tools/last_judged.h).
-      # `submits` are the commits main had after each merge since then: the gate
-      # judges each submit as the merge queue did. Judged as one range, a
-      # submit that cites a row of an earlier one was refused, and so was each
-      # later run (run 52063397351).
-      # A pull request keeps its own base. With no such run: f0991b1bb, the
-      # first commit that builds without the groundrules repository, which is
-      # deleted. No job can judge the commits before it any more; each passed
-      # the gate in the merge queue.
-      - name: Find the last judged commit (history gate)
-        id: base
-        if: ${{ github.event_name == 'push' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/bazel run //tools:last_judged -- --branch=main --marker=history-judged-since-bedrock --head=${{ github.sha }} --fallback=f0991b1bb7af0679237bbeb2aa6f6fedfe546176 --submits >>"$GITHUB_OUTPUT"
-      - name: History gate over the pushed range
+      - name: History gate over the pull request
         run: exec tools/bazel run //tools:judge_submits
         id: gate
         env:
-          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.base.outputs.base }}
-          SUBMITS: ${{ steps.base.outputs.submits }}
-      - name: Mark this commit judged (history gate)
-        if: ${{ github.event_name == 'push' && steps.gate.outcome == 'success' }}
-        run: echo "$TIP" >"$RUNNER_TEMP/history-judged.txt"
-      - name: Upload the history marker
-        if: ${{ github.event_name == 'push' && steps.gate.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: history-judged-since-bedrock
-          path: ${{ runner.temp }}/history-judged.txt
+          BEFORE: ${{ github.event.pull_request.base.sha }}
 
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards
     # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
-    # test targets; the shards run in turn, beside the other suites).
+    # test targets; the shards run in turn, beside the other suites). Every
+    # night, and not on a push, as `presubmit`.
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -1154,7 +1122,7 @@ jobs:
       # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/full-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    if: ${{ !cancelled() && github.event_name != 'push' && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
     permissions:
       contents: read
@@ -1182,7 +1150,6 @@ jobs:
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
-        id: llvmcache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1198,7 +1165,7 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-full-${{ matrix.shard }} bazel-disk-v2-presubmit-${{ matrix.shard }}
-          save: ${{ github.event_name == 'push' }}
+          save: ${{ github.ref == 'refs/heads/main' }}
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -1231,17 +1198,9 @@ jobs:
           name: test-logs-full-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
-          key: ${{ steps.llvmcache.outputs.cache-primary-key }}
       # Runs in a cancelled job too: see the same step in `presubmit`.
       - name: Save the Bazel disk cache
-        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        if: ${{ always() && inputs.cold != true && github.ref == 'refs/heads/main' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
         with:
           name: bazel-disk-v2-full-${{ matrix.shard }}
@@ -1255,7 +1214,8 @@ jobs:
     # job because the shards would add half to `full` (ci_test_driver leaves the
     # tag out of its partition, and of `asan` and `ubsan`, where the shards are
     # incompatible anyway: test/qemu/README.md, "xfstests (Phase 17)"). Without
-    # KVM the job tests nothing (ci_test_driver says so).
+    # KVM the job tests nothing (ci_test_driver says so). Every night, and not on
+    # a push, as `presubmit`.
     runs-on: ubuntu-24.04
     # Limit = 1.6x the upper estimate (2026-10-09: the cold part is fetch 24 min + build 20 min = 45 min; a file system's six shards took 11 to 21 minutes each, 4.5 hours of guest time in all, measured with six guests at once on a 4-core host at load average 9-19, so 2 guests at a time on a runner that has nothing else should take 8 to 15 minutes each: 3 rounds, 25 to 45 minutes, 70 to 90 minutes with the cold part and 63 + 45 = 110 minutes if the contention were what was measured; no `cold` run has measured it on a runner)
     timeout-minutes: 180
@@ -1264,8 +1224,8 @@ jobs:
       # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: [kernels, reproducible]
+    if: ${{ !cancelled() && github.event_name != 'push' && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: [kernels, full]
     permissions:
       contents: read
       actions: read
@@ -1307,7 +1267,7 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-${{ endsWith(github.run_number, '0') && 'presubmit-0' || 'xfstests' }} bazel-disk-v2-presubmit-0
-          save: ${{ github.event_name == 'push' }}
+          save: ${{ github.ref == 'refs/heads/main' }}
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -1327,7 +1287,7 @@ jobs:
           tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=xfstests
           exec "$RUNNER_TEMP/run.sh"
       - name: Save the results of the tests
-        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        if: ${{ always() && inputs.cold != true && github.ref == 'refs/heads/main' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
         with:
           name: bazel-disk-v2-xfstests
@@ -1369,8 +1329,8 @@ jobs:
       # More than a runner has free (prepare.sh): shard 0 of run 52203455765 left 15 of the 85 GB.
       DCFS_DISK_NEEDED_GIB: 100
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: [kernels, full]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     permissions:
       contents: read
       actions: read
@@ -1481,8 +1441,8 @@ jobs:
       # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/ubsan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: [kernels, history]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     permissions:
       contents: read
       actions: read
@@ -1593,7 +1553,7 @@ jobs:
       # More than a runner has free (prepare.sh): shard 0 of run 52180620795, which built nearly everything, filled the 85 GB.
       DCFS_DISK_NEEDED_GIB: 100
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: [kernels, clang-tidy]
     permissions:
       contents: read
@@ -2075,7 +2035,7 @@ jobs:
     # rest. About 2,080 s of guest time on the executors for both kernels, four
     # guests at a time (218 tests, 2026-12-26); the rest of the job is its
     # set-up and the guest images. The limit only ends a hung job.
-    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: [kernels, static-analyzer]
     runs-on: ubuntu-24.04
     timeout-minutes: 120

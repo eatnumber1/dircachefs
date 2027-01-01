@@ -7,12 +7,12 @@ and the two sanitizer suites:
 
 | Job | Runs | Needs |
 |---|---|---|
-| `presubmit` | the small and medium tests, in 3 shards | `kernels` |
+| `presubmit` | nightly: the small and medium tests, in 3 shards | `kernels` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `kernels` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `kernels` |
-| `history` | the history gate (`//tools:history_gate`) over each submit since the last commit this job passed (`tools/last_judged.h`), built at the submit's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
-| `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `kernels` |
-| `xfstests` | xfstests' generic tests against dcfs (`tools/bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
+| `history` | a fork's pull request only: the history gate (`//tools:history_gate`) over its commits, built at its base: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which the jobs here run | |
+| `full` | nightly: the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `kernels` |
+| `xfstests` | nightly: xfstests' generic tests against dcfs (`tools/bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
 | `asan` | `tools/bazel test --config=asan` over every tier, in 3 shards | `kernels` |
 | `ubsan` | `tools/bazel test --config=ubsan` over every tier, in 3 shards | `kernels` |
 | `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run, but a test whose runs print different verdicts fails the job (`test/qemu/README.md`, "A noisy run") | |
@@ -26,6 +26,14 @@ These jobs run for a push to main, by the schedules, and for a pull request
 from a fork. For a pull request from a branch of this repository, the merge
 queue's own among them, none does: the check below judges it, and the push to
 main runs the rest. So a new finding of `osv` shows on main, not before.
+
+A push does not run again what the check ran over the same commits. So `history`
+runs for a fork's pull request alone, and `presubmit`, `full` and `xfstests` run
+every night. They have KVM there, which the check's machines lack. On each push
+`coverage` runs the small and medium tests with KVM, and `asan`, `ubsan` and
+`msan` the tests of every size. A test that fails only in the plain build and
+only with KVM shows the next night, and then the commits of a day are to be
+searched.
 
 ## The presubmit
 
@@ -154,7 +162,9 @@ answer, the shard does it all.
 Without the secret, or when BuildBuddy no longer has a result, a job builds it;
 a `cold` run builds everything. `history` builds itself; it reads the disk cache
 that `presubmit`'s first shard saves, which holds only what that job built or
-used. A job downloads only what runs in it (`tools/ci_workflow/build_cache.h`).
+used. `presubmit` saves one a night, so it is about a day old at most, or two if
+a night fails; the save keeps it for 3 days. A job downloads only what runs in
+it (`tools/ci_workflow/build_cache.h`).
 
 `asan`, `ubsan`, `msan`, `xfstests` and `kernels-push` save the results of their
 tests, and no build, for the next push: a test whose inputs have not changed is
@@ -165,24 +175,23 @@ runs every test of these jobs.
 ## The jobs of ci.yml
 
 GitHub gives the account 20 runners at a time, for all its repositories. A push
-holds at most 13 (`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`), which
-leaves room for the nightly or the weekly run. `presubmit`, `asan`, `ubsan` and
-`msan` run their three shards at once, `full` one after another. With the
-sanitizers' in turn a run of main took more than four hours (2026-12-28), and
-GitHub drops the older of the pushes that wait for one: about one in seven was
-judged by every job. The short jobs take turns ahead of the long ones, by
-`needs:`, each whatever the one before it found:
+holds at most 12 (`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`), which
+leaves room for the nightly or the weekly run. `asan`, `ubsan` and `msan` run
+their three shards at once. With the sanitizers' in turn a run of main took more
+than four hours (2026-12-28), and GitHub drops the older of the pushes that wait
+for one: about one in seven was judged by every job. The short jobs take turns
+ahead of the long ones, by `needs:`, each whatever the one before it found:
 
 - `coverage`;
-- `kernels`, `full`, `asan`;
-- `history`, `ubsan`;
+- `kernels`, then `asan` and `ubsan`;
 - `clang-tidy`, `msan`;
-- `static-analyzer`, `kernels-push`, and `osv`, `reproducible`, `xfstests`; then
-  `presubmit`, on the runners of both.
+- `static-analyzer`, `kernels-push`;
+- `osv`, `reproducible`.
 
 GitHub starts the nightly run hours after its time, beside the pushes of the
-morning. It holds at most 4 runners and the weekly run 6 (`max-parallel`), so
-the nightly one takes most of a day.
+morning. It holds at most 5 runners and the weekly run 6 (`max-parallel`), so
+the nightly one takes most of a day. `kernels`, `full`, `xfstests` and
+`presubmit` take turns on one of them, a shard at a time.
 
 `full`, `asan`, `ubsan` and `msan` leave out the tag `xfstests`, whose 23 shards
 per file system (`XFSTESTS_SHARDS`, `test/qemu/BUILD.bazel`) have the job

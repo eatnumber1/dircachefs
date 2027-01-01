@@ -5,10 +5,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
@@ -81,11 +83,52 @@ TEST(JobOrderTest, AJobWithoutTheConditionIsRejected) {
 TEST(JobOrderTest, AJobAfterTheKernelsRunsWhateverTheyDid) {
   for (std::string_view event :
        {"push", "pull_request", "schedule", "workflow_dispatch"}) {
-    EXPECT_THAT(JobRuns(kAfterKernels, "success", event), IsOkAndHolds(true));
-    EXPECT_THAT(JobRuns(kAfterKernels, "failure", event), IsOkAndHolds(true));
-    EXPECT_THAT(JobRuns(kAfterKernels, "skipped", event), IsOkAndHolds(false));
-    EXPECT_THAT(JobRuns(kAfterKernels, "cancelled", event),
-                IsOkAndHolds(false));
+    for (const auto &[condition, without] :
+         std::to_array<std::pair<std::string_view, std::string_view>>({
+             {kAfterKernelsOfAPush, "schedule"},
+             {kAfterKernelsOfANight, "push"},
+         })) {
+      for (std::string_view result : {"success", "failure"}) {
+        EXPECT_THAT(JobRuns(condition, result, event),
+                    IsOkAndHolds(event != without));
+      }
+      for (std::string_view result : {"skipped", "cancelled"}) {
+        EXPECT_THAT(JobRuns(condition, result, event), IsOkAndHolds(false));
+      }
+    }
+  }
+}
+
+// Whether ci.yml runs `job` on `event` after the kernels were built; `cron` is
+// the schedule of a "schedule".
+absl::StatusOr<bool> CiRuns(std::string_view job, std::string_view event,
+                            std::string_view cron = "") {
+  std::string condition = absl::StrReplaceAll(
+      FindJob(WorkflowOf(kCi), job)->condition,
+      {{"github.event.schedule", absl::StrCat("'", cron, "'")}});
+  return JobRuns(condition, "success", event);
+}
+
+// The merge queue ran the same tests over the same commits before the push.
+// No proof: tried PROVED_TEST; reads ci.yml from disk via WorkflowOf and checks
+// its conditions with absl's strings and RE2.
+TEST(JobOrderTest, WhatTheMergeQueueRanRunsAtNightAndNotOnAPush) {
+  for (std::string_view job : {"presubmit", "full", "xfstests"}) {
+    EXPECT_THAT(CiRuns(job, "push"), IsOkAndHolds(false)) << job;
+    EXPECT_THAT(CiRuns(job, "schedule", kNightlyCron), IsOkAndHolds(true))
+        << job;
+    EXPECT_THAT(CiRuns(job, kForkPullRequest), IsOkAndHolds(true)) << job;
+    EXPECT_THAT(CiRuns(job, "workflow_dispatch"), IsOkAndHolds(true)) << job;
+  }
+  EXPECT_THAT(CiRuns("history", "push"), IsOkAndHolds(false));
+  EXPECT_THAT(CiRuns("history", "workflow_dispatch"), IsOkAndHolds(false));
+  EXPECT_THAT(CiRuns("history", kForkPullRequest), IsOkAndHolds(true));
+  EXPECT_THAT(CiRuns("kernels", "schedule", kNightlyCron), IsOkAndHolds(true));
+  EXPECT_THAT(CiRuns("kernels", "schedule", kWeeklyCron), IsOkAndHolds(false));
+  for (std::string_view job : {"asan", "ubsan", "msan", "kernels-push"}) {
+    EXPECT_THAT(CiRuns(job, "push"), IsOkAndHolds(true)) << job;
+    EXPECT_THAT(CiRuns(job, "schedule", kNightlyCron), IsOkAndHolds(false))
+        << job;
   }
 }
 
@@ -100,38 +143,21 @@ TEST(JobOrderTest, TheWeeklyScheduleSkipsTheJobsOfAPush) {
         << job;
   }
   for (std::string_view job : {"kernels", "coverage", "reproducible",
-                               "static-analyzer", "history", "clang-tidy"}) {
-    std::string condition = FindJob(ci, job)->condition;
-    EXPECT_THAT(JobRuns(condition, "skipped", "schedule"), IsOkAndHolds(false))
+                               "static-analyzer", "clang-tidy"}) {
+    EXPECT_THAT(CiRuns(job, "schedule", kWeeklyCron), IsOkAndHolds(false))
         << job;
-    EXPECT_THAT(JobRuns(condition, "skipped", "push"), IsOkAndHolds(true))
-        << job;
+    EXPECT_THAT(CiRuns(job, "push"), IsOkAndHolds(true)) << job;
   }
 }
 
 // buildbuddy.yaml judges a pull request from a branch of this repository. One
 // from a fork gets no BuildBuddy key, so it is tested here.
 TEST(JobOrderTest, APullRequestRunsTheJobsOfAPushOnlyFromAFork) {
-  Workflow ci = WorkflowOf(kCi);
   for (std::string_view job : {"kernels", "coverage", "reproducible",
                                "static-analyzer", "history", "clang-tidy"}) {
-    std::string condition = FindJob(ci, job)->condition;
-    EXPECT_THAT(JobRuns(condition, "skipped", kForkPullRequest),
-                IsOkAndHolds(true))
-        << job;
-    EXPECT_THAT(JobRuns(condition, "skipped", "pull_request"),
-                IsOkAndHolds(false))
-        << job;
+    EXPECT_THAT(CiRuns(job, kForkPullRequest), IsOkAndHolds(true)) << job;
+    EXPECT_THAT(CiRuns(job, "pull_request"), IsOkAndHolds(false)) << job;
   }
-}
-
-TEST(JobOrderTest, HistoryRunsForAPushAndAPullRequestOnly) {
-  Workflow ci = WorkflowOf(kCi);
-  std::string condition = FindJob(ci, "history")->condition;
-  EXPECT_THAT(JobRuns(condition, "skipped", kForkPullRequest),
-              IsOkAndHolds(true));
-  EXPECT_THAT(JobRuns(condition, "skipped", "workflow_dispatch"),
-              IsOkAndHolds(false));
 }
 
 TEST(ConcurrencyTest, NoKindOfRunCancelsAnother) {

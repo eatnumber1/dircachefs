@@ -68,10 +68,9 @@ constexpr auto kFixedCaches = std::to_array<FixedCache>({
 constexpr int64_t kZipDivisor = 2;
 // The most that one push may add to the artifacts, over their retention.
 // GitHub documents no storage quota for a public repository's artifacts, so
-// this is the declared bound, 7 GB; raising it is a decision. It was 5.5 GB
-// until 2026-12-27, when eleven legs began to save their tests' results, up to
-// 256 MiB each.
-constexpr int64_t kPushArtifactBytes = 7 * kGigabyte;
+// this is the declared bound, 2 GB; raising it is a decision. It was 7 GB while
+// a push ran `presubmit` and `full`, whose caches a night saves once.
+constexpr int64_t kPushArtifactBytes = 2 * kGigabyte;
 
 double Gigabytes(int64_t bytes) {
   return static_cast<double>(bytes) / static_cast<double>(kGigabyte);
@@ -108,9 +107,6 @@ constexpr auto kTouched = std::to_array<Touched>({
     {.job = "kernels", .prefix = "bazel-repo-"},
     {.job = "kernels", .prefix = "bazel-llvm-"},
     {.job = "kernels", .prefix = "bazel-kernels-v2-"},
-    {.job = "presubmit", .prefix = "bazel-repo-"},
-    {.job = "presubmit", .prefix = "bazel-llvm-"},
-    {.job = "presubmit", .prefix = "bazel-kernels-v2-"},
     {.job = "coverage", .prefix = "bazel-kernels-v2-"},
     {.job = "coverage", .prefix = "bazel-clang-cov-v2-"},
     // Its cache is saved on a miss only, and takes hours on a runner to
