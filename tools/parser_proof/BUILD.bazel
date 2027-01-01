@@ -9604,9 +9604,34 @@ ATTRIBUTE_CHANGE_DEPS = [
                 (
                     "as_the_daemon",
                     "answer",
-                    "RETURN_IF_ERROR(AsCaller(caller, [&] { return " +
-                    "FutimensOPath(fd, times); }));",
-                    "RETURN_IF_ERROR(FutimensOPath(fd, times));",
+                    "  return AsCallerRaising(caller, required, " +
+                    "RootCapabilities::kTheDaemons,\n" +
+                    "                         [&] { return " +
+                    "FutimensOPath(fd, times); });\n",
+                    "  static_cast<void>(caller);\n" +
+                    "  static_cast<void>(required);\n" +
+                    "  return FutimensOPath(fd, times);\n",
+                ),
+                (
+                    "a_server_held_to_the_owner",
+                    "answer",
+                    "    required.Add(CAP_FOWNER);\n",
+                    "",
+                ),
+                (
+                    "a_given_time_as_the_owner",
+                    "answer",
+                    "return time.tv_nsec == UTIME_NOW && other.tv_nsec " +
+                    "== UTIME_OMIT;",
+                    "return time.tv_nsec != other.tv_nsec;",
+                ),
+                (
+                    "both_to_now_as_the_owner",
+                    "answer",
+                    "return time.tv_nsec == UTIME_NOW && other.tv_nsec " +
+                    "== UTIME_OMIT;",
+                    "return time.tv_nsec == UTIME_NOW && other.tv_nsec " +
+                    "== UTIME_NOW;",
                 ),
                 (
                     "now_dropped",
@@ -9673,6 +9698,18 @@ ATTRIBUTE_CHANGE_DEPS = [
                     "update.request.size));",
                     "BackingFtruncate(fd, static_cast<off_t>(" +
                     "update.request.size / 2));",
+                ),
+            ],
+        ),
+        (
+            "truncate_of_server",
+            "kTruncateOfServer",
+            [
+                (
+                    "in_two_changes",
+                    "in-two-changes",
+                    "bool is_set = set.size && !update.truncates_by_path;",
+                    "bool is_set = set.size && update.truncates_by_path;",
                 ),
             ],
         ),
@@ -10452,25 +10489,30 @@ SETATTR_DEPS = [
                 (
                     "every_one_through_a_descriptor",
                     "how-truncated",
-                    "  return filesystem_checks_caller || request.size != 0 " +
-                    "|| !is_open;\n",
-                    "  return filesystem_checks_caller && (request.size != 0 " +
-                    "|| !is_open);\n",
+                    "  return !request.changes.mtime_now && (request.size " +
+                    "!= 0 || !is_open);\n",
+                    "  return request.changes.mtime_now && (request.size " +
+                    "!= 0 || !is_open);\n",
                 ),
                 (
                     "an_open_by_the_path",
                     "how-truncated",
-                    "  return filesystem_checks_caller || request.size != 0 " +
-                    "|| !is_open;\n",
-                    "  return filesystem_checks_caller || request.size != 0 " +
-                    "|| is_open;\n",
+                    "  return !request.changes.mtime_now && (request.size " +
+                    "!= 0 || !is_open);\n",
+                    "  return !request.changes.mtime_now && (request.size " +
+                    "!= 0 || is_open);\n",
                 ),
                 (
                     "a_server_not_told_the_caller",
                     "how-truncated",
-                    "  return filesystem_checks_caller || request.size != 0 " +
-                    "|| !is_open;\n",
-                    "  static_cast<void>(filesystem_checks_caller);\n" +
+                    "  if (filesystem_checks_caller) return true;\n",
+                    "  static_cast<void>(filesystem_checks_caller);\n",
+                ),
+                (
+                    "nfsds_by_the_path",
+                    "how-truncated",
+                    "  return !request.changes.mtime_now && (request.size " +
+                    "!= 0 || !is_open);\n",
                     "  return request.size != 0 || !is_open;\n",
                 ),
                 (

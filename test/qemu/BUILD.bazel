@@ -10200,8 +10200,9 @@ kernel_facts_test(
 
 # The calls on names on ext4, xfs and btrfs, against the stand-ins that proofs
 # take for them (guest/kernel_facts_name_calls_test.cc), which are proved
-# against the kernel's code on ramfs (tools/kernel_proof/README.md). One guest
-# with a disk of each file system.
+# against the kernel's code on ramfs (tools/kernel_proof/README.md), and what an
+# ftruncate(2) to the size that a file has does there. One guest with a disk of
+# each file system.
 kernel_facts_test(
     name = "kernel_facts_name_calls_test",
     size = "small",
