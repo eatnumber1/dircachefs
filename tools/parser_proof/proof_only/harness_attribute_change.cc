@@ -20,6 +20,8 @@
 // (That the native call then does as for one of the object's group is read, not
 // proved: fs/inode.c:in_group_or_capable.)
 //
+// dcfs makes one change, as the kernel does, so that none is left half done.
+//
 // An ftruncate goes through the write descriptor that dcfs holds, or else a new
 // open: with the first, the file may have become immutable since, and its mount
 // read-only.
@@ -37,6 +39,13 @@
 //   of one that the permission bits let the caller write to, if by a capability
 //   that dcfs does not see; either has FATTR_KILL_SUIDGID exactly if the caller
 //   lacks CAP_FSETID;
+// - a utimensat of one time alone, to now, is by one who may act as the owner
+//   (setattr_prepare). One that a server of files in the kernel asks for may be
+//   by anyone: fs/attr.c:notify_change asks for no owner without
+//   ATTR_TIMES_SET, which only utimensat(2) has, and then does the same;
+// - the truncate of such a server (fs/nfsd/vfs.c:__nfsd_setattr) asks
+//   notify_change for what an ftruncate(2) asks for, and comes as a size with
+//   the modification time of now;
 // - a root that lacks another capability was judged there (setattr_prepare),
 //   which also took setgid from the mode of its chmod.
 //
@@ -49,7 +58,11 @@
 //   (harness_setattr.cc); a truncate(2) to 0 of an empty file that is open,
 //   which goes as an ftruncate and sets the times (docs/limitations.md);
 // - a server of NFS, which checks the caller itself;
-// - a request that sets several things;
+// - a request that sets several things, but for the size with the modification
+//   time of now; one time alone, to now, of an append-only file, by a server
+//   of files in the kernel (refused, where the native one is not:
+//   docs/limitations.md); that such a server itself takes no setuid or setgid
+//   bit away at a truncate, which the FUSE side asks for;
 // - the removal of privilege before a write of a file that is append-only or
 //   immutable (refused, where the native write is not: docs/limitations.md), or
 //   that a filesystem refuses;
@@ -95,12 +108,15 @@ enum class Call {
   // By a new open of the file, and through the descriptor that dcfs holds.
   kFtruncate,
   kFtruncateHeld,
+  // By a server of files in the kernel, as nfsd.
+  kTruncateOfServer,
   kTruncate,
   kWrite
 };
 constexpr Call kCall = CALL;
-constexpr bool kByDescriptor =
-    kCall == Call::kFtruncate || kCall == Call::kFtruncateHeld;
+constexpr bool kByDescriptor = kCall == Call::kFtruncate ||
+                               kCall == Call::kFtruncateHeld ||
+                               kCall == Call::kTruncateOfServer;
 constexpr bool kResizes = kByDescriptor || kCall == Call::kTruncate;
 
 // chown(2): this id stays as it is.
@@ -261,6 +277,14 @@ Request AnyRequest() {
   return any;
 }
 
+// Whether `request` sets one of the times alone, and to now.
+bool SetsOneToNow(const Request &request) {
+  int64_t atime = request.times[0].nanoseconds;
+  int64_t mtime = request.times[1].nanoseconds;
+  return (atime == UTIME_NOW && mtime == UTIME_OMIT) ||
+         (atime == UTIME_OMIT && mtime == UTIME_NOW);
+}
+
 int64_t Native(AttributeObject &object, AttributeCaller &caller,
                const Request &request) {
   const AttributeFate &fate = g_attributes.fate;
@@ -276,6 +300,7 @@ int64_t Native(AttributeObject &object, AttributeCaller &caller,
       return KernelTruncate(object, caller, request.size, fate);
     case Call::kFtruncate:
     case Call::kFtruncateHeld:
+    case Call::kTruncateOfServer:
       return KernelFtruncate(object, caller, /*writable=*/true, request.size,
                              fate);
     case Call::kWrite:
@@ -323,6 +348,10 @@ AttrUpdate Sent(const Request &request, const AttributeCaller &caller,
     sent.size = static_cast<uint64_t>(request.size);
     update.kill_priv = !caller.cap_fsetid;
   }
+  if (kCall == Call::kTruncateOfServer) {
+    sent.changes.mtime = true;
+    sent.changes.mtime_now = true;
+  }
   if (kCall == Call::kWrite) {
     update.kill_priv = !caller.cap_fsetid;
     update.remove_capability = true;
@@ -369,11 +398,14 @@ void Prove() {
            !world.object.swap && world.fate.refusal == 0);
   }
   if (kResizes || kCall == Call::kWrite) Assume(S_ISREG(world.object.mode));
-  if (kCall == Call::kFtruncate || kCall == Call::kWrite) {
+  if (kCall == Call::kFtruncate || kCall == Call::kTruncateOfServer ||
+      kCall == Call::kWrite) {
     Assume(!world.object.immutable && world.object.mount_refusal == 0);
   }
   Request request = AnyRequest();
   AttributeCaller caller = ToTheKernel(asker);
+  // (A utimensat(2) by one who may not act as the owner is not sent.)
+  if (kCall == Call::kTimes && SetsOneToNow(request)) caller.cap_fowner = true;
   AttributeObject native = world.object;
   [[maybe_unused]] uint32_t before = native.mode;
   int64_t answer = Native(native, caller, request);
@@ -389,6 +421,7 @@ void Prove() {
   int64_t of_dcfs = status.ok() ? 0 : -int64_t{CarriedErrno(status)};
   Check(of_dcfs == answer, "answer");
   CheckIsTheSame(world.object, native);
+  Check(kCall == Call::kWrite || world.changes <= 1, "in-two-changes");
 #ifdef VACUITY_ACCEPT
   Check(answer != 0, "vacuity-accept");
 #endif

@@ -7,16 +7,19 @@
 // - btrfs says of every directory that it has one link (fs/btrfs/inode.c), or
 //   none once it is removed, so that is what is expected there;
 // - xfs refuses to replace a full directory with EEXIST (full_target_errno).
+// The same disks say what an ftruncate(2) does there that changes no size.
 #include <fcntl.h>
 // include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdio.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 #include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -527,9 +530,9 @@ class NameCallsFactsTest : public testing::TestWithParam<Disk> {
 
   // How many calls were done, and not refused.
   int done_ = 0;
+  std::string mount_point_;
 
  private:
-  std::string mount_point_;
   bool mounted_ = false;
 };
 
@@ -573,6 +576,32 @@ TEST_P(NameCallsFactsTest, EachCallDoesWhatItsStandInDoes) {
   // So many of them are done, on each file system, and the rest refused.
   constexpr int kDone = 473;
   EXPECT_EQ(done_, kDone);
+}
+
+// An ftruncate(2) asks for the times too (fs/open.c:do_ftruncate's
+// ATTR_MTIME), so xfs and btrfs, which leave them at a truncate(2) like this,
+// set them (fs/xfs/xfs_iops.c:xfs_setattr_size, fs/btrfs/inode.c:btrfs_setsize,
+// Linux v6.18).
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NameCallsFactsTest, AnFtruncateToTheSizeThatAFileHasSetsItsMtime) {
+  constexpr off_t kSize = 3;
+  constexpr struct timespec kPast[] = {{.tv_sec = 1, .tv_nsec = 0},
+                                       {.tv_sec = 1, .tv_nsec = 0}};
+  absl::StatusOr<FileDescriptor> file =
+      BackingOpenat(DirFd::kCwd, absl::StrCat(mount_point_, "/sized"),
+                    O_CREAT | O_RDWR, kFileMode);
+  ASSERT_THAT(file, IsOk());
+  for (off_t size : {kSize, off_t{0}}) {
+    SCOPED_TRACE(size);
+    ASSERT_THAT(BackingFtruncate(*file, size), IsOk());
+    ASSERT_THAT(BackingFutimens(*file, kPast), IsOk());
+    EXPECT_THAT(BackingFtruncate(*file, size), IsOk());
+    absl::StatusOr<struct stat> now = BackingFstat(*file);
+    ASSERT_THAT(now, IsOk());
+    EXPECT_EQ(now->st_size, size);
+    EXPECT_GT(now->st_mtim.tv_sec, 1);
+    EXPECT_EQ(now->st_atim.tv_sec, 1);
+  }
 }
 
 }  // namespace

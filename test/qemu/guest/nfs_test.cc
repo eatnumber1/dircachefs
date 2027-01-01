@@ -11,11 +11,14 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* and MNT_* macros)
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/types.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -24,6 +27,7 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -59,6 +63,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -77,6 +82,9 @@ constexpr int kSyslogActionClear = 5;
 
 constexpr std::string_view kBind = "/export-bind";
 constexpr std::string_view kNfsOfBind = "/nfs-bind";
+
+// chosen: any uid but root's, which owns every file here.
+constexpr uid_t kAnother = 1000;
 
 // "<path> <inode> <mode> <links> <owner> <group> <size>" of `root` and of each
 // object below it but what is in or below "d", which holds the subvolume of
@@ -102,6 +110,53 @@ absl::StatusOr<std::vector<std::string>> Listing(std::string_view root) {
   }
   std::ranges::sort(lines);
   return lines;
+}
+
+// What `make`, a change of the file at `path`, gets as `kAnother`:
+// "<what> <errno> size <size>".
+absl::StatusOr<std::string> ChangeByAnother(
+    std::string_view what, const std::string &path,
+    absl::FunctionRef<absl::Status()> make) {
+  absl::Status made = std::async(std::launch::async, [make]() -> absl::Status {
+                        RETURN_IF_ERROR(syscalls::setfsuid(kAnother));
+                        return make();
+                      }).get();
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, path));
+  return absl::StrCat(what, " ", StatusToErrno(made), " size ", st.st_size);
+}
+
+// What `kAnother` gets of each change of a new file at `path`, which anyone may
+// write, and which of its times have moved after one is set to now.
+absl::StatusOr<std::vector<std::string>> ChangesByAnother(
+    const std::string &path) {
+  constexpr off_t kShorter = 3;
+  constexpr mode_t kAnyone = 0666;
+  constexpr time_t kLongAgo = 100000;
+  constexpr struct timespec kBefore[] = {{.tv_sec = kLongAgo, .tv_nsec = 0},
+                                         {.tv_sec = kLongAgo, .tv_nsec = 0}};
+  constexpr struct timespec kModified[] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+                                           {.tv_sec = 0, .tv_nsec = UTIME_NOW}};
+  RETURN_IF_ERROR(WriteFile(path, kAContents));
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, path, kAnyone, 0));
+  ASSIGN_OR_RETURN(std::string truncated,
+                   ChangeByAnother("truncate", path, [&path] {
+                     return BackingTruncate(path, kShorter);
+                   }));
+  ASSIGN_OR_RETURN(
+      std::string opened, ChangeByAnother("O_TRUNC", path, [&path] {
+        return BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_TRUNC).status();
+      }));
+  RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, path, kBefore, 0));
+  ASSIGN_OR_RETURN(std::string set, ChangeByAnother("mtime", path, [&] {
+                     return BackingUtimensat(DirFd::kCwd, path, kModified, 0);
+                   }));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, path));
+  auto moved = [](const struct timespec &time) -> std::string_view {
+    return time.tv_sec > kLongAgo ? "moved" : "left";
+  };
+  return std::vector<std::string>{
+      std::move(truncated), std::move(opened), std::move(set),
+      absl::StrCat("mtime ", moved(st.st_mtim), ", atime ", moved(st.st_atim))};
 }
 
 // nfsd asks again for what each export's path is: it holds the mount that was
@@ -289,6 +344,19 @@ TEST_F(NfsTest, AWriteReachesTheSource) {
   EXPECT_THAT(ReadFileToString(absl::StrCat(source_, "/written")),
               IsOkAndHolds(kWritten));
   EXPECT_THAT(ReadFileToString(OverNfs("/written")), IsOkAndHolds(kWritten));
+}
+
+// A client that may write a file and does not own it truncates it, and sets its
+// mtime to now, as over an export of the disk itself (NfsFactsTest's
+// AWriterWhoIsNotTheOwnerTruncatesAndSetsTheMtimeToNow).
+// No proof: tried harness_setattr.cc and harness_attribute_change.cc of
+// tools/parser_proof, which prove what dcfs makes of such a request, but not
+// that nfsd and the FUSE side send it: no proof runs that code of the kernel.
+TEST_F(NfsTest, AWriterWhoIsNotTheOwnerChangesAFileAsNatively) {
+  EXPECT_THAT(
+      ChangesByAnother(OverNfs("/shared")),
+      IsOkAndHolds(ElementsAre("truncate 0 size 3", "O_TRUNC 0 size 0",
+                               "mtime 0 size 0", "mtime moved, atime left")));
 }
 
 // An export of a bind mount of dcfs (README.md, "NFS"): the bind mount keeps
