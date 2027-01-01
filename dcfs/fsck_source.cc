@@ -1057,9 +1057,7 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   if (found.repairable == 0 && gone.empty()) return found;
   // The look holds the database against every other connection.
   RETURN_IF_ERROR(db.Close());
-  sqlite3::ConnectionFactory repair = {.path = what.cache_db,
-                                       .only_user = true};
-  absl::StatusOr<sqlite3::Connection> writer = repair.Open();
+  absl::StatusOr<sqlite3::Connection> writer = OpenCacheDatabase(what.cache_db);
   if (writer.ok()) {
     found.repair = MakeUnknown(*writer, comparison.repairs(), gone, guarded);
     found.cache_storage = writer->StorageFailure();

@@ -633,6 +633,12 @@ absl::Status TakeSchemaSteps(sqlite3::Connection &db, int64_t version,
             "dcfs that wrote it can still use it";
 }
 
+absl::StatusOr<sqlite3::Connection> OpenCacheDatabase(std::string path) {
+  sqlite3::ConnectionFactory database = {.path = std::move(path),
+                                         .only_user = true};
+  return database.Open();
+}
+
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
                      const StartFacts &facts) {
   ASSIGN_OR_RETURN(bool exists, CacheExists(db));
