@@ -4785,6 +4785,9 @@ class ANodeidComesBackTest : public MetadataCacheTest {
     ASSERT_THAT(MarkSyncFailed(ctx_, id_, kError), IsOk());
   }
   uint32_t AnotherGen() const { return old_gen_ == 1 ? 2 : old_gen_ - 1; }
+  absl::Status Clean(InodeId id, uint32_t fuse_gen) {
+    return StartClean(ctx_, AnswerMark(ctx_.answers, id), id, fuse_gen);
+  }
 
   InodeId id_ = 0;
   uint32_t old_gen_ = 0;
@@ -4792,7 +4795,7 @@ class ANodeidComesBackTest : public MetadataCacheTest {
 
 TEST_F(ANodeidComesBackTest, AnotherObjectHasNoneOfTheOldOnesFailure) {
   ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
-  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  ASSERT_THAT(Clean(id_, AnotherGen()), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
   uint64_t seen = 0;
   EXPECT_EQ(TellWriteError(ctx_, id_, seen), 0);
@@ -4824,7 +4827,7 @@ TEST_F(ANodeidComesBackTest, AnotherObjectsRowDropsTheOldOnesMark) {
 // Its row was dropped and is read again: the program is still to be told.
 TEST_F(ANodeidComesBackTest, TheSameObjectKeepsItsFailure) {
   ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
-  ASSERT_THAT(StartClean(ctx_, id_, old_gen_), IsOk());
+  ASSERT_THAT(Clean(id_, old_gen_), IsOk());
   ASSERT_THAT(SyncClear(), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
   uint64_t seen = 0;
@@ -4836,7 +4839,7 @@ TEST_F(ANodeidComesBackTest, AnotherObjectsRowIsNotMadeOverAMarkThatStays) {
   ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
   sqlite3_progress_handler(
       db_.Get(), 1, [](void *absl_nullable) { return 1; }, nullptr);
-  absl::Status started = StartClean(ctx_, id_, AnotherGen());
+  absl::Status started = Clean(id_, AnotherGen());
   sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
   EXPECT_THAT(started, Not(IsOk()));
   uint64_t seen = 0;
@@ -4846,9 +4849,9 @@ TEST_F(ANodeidComesBackTest, AnotherObjectsRowIsNotMadeOverAMarkThatStays) {
 // A mark made while there was no row says nothing of whose it is, and stays.
 TEST_F(ANodeidComesBackTest, AMarkOfNoRowStays) {
   ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
-  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  ASSERT_THAT(Clean(id_, AnotherGen()), IsOk());
   ASSERT_THAT(MarkSyncFailed(ctx_, id_, kError), IsOk());
-  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  ASSERT_THAT(Clean(id_, AnotherGen()), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
 }
 
@@ -4856,7 +4859,7 @@ TEST_F(ANodeidComesBackTest, AMarkOfNoRowStays) {
 TEST_F(ANodeidComesBackTest, AFailureNotYetRecordedStays) {
   ASSERT_OK_AND_ASSIGN(UpsertResult other, Make(32));
   ctx_.dirty.unrecorded_failures.insert(other.id);
-  ASSERT_THAT(StartClean(ctx_, other.id, other.fuse_gen + 1), IsOk());
+  ASSERT_THAT(Clean(other.id, other.fuse_gen + 1), IsOk());
   EXPECT_TRUE(ctx_.dirty.unrecorded_failures.contains(other.id));
   ctx_.dirty.unrecorded_failures.clear();
 }
@@ -4934,13 +4937,13 @@ TEST_F(ANodeidComesBackTest, OnlyTheSameDirectoryIsAtAMountpointsName) {
   ctx_.mountpoints.below.insert(id_);
   ctx_.keeps_atime.insert(id_);
   ctx_.owner_is_mapped[id_] = true;
-  ASSERT_THAT(StartClean(ctx_, id_, old_gen_), IsOk());
+  ASSERT_THAT(Clean(id_, old_gen_), IsOk());
   EXPECT_TRUE(ctx_.mountpoints.Covers(id_));
   EXPECT_TRUE(ctx_.mountpoints.outside.empty());
   EXPECT_TRUE(ctx_.mountpoints.below.empty());
   EXPECT_TRUE(ctx_.keeps_atime.empty());
   EXPECT_TRUE(ctx_.owner_is_mapped.empty());
-  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  ASSERT_THAT(Clean(id_, AnotherGen()), IsOk());
   EXPECT_FALSE(ctx_.mountpoints.Covers(id_));
 }
 

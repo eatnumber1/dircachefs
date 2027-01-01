@@ -2890,6 +2890,7 @@ _FORGETS_THE_STALE = """    for (InodeId id : stale) {
 ]
 
 _RECORDS_AN_OBJECT = """  const uint64_t ino = stx.stx_ino;
+  AnswerMark mountpoint_mark = ctx.MarkMountpointRow(ino);
   UpsertResult result;
 """
 
