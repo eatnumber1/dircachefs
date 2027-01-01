@@ -9,6 +9,7 @@
 +http_archive+xfsprogs
 abseil-cpp+
 bedrock+
+bedrock++toolchain+llvm_release
 fusewire+
 fusewire++http_file+linux_uapi_fuse_h
 gloop+
