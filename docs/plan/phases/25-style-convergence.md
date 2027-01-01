@@ -186,7 +186,7 @@ says it exists for tests. Do, in one step (dcfs-implementer):
   ProtocolEvents observer and its hooks such as `SqliteTransaction`, the
   `--wrap` fault points, `Checkpoint`, any `*_for_test`, `Hook`, `ForTest`
   name, any comment mentioning tests in dcfs/, bench/, tools/*.c; a first
-  grep found one comment, session_loop.h:65 "they nest only in tests", and
+  grep found one comment, session_loop.h's "they nest only in tests", and
   no `Hook`/`ForTest` names in headers); for each, either it is already a
   feature (keep; make the comment say what it is for in production terms)
   or convert it, or move it to testonly/ injection.
@@ -275,7 +275,7 @@ consider on a case-by-case basis."
 - Audit (a subagent, dcfs-implementer, low effort for the mechanical part):
   the first count on 2026-10-09 found in production code 25 `CHECK`
   family sites (23 `CHECK_*`, 2 `CHECK(`: backing.cc:282 after a
-  credential switch fails to restore root, fuse_request.cc:279 on a double
+  credential switch fails to restore root, fuse_request.cc on a double
   reply), 1 `abort()` (fork_split.h:40, 26.14f's "parent returned"), 1
   `assert(`, 10 `exit`/`_exit` sites (the wrapper's and daemoniser's
   legitimate exits among them), 0 LOG(FATAL); tests hold 4 LOG(FATAL) and

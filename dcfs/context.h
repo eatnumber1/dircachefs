@@ -31,13 +31,13 @@
 #include "dcfs/handle_identity.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/interrupted_readings.h"
+#include "dcfs/interrupts.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/reply_attr.h"
 #include "dcfs/write_error.h"
 #include "dcfs/written_files.h"
-#include "fusewire/interrupts.h"
-#include "fusewire/kernel_cache.h"
 
 namespace dcfs {
 
@@ -336,7 +336,7 @@ struct Request {
   // kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md, "The join:
   // dcfs's events carry `unique`, nodeid and names").
   uint64_t unique = 0;
-  // Whether the request was interrupted (fusewire/interrupts.h):
+  // Whether the request was interrupted (dcfs/interrupts.h):
   // Context::interrupts, but for a part of a request that only a deadly signal
   // may end (AskForLostNames), and never for work outside a request. Never
   // null; not owned.
@@ -579,7 +579,7 @@ struct Context {
   // null; not owned.
   Interrupts *absl_nonnull interrupts = &NoInterrupts();
   // The kernel's FUSE caches, for the attributes it keeps after a file
-  // attribute set (fusewire/kernel_cache.h): SessionLoop in the daemon, never
+  // attribute set (dcfs/kernel_cache.h): SessionLoop in the daemon, never
   // in unit tests unless they set one. Never null; not owned.
   KernelCache *absl_nonnull kernel_cache = &NoKernelCache();
   // The time, for every decision by it (the periodic sync point, relatime at a

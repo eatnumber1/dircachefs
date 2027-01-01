@@ -53,6 +53,17 @@ PUSH = {
         "forget: what the kernel asks of dcfs for an object removed " +
         "while something refers to it",
     ),
+    "//test/qemu:fuse_request_channel_test": _latest(
+        "what fs/fuse refuses of a reply, which the loop answers by; " +
+        "fusewire ran it on each kernel",
+    ),
+    "//test/qemu:fuse_request_test": _latest(
+        "what fs/fuse refuses of a reply, as the channel test",
+    ),
+    "//test/qemu:session_loop_test": _latest(
+        "what a read of /dev/fuse gives at an interrupt and at the end, " +
+        "which fs/fuse decides; fusewire ran it on each kernel",
+    ),
     "//test/qemu:handle_open_test": _latest(
         "forget: open_by_handle_at after a removal, a rename or the " +
         "reuse of an inode number, which the kernel's eviction of the " +

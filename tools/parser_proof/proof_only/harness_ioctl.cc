@@ -50,7 +50,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/disk_wait.h"
-#include "fusewire/fuse_request.h"
+#include "dcfs/fuse_request.h"
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/data_world.h"
 #include "tools/parser_proof/io_ghost.h"
