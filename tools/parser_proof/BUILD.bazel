@@ -17447,7 +17447,7 @@ call_proof(
             "note_of_a_row_given_back_lost",
             "removed-one-with-a-row-unnoted",
             "  if (recorded && released.stx_mask != 0) {\n",
-            "  removed_.identities().TakeReinstated(mark);\n" +
+            "  removed_.identities().Settled(mark, id);\n" +
             "  if (recorded && released.stx_mask != 0) {\n",
         ),
         (
@@ -19894,37 +19894,36 @@ call_proof(
         (
             "an_unread_row_told_as_settled",
             "answer",
-            "    all_read = false;\n",
+            "        all_read = false;\n",
             "",
         ),
         (
             "an_unread_row_not_asked_again",
             "not-asked-again",
-            "    identities.NoteReinstated(mark, id);\n" +
-            "    all_read = false;\n",
-            "    all_read = false;\n",
+            "        all_read = false;\n" +
+            "        continue;\n",
+            "        all_read = false;\n",
         ),
         (
             "no_row_told_as_unread",
             "answer",
-            "    if (absl::IsNotFound(row.status())) continue;\n" +
-            "    // Whether the row is there is unknown",
-            "    // Whether the row is there is unknown",
+            "      } else if (!absl::IsNotFound(row.status())) {\n",
+            "      } else {\n",
         ),
         (
             "record_left_beside_its_row",
             "record-left",
-            "      NoteRowBack(mark, request, id, removed->second);\n" +
-            "      removed_.Erase(mark, id);\n",
-            "      NoteRowBack(mark, request, id, removed->second);\n",
+            "        NoteRowBack(mark, request, id, removed->second);\n" +
+            "        removed_.Erase(mark, id);\n",
+            "        NoteRowBack(mark, request, id, removed->second);\n",
         ),
         (
             "not_a_written_file_again",
             "not-a-written-file",
-            "      NoteRowBack(mark, request, id, removed->second);\n" +
-            "      removed_.Erase(mark, id);\n",
-            "      static_cast<void>(request);\n" +
-            "      removed_.Erase(mark, id);\n",
+            "        NoteRowBack(mark, request, id, removed->second);\n" +
+            "        removed_.Erase(mark, id);\n",
+            "        static_cast<void>(request);\n" +
+            "        removed_.Erase(mark, id);\n",
         ),
         (
             "nothing_settled",
