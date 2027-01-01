@@ -2201,10 +2201,13 @@ class ReadingInPartsTest : public DirCacheFSTest {
   }
   // The same while d changes, so that nothing read is recorded.
   void ReadAPartAmidAChange() {
-    AtBackingCall change("getdents64", [&](int /*read*/) {
+    ReadAPartAmidAChange([&] {
       ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, d_, {}));
       mutation.End();
     });
+  }
+  void ReadAPartAmidAChange(absl::FunctionRef<void()> make_change) {
+    AtBackingCall change("getdents64", [&](int /*read*/) { make_change(); });
     observers_->Add(&change);
     EXPECT_EQ(ErrnoOf(ListUntilComplete(ctx_, request_, d_).status()), EAGAIN);
     observers_->Remove(&change);
@@ -2643,6 +2646,44 @@ TEST_F(ReadingInPartsTest, AChangeOfNamesLeavesIt) {
   EXPECT_EQ(Cached(d_, LongName(1)).first, LookupResult::Kind::kNegative);
 }
 
+// A name made while a request goes on with the reading, at a place that this
+// has passed, is there once the listing is whole (row F4161). No proof, and
+// none tried: what an open directory gives after a change is the kernel's to
+// say.
+TEST_F(ReadingInPartsTest, ANameMadeWhileARequestReadsIsThere) {
+  Build();
+  std::string first = Held()[2];  // the one after "." and ".."
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", first)), 0),
+              IsOk());
+  ReadAPart(d_);
+  ReadAPartAmidAChange([&] {
+    EXPECT_EQ(Create(d_, first, O_RDWR | O_CREAT | O_EXCL).reply.error, 0);
+  });
+  EXPECT_THAT(ListWhole(), IsOk());
+  // (That one may have had the name before the reading came to its end.)
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, kReads);
+}
+
+// Another request's whole listing ends the reading of one that is amid the
+// names, whose own says so too. No proof, and none tried: the parts are as the
+// kernel divides the directory.
+TEST_F(ReadingInPartsTest, AWholeListingEndsTheReadingOfAnother) {
+  Build();
+  AtBackingCall listing("getdents64", [&](int read) {
+    if (read == 1) {
+      EXPECT_THAT(ListAndProbe(ctx_, d_), IsOk());
+    }
+  });
+  observers_->Add(&listing);
+  EXPECT_THAT(ListUntilComplete(ctx_, request_, d_), IsOkAndHolds(true));
+  observers_->Remove(&listing);
+  EXPECT_TRUE(ctx_.interrupted_readings.empty());
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+}
+
 // One changed behind dcfs is read again from its start. No proof, and none
 // tried: another program changes the backing filesystem in it.
 TEST_F(ReadingInPartsTest, AChangeBehindDcfsEndsIt) {
@@ -2733,8 +2774,9 @@ TEST_F(ReadingInPartsTest, EndsWithItsDirectory) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor small_fd,
       BackingOpenat(DirFd::Cwd(), Path("small"), O_RDONLY | O_DIRECTORY));
-  ctx_.interrupted_readings.Leave(small,
-                                  DirectoryNames(std::move(small_fd), 0));
+  ctx_.interrupted_readings.Leave(
+      small, ctx_.interrupted_readings.Begin(
+                 small, DirectoryNames(std::move(small_fd), 0)));
   EXPECT_EQ(Rmdir(small, "below").error, 0);
   EXPECT_EQ(Rmdir(kRootInode, "small").error, 0);
   EXPECT_TRUE(ctx_.interrupted_readings.empty());
