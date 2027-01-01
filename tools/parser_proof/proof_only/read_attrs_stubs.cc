@@ -13,28 +13,25 @@
 #include "dcfs/metadata_cache.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/read_attrs_ghost.h"
 
 namespace dcfs {
-namespace {
 
-// The parts that were carried out of the read that is under way.
-int g_parts = 0;
-
-}  // namespace
+int g_attrs_read_parts = 0;
 
 absl::StatusOr<AttrsQuestion> BeginReadAttrs(
     Context &, Request &, InodeId id,
     absl::optional_ref<const FileDescriptor> held) {
-  Check(g_parts == 0, "read-attributes-parts");
-  g_parts = 1;
+  Check(g_attrs_read_parts == 0, "read-attributes-parts");
+  g_attrs_read_parts = 1;
   return AttrsQuestion{
       .id = id, .snapshot = {}, .held = held.as_pointer(), .row = {}};
 }
 
 co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &,
                                                const AttrsQuestion &) {
-  Check(g_parts == 1, "read-attributes-parts");
-  g_parts = 2;
+  Check(g_attrs_read_parts == 1, "read-attributes-parts");
+  g_attrs_read_parts = 2;
   co_return ReachedObject();
 }
 
@@ -42,8 +39,8 @@ co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &,
 absl::StatusOr<struct statx> EndReadAttrs(
     Context &ctx, Request &request, AttrsQuestion question,
     absl::StatusOr<ReachedObject> answer) {
-  Check(g_parts == 2 && answer.ok(), "read-attributes-parts");
-  g_parts = 0;
+  Check(g_attrs_read_parts == 2 && answer.ok(), "read-attributes-parts");
+  g_attrs_read_parts = 0;
   return question.held != nullptr
              ? ReadAttrsFromFd(ctx, request, question.id, *question.held)
              : StatNode(ctx, request, question.id);
