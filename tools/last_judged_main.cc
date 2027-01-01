@@ -4,7 +4,7 @@
 // standard error.
 //   GH_TOKEN=... bazel run
 //       //tools:last_judged -- --branch=main --marker=NAME --head=SHA
-//       [--fallback=SHA] [--submits] >>"$GITHUB_OUTPUT"
+//       [--fallback=SHA] >>"$GITHUB_OUTPUT"
 // `gh` reads the token from the job's environment; this never touches it.
 // The checkout is BUILD_WORKSPACE_DIRECTORY (`bazel run` sets it), the
 // repository GITHUB_REPOSITORY.
@@ -14,11 +14,9 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_join.h"
 #include "bedrock/environment.h"
 #include "bedrock/span_of.h"
 #include "tools/last_judged.h"
@@ -64,12 +62,5 @@ int main(int argc, char **argv) {
   }
   absl::FPrintF(stderr, "last_judged: %s: %s\n", found->base, found->how);
   absl::FPrintF(stdout, "base=%s\n", found->base);
-  // Also `submits=<sha> <sha> ...`, the tip of each submit since the base,
-  // oldest first.
-  if (absl::c_linear_search(args, "--submits")) {
-    dcfs::Submits submits = dcfs::SubmitsSince(request, found->base, runner);
-    absl::FPrintF(stderr, "last_judged: %s\n", submits.how);
-    absl::FPrintF(stdout, "submits=%s\n", absl::StrJoin(submits.tips, " "));
-  }
   return 0;
 }

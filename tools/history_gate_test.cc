@@ -2010,9 +2010,9 @@ INSTANTIATE_TEST_SUITE_P(
                         "cannot build //tools:commit_subjects at"}),
     bedrock::CaseName());
 
-// The program of CI's history step (tools/judge_submits.h): the gate is built
-// at the start commit, not at the tip, and the tip is checked out again before
-// it runs.
+// The program of CI's history step (tools/judge_pull_request.h): the gate is
+// built at the start commit, not at the tip, and the tip is checked out again
+// before it runs.
 TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
   Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
   Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
@@ -2020,12 +2020,10 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
   std::string runner = absl::StrCat(root_, "/runner");
   Run("mkdir", {runner});
   std::string tip = Rev("HEAD");
-  Result run = Exec(ScriptPathFromEnv("JUDGE_SUBMITS"), {},
+  Result run = Exec(ScriptPathFromEnv("JUDGE_PULL_REQUEST"), {},
                     Built({{"BUILD_WORKSPACE_DIRECTORY", repo_},
-                           {"BEFORE", fakebase_},
+                           {"BASE", fakebase_},
                            {"TIP", tip},
-                           {"SUBMITS", tip},
-                           {"PULL_REQUEST", "false"},
                            {"RUNNER_TEMP", runner},
                            {"FAKE_NO_LAUNCHER", "1"}}));
   EXPECT_EQ(run.code, 1) << run.out;
@@ -2035,105 +2033,39 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
       << "the gate was not built at the start commit";
   EXPECT_THAT(
       ReadOrEmpty(cheap_),
-      HasSubstr(absl::StrCat("--local --pushed ", fakebase_, " ", tip)));
+      HasSubstr(absl::StrCat("--local --pull-request ", fakebase_, " ", tip)));
   EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
-}
-
-// Each submit is judged as a range of its own, by the gate of its start; one
-// that is refused fails the step and does not hide the next.
-TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
-  Change("unrig",
-         [&] { Replace("tools/bazel", "out = \"rigged\" or ", "out = "); });
-  std::string start = Rev("HEAD");
-  // It refuses the first submit's range, and passes the second's.
-  Remove({absl::StrCat(fake_, "/history_gate")});
-  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
-             absl::StrCat(fake_, "/history_gate")});
-  Change("the first submit, of two commits",
-         [&] { Append("README.md", "one\n"); });
-  Change("its other commit", [&] { Append("README.md", "first\n"); });
-  std::string first = Rev("HEAD");
-  Change("the second submit", [&] { Append("README.md", "second\n"); });
-  std::string tip = Rev("HEAD");
-  std::string runner = absl::StrCat(root_, "/runner");
-  Run("mkdir", {runner});
-  auto run_step = [&](std::string_view submits, std::string_view pull_request) {
-    return Exec(ScriptPathFromEnv("JUDGE_SUBMITS"), {},
-                Built({{"BUILD_WORKSPACE_DIRECTORY", repo_},
-                       {"BEFORE", start},
-                       {"TIP", tip},
-                       {"SUBMITS", std::string(submits)},
-                       {"PULL_REQUEST", std::string(pull_request)},
-                       {"RUNNER_TEMP", runner},
-                       {"FIXTURE_PASS", first},
-                       {"FAKE_NO_LAUNCHER", "1"}}));
-  };
-  Result run = run_step(absl::StrCat(first, " ", tip), "false");
-  EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(
-      ReadOrEmpty(cheap_),
-      AllOf(
-          HasSubstr(absl::StrCat("--local --pushed ", start, " ", first, "\n")),
-          HasSubstr(absl::StrCat("--local --pushed ", first, " ", tip, "\n"))));
-  EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.head")),
-            absl::StrCat(start, "\n", first, "\n"))
-      << "a gate was not built at the start of its submit";
-  EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
-  // Submits that leave out the tip, or that the lookup did not print.
-  for (std::string_view submits :
-       {std::string_view(first), std::string_view()}) {
-    Result lost = run_step(submits, "false");
-    EXPECT_EQ(lost.code, 1) << lost.out;
-    EXPECT_THAT(lost.out, HasSubstr("the submits do not end at the tip"));
-  }
-  // A pull request has no lookup, and is one range.
-  EXPECT_EQ(run_step("", "true").code, 1);
-  EXPECT_THAT(ReadOrEmpty(cheap_),
-              HasSubstr(absl::StrCat("--local --pull-request ", start, " ", tip,
-                                     "\n")));
 }
 
 // The history step where there is no range, no start, or no gate to judge with:
-// it fails, and no gate runs. Only a pull request is judged from where it left
-// main when its start is lost.
+// it fails, and no gate runs. A pull request whose base is lost is judged from
+// where it left main.
 TEST_F(FakeBazelBuildsTest, TheCiStepWithoutAStartJudgesNothing) {
   constexpr std::string_view kNoCommit =
       "0000000000000000000000000000000000000000";
   std::string runner = absl::StrCat(root_, "/runner");
   Run("mkdir", {runner});
   std::string tip = Rev("HEAD");
-  auto run_step = [&](std::string_view start, std::string_view pull_request) {
-    return Exec(ScriptPathFromEnv("JUDGE_SUBMITS"), {},
+  auto run_step = [&](std::string_view base) {
+    return Exec(ScriptPathFromEnv("JUDGE_PULL_REQUEST"), {},
                 Built({{"BUILD_WORKSPACE_DIRECTORY", repo_},
-                       {"BEFORE", std::string(start)},
+                       {"BASE", std::string(base)},
                        {"TIP", tip},
-                       {"SUBMITS", tip},
-                       {"PULL_REQUEST", std::string(pull_request)},
                        {"RUNNER_TEMP", runner},
                        {"FAKE_NO_LAUNCHER", "1"}}));
   };
   Remove({absl::StrCat(fake_, "/history_gate")});
   ForgetLogs();
   struct Refused {
-    std::string_view start;
-    std::string_view pull_request;
+    std::string_view base;
     std::string_view why;
   };
   for (const Refused &refused : std::to_array<Refused>({
-           {.start = kNoCommit,
-            .pull_request = "false",
-            .why = "main was created or rewritten"},
-           {.start = tip,
-            .pull_request = "false",
-            .why = "the range starts at its tip"},
-           {.start = kNoCommit,
-            .pull_request = "true",
-            .why = "has no commit in common with main"},
-           {.start = fakebase_,
-            .pull_request = "false",
-            .why = "//tools:history_gate ended with"},
+           {.base = tip, .why = "the range starts at its tip"},
+           {.base = kNoCommit, .why = "has no commit in common with main"},
+           {.base = fakebase_, .why = "//tools:history_gate ended with"},
        })) {
-    Result run = run_step(refused.start, refused.pull_request);
+    Result run = run_step(refused.base);
     EXPECT_EQ(run.code, 1) << run.out;
     EXPECT_THAT(run.out, HasSubstr(refused.why));
   }
@@ -2141,7 +2073,7 @@ TEST_F(FakeBazelBuildsTest, TheCiStepWithoutAStartJudgesNothing) {
   Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
              absl::StrCat(fake_, "/history_gate")});
   Run("git", {"update-ref", "refs/remotes/origin/main", fakebase_});
-  EXPECT_EQ(run_step(kNoCommit, "true").code, 1);
+  EXPECT_EQ(run_step(kNoCommit).code, 1);
   EXPECT_THAT(
       ReadOrEmpty(cheap_),
       HasSubstr(absl::StrCat("--local --pull-request ", fakebase_, " ", tip)));

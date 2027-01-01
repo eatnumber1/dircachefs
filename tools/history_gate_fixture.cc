@@ -10,8 +10,7 @@
 //   check (the diff-coverage check): logs its arguments to $TREE_LOG.diffcov
 //     and exits $DIFF_COVERAGE_EXIT, after a line of a refusal's message;
 //   history_gate: the gate of BASE the started gate hands over to: it logs its
-//     arguments and $HISTORY_GATE_JUDGE to $FIXTURE_LOG and refuses (exit 1),
-//     unless the BASE of its range is $FIXTURE_PASS;
+//     arguments and $HISTORY_GATE_JUDGE to $FIXTURE_LOG and refuses (exit 1);
 //   term GATE ARGS...: runs the gate, sends it SIGTERM ($FIXTURE_SIGNAL: INT
 //     or HUP) once the hanging tool has written its pid, and prints how the
 //     gate ended and whether the tool is still there;
@@ -233,10 +232,6 @@ int Handover(const Environment &environment,
                   "history_gate judge=", Get(environment, "HISTORY_GATE_JUDGE"),
                   " ", absl::StrJoin(argv.begin() + 1, argv.end(), " "), "\n"))
       .IgnoreError();
-  // The arguments end with BASE and TIP.
-  if (argv[argv.size() - 2] == Get(environment, "FIXTURE_PASS")) {
-    return 0;
-  }
   absl::FPrintF(stderr, "history gate: REFUSED: judged by the gate of %s\n",
                 Get(environment, "HISTORY_GATE_JUDGE"));
   return 1;
