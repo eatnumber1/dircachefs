@@ -22,6 +22,9 @@ struct AttributeWorld {
   // or 0.
   int64_t write_refusal = 0;
 
+  // The calls that change the object, whatever they answer.
+  int changes = 0;
+
   // Who makes the calls: the daemon, or the caller within a switch.
   AttributeCaller as = {};
   bool as_caller = false;

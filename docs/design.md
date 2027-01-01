@@ -3835,7 +3835,23 @@ caller may write, so `CAP_DAC_OVERRIDE` is kept too, but on NFS
 0 without a handle, of a file that is open, may be an `open(2)`'s with
 `O_TRUNC`, which sets the times: it is made as an `ftruncate(2)`
 (`IsTruncateByPath`; `per_open_flags_test`'s
-`ASizeSetAgainMovesTheTimesAsNatively`).
+`ASizeSetAgainMovesTheTimesAsNatively`). So is one of a size with the mtime of
+now, which nfsd sends: an `ftruncate(2)` sets both in one change, where a
+`utimensat(2)` after a truncate would need the owner and leave the file cut. It
+goes through a descriptor that root opens, as nfsd has asked whether its client
+may write and need have no file open.
+
+A time set to now alone runs with `CAP_FOWNER` (`ChangeTimes`). The FUSE side
+lets a `utimensat(2)` of it through for the owner alone. nfsd may send it for
+anyone who may write, which natively needs no owner: for its client's `SETATTR`,
+and where it learns that a client which holds the file's delegation wrote to it
+(`fs/nfsd/nfs4state.c:cb_getattr_update_times`, Linux v6.18). An explicit time
+needs the owner always, and both times to now need the owner or the right to
+write, which the backing filesystem asks for itself: those run as the caller. So
+does all of it where the filesystem judges the caller. An idmapped `SOURCE`
+changes none of this: the capability counts for the ids that its mount shows,
+and not over an owner that has none there. The test of both is
+`nfs_test`'s `AWriterWhoIsNotTheOwnerChangesAFileAsNatively`.
 
 **Stay root:**
 
