@@ -888,8 +888,9 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
   record.stx = stx;
   record.hidden_links = HiddenLinksOf(ctx, stx.stx_ino);
   ASSIGN_OR_RETURN(record.handle, FileHandle::FromFd(fd));
-  ASSIGN_OR_RETURN(record.backing_gen,
-                   GenerationOf(ctx.filesystem, fd, stx.stx_mode));
+  ASSIGN_OR_RETURN(
+      record.backing_gen,
+      GenerationOf(ctx.filesystem, record.handle, fd, stx.stx_mode));
   if (S_ISLNK(stx.stx_mode)) {
     ASSIGN_OR_RETURN(bool held, HoldsTargetOf(ctx, record));
     if (!held) {
@@ -1115,9 +1116,6 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, Request &request,
   RETURN_IF_ERROR(RefuseIfNamesCannotBeKept(probe.filesystem, source_fd,
                                             probe.stx, "the source directory"));
   probe.identity.backing_ino = probe.stx.stx_ino;
-  ASSIGN_OR_RETURN(
-      probe.identity.backing_gen,
-      GenerationOf(probe.filesystem, source_fd, probe.stx.stx_mode));
   probe.identity.btime = KnownBtime(probe.stx);
   probe.identity.ctime = KnownCtime(probe.stx);
   absl::StatusOr<FileHandle> handle = FileHandle::FromFd(source_fd);
@@ -1129,6 +1127,9 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, Request &request,
               "objects only by handle";
   }
   ASSIGN_OR_RETURN(probe.identity.handle, std::move(handle));
+  ASSIGN_OR_RETURN(probe.identity.backing_gen,
+                   GenerationOf(probe.filesystem, probe.identity.handle,
+                                source_fd, probe.stx.stx_mode));
   return probe;
 }
 
@@ -1224,12 +1225,6 @@ absl::Status InitRoot(Context &ctx, Request &request,
   return absl::OkStatus();
 }
 
-absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
-                                      const FileDescriptor &fd, mode_t mode) {
-  if (!filesystem.has_generations) return 0;
-  return ReadGeneration(fd, mode);
-}
-
 namespace {
 
 bool MayHaveGeneration(mode_t mode) { return S_ISREG(mode) || S_ISDIR(mode); }
@@ -1279,6 +1274,39 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
   absl::StatusOr<FileDescriptor> fd = ReopenFd(opath_fd, kGenerationFlags);
   return GenerationOrNone(fd.ok() ? GetInodeGeneration(*fd)
                                   : absl::StatusOr<uint32_t>(fd.status()));
+}
+
+namespace {
+
+// What ReadGeneration says, of a handle that holds it.
+absl::StatusOr<uint64_t> GenerationInHandle(HandleFormat format,
+                                            const FileHandle &handle,
+                                            mode_t mode) {
+  if (!MayHaveGeneration(mode)) return 0;
+  ASSIGN_OR_RETURN(HandleIdentity identity, ReadHandle(format, handle));
+  return identity.generation;
+}
+
+}  // namespace
+
+absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
+                                      const FileHandle &handle,
+                                      const FileDescriptor &fd, mode_t mode) {
+  if (!filesystem.has_generations) return 0;
+  if (filesystem.handle_format.has_value()) {
+    return GenerationInHandle(*filesystem.handle_format, handle, mode);
+  }
+  return ReadGeneration(fd, mode);
+}
+
+co::Co<absl::StatusOr<uint64_t>> CoGenerationOf(
+    const BackingFilesystem &filesystem, const FileHandle &handle,
+    const FileDescriptor &fd, mode_t mode) {
+  if (!filesystem.has_generations) co_return 0;
+  if (filesystem.handle_format.has_value()) {
+    co_return GenerationInHandle(*filesystem.handle_format, handle, mode);
+  }
+  co_return co_await CoReadGeneration(fd, mode);
 }
 
 absl::Status ReconcileAttrs(Context &ctx, CacheFill snapshot, InodeId id,
@@ -1413,17 +1441,19 @@ absl::StatusOr<FileDescriptor> OpenedByHandle(
                                "(CAP_DAC_READ_SEARCH)");
 }
 
-// `fd`, which was opened as the object of the row `attr`, with what is compared
-// with that.
-absl::StatusOr<ReachedObject> AskOpened(absl::StatusOr<FileDescriptor> fd,
-                                        const CachedAttr &attr) {
+// `fd`, which was opened as the object of `row` and has its handle, with what
+// is compared with that.
+absl::StatusOr<ReachedObject> AskOpened(const BackingFilesystem &filesystem,
+                                        absl::StatusOr<FileDescriptor> fd,
+                                        const AttrAndHandle &row) {
   ReachedObject reached;
   ASSIGN_OR_RETURN(reached.fd, std::move(fd));
   ASSIGN_OR_RETURN(reached.stx,
                    BackingStatx(reached.fd, "", AT_EMPTY_PATH, kAttrMask));
-  if (ComparesGeneration(reached.stx, attr)) {
-    ASSIGN_OR_RETURN(reached.generation,
-                     ReadGeneration(reached.fd, reached.stx.stx_mode));
+  if (ComparesGeneration(reached.stx, row.attr)) {
+    ASSIGN_OR_RETURN(
+        reached.generation,
+        GenerationOf(filesystem, row.handle, reached.fd, reached.stx.stx_mode));
   }
   return reached;
 }
@@ -1440,20 +1470,21 @@ enum class OpenBy { kHandle, kName, kHandleQuietly };
 // (fs/nfs/export.c:nfs_fh_to_dentry, Linux v6.18), and the statx then says
 // what the open would have.
 // Read, not pinned: nothing rests on it.
-absl::StatusOr<ReachedObject> AskByHandle(MountFds &mounts,
+absl::StatusOr<ReachedObject> AskByHandle(Context &ctx,
                                           const AttrAndHandle &row, int flags,
                                           OpenBy by) {
   absl::StatusOr<FileDescriptor> fd =
       by == OpenBy::kHandleQuietly
-          ? row.handle.OpenQuietly(mounts, flags)
-          : row.handle.Open(mounts, row.attr.st.st_mode, flags);
-  return AskOpened(OpenedByHandle(std::move(fd)), row.attr);
+          ? row.handle.OpenQuietly(ctx.mounts, flags)
+          : row.handle.Open(ctx.mounts, row.attr.st.st_mode, flags);
+  return AskOpened(ctx.filesystem, OpenedByHandle(std::move(fd)), row);
 }
 
 // AskByHandle by OpenBy::kHandleQuietly and with kQuietFlags, for a coroutine.
 constexpr int kQuietFlags = O_PATH | O_NOFOLLOW;
-co::Co<absl::StatusOr<ReachedObject>> AskQuietly(const MountFds &mounts,
-                                                 const AttrAndHandle &row) {
+co::Co<absl::StatusOr<ReachedObject>> AskQuietly(
+    const MountFds &mounts, const BackingFilesystem &filesystem,
+    const AttrAndHandle &row) {
   ReachedObject reached;
   CO_ASSIGN_OR_RETURN(
       reached.fd,
@@ -1464,7 +1495,8 @@ co::Co<absl::StatusOr<ReachedObject>> AskQuietly(const MountFds &mounts,
   if (ComparesGeneration(reached.stx, row.attr)) {
     CO_ASSIGN_OR_RETURN(
         reached.generation,
-        co_await CoReadGeneration(reached.fd, reached.stx.stx_mode));
+        co_await CoGenerationOf(filesystem, row.handle, reached.fd,
+                                reached.stx.stx_mode));
   }
   co_return reached;
 }
@@ -1472,7 +1504,9 @@ co::Co<absl::StatusOr<ReachedObject>> AskQuietly(const MountFds &mounts,
 // Notes the calls of AskOpened for a row of `attr`, before they are made.
 void NoteAskOpened(Context &ctx, Request &request, const CachedAttr &attr) {
   BackingCall(ctx, request, "statx");
-  if (attr.backing_gen != 0) BackingCall(ctx, request, "ReadGeneration");
+  if (attr.backing_gen != 0 && !ctx.filesystem.handle_format.has_value()) {
+    BackingCall(ctx, request, "ReadGeneration");
+  }
 }
 
 absl::StatusOr<ReachedObject> Reach(Context &ctx, Request &request,
@@ -1480,7 +1514,7 @@ absl::StatusOr<ReachedObject> Reach(Context &ctx, Request &request,
                                     OpenBy by) {
   BackingCall(ctx, request, "open_by_handle_at");
   NoteAskOpened(ctx, request, row.attr);
-  return AskByHandle(ctx.mounts, row, flags, by);
+  return AskByHandle(ctx, row, flags, by);
 }
 
 // An object found by a name of it.
@@ -1536,10 +1570,11 @@ void NoteOpenedBy(Context &ctx, InodeId id,
 // As Reach, by the descriptor `fd` of the object, which stays on its dentry.
 absl::StatusOr<ReachedObject> ReachThrough(Context &ctx, Request &request,
                                            const FileDescriptor &fd,
-                                           const CachedAttr &attr, int flags) {
+                                           const AttrAndHandle &row,
+                                           int flags) {
   BackingCall(ctx, request, "ReopenFd");
-  NoteAskOpened(ctx, request, attr);
-  return AskOpened(ReopenFd(fd, flags), attr);
+  NoteAskOpened(ctx, request, row.attr);
+  return AskOpened(ctx.filesystem, ReopenFd(fd, flags), row);
 }
 
 // As Reach, but on the dentry of `id`'s name if it can be found there: why it
@@ -1550,7 +1585,7 @@ absl::StatusOr<ReachedObject> ReachByName(Context &ctx, Request &request,
   absl::StatusOr<FoundByName> found = FindByName(ctx, request, id, row.handle);
   NoteOpenedBy(ctx, id, found);
   if (found.ok()) {
-    return ReachThrough(ctx, request, found->fd, row.attr, flags);
+    return ReachThrough(ctx, request, found->fd, row, flags);
   }
   return Reach(ctx, request, row, flags, OpenBy::kHandle);
 }
@@ -2065,7 +2100,7 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
 co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
                                                const AttrsQuestion &question) {
   if (question.held == nullptr && question.id != kRootInode) {
-    co_return co_await AskQuietly(ctx.mounts, question.row);
+    co_return co_await AskQuietly(ctx.mounts, ctx.filesystem, question.row);
   }
   ReachedObject reached;
   if (question.held == nullptr) {
@@ -2749,7 +2784,8 @@ co::Co<SymlinkAnswer> AskSymlink(Context &ctx,
                                  const SymlinkQuestion &question) {
   // Quietly, as ReadTarget: no access time moves.
   SymlinkAnswer answer = {
-      .reached = co_await AskQuietly(ctx.mounts, question.row), .target = ""};
+      .reached = co_await AskQuietly(ctx.mounts, ctx.filesystem, question.row),
+      .target = ""};
   if (!answer.reached.ok()) co_return answer;
   answer.target =
       co_await ReadLinkAt(answer.reached->fd, answer.reached->stx.stx_size);
@@ -3873,7 +3909,7 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx, Request &request,
   BackingCall(ctx, request, "FileHandle::FromFd, ReadGeneration");
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(uint64_t gen,
-                   GenerationOf(ctx.filesystem, fd, stx.stx_mode));
+                   GenerationOf(ctx.filesystem, handle, fd, stx.stx_mode));
   FoundDirectory found;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row,
@@ -3975,7 +4011,7 @@ absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, Request &request,
   // have changed since.
   ASSIGN_OR_RETURN(found.handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(found.backing_gen,
-                   GenerationOf(ctx.filesystem, fd,
+                   GenerationOf(ctx.filesystem, found.handle, fd,
                                 static_cast<mode_t>(found.stx.stx_mode)));
   RET_CHECK_EQ(found.stx.stx_ino, wanted.ino);
   if (S_ISDIR(found.stx.stx_mode)) {

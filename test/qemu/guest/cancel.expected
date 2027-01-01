@@ -23,22 +23,22 @@ plain | disk0-write | runs | 2520
 plain | disk0-write | bytes | 121561088
 plain | disk0-flush | runs | 175
 plain | disk0-flush | bytes | 0
-plain | disk1-write | runs | 1324
-plain | disk1-write | bytes | 198537216
-plain | disk1-flush | runs | 51
+plain | disk1-write | runs | 1321
+plain | disk1-write | bytes | 198520832
+plain | disk1-flush | runs | 49
 plain | disk1-flush | bytes | 0
-plain | clock-at-end | ns | 1700000007825166827
-plain | rng-at-end | hash | 3657566062478716219
+plain | clock-at-end | ns | 1700000007815166827
+plain | rng-at-end | hash | 8018956148983932801
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
 # may only fall (plain's measurement).
 max | disk1-read | runs | 280
-max | disk1-write | runs | 1324
-max | disk1-flush | runs | 51
+max | disk1-write | runs | 1321
+max | disk1-flush | runs | 49
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.
-cost | daemon | backing_calls | 25123
+cost | daemon | backing_calls | 23854
 cost | daemon | cache_durable_points | 0
 cost | daemon | durable_transactions | 3
 cost | daemon | io_backing_read_bytes | 193580
