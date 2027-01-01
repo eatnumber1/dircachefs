@@ -101,19 +101,17 @@ dcfs::Context::unnamed_rows|written|holds for all requests: it needs a guard
 dcfs::Context::written|written|written as the filesystem starts and stops, never while it serves
 dcfs::DeadConnections::connections_dir_|written|holds for all requests: it needs a guard
 dcfs::DeadConnections::connections_|written|holds for all requests: it needs a guard
-dcfs::DeadConnections::late_close_warned_|written|counted for people, and no answer depends on it
+dcfs::DeadConnections::late_close_warned_|written|it needs the guard of the other fields of this class
 dcfs::DirCacheFS::FailedMake::error|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::name|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::opcode|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::parent|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::thread|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::bad_time_warned_|written|counted for people, and no answer depends on it
+dcfs::DirCacheFS::bad_time_warned_|written|a FORGET erases it beside lookups_: it needs the guard of that
 dcfs::DirCacheFS::failed_make_|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::mountpoints_logged_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::pins_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::placeholders_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::rows_dropped_at_sweep_|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::stubs_logged_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::tmpfiles_|written|holds for all requests: it needs a guard
 dcfs::DirectoryNames::bytes_|written|a local variable of this type is written
 dcfs::DirectoryNames::changed_bytes_|written|holds for all requests: it needs a guard
