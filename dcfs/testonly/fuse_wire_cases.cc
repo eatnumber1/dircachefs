@@ -245,6 +245,21 @@ Described DescribeBody(const RequestBody &body) {
           [](const InterruptRequest &r) -> Described {
             return D("interrupt", 0, absl::StrCat(" target=", r.target));
           },
+          [](const StatxRequest &) -> Described {
+            return D("unsupported", 0, "");
+          },
+          [](const SyncfsRequest &) -> Described {
+            return D("unsupported", 0, "");
+          },
+          [](const GetlkRequest &) -> Described {
+            return D("unsupported", 0, "");
+          },
+          [](const SetlkRequest &) -> Described {
+            return D("unsupported", 0, "");
+          },
+          [](const PollRequest &) -> Described {
+            return D("unsupported", 0, "");
+          },
           [](const UnsupportedRequest &) -> Described {
             return D("unsupported", 0, "");
           }},

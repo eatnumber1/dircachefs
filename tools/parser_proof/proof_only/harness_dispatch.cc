@@ -383,7 +383,11 @@ using Kinds = std::tuple<
     // Those that reach no method. An ioctl of kOther is one of dcfs.
     Kind<FuseIoctlRequest, Op::kOther>, Kind<UnsupportedRequest, Op::kOther>,
     Kind<InitRequest, Op::kOther>, Kind<DestroyRequest, Op::kOther>,
-    Kind<InterruptRequest, Op::kOther>>;
+    Kind<InterruptRequest, Op::kOther>,
+    // Decoded, and answered as what dcfs does not know.
+    Kind<StatxRequest, Op::kOther>, Kind<SyncfsRequest, Op::kOther>,
+    Kind<GetlkRequest, Op::kOther>, Kind<SetlkRequest, Op::kOther>,
+    Kind<PollRequest, Op::kOther>>;
 // Every body that the decoder makes, and the ioctl twice.
 static_assert(std::tuple_size_v<Kinds> == std::variant_size_v<RequestBody> + 1);
 
@@ -503,7 +507,12 @@ void ProveNoMethod() {
       Check(g_dispatch.spinups_begun == 1, "disks-not-looked-at");
       CheckReply(run, ToldAs(g_dispatch.answer));
     }
-  } else if constexpr (std::is_same_v<Body, UnsupportedRequest>) {
+  } else if constexpr (std::is_same_v<Body, UnsupportedRequest> ||
+                       std::is_same_v<Body, StatxRequest> ||
+                       std::is_same_v<Body, SyncfsRequest> ||
+                       std::is_same_v<Body, GetlkRequest> ||
+                       std::is_same_v<Body, SetlkRequest> ||
+                       std::is_same_v<Body, PollRequest>) {
     CheckReply(run, ENOSYS);
   } else {
     Check(run.kernel.header.error < 0, "no-error");

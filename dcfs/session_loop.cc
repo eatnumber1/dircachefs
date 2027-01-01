@@ -43,6 +43,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
 #include "dcfs/fuse_request.h"
+#include "dcfs/read_buffer.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
 #include "fusewire/proc_dir.h"
@@ -116,13 +117,13 @@ absl::StatusOr<size_t> DeviceMessageSource::Read(std::span<char> buffer) {
 
 SessionLoop::SessionLoop(MessageSource &source, uint64_t &unique_out,
                          ReplySink &sink, RequestHandler &handler,
-                         TerminationFlag &termination, ProcDir proc)
+                         TerminationFlag &termination, const ProcDir &proc)
     : source_(source),
       unique_out_(unique_out),
       sink_(sink),
       handler_(handler),
       termination_(termination),
-      proc_(std::move(proc)) {
+      proc_(proc) {
   size_t size = ReadBufferSize(syscalls::page_size());
   // Not zeroed: a read fills what is served, and pages never read into
   // are never touched.
