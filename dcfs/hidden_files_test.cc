@@ -20,6 +20,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -107,15 +108,17 @@ TEST_F(HiddenFilesTest, KnowsWhatALateRequestMayChange) {
   LateObject changed = {
       .object = {.handle_type = 1, .bytes = {0}}, .ino = 1, .changed = true};
   LateObject found = {.object = {.handle_type = 1, .bytes = {1}}, .ino = 2};
+  ChangeClock answers;
+  AnswerMark mark(answers, {{kChanged, kFound}});
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   ASSERT_THAT(files.AddLate({{changed, found}}), IsOk());
   ASSERT_OK_AND_ASSIGN(HiddenFiles next, NewFiles());
   ASSERT_THAT(next.BeginRun(), IsOk());
   for (HiddenFiles *run : {&files, &next}) {
     EXPECT_FALSE(run->IsLate(kChanged));
-    run->NoteHandle(kChanged, changed.object);
-    run->NoteHandle(kFound, found.object);
-    run->NoteHandle(kOther, {.handle_type = 1, .bytes = {2}});
+    run->NoteHandle(mark, kChanged, changed.object);
+    run->NoteHandle(mark, kFound, found.object);
+    run->NoteHandle(mark, kOther, {.handle_type = 1, .bytes = {2}});
     EXPECT_TRUE(run->IsLate(kChanged));
     EXPECT_TRUE(run->IsSuspect(kFound));
     EXPECT_FALSE(run->IsLate(kOther));
@@ -351,15 +354,17 @@ TEST_F(HiddenFilesTest, SuspectsADirectoryAndItsFilesUntilItHasNone) {
   constexpr int64_t kDirectory = 2;
   constexpr int64_t kFile = 3;
   constexpr int64_t kOther = 4;
+  ChangeClock answers;
+  AnswerMark mark(answers, {{kDirectory, kFile, kOther}});
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   EXPECT_FALSE(files.IsSuspect(kDirectory));
-  files.Suspect(kDirectory, std::to_array({kFile}));
-  files.Suspect(kDirectory, std::to_array({kOther}));
-  files.Suspect(kOther, {});
+  files.Suspect(mark, kDirectory, std::to_array({kFile}));
+  files.Suspect(mark, kDirectory, std::to_array({kOther}));
+  files.Suspect(mark, kOther, {});
   EXPECT_THAT(files.ClientsNamesIn(kDirectory), IsEmpty());
-  files.FoundClientsName(kDirectory, "b");
-  files.FoundClientsName(kDirectory, "a");
-  files.FoundClientsName(kDirectory, "b");
+  files.FoundClientsName(mark, kDirectory, "b");
+  files.FoundClientsName(mark, kDirectory, "a");
+  files.FoundClientsName(mark, kDirectory, "b");
   EXPECT_THAT(files.ClientsNamesIn(kDirectory), ElementsAre("a", "b"));
   EXPECT_THAT(files.ClientsNamesIn(kFile), IsEmpty());
   EXPECT_THAT(files.Marked(), ElementsAre(kDirectory, kFile, kOther));
@@ -369,8 +374,8 @@ TEST_F(HiddenFilesTest, SuspectsADirectoryAndItsFilesUntilItHasNone) {
   }
   EXPECT_TRUE(files.MayHaveClientsName(kDirectory));
   EXPECT_FALSE(files.MayHaveClientsName(kFile));
-  EXPECT_THAT(files.EndSuspicion(kFile), IsEmpty());
-  EXPECT_THAT(files.EndSuspicion(kDirectory), ElementsAre(kFile, kOther));
+  EXPECT_THAT(files.EndSuspicion(mark, kFile), IsEmpty());
+  EXPECT_THAT(files.EndSuspicion(mark, kDirectory), ElementsAre(kFile, kOther));
   EXPECT_THAT(files.ClientsNamesIn(kDirectory), IsEmpty());
   EXPECT_THAT(files.Marked(), ElementsAre(kOther));
   EXPECT_FALSE(files.IsSuspect(kDirectory));

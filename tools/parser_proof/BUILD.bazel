@@ -2928,6 +2928,28 @@ SMALL_TABLE_STUB = [
     "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
 ]
 
+# Marks that leave their clock as it is.
+cc_library(
+    name = "answer_mark_stubs",
+    srcs = ["proof_only/answer_mark_stubs.cc"],
+    deps = [
+        "//dcfs:change_clock",
+        "@absl//absl/algorithm:container",
+    ],
+)
+
+# The symbols that answer_mark_stubs.cc defines. (Not inlined: AnswerMark is in
+# their own file.)
+ANSWER_MARK_STUBS = [
+    "_ZN4dcfs10AnswerMarkC1ERNS_11ChangeClockENSt3__14spanIKlLm1844674407370" +
+    "9551615EEE",
+    "_ZN4dcfs10AnswerMarkC2ERNS_11ChangeClockENSt3__14spanIKlLm1844674407370" +
+    "9551615EEE",
+    "_ZN4dcfs11ChangeClock3EndEl",
+    "_ZN4dcfs11ChangeClock5BeginEl",
+    "_ZNK4dcfs10AnswerMark5NamesEl",
+]
+
 # The symbols that log_stubs.cc defines.
 LOG_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
@@ -3435,6 +3457,7 @@ cc_library(
         ":raw_answer",
         ":removal_ghost",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:file_handle",
         "//dcfs:hidden_files",
@@ -3461,9 +3484,9 @@ NFS_REMOVAL_MEMBERS = [
 
 NFS_REMOVAL_STUBS = NFS_REMOVAL_MEMBERS + [
     "_ZN4dcfs10OpenHiddenERNS_7ContextERNS_7RequestERKNS_15NameInDirectoryE",
-    "_ZN4dcfs11HiddenFiles12EndSuspicionEl",
-    "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615" +
-    "EEE",
+    "_ZN4dcfs11HiddenFiles12EndSuspicionERKNS_10AnswerMarkEl",
+    "_ZN4dcfs11HiddenFiles7SuspectERKNS_10AnswerMarkElNSt3__14spanIKlLm1844" +
+    "6744073709551615EEE",
     "_ZN4dcfs11HiddenFiles8DropTimeEl",
     "_ZN4dcfs12SillyRenames14MayHaveMadeOneEv",
     "_ZN4dcfs13ServerHasNameERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIcNS4_" +
@@ -3479,11 +3502,18 @@ NFS_REMOVAL_STUBS = NFS_REMOVAL_MEMBERS + [
     "alsElNSt3__117basic_string_viewIcNSA_11char_traitsIcEEEERKNS_14FileL" +
     "osingNameE",
     "_ZNK4dcfs11HiddenFiles11MayBeOpenByElRKNS_15NameInDirectoryE",
+    "_ZNK4dcfs11HiddenFiles13MarkSuspectedERNS_11ChangeClockEl",
     "_ZNK4dcfs11HiddenFiles7NamesOfEm",
     "_ZNK4dcfs11HiddenFiles9WaitingInEl",
 ]
 
 NFS_REMOVE_FILE_PLANTS = [
+    (
+        "directory_not_marked",
+        "not-marked",
+        "  suspected.push_back(directory);\n",
+        "",
+    ),
     (
         "a_closed_file_not_hidden",
         "file-lost",
@@ -3622,7 +3652,9 @@ NFS_REMOVE_DIR_PLANTS = [
     (
         "still_suspect",
         "still-suspect",
-        "  hidden_files.EndSuspicion(directory->id);\n",
+        "  hidden_files.EndSuspicion(\n" +
+        "      hidden_files.MarkSuspected(ctx_.answers, directory->id), " +
+        "directory->id);\n",
         "",
     ),
     (
@@ -3640,11 +3672,13 @@ NFS_REMOVE_DIR_PLANTS = [
         src = "dir_cache_fs.cc",
         asserts = False,
         defines = ["NFS"] + defines,
-        not_inlined = NFS_REMOVAL_MEMBERS,
+        not_inlined = ANSWER_MARK_STUBS + NFS_REMOVAL_MEMBERS,
         plants = plants,
-        replaced = REMOVAL_STUBS + NO_SQLITE_STUBS + NFS_REMOVAL_STUBS,
+        replaced = ANSWER_MARK_STUBS + REMOVAL_STUBS + NO_SQLITE_STUBS +
+                   NFS_REMOVAL_STUBS,
         source = "proof_only/harness_remove_child.cc",
         stubs = [
+            ":answer_mark_stubs",
             ":nfs_removal_stubs",
             ":no_sqlite_stubs",
             "@bedrock//bedrock/proof:log_stubs",
@@ -29002,6 +29036,7 @@ cc_library(
         ":nfs_names_ghost",
         ":raw_answer",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:file_handle",
         "//dcfs:hidden_files",
@@ -29049,10 +29084,10 @@ NFS_RENAME_MEMBERS = [
 
 NFS_RENAME_STUBS = NFS_RENAME_MEMBERS + [
     "_ZN4dcfs10OpenHiddenERNS_7ContextERNS_7RequestERKNS_15NameInDirectoryE",
-    "_ZN4dcfs11HiddenFiles12EndSuspicionEl",
+    "_ZN4dcfs11HiddenFiles12EndSuspicionERKNS_10AnswerMarkEl",
     "_ZN4dcfs11HiddenFiles7RenamedElRKNS_15NameInDirectoryES1_",
-    "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615" +
-    "EEE",
+    "_ZN4dcfs11HiddenFiles7SuspectERKNS_10AnswerMarkElNSt3__14spanIKlLm1844" +
+    "6744073709551615EEE",
     "_ZN4dcfs12SillyRenames14MayHaveMadeOneEv",
     "_ZN4dcfs15HiddenNameNotes6ForgetERKNS_10FileHandleE",
     "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
@@ -29062,6 +29097,7 @@ NFS_RENAME_STUBS = NFS_RENAME_MEMBERS + [
     "_ZN4dcfs19InterruptedReadings4DropEl",
     "_ZN4dcfs9ReplaceAtERNS_7ContextERNS_7RequestERNS_11HiddenFilesERKN7bedrock11Creden" +
     "tialsERKNS_12RenamedNamesERKNS_14FileLosingNameE",
+    "_ZNK4dcfs11HiddenFiles13MarkSuspectedERNS_11ChangeClockEl",
     "_ZNK4dcfs11HiddenFiles7NamesOfEm",
 ]
 
@@ -30015,6 +30051,7 @@ NFS_RENAME_QUIET = [
 ]
 
 NFS_RENAME_OVER = [
+    ":answer_mark_stubs",
     ":nfs_names_stubs",
     ":nfs_rename_stubs",
 ] + NAMES_OVER
@@ -30028,13 +30065,15 @@ NFS_RENAME_OVER = [
         ) + NFS_RENAME_QUIET_IN.get(name, []) + (
             ["QUIET"] if name in NFS_RENAME_QUIET else []
         ),
-        not_inlined = NFS_NAMES_MEMBERS + NFS_RENAME_MEMBERS,
+        not_inlined = ANSWER_MARK_STUBS + NFS_NAMES_MEMBERS +
+                      NFS_RENAME_MEMBERS,
         plant_defines = [
             "PLANTED",
             "QUIET",
         ],
         plants = NFS_RENAME_PLANTS.get(name, []),
-        replaced = NAMES_STUBS + NFS_NAMES_STUBS + NFS_RENAME_STUBS,
+        replaced = ANSWER_MARK_STUBS + NAMES_STUBS + NFS_NAMES_STUBS +
+                   NFS_RENAME_STUBS,
         source = "proof_only/harness_rename.cc",
         stubs = NFS_RENAME_OVER,
         deps = NAMES_DEPS + [":nfs_names_ghost"],
@@ -30051,7 +30090,8 @@ NFS_RENAME_OVER = [
         ) + NFS_RENAME_QUIET_IN.get(name, []) + (
             ["QUIET"] if name in NFS_RENAME_QUIET else []
         ),
-        not_inlined = NFS_NAMES_MEMBERS + NFS_RENAME_MEMBERS,
+        not_inlined = ANSWER_MARK_STUBS + NFS_NAMES_MEMBERS +
+                      NFS_RENAME_MEMBERS,
         source = "proof_only/harness_rename.cc",
         stubs = NFS_RENAME_OVER,
         deps = NAMES_DEPS + [":nfs_names_ghost"],
@@ -31188,6 +31228,12 @@ HIDDEN_MEMORY = {
                 "  absl::btree_set<int64_t> files;\n",
             ),
             (
+                "files_not_marked",
+                "not-marked",
+                "    ids.insert(ids.end(), files.begin(), files.end());\n",
+                "    ids.insert(ids.end(), files.begin(), files.begin());\n",
+            ),
+            (
                 "still_suspect",
                 "suspect",
                 "  suspects_.erase(suspected);\n",
@@ -31265,8 +31311,9 @@ HIDDEN_MEMORY = {
         defines = ["STEP=" + step],
         flags = MOVED_STRINGS_FLAGS,
         last = MOVED_STRINGS_STUBS,
+        not_inlined = ANSWER_MARK_STUBS,
         plants = plants,
-        replaced = [
+        replaced = ANSWER_MARK_STUBS + [
             "_Znwm",
             "_ZN4dcfs15HiddenNameNotes4TakeERKNS_9TakenNameE",
             "_ZN4dcfs15HiddenNameNotes8GiveBackEv",
@@ -31279,11 +31326,15 @@ HIDDEN_MEMORY = {
         source = "proof_only/harness_hidden_memory.cc",
         stop_at_first = True,
         strategy = "split-dfs",
-        stubs = [":hidden_memory_stubs"],
+        stubs = [
+            ":answer_mark_stubs",
+            ":hidden_memory_stubs",
+        ],
         deps = [
             ":cleared",
             ":hidden_memory_ghost",
             ":xattr_context",
+            "//dcfs:change_clock",
             "//dcfs:hidden_files",
             "//dcfs:hidden_name_notes",
             "//dcfs:silly_renames",
@@ -31906,6 +31957,7 @@ cc_library(
         ":io_ghost",
         ":raw_answer",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:hidden_files",
         "//dcfs:hidden_names",
@@ -31934,8 +31986,8 @@ HIDDEN_CHANGE_STUBS = LOG_STUBS + [
     "_ZN4dcfs10KeepTimeOfERNS_7ContextERNS_7RequestERNS_11HiddenFilesElRKNS_10CachedAttr" +
     "E",
     "_ZN4dcfs11HiddenFiles4WaitEmRKNS_15NameInDirectoryE",
-    "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615EE" +
-    "E",
+    "_ZN4dcfs11HiddenFiles7SuspectERKNS_10AnswerMarkElNSt3__14spanIKlLm1844" +
+    "6744073709551615EEE",
     "_ZN4dcfs12MoveHiddenToERNS_7ContextERNS_7RequestERNS_11HiddenFilesERKNS4_10HiddenNa" +
     "meEl",
     "_ZN4dcfs12SillyRenames14MayHaveMadeOneEv",
@@ -32236,11 +32288,13 @@ HIDDEN_CHANGES = {
             "SECOND=" + second,
         ],
         flags = MOVED_STRINGS_FLAGS,
+        not_inlined = ANSWER_MARK_STUBS,
         plants = plants,
-        replaced = HIDDEN_CHANGE_STUBS + NO_SQLITE_STUBS,
+        replaced = ANSWER_MARK_STUBS + HIDDEN_CHANGE_STUBS + NO_SQLITE_STUBS,
         rewrite = UNUSED_LENGTH_REWRITE,
         source = "proof_only/harness_hidden_change.cc",
         stubs = [
+            ":answer_mark_stubs",
             ":hidden_change_stubs",
             ":no_sqlite_stubs",
             ":plain_stubs",
@@ -33110,6 +33164,7 @@ cc_library(
         ":io_ghost",
         ":raw_answer",
         "//dcfs:backing",
+        "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:file_handle",
         "//dcfs:hidden_files",
@@ -33142,10 +33197,10 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs10SettleStatERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE5statx",
     "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEEE",
     "_ZN4dcfs11BtimeOrZeroERKNS_10CachedAttrE",
-    "_ZN4dcfs11HiddenFiles12EndSuspicionEl",
+    "_ZN4dcfs11HiddenFiles12EndSuspicionERKNS_10AnswerMarkEl",
     "_ZN4dcfs11HiddenFiles5FoundEmRKNS_15NameInDirectoryE",
-    "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615E" +
-    "EE",
+    "_ZN4dcfs11HiddenFiles7SuspectERKNS_10AnswerMarkElNSt3__14spanIKlLm1844" +
+    "6744073709551615EEE",
     "_ZN4dcfs11HiddenFiles8GiveBackEv",
     "_ZN4dcfs11HiddenFiles9KeepPriorERKNS0_10HiddenNameE",
     "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
@@ -33190,6 +33245,7 @@ EARLIER_NAMES_STUBS = [
     "nctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
+    "_ZNK4dcfs11HiddenFiles13MarkSuspectedERNS_11ChangeClockEl",
     "_ZNK4dcfs11HiddenFiles9IsSuspectEl",
     "_Znwm",
 ]
@@ -33377,7 +33433,8 @@ EARLIER_NAMES_PLANTS = {
         (
             "not_suspected_first",
             "listed-before-it-is-suspect",
-            "    hidden_files.Suspect(row.id, {});\n" +
+            "    hidden_files.Suspect(AnswerMark(ctx.answers, row.id), " +
+            "row.id, {});\n" +
             "    ASSIGN_OR_RETURN(bool is_there",
             "    ASSIGN_OR_RETURN(bool is_there",
         ),
@@ -33412,9 +33469,10 @@ EARLIER_NAMES_PLANTS = {
             ":earlier_names_stubs",
             ":exact_memory_stubs",
         ],
+        not_inlined = ANSWER_MARK_STUBS,
         plants = EARLIER_NAMES_PLANTS.get(name, []),
-        replaced = EARLIER_NAMES_STUBS + LOG_STUBS + NO_SQLITE_STUBS +
-                   SMALL_TABLE_STUB + [SORTED_STRINGS],
+        replaced = ANSWER_MARK_STUBS + EARLIER_NAMES_STUBS + LOG_STUBS +
+                   NO_SQLITE_STUBS + SMALL_TABLE_STUB + [SORTED_STRINGS],
         rewrite = ANY_STACK_REWRITE + UNUSED_LENGTH_REWRITE,
         source = "proof_only/harness_earlier_names.cc",
         stop_at_first = True,
@@ -33422,6 +33480,7 @@ EARLIER_NAMES_PLANTS = {
         # they make every byte of a name hang on whether an earlier step failed.
         strategy = "split-dfs" if notes else "always-merge",
         stubs = [
+            ":answer_mark_stubs",
             ":no_sqlite_stubs",
             "@bedrock//bedrock/proof:log_stubs",
             ":plain_stubs",
@@ -33511,7 +33570,7 @@ LATE_ROWS = {
             (
                 "nodeid_not_told",
                 "late",
-                "  hidden_files.NoteHandle(id, row.handle);\n",
+                "  hidden_files.NoteHandle(mark, id, row.handle);\n",
                 "",
             ),
             (
@@ -33533,9 +33592,9 @@ LATE_ROWS = {
         defines = ["OF_THE_CHANGE=" + of_the_change],
         flags = MOVED_STRINGS_FLAGS,
         last = MOVED_STRINGS_STUBS,
-        not_inlined = [GET_ATTR_AND_HANDLE],
+        not_inlined = [GET_ATTR_AND_HANDLE] + ANSWER_MARK_STUBS,
         plants = plants,
-        replaced = [
+        replaced = ANSWER_MARK_STUBS + [
             GET_ATTR_AND_HANDLE,
             "_Znwm",
             "_ZN4absl12lts_2026081712log_internal10LogMessagelsIyEERS2_RKT" +
@@ -33557,12 +33616,14 @@ LATE_ROWS = {
         strategy = "split-dfs",
         stubs = [
             ":plain_stubs",
+            ":answer_mark_stubs",
             ":late_rows_stubs",
         ],
         deps = [
             ":cleared",
             ":late_rows_ghost",
             ":xattr_context",
+            "//dcfs:change_clock",
             "//dcfs:context",
             "//dcfs:hidden_files",
             "//dcfs:hidden_name_notes",

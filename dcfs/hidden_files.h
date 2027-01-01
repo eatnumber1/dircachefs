@@ -22,6 +22,7 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -42,6 +43,12 @@ struct NameInDirectory {
   }
 };
 
+// An answer from the cache looks at which inodes are suspect or late, and by
+// which names of the client's (IsSuspect, IsLate, ClientsNamesIn): what changes
+// that takes the AnswerMark of them, and logs an error if it does not name
+// them. No answer from a row looks at the rest: the hidden names, doubts and
+// kept times correct a statx that was just made, and what a change records of
+// that is for the fill guards (CanFill) to refuse.
 class HiddenFiles {
  public:
   // Those of a start on `boot_id`: the notes are in `db`, the cache's
@@ -159,10 +166,12 @@ class HiddenFiles {
   const absl::btree_map<FileHandle, LateObject, ByHandle> &late() const {
     return late_;
   }
+  // (Without a mark: of late() an answer asks only whether it is empty, and
+  // while there are requests this adds only to what is not, MayGetLateName.)
   absl::Status AddLate(std::span<const LateObject> objects);
   // The nodeid `id` is of the object with `handle`: if that is one of them,
   // IsLate(id) from here on.
-  void NoteHandle(int64_t id, const FileHandle &handle);
+  void NoteHandle(const AnswerMark &mark, int64_t id, const FileHandle &handle);
   bool IsLate(int64_t id) const { return late_ids_.contains(id); }
   // Whether an object that is first found in the directory `id`, or gets a name
   // there, is one too.
@@ -188,17 +197,23 @@ class HiddenFiles {
   // `files`, nodeids too: the client removes it when it will, which moves the
   // directory's times and the file's, and takes one off its links. So nothing
   // is recorded of them (rule 10), until a listing has none.
-  void Suspect(int64_t directory, std::span<const int64_t> files);
+  void Suspect(const AnswerMark &mark, int64_t directory,
+               std::span<const int64_t> files);
   // Whether `id` is such a directory, or a file of one, or IsLate.
   bool IsSuspect(int64_t id) const;
   bool MayHaveClientsName(int64_t directory) const {
     return suspects_.contains(directory);
   }
+  // The mark for EndSuspicion, in `answers`: of `directory` and its files.
+  AnswerMark MarkSuspected(ChangeClock &answers, int64_t directory) const;
   // It has none any more. Returns its files.
-  absl::btree_set<int64_t> EndSuspicion(int64_t directory);
+  absl::btree_set<int64_t> EndSuspicion(const AnswerMark &mark,
+                                        int64_t directory);
   // The names of the client's that were found in `directory`, which is suspect:
   // each is there until it is asked for again.
-  void FoundClientsName(int64_t directory, std::string_view name) {
+  void FoundClientsName(const AnswerMark &mark, int64_t directory,
+                        std::string_view name) {
+    mark.ExpectNames(directory);
     suspects_[directory].names.emplace(name);
   }
   std::vector<std::string> ClientsNamesIn(int64_t directory) const;

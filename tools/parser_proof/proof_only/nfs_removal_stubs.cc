@@ -16,6 +16,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_files.h"
@@ -229,13 +230,22 @@ void HiddenFiles::DropTime(int64_t directory) {
   if (directory == g_removal.parent) g_nfs.parent_time_kept = false;
   if (directory == g_removal.child) g_nfs.child_time_kept = false;
 }
-void HiddenFiles::Suspect(int64_t directory, std::span<const int64_t> files) {
+void HiddenFiles::Suspect(const AnswerMark &mark, int64_t directory,
+                          std::span<const int64_t> files) {
+  Check(mark.Names(directory), "not-marked");
+  for (int64_t file : files) Check(mark.Names(file), "not-marked");
   Check(directory == g_removal.parent, "suspects-another");
   Check(files.size() == 1 && files[0] == g_removal.child, "suspects-another");
   g_nfs.suspect = true;
   g_removal.parent_suspect = g_removal.child_suspect = true;
 }
-absl::btree_set<int64_t> HiddenFiles::EndSuspicion(int64_t directory) {
+AnswerMark HiddenFiles::MarkSuspected(ChangeClock &answers,
+                                      int64_t directory) const {
+  return {answers, directory};
+}
+absl::btree_set<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
+                                                   int64_t directory) {
+  Check(mark.Names(directory), "not-marked");
   Check(directory == g_removal.child && g_removal.backing.removed,
         "suspicion-lost");
   g_nfs.suspicion_ended = true;

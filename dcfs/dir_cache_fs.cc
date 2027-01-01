@@ -953,7 +953,8 @@ absl::Status DirCacheFS::RemoveDirectory(
     removed = remove();
   }
   if (!removed.ok()) return removed;
-  hidden_files.EndSuspicion(directory->id);
+  hidden_files.EndSuspicion(
+      hidden_files.MarkSuspected(ctx_.answers, directory->id), directory->id);
   // Else each run would leave a note of every directory that it removed.
   absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx_, directory->id);
   LogIfFailed(
@@ -1039,7 +1040,10 @@ void DirCacheFS::AskForNameOfClient(InodeId directory,
       hidden_files.unreturned();
   bool is_taken = taken.has_value() && taken->name.directory == directory;
   if (!is_kept && !is_taken) return;
-  hidden_files.Suspect(directory, files);
+  std::vector<InodeId> suspected(files.begin(), files.end());
+  suspected.push_back(directory);
+  AnswerMark mark(ctx_.answers, suspected);
+  hidden_files.Suspect(mark, directory, files);
   // The client's name may be where a waiting reading has been already.
   ctx_.interrupted_readings.Drop(directory);
   LogIfFailed(MarkDirComplete(ctx_, directory, false),

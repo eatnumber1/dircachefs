@@ -28,6 +28,7 @@
 
 #include "absl/status/status.h"
 #include "bedrock/span_of.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
@@ -86,13 +87,15 @@ bool ProveNoteOfTheFound(Context &ctx, HiddenFiles &hidden_files) {
                             .ino = LateInoOf(0),
                             .changed = of_the_change};
     Check(hidden_files.AddLate(SpanOf(&directory, 1)).ok(), "set-up");
-    hidden_files.NoteHandle(kLateIds[0], directory.object);
+    hidden_files.NoteHandle(AnswerMark(ctx.answers, kLateIds[0]), kLateIds[0],
+                            directory.object);
   }
   bool was_late = Either("late-before");
   if (was_late) {
     LateObject object = {.object = LateHandleOf(1), .ino = LateInoOf(1)};
     Check(hidden_files.AddLate(SpanOf(&object, 1)).ok(), "set-up");
-    hidden_files.NoteHandle(kLateIds[1], object.object);
+    hidden_files.NoteHandle(AnswerMark(ctx.answers, kLateIds[1]), kLateIds[1],
+                            object.object);
   }
   g_late_rows.notes = 0;
   g_late_rows.noted = {};
