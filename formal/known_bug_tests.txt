@@ -59,6 +59,7 @@ unmapped: borndirty_recover_keeps_file
 unmapped: borndirty_sync_keeps_durable
 unmapped: borndirty_trusts_any_row
 unmapped: borndirty_two_commits
+unmapped: cachefs_wal_ckpt_after_failure
 unmapped: cachefs_wal_ckpt_no_db_sync
 unmapped: cachefs_wal_ckpt_no_wal_sync
 unmapped: cachefs_wal_header_not_synced
