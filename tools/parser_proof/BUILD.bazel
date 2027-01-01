@@ -10389,6 +10389,13 @@ SETATTR_DEPS = [
                     "        .IgnoreError();\n",
                 ),
                 (
+                    "the_owner_learnt_meanwhile_kept",
+                    "owner-not-forgotten",
+                    "  ctx_.owner_is_mapped.erase(id);\n\n" +
+                    "  // Phase 2: the syscall(s) themselves.\n",
+                    "\n  // Phase 2: the syscall(s) themselves.\n",
+                ),
+                (
                     "the_owner_of_the_row_asked",
                     "cap-fsetid-over-another",
                     "  if (row.valid) return row.st;\n" +
@@ -27366,6 +27373,7 @@ cc_library(
         "//dcfs:metadata_cache",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:capability_set",
@@ -27385,7 +27393,8 @@ IOCTL_STUBS = [
     "_ZN4dcfs11FuseRequest10ReplyIoctlEiNSt3__117basic_string_viewIcNS1_11c" +
     "har_traitsIcEEEE",
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
-    "_ZN4dcfs14LearnAtimeFlagERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs14LearnAtimeFlagERNS_7ContextERNS_7RequestElRKN7bedrock14FileD" +
+    "escriptorEN4absl12lts_2026081711FunctionRefIFbvEEE",
     "_ZN4dcfs16StopFilesystemFdERKN7bedrock11CredentialsERKNS0_14FileDescri" +
     "ptorENSt3__18optionalIjEE",
     "_ZN4dcfs17FilesystemIoctlFdERKN7bedrock11CredentialsERKNS0_14FileDescr" +
@@ -27507,6 +27516,24 @@ call_proof(
             "another-errno-of-a-refusal",
             "    if (casefold) return req.ReplyErrno(EOPNOTSUPP);\n",
             "    if (casefold) return req.ReplyErrno(EINVAL);\n",
+        ),
+        (
+            "old_flags_kept",
+            "old-flags-kept",
+            "  ctx.keeps_atime.erase(id);\n  LearnAtimeFlag(",
+            "  LearnAtimeFlag(",
+        ),
+        (
+            "flags_of_another_change_kept",
+            "flags-of-another-change-kept",
+            "    return (mutation.has_value() && mutation->Owns(id)) ||\n",
+            "    return mutation.has_value() ||\n",
+        ),
+        (
+            "flags_of_a_removed_ones_change_kept",
+            "flags-of-another-change-kept",
+            "(of_removed.has_value() && of_removed->Owns(id));",
+            "of_removed.has_value();",
         ),
         (
             "flags_xattr_not_forgotten",
