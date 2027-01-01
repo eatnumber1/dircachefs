@@ -3013,17 +3013,17 @@ call_proof(
         (
             "what_the_source_read_is_not_had",
             "answers",
-            "  bool needs_disks = NeedsDisks(request) && !had_name;\n" +
+            "  bool needs_disks = NeedsDisks(request) && !kernel_has_name;\n" +
             "  if (reached_backing ||",
             "  if (reached_backing) return;\n" +
-            "  bool needs_disks = NeedsDisks(request) && !had_name;\n" +
+            "  bool needs_disks = NeedsDisks(request) && !kernel_has_name;\n" +
             "  if (reached_backing ||",
         ),
         (
             "a_name_the_kernel_has",
             "answers",
-            "  bool needs_disks = NeedsDisks(request) && !had_name;\n",
-            "  bool needs_disks = NeedsDisks(request) || had_name;\n",
+            "  bool needs_disks = NeedsDisks(request) && !kernel_has_name;\n",
+            "  bool needs_disks = NeedsDisks(request) || kernel_has_name;\n",
         ),
         (
             "a_failed_clock_counts",
@@ -33952,7 +33952,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "allocateRequestE",
     "_ZN4dcfs10DirCacheFS9ListxattrERNS_7RequestERNS_11FuseRequestElm",
     "_ZN4dcfs13SpinupMonitor6BeginsEN7bedrock12ClockReadingE",
-    "_ZN4dcfs13SpinupMonitor8AnsweredERKNS_15ProtocolRequestEbiN7bedrock12ClockReadingE",
+    "_ZN4dcfs13SpinupMonitor8AnsweredERKNS_15ProtocolRequestEbbiN7bedrock12ClockReadingE",
     "_ZN7bedrock12FileClockNowEv",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZNK4dcfs13SpinupMonitor8ReportAtEN4absl12lts_202608174TimeE",
@@ -33990,15 +33990,15 @@ DISPATCH_PLANTS = {
         (
             "an_answer_not_counted",
             "not-one-answer-counted",
-            "    fs.spinups().Answered(request, state.backing_calls != 0, " +
-            "errnum, arrived);\n",
+            "    fs.spinups().Answered(request, state.backing_calls != 0,\n" +
+            "                          state.kernel_has_name, errnum, arrived);\n",
             "    static_cast<void>(errnum);\n",
         ),
         (
             "a_failure_counted_as_answered",
             "counted-another-errno",
-            "state.backing_calls != 0, errnum,",
-            "state.backing_calls != 0, 0,",
+            "state.kernel_has_name, errnum,",
+            "state.kernel_has_name, 0,",
         ),
         (
             "lookup_is_unlink",
