@@ -10616,9 +10616,9 @@ SETATTR_DEPS = [
             ],
         ),
         (
-            "size",
+            "size_callers",
             "kSize",
-            [],
+            ["THE_CALLERS"],
             [
                 (
                     "a_server_not_left_to_decide",
@@ -10635,6 +10635,13 @@ SETATTR_DEPS = [
                     "  if (!update.kill_priv || caller.uid != 0) return " +
                     "absl::OkStatus();\n",
                 ),
+            ],
+        ),
+        (
+            "size",
+            "kSize",
+            [],
+            [
                 (
                     "another_size",
                     "values",
@@ -10649,6 +10656,13 @@ SETATTR_DEPS = [
                     "ctx_.filesystem.checks_the_requester,\n",
                     "      .filesystem_checks_caller = false,\n",
                 ),
+            ],
+        ),
+        (
+            "size_ways",
+            "kSize",
+            ["THE_WAYS"],
+            [
                 (
                     "every_one_through_a_descriptor",
                     "how-truncated",
@@ -10862,6 +10876,12 @@ SETATTR_DEPS = [
         ("owner", "kOwner", [], []),
         ("nothing", "kNothing", [], []),
         ("size", "kSize", [], []),
+        (
+            "size_callers",
+            "kSize",
+            ["THE_CALLERS"],
+            [],
+        ),
         ("atime", "kAtime", [], []),
         (
             "atime_reply",
@@ -10884,28 +10904,6 @@ SETATTR_DEPS = [
         ),
     ]
 ]
-
-call_run(
-    name = "setattr_size_ways",
-    defines = [
-        "THE_WAYS",
-        "WHAT=kSize",
-    ],
-    last = [
-        ":exact_memory_stubs",
-        ":setattr_stubs",
-    ],
-    not_inlined = SETATTR_NOT_INLINED,
-    source = "proof_only/harness_setattr.cc",
-    stubs = SETATTR_STUBS,
-    deps = SETATTR_DEPS,
-)
-
-verdict_test(
-    name = "setattr_size_ways_proof_test",
-    args = ["merged"],
-    run = "setattr_size_ways",
-)
 
 call_proof(
     name = "xattr_remove_acl",
