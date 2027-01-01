@@ -36,6 +36,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sync_point.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -127,6 +128,7 @@ void CheckEnd(const SyncPoint &point) {
 }
 
 void Prove(const std::array<size_t, kTableRows> &cases) {
+  AssertMayWaitForDisk();
   Request state;
   g_table = {};
   g_table.began = Any64("began");

@@ -21349,10 +21349,10 @@ call_proof(
             "the_data_alone",
             "data-alone",
             "return FsyncFd(fd, /*datasync=*/false);\n" +
-            "      }));\n" +
+            "                           }));\n" +
             "  if (!synced) return false;",
             "return FsyncFd(fd, /*datasync=*/true);\n" +
-            "                   }));\n" +
+            "                           }));\n" +
             "  if (!synced) return false;",
         ),
         (
@@ -21739,6 +21739,7 @@ SYNC_WALKS_EVENTFUL = [
         deps = [
             ":sync_table_ghost",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:metadata_cache",
             "//dcfs:sync_point",
             "@absl//absl/random",
@@ -21989,8 +21990,8 @@ SYNC_COMMIT_PLANTS = {
         (
             "the_data_alone_for_held_times",
             "cleared-without-its-fsync",
-            "return fsyncs ? FsyncFd(fd, /*datasync=*/false) : " +
-            "BackingWriteOut(fd);",
+            "return fsyncs ? FsyncFd(fd, /*datasync=*/false)\n" +
+            "                                 : BackingWriteOut(fd);",
             "return BackingWriteOut(fd);",
         ),
     ],
@@ -22026,6 +22027,7 @@ SYNC_COMMIT_PLANTS = {
             ":sync_point_ghost",
             "//dcfs:backing_filesystem",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:metadata_cache",
             "//dcfs:sync_point",
             "@absl//absl/random",
@@ -24028,15 +24030,16 @@ PERIODIC_SYNC_DEPS = [
     ":periodic_sync_ghost",
     ":raw_answer",
     "//dcfs:context",
+    "//dcfs:disk_wait",
     "//dcfs:metadata_cache",
     "//dcfs:periodic_sync",
     "//dcfs:protocol_events",
-    "@bedrock//bedrock:sqlite",
     "//dcfs:sync_point",
     "@absl//absl/base:nullability",
     "@absl//absl/random",
     "@absl//absl/time",
     "@bedrock//bedrock:clock_reading",
+    "@bedrock//bedrock:sqlite",
     "@bedrock//bedrock:status",
 ]
 

@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
@@ -14,6 +15,7 @@
 #include "absl/time/time.h"
 #include "bedrock/clock_reading.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sync_point.h"
 
@@ -50,7 +52,8 @@ class PeriodicSync {
   // `now` is Context::now, read after the reply.
   // `as_one_begins` is called as a point begins, before its first step.
   bool RunDueSyncPoint(Request &request, ClockReading now,
-                       absl::FunctionRef<void()> as_one_begins);
+                       absl::FunctionRef<void()> as_one_begins)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The sync timer (docs/rules/style/no-timers.md; russ, 2026-12-23: "Yes, I
   // approve that one timer."): `set` makes OnSyncTimer be called once, that
   // long from then, in place of any time set before, and RunDueSyncPoint after
@@ -68,7 +71,8 @@ class PeriodicSync {
   // the cache). A failed durable point poisons the run, as
   // RunDueSyncPoint's does. Run between requests, as RunDueSyncPoint is
   // (fuse_dispatch.cc): it is no step of a request on a node.
-  absl::Status SyncNow(Request &request);
+  absl::Status SyncNow(Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
  private:
   // Whether a sync point's backing half has a reason to run now: a dirty
@@ -76,11 +80,13 @@ class PeriodicSync {
   bool SyncDue(const DirtyBounds &old) const;
   // Begins a sync point if one is due: whether it did.
   bool GoOnWithSyncPoint(Request &request, absl::Time now,
-                         absl::FunctionRef<void()> as_one_begins);
+                         absl::FunctionRef<void()> as_one_begins)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   bool BeginDueSyncPoint(absl::Time now,
                          absl::FunctionRef<void()> as_one_begins);
   // The next step of the one under way, or its end: whether more is left.
-  bool StepSyncPoint(Request &request, absl::Time now);
+  bool StepSyncPoint(Request &request, absl::Time now)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Counts and logs what `point`, which ended with `synced` or awaits its
   // proof, has done.
   void EndSyncPoint(absl::Time now, const SyncPoint &point,

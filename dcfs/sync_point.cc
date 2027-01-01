@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/bind_front.h"
 #include "absl/functional/function_ref.h"
@@ -320,11 +321,15 @@ absl::StatusOr<bool> SyncPoint::WriteData(Context &ctx, Request &request,
   // (A time held back needs the file's own fsync, which writes its data too.)
   bool fsyncs = times_held_back_;
   std::string_view call = fsyncs ? "fsync" : "sync_file_range";
-  return Try(ctx, request, row, [&](const FileDescriptor &fd) {
-    ctx.NoteBackingCall(request, call);
-    ctx.events->BackingCall(ctx, call, absl::SourceLocation::current());
-    return fsyncs ? FsyncFd(fd, /*datasync=*/false) : BackingWriteOut(fd);
-  });
+  return Try(ctx, request, row,
+             [&](const FileDescriptor &fd)
+                 ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                   ctx.NoteBackingCall(request, call);
+                   ctx.events->BackingCall(ctx, call,
+                                           absl::SourceLocation::current());
+                   return fsyncs ? FsyncFd(fd, /*datasync=*/false)
+                                 : BackingWriteOut(fd);
+                 });
 }
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
@@ -345,12 +350,15 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
   // Read, not pinned: the end of a writeback racing the commit.
   ASSIGN_OR_RETURN(
       bool synced,
-      scope.Finish(Try(ctx, request, row, [&](const FileDescriptor &fd) {
-        ctx.events->ObjectSyncing(ctx, row.id);
-        ctx.NoteBackingCall(request, "fsync");
-        ctx.events->BackingCall(ctx, "fsync", absl::SourceLocation::current());
-        return FsyncFd(fd, /*datasync=*/false);
-      })));
+      scope.Finish(Try(ctx, request, row,
+                       [&](const FileDescriptor &fd)
+                           ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                             ctx.events->ObjectSyncing(ctx, row.id);
+                             ctx.NoteBackingCall(request, "fsync");
+                             ctx.events->BackingCall(
+                                 ctx, "fsync", absl::SourceLocation::current());
+                             return FsyncFd(fd, /*datasync=*/false);
+                           })));
   if (!synced) tried_.insert(row.id);
   return Looked::kSynced;
 }
@@ -500,14 +508,17 @@ absl::StatusOr<bool> SyncPoint::Try(
 absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx, Request &request,
                                               const DirtyRow &object) {
   ObjectSnapshot before = BeginObjectSync(ctx);
-  ASSIGN_OR_RETURN(
-      bool synced, Try(ctx, request, object, [&](const FileDescriptor &fd) {
-        // Model: the sync request's first step (S1From).
-        ctx.events->ObjectSyncing(ctx, object.id);
-        ctx.NoteBackingCall(request, "fsync");
-        ctx.events->BackingCall(ctx, "fsync", absl::SourceLocation::current());
-        return FsyncFd(fd, /*datasync=*/false);
-      }));
+  ASSIGN_OR_RETURN(bool synced,
+                   Try(ctx, request, object,
+                       [&](const FileDescriptor &fd)
+                           ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                             // Model: the sync request's first step (S1From).
+                             ctx.events->ObjectSyncing(ctx, object.id);
+                             ctx.NoteBackingCall(request, "fsync");
+                             ctx.events->BackingCall(
+                                 ctx, "fsync", absl::SourceLocation::current());
+                             return FsyncFd(fd, /*datasync=*/false);
+                           }));
   if (!synced) return false;
   if (ctx.filesystem.syncfs_leaves_commits && S_ISREG(object.mode)) {
     fsynced_.insert(object.id);
