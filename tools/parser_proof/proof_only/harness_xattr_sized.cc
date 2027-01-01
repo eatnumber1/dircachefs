@@ -34,6 +34,7 @@
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/inline_io.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -124,6 +125,7 @@ void CheckList(const absl::StatusOr<XattrBytes> &read, size_t size) {
 }
 
 void ProveList(size_t first, size_t second, size_t size, int failing) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_xattr = {};

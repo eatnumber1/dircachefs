@@ -37,6 +37,7 @@
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -103,6 +104,7 @@ void CheckClosed(const StartDatabase &before, const StartRow &row,
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   bool rebooted = Either("rebooted");
   g_start.db.boot = rebooted ? LastSeen::kAnother : LastSeen::kThis;

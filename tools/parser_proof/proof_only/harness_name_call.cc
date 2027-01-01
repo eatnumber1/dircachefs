@@ -48,6 +48,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/name_call_ghost.h"
@@ -65,6 +66,7 @@ absl::Status DescriptorOf(absl::StatusOr<FileDescriptor> made) {
 
 absl::Status Ask(Context &ctx, const Credentials &caller,
                  const FileDescriptor &given) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   auto flags = static_cast<int>(g_calls.flags);

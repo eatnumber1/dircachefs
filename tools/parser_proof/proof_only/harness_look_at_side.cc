@@ -14,6 +14,7 @@
 #include "absl/status/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/side_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
@@ -43,6 +44,7 @@ void CheckTheAnswer(const Context &ctx, bool is_ok, bool matters) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   XattrContext context;
   Context &ctx = context.get();
   bool has_names = Either("has-names");

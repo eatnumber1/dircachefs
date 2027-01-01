@@ -79,6 +79,7 @@
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/list_and_probe.h"
+#include "dcfs/testonly/own_request.h"
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -445,7 +446,7 @@ TEST_F(BackingTest, OpenNodeReportsItsIdentityCheck) {
 // ReadXattrs, for a caller that is no coroutine.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>>
 ReadXattrsAtOnce(Context &ctx, InodeId id) {
-  Request request;
+  OwnRequest request;
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
       run(io, ReadXattrs(ctx, request, id));
@@ -645,7 +646,7 @@ TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
 
 // ReadSymlinkFd, for a caller that is no coroutine.
 absl::StatusOr<std::string> TargetOf(Context &ctx, const FileDescriptor &link) {
-  Request request;
+  OwnRequest request;
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> run(
       io, ReadSymlinkFd(ctx, request, link));

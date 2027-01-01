@@ -50,6 +50,7 @@
 #include "absl/status/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/metadata_cache.h"
@@ -109,6 +110,7 @@ void CheckTheClientsNames(size_t place, const EarlierDirectory &directory) {
 [[clang::no_destroy]] Storage<XattrContext> g_context;
 
 void Prove() {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   // It matters only to the search of the dirty directories.
