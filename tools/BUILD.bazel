@@ -1486,18 +1486,15 @@ cc_test(
 
 # The commit a CI step judges from: the last run of main that passed the step
 # (tools/last_judged.h). The command is the glue for the coverage job's diff
-# check and the history job's gate.
+# check.
 cc_library(
     name = "last_judged_lib",
     srcs = ["last_judged.cc"],
     hdrs = ["last_judged.h"],
     deps = [
-        "@absl//absl/algorithm:container",
         "@absl//absl/status",
-        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@bedrock//bedrock:status",
         "@bedrock//weakens:command_runner",
         "@simdjson",
     ],
@@ -1508,8 +1505,6 @@ cc_binary(
     srcs = ["last_judged_main.cc"],
     deps = [
         ":last_judged_lib",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -1526,7 +1521,6 @@ cc_test(
     srcs = ["last_judged_test.cc"],
     deps = [
         ":last_judged_lib",
-        "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -1967,7 +1961,7 @@ cc_test(
         ":history_gate_bazel",
         ":history_gate_fixture",
         ":install_hooks",
-        ":judge_submits",
+        ":judge_pull_request",
         ":scripted_program",
         ":unchanged_lines",
         ":weakens_tool",
@@ -1983,7 +1977,7 @@ cc_test(
         "HISTORY_GATE": "$(rootpath :history_gate)",
         "HOOK": "$(rootpath githooks/reference-transaction)",
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
-        "JUDGE_SUBMITS": "$(rootpath :judge_submits)",
+        "JUDGE_PULL_REQUEST": "$(rootpath :judge_pull_request)",
         "SCRIPTED_PROGRAM": "$(rootpath :scripted_program)",
         "UNCHANGED_LINES": "$(rootpath :unchanged_lines)",
         "WEAKENS_CONF": "$(rootpath weakens.conf)",
@@ -3112,10 +3106,10 @@ cc_library(
 )
 
 cc_library(
-    name = "judge_submits_lib",
+    name = "judge_pull_request_lib",
     testonly = True,
-    srcs = ["judge_submits.cc"],
-    hdrs = ["judge_submits.h"],
+    srcs = ["judge_pull_request.cc"],
+    hdrs = ["judge_pull_request.h"],
     deps = [
         ":ci_driver",
         "@absl//absl/status",
@@ -3128,28 +3122,28 @@ cc_library(
 
 # The step of CI's history job. history_gate_test runs it.
 cc_binary(
-    name = "judge_submits",
+    name = "judge_pull_request",
     testonly = True,
-    srcs = ["judge_submits_main.cc"],
+    srcs = ["judge_pull_request_main.cc"],
     deps = [
         ":ci_driver",
         ":ci_program",
         ":ci_system_host",
-        ":judge_submits_lib",
+        ":judge_pull_request_lib",
     ],
 )
 
 cc_test(
-    name = "judge_submits_test",
+    name = "judge_pull_request_test",
     size = "small",
     timeout = "short",
-    srcs = ["judge_submits_test.cc"],
-    data = [":judge_submits"],
-    env = {"JUDGE_SUBMITS": "$(rootpath :judge_submits)"},
+    srcs = ["judge_pull_request_test.cc"],
+    data = [":judge_pull_request"],
+    env = {"JUDGE_PULL_REQUEST": "$(rootpath :judge_pull_request)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":ci_driver",
-        ":judge_submits_lib",
+        ":judge_pull_request_lib",
         ":script_test",
         ":text_files",
         "@absl//absl/status",

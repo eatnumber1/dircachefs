@@ -1066,7 +1066,6 @@ jobs:
       actions: read
     env:
       TIP: ${{ github.event.pull_request.head.sha }}
-      PULL_REQUEST: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1097,10 +1096,10 @@ jobs:
         with:
           artifacts: bazel-disk-v2-presubmit-0
       - name: History gate over the pull request
-        run: exec tools/bazel run //tools:judge_submits
+        run: exec tools/bazel run //tools:judge_pull_request
         id: gate
         env:
-          BEFORE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
 
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards

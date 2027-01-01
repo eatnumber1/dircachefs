@@ -12,12 +12,10 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -29,7 +27,6 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::StatusIs;
-using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -61,18 +58,11 @@ std::string PageOf(const std::vector<std::string> &artifacts) {
                       R"(,"artifacts":[)", absl::StrJoin(artifacts, ","), "]}");
 }
 
-// One move of the branch, as the activity API gives it.
-struct Submit {
-  std::string before;
-  std::string after;
-};
-
 // Answers `gh api` by page number and `git merge-base --is-ancestor SHA HEAD`
 // by a table of exit codes (0 an ancestor, 1 not, 128 unknown to the checkout).
 class Scripted : public CommandRunner {
  public:
   std::vector<std::string> pages;
-  std::string moves;  // the activity API's answer
   absl::flat_hash_map<std::string, int> git_exit;
   int gh_exit = 0;
   std::string gh_output;  // what a failing gh prints
@@ -97,9 +87,6 @@ class Scripted : public CommandRunner {
   CommandResult Gh(const std::string &path) {
     if (gh_exit != 0) {
       return CommandResult{.exit_code = gh_exit, .output = gh_output};
-    }
-    if (absl::StrContains(path, "/activity?")) {
-      return CommandResult{.exit_code = 0, .output = moves};
     }
     size_t at = path.rfind("page=");
     size_t page = 0;
@@ -275,70 +262,6 @@ TEST(LastJudged, AFallbackGitCannotJudgeIsAnError) {
   request.fallback = "start";
   EXPECT_THAT(FindLastJudged(request, runner),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("exited 3")));
-}
-
-std::string MovesOf(const std::vector<Submit> &moves) {
-  return absl::StrCat(
-      "[",
-      absl::StrJoin(moves, ",",
-                    [](std::string *absl_nonnull out, const Submit &move) {
-                      absl::StrAppend(out, R"({"before":")", move.before,
-                                      R"(","after":")", move.after, R"("})");
-                    }),
-      "]");
-}
-
-TEST(SubmitsTest, AreTheMovesOfTheBranchAndNotItsCommits) {
-  Scripted runner;
-  runner.moves = MovesOf({{.before = "headhead", .after = "later"},
-                          {.before = "b", .after = kHead},
-                          {.before = "a", .after = "b"},
-                          {.before = "base", .after = "a"},
-                          {.before = "old", .after = "base"}});
-  Submits submits = SubmitsSince(Request(), "base", runner);
-  EXPECT_THAT(submits.tips, ElementsAre("a", "b", kHead));
-  EXPECT_THAT(runner.asked,
-              ElementsAre("gh api repos/o/r/activity?ref=refs/heads/main"
-                          "&per_page=100"));
-}
-
-TEST(SubmitsTest, ARecordThatDoesNotReachTheBaseIsOneRange) {
-  for (const std::string &moves : {
-           MovesOf({}),
-           // The head's own move is not there yet.
-           MovesOf({{.before = "base", .after = "a"}}),
-           // The move from a to b is missing.
-           MovesOf({{.before = "b", .after = kHead},
-                    {.before = "base", .after = "a"}}),
-           // The base is further back than the record goes.
-           MovesOf({{.before = "b", .after = kHead},
-                    {.before = "a", .after = "b"}}),
-       }) {
-    Scripted runner;
-    runner.moves = moves;
-    Submits submits = SubmitsSince(Request(), "base", runner);
-    EXPECT_THAT(submits.tips, ElementsAre(kHead)) << moves;
-    EXPECT_THAT(submits.how, HasSubstr("has a gap")) << moves;
-  }
-}
-
-TEST(SubmitsTest, ARecordThatCannotBeReadIsOneRange) {
-  for (std::string_view moves : {"<html>", "{}", R"([{"after":"headhead"}])",
-                                 R"([{"before":"base"}])"}) {
-    Scripted runner;
-    runner.moves = moves;
-    Submits submits = SubmitsSince(Request(), "base", runner);
-    EXPECT_THAT(submits.tips, ElementsAre(kHead)) << moves;
-    EXPECT_THAT(submits.how, HasSubstr("are not known")) << moves;
-  }
-  Scripted refused;
-  refused.gh_exit = 1;
-  refused.gh_output = "HTTP 403";
-  EXPECT_THAT(SubmitsSince(Request(), "base", refused).how,
-              HasSubstr("HTTP 403"));
-  Scripted gone;
-  gone.missing = "gh";
-  EXPECT_THAT(SubmitsSince(Request(), "base", gone).tips, ElementsAre(kHead));
 }
 
 TEST(LastJudged, ARequestMissingAPartIsRefused) {

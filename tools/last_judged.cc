@@ -5,15 +5,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/status.h"
 #include "simdjson.h"
 #include "weakens/command_runner.h"
 
@@ -139,79 +135,7 @@ absl::StatusOr<LastJudged> FromFallback(const LastJudgedRequest &request,
                           request.marker, " yet)")};
 }
 
-struct Move {
-  std::string before;
-  std::string after;
-};
-
-// The newest moves of the branch, newest first
-// (docs.github.com, "List repository activities").
-absl::StatusOr<std::vector<Move>> FetchMoves(const LastJudgedRequest &request,
-                                             CommandRunner &runner) {
-  std::vector<std::string> argv = {
-      "gh", "api",
-      absl::StrCat("repos/", request.repository, "/activity?ref=refs/heads/",
-                   request.branch, "&per_page=", kPerPage)};
-  ASSIGN_OR_RETURN(CommandResult answer, runner.Run(argv));
-  if (answer.exit_code != 0) {
-    return InternalErrorBuilder() << "gh api of the activity exited "
-                                  << answer.exit_code << ": " << answer.output;
-  }
-  simdjson::dom::parser parser;
-  simdjson::dom::array activities;
-  if (parser.parse(answer.output.data(), answer.output.size())
-          .get(activities) != simdjson::SUCCESS) {
-    return InternalErrorBuilder() << "the activity API answered with no list";
-  }
-  std::vector<Move> moves;
-  for (simdjson::dom::element activity : activities) {
-    std::string_view before;
-    std::string_view after;
-    if (activity.at_key("before").get(before) != simdjson::SUCCESS ||
-        activity.at_key("after").get(after) != simdjson::SUCCESS) {
-      return InternalErrorBuilder()
-             << "an activity of the API answer has no before or after";
-    }
-    moves.push_back(
-        {.before = std::string(before), .after = std::string(after)});
-  }
-  return moves;
-}
-
 }  // namespace
-
-Submits SubmitsSince(const LastJudgedRequest &request, std::string_view base,
-                     CommandRunner &runner) {
-  absl::StatusOr<std::vector<Move>> moves = FetchMoves(request, runner);
-  if (!moves.ok()) {
-    return {
-        .tips = {request.head},
-        .how = absl::StrCat("one range, because the moves of ", request.branch,
-                            " are not known: ", moves.status().ToString())};
-  }
-  std::vector<std::string> tips;
-  std::string at = request.head;
-  for (const Move &move : *moves) {
-    if (at == base) break;
-    // Moves after the head are of later submits.
-    if (move.after != at) {
-      if (tips.empty()) continue;
-      break;
-    }
-    tips.push_back(at);
-    at = move.before;
-  }
-  if (at != base) {
-    return {
-        .tips = {request.head},
-        .how = absl::StrCat("one range, because the record of the moves of ",
-                            request.branch, " has a gap before ", at)};
-  }
-  absl::c_reverse(tips);
-  return {.tips = std::move(tips),
-          .how = absl::StrCat("the submits to ", request.branch,
-                              ", by GitHub's record of its moves")};
-}
 
 absl::StatusOr<LastJudged> FindLastJudged(const LastJudgedRequest &request,
                                           CommandRunner &runner) {
