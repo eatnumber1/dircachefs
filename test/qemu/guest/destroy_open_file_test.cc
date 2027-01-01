@@ -834,7 +834,7 @@ TEST(WrittenFileTest, AfterItsLastCloseNothingReadsTheBacking) {
               UnorderedElementsAre(
                   Pair("request.GETATTR", opened), Pair("request.OPEN", opened),
                   Pair("request.RELEASE", opened),
-                  Pair(std::string(kBackingCalls), 6 * opened)))
+                  Pair(std::string(kBackingCalls), 5 * opened)))
       << "a reader's open and close";
   EXPECT_THAT(Counter(served, "transactions"),
               IsOkAndHolds(transactions + (2 * opened)));
@@ -855,14 +855,14 @@ TEST(WrittenFileTest, AfterItsLastCloseNothingReadsTheBacking) {
       << "before the last FORGET";
   // c's: its GETATTRs as the others' (a statx of the held descriptor
   // each); its listxattr refreshes the set by handle (open_by_handle_at,
-  // the identity check's statx and generation read, then XattrsOf: four
-  // backing calls), whose record keeps the capability unknown again; and
-  // its getxattr of security.capability is two GETXATTRs, a sizing and a
-  // read (the kernel's cap_inode_getsecurity reads it through
-  // vfs_getxattr_alloc: security/commoncap.c, fs/xattr.c; Linux v7.3-rc7),
-  // each resolved by handle (open_by_handle_at, statx, generation read,
-  // XattrOf: four), since the capability stays unknown while a punch could
-  // remove it; user.a and user.absent are served from the cache.
+  // the identity check's statx, then XattrsOf: three backing calls), whose
+  // record keeps the capability unknown again; and its getxattr of
+  // security.capability is two GETXATTRs, a sizing and a read (the kernel's
+  // cap_inode_getsecurity reads it through vfs_getxattr_alloc:
+  // security/commoncap.c, fs/xattr.c; Linux v7.3-rc7), each resolved by handle
+  // (open_by_handle_at, statx, XattrOf: three), since the capability stays
+  // unknown while a punch could remove it; user.a and user.absent are served
+  // from the cache.
   absl::StatusOr<Costs> held_c = CostsOf(served, [&] {
     return LookAt(served_c, /*stat=*/false, /*capability=*/true);
   });
@@ -871,7 +871,7 @@ TEST(WrittenFileTest, AfterItsLastCloseNothingReadsTheBacking) {
               UnorderedElementsAre(
                   Pair("request.GETATTR", 2), Pair("request.LISTXATTR", 1),
                   Pair("request.GETXATTR", 4),
-                  Pair(std::string(kBackingCalls), 2 + 4 + (2 * 4))))
+                  Pair(std::string(kBackingCalls), 2 + 3 + (2 * 3))))
       << "c, before the last FORGET";
   ASSERT_OK_AND_ASSIGN(int64_t nodes, LookupNodes(served));
   ASSERT_THAT(DropCaches(spec.source), IsOk());
@@ -888,7 +888,7 @@ TEST(WrittenFileTest, AfterItsLastCloseNothingReadsTheBacking) {
       << "after the last FORGET";
   // c's after its last FORGET: its stat's LOOKUP is served (the FORGET
   // recorded its attributes); its listxattr refreshes the set by handle
-  // (four backing calls, as above) and records it whole, the capability
+  // (three backing calls, as above) and records it whole, the capability
   // present with it, since no mapping can punch it now; its four GETXATTRs
   // are served.
   absl::StatusOr<Costs> later_c = CostsOf(served, [&] {
@@ -899,7 +899,7 @@ TEST(WrittenFileTest, AfterItsLastCloseNothingReadsTheBacking) {
               UnorderedElementsAre(Pair("request.LOOKUP", 1),
                                    Pair("request.LISTXATTR", 1),
                                    Pair("request.GETXATTR", 4),
-                                   Pair(std::string(kBackingCalls), 4)))
+                                   Pair(std::string(kBackingCalls), 3)))
       << "c, after the last FORGET";
   EXPECT_THAT(daemon->Unmount(), IsOk());
 }

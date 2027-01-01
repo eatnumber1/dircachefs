@@ -960,6 +960,7 @@ cc_library(
         "//dcfs:dcfs_ioctl",
         "//dcfs:dir_cache_fs",
         "//dcfs:fuse_dispatch",
+        "//dcfs:handle_identity",
         "//dcfs:hidden_files",
         "//dcfs:hidden_name_notes",
         "//dcfs:hidden_names",

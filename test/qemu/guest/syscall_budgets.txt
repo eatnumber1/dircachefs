@@ -8,8 +8,8 @@
 # Budgets guarded by the weakens check (tools/weakens_lists.cc).
 # shrink-only: no
 
-cold-lookup backing 10
-cold-lookup procfd 2
+cold-lookup backing 8
+cold-lookup procfd 1
 cold-lookup sync 0
 cold-lookup sql_stmts 22
 cold-lookup sql_txns 1
@@ -32,8 +32,8 @@ warm-readdir sync 0
 warm-readdir sql_stmts 10
 warm-readdir sql_txns 0
 
-create backing 20
-create procfd 5
+create backing 16
+create procfd 3
 create sync 1
 create sql_stmts 65
 create sql_txns 4
@@ -46,66 +46,66 @@ forget-written sync 0
 forget-written sql_stmts 13
 forget-written sql_txns 1
 
-unlink backing 12
-unlink procfd 1
+unlink backing 10
+unlink procfd 0
 unlink sync 1
 unlink sql_stmts 33
 unlink sql_txns 2
 
-mkdir backing 10
-mkdir procfd 2
+mkdir backing 8
+mkdir procfd 1
 mkdir sync 0
 mkdir sql_stmts 44
 mkdir sql_txns 2
 
-rename backing 14
-rename procfd 1
+rename backing 12
+rename procfd 0
 rename sync 1
 rename sql_stmts 49
 rename sql_txns 2
 
-write backing 9
-write procfd 4
+write backing 7
+write procfd 3
 write sync 1
 write sql_stmts 29
 write sql_txns 2
 
 # The backing fsync, and the cache's durable point, since something committed
 # after the last one.
-fsync backing 12
-fsync procfd 3
+fsync backing 10
+fsync procfd 2
 fsync sync 2
 fsync sql_stmts 27
 fsync sql_txns 2
 
 # Every cold open commits its hold, so this FSYNC too makes the cache durable.
-fsync-clean backing 9
-fsync-clean procfd 1
+fsync-clean backing 7
+fsync-clean procfd 0
 fsync-clean sync 2
 fsync-clean sql_stmts 25
 fsync-clean sql_txns 2
 
-chmod backing 18
-chmod procfd 4
+chmod backing 12
+chmod procfd 1
 chmod sync 1
 chmod sql_stmts 30
 chmod sql_txns 2
 
-read backing 6
-read procfd 1
+read backing 4
+read procfd 0
 read sync 0
 read sql_stmts 22
 read sql_txns 2
 
-held-stat backing 7
-held-stat procfd 1
+held-stat backing 5
+held-stat procfd 0
 held-stat sync 0
 held-stat sql_stmts 22
 held-stat sql_txns 2
 
 # One fsync of the root, and the cache's durable point.
-sync-point backing 17
-sync-point procfd 2
+sync-point backing 13
+sync-point procfd 0
 sync-point sync 2
 sync-point sql_stmts 17
 sync-point sql_txns 0

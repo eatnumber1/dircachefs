@@ -227,8 +227,8 @@ absl::Status Fsync(const std::string &path) {
 
 // The first lookup in a directory reads its own name alone, and lists nothing.
 // It asks first for the directory's flags (WhyNamesCannotBeKept). Of the child
-// it reads the attributes, the handle, the generation, by a descriptor that is
-// no O_PATH one, and the xattrs.
+// it reads the attributes, the handle, which has the generation, and the
+// xattrs.
 TEST_F(SyscallTracesTest, AColdLookupReadsItsNameAlone) {
   ASSERT_NO_FATAL_FAILURE(Start({"known"}));
   ASSERT_OK_AND_ASSIGN(auto golden, Golden("syscall_traces_lookup"));
@@ -272,8 +272,7 @@ TEST_F(SyscallTracesTest, Unlink) {
   ASSERT_NO_FATAL_FAILURE(StartWarm({"known", "victim"}));
   ExpectTrace(
       "unlink",
-      {"open_by_handle_at(backing)", "statx(backing)", "openat(procfd)",
-       "ioctl(backing)", "close(backing)", "openat(backing)",
+      {"open_by_handle_at(backing)", "statx(backing)", "openat(backing)",
        "unlinkat(backing)", "close(backing)", "openat(backing)",
        "statx(backing)", "close(backing)", "statx(backing)", "close(backing)"},
       [&]() -> absl::Status {
@@ -287,25 +286,24 @@ TEST_F(SyscallTracesTest, Unlink) {
 TEST_F(SyscallTracesTest, Mkdir) {
   ASSERT_NO_FATAL_FAILURE(StartWarm({"known"}));
   ASSERT_THAT(RunCommand({"/bin/mkdir", Mnt("first")}), IsOk());
-  ExpectTrace("mkdir",
-              {"openat(backing)", "mkdirat(backing)", "openat(backing)",
-               "statx(backing)", "name_to_handle_at(backing)", "openat(procfd)",
-               "ioctl(backing)", "close(backing)", "listxattr(procfd)",
-               "close(backing)", "statx(backing)", "close(backing)"},
-              {"/bin/mkdir", Mnt("newdir")});
+  ExpectTrace(
+      "mkdir",
+      {"openat(backing)", "mkdirat(backing)", "openat(backing)",
+       "statx(backing)", "name_to_handle_at(backing)", "listxattr(procfd)",
+       "close(backing)", "statx(backing)", "close(backing)"},
+      {"/bin/mkdir", Mnt("newdir")});
 }
 
 // Both parents are opened, though they are one; then the parent and the object
 // are read again.
 TEST_F(SyscallTracesTest, Rename) {
   ASSERT_NO_FATAL_FAILURE(StartWarm({"known", "from"}));
-  ExpectTrace(
-      "rename",
-      {"openat(backing)", "openat(backing)", "renameat(backing)",
-       "close(backing)", "close(backing)", "openat(backing)", "statx(backing)",
-       "close(backing)", "open_by_handle_at(backing)", "statx(backing)",
-       "openat(procfd)", "ioctl(backing)", "close(backing)", "close(backing)"},
-      {"/bin/mv", Mnt("from"), Mnt("to")});
+  ExpectTrace("rename",
+              {"openat(backing)", "openat(backing)", "renameat(backing)",
+               "close(backing)", "close(backing)", "openat(backing)",
+               "statx(backing)", "close(backing)", "open_by_handle_at(backing)",
+               "statx(backing)", "close(backing)"},
+              {"/bin/mv", Mnt("from"), Mnt("to")});
 }
 
 TEST_F(SyscallTracesTest, WriteThenFsync) {
@@ -350,11 +348,10 @@ TEST_F(SyscallTracesTest, ChmodAndTouch) {
 // and the last release reads the attributes, for the access time that it gave.
 TEST_F(SyscallTracesTest, Read) {
   ASSERT_NO_FATAL_FAILURE(StartWarm({"known", "other"}));
-  ExpectTrace(
-      "read",
-      {"open_by_handle_at(backing)", "statx(backing)", "openat(procfd)",
-       "ioctl(backing)", "close(backing)", "statx(backing)", "close(backing)"},
-      {"/bin/cat", Mnt("known")});
+  ExpectTrace("read",
+              {"open_by_handle_at(backing)", "statx(backing)", "statx(backing)",
+               "close(backing)"},
+              {"/bin/cat", Mnt("known")});
 }
 
 // The read drops the access time that the kernel had, so the stat asks for it:
@@ -364,8 +361,7 @@ TEST_F(SyscallTracesTest, StatOfAFileThatIsOpen) {
   // The kernel knows the name, so there is no LOOKUP.
   ASSERT_THAT(BackingFstatat(DirFd::kCwd, Mnt("known"), 0), IsOk());
   ExpectTrace("held-stat",
-              {"open_by_handle_at(backing)", "statx(backing)", "openat(procfd)",
-               "ioctl(backing)", "close(backing)", "statx(backing)",
+              {"open_by_handle_at(backing)", "statx(backing)", "statx(backing)",
                "statx(backing)", "close(backing)"},
               []() -> absl::Status {
                 ASSIGN_OR_RETURN(

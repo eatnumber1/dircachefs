@@ -8,7 +8,8 @@
 //
 // Proved for the root, for a file or directory in it, and for one that is two
 // directories further down, for any inode numbers, generations and birth times,
-// whichever of the objects are there, and whatever fails:
+// whichever of the objects are there, whether or not dcfs reads the generation
+// from the handle, and whatever fails:
 // - a descriptor is of the object of the row, or of one that has the same
 //   handle, inode number, generation and birth time as far as each is told;
 // - a row goes only if its object is gone, a directory's on the way up too;
@@ -74,6 +75,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
@@ -306,6 +308,14 @@ void Prove() {
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.events = &events;
+  if (Either("handles-hold-the-generation")) {
+    ctx.value.filesystem.handle_format = HandleFormat::kExt4;
+    // Such a handle reaches no object of another generation.
+    // Pinned: HandleBytesTest.AWrongGenerationIsStale
+    for (const Level &of : g_identities.levels) {
+      Assume(of.another.gen == of.row.gen);
+    }
+  }
 #ifdef ASK
   ProveAsked(ctx.value);
 #else

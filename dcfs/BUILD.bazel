@@ -4703,6 +4703,8 @@ wrapped_qemu_cc_test(
         ":clone_source",
         ":context",
         ":device_id",
+        ":file_handle",
+        ":handle_identity",
         ":inline_io",
         ":metadata_cache",
         ":migrate",
