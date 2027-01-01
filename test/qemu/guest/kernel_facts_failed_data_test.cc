@@ -52,6 +52,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fsync_facts.h"
+#include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/xfs_bulkstat_header.h"
 
 namespace dcfs {
@@ -312,6 +313,8 @@ struct Source {
   // i_delayed_blks), unless this was the file's first close with blocks to give
   // back (fs/xfs/xfs_file.c:xfs_file_release). No write has to fail for that.
   std::vector<std::string> not_said;
+  // What it answers after a flush that failed (AFailedFlush).
+  std::string_view after_a_failed_flush;
 };
 
 class FailedDataTest
@@ -462,14 +465,44 @@ TEST_P(FailedDataTest, TheFilesystemKnowsWhatTheDiskHas) {
   EXPECT_THAT(not_said, ElementsAreArray(source.not_said));
 }
 
+// A disk that fails one flush and then works has lost what it took before, for
+// all that is known. xfs, btrfs and the journal of an ext4 stop for good at
+// that. An ext4 without a journal goes on and says it to one caller alone: what
+// such a flush loses there, nothing tells a cache that is made later.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FailedDataTest, AFailedFlush) {
+  const Source &source = GetParam().input;
+  ASSERT_THAT(Mount(source.fstype, source.options), IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                         BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY));
+    ASSERT_THAT(Mkdir(absl::StrCat(mount_point_, "/before")), IsOk());
+    ASSERT_THAT(FailFlushes(), IsOk());
+    std::string first = Result(BackingSyncfs(root));
+    ASSERT_THAT(Works(), IsOk());
+    std::string second = Result(BackingSyncfs(root));
+    std::string change = Result(Mkdir(absl::StrCat(mount_point_, "/after")));
+    EXPECT_EQ(
+        absl::StrCat("syncfs ", first, ", ", second, "; a change ", change),
+        source.after_a_failed_flush);
+  }
+  ASSERT_THAT(Unmount(), IsOk());
+}
+
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Sources, FailedDataTest,
     testing::Values(
-        bedrock::NamedInput<Source>{"Ext4WithoutAJournal",
-                                    {"sda", "ext4", "", {}, {}}},
         bedrock::NamedInput<Source>{
-            "Ext4", {"sdd", "ext4", "commit=2147483,noinit_itable", {}, {}}},
+            "Ext4WithoutAJournal",
+            {"sda", "ext4", "", {}, {}, "syncfs EIO, ok; a change ok"}},
+        bedrock::NamedInput<Source>{"Ext4",
+                                    {"sdd",
+                                     "ext4",
+                                     "commit=2147483,noinit_itable",
+                                     {},
+                                     {},
+                                     "syncfs EIO, ok; a change EROFS"}},
         bedrock::NamedInput<Source>{
             "Xfs",
             {"sdb",
@@ -477,7 +510,8 @@ INSTANTIATE_TEST_SUITE_P(
              "",
              {"new: size", "append: size", "preallocated beyond: size",
               "clone append: size"},
-             {"clone overwritten before: blocks"}}},
+             {"clone overwritten before: blocks"},
+             "syncfs EIO, EIO; a change EIO"}},
         bedrock::NamedInput<Source>{
             "Btrfs",
             {"sdc",
@@ -494,7 +528,8 @@ INSTANTIATE_TEST_SUITE_P(
               "compressed overwrite: mtime ctime",
               "nocow append: size mtime ctime", "nocow overwrite: mtime ctime",
               "nocow direct append: size mtime ctime"},
-             {}}}),
+             {},
+             "syncfs EIO, ok; a change EROFS"}}),
     bedrock::CaseName());
 
 }  // namespace
