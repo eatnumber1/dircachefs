@@ -728,7 +728,7 @@ GUEST_LIMITS = {
     "//dcfs:dir_cache_fs_nfs_test": ("eternal", 7, 45, 548.9, "2026-12-31", "tsan"),
     "//dcfs:dir_cache_fs_restart_test": ("moderate", 7, 12, 40, "2026-12-28", "asan"),
     "//dcfs:dir_cache_fs_stale_test": ("moderate", 7, 7, 26, "2026-12-28", "asan"),
-    "//dcfs:dir_cache_fs_sync_test": ("moderate", 7, 24, 58, "2026-12-28", "asan"),
+    "//dcfs:dir_cache_fs_sync_test": ("long", 7, 24, 164.6, "2027-01-01", "tsan"),
     "//dcfs:dir_cache_fs_times_test": ("moderate", 7, 15, 52, "2026-12-28", "asan"),
     "//dcfs:dir_cache_fs_trace_restart_test": ("moderate", 7, 40.9, 74.0, "2026-12-28", "msan"),
     "//dcfs:dir_cache_fs_trace_times_test": ("moderate", 7, 15, 28, "2026-12-28", "asan"),
