@@ -665,8 +665,8 @@ call_proof(
         (
             "no_init_ext_granted",
             "'PassthroughDepth(out) == depth'",
-            "InitFlag::kAsyncDio, InitFlag::kInitExt}) {",
-            "InitFlag::kAsyncDio}) {",
+            "InitFlag::kReaddirplusAuto, InitFlag::kInitExt}) {",
+            "InitFlag::kReaddirplusAuto}) {",
         ),
         # The kernel would keep a target whose every read dcfs must stamp.
         (

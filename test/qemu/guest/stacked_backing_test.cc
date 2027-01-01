@@ -379,11 +379,13 @@ absl::StatusOr<std::string> WritesPastTheRoom(const std::string &path,
 
 // The bytes of a short write are in the file: a program that is told of an
 // error instead writes them again, and an appending one has them twice (row
-// F3101).
+// F3101). A direct write too, of which the kernel would say EIO had dcfs taken
+// FUSE_ASYNC_DIO (fs/fuse/file.c:fuse_get_res_by_io, Linux v6.18).
+// Read, not pinned: it is why dcfs refuses the flag.
 TEST_F(FullBackingTest, AWriteThatFillsTheBackingIsShortAsNatively) {
   constexpr std::string_view kShort =
       "first 4096, more 12288, rest -1 ENOSPC, holds 16384, as written yes";
-  for (int flags : {0, O_APPEND}) {
+  for (int flags : {0, O_APPEND, O_DIRECT}) {
     SCOPED_TRACE(flags);
     EXPECT_THAT(
         WritesPastTheRoom(Path(top_, absl::StrCat("native", flags)), flags),
