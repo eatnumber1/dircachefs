@@ -681,6 +681,15 @@ void NoteSubvolumes(const MountpointsOnBacking &found, MountpointNames &names) {
   }
 }
 
+// Takes the daemon out of the mount helper's session and process group, once
+// SOURCE and cache_db are resolved: autofs lets only that group past the mount
+// point that it has this mount made for, and has anyone else wait for the mount
+// (row F3292). A foreground dcfs stays its caller's.
+absl::Status LeaveCallersSession(const HelperOptions &options) {
+  if (options.foreground) return absl::OkStatus();
+  return syscalls::setsid().status();
+}
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
@@ -711,6 +720,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   WarnOfRequestTimeouts();
   ASSIGN_OR_RETURN(PreparedDaemon prepared,
                    PrepareDaemon(args, *options.cache_db, options));
+  RETURN_IF_ERROR(LeaveCallersSession(options));
   const std::string cache_db = std::move(prepared.cache_db);
   // Held while the daemon runs: an umount of SOURCE's own mount then fails
   // with EBUSY, which the clone alone would not make it
