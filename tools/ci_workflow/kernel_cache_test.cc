@@ -158,12 +158,12 @@ TEST(KernelCacheTest, EveryTestJobIsSeen) {
   Workflow ci = WorkflowOf(kCi);
   for (const WorkflowStep *step : TestSteps(ci)) jobs.insert(step->job);
   EXPECT_THAT(
-      jobs,
-      UnorderedElementsAre(
-          "presubmit", "coverage", "full", "xfstests", "asan", "ubsan", "msan",
-          "noisy", "sanitizers-weekly", "xfstests-sanitizers-weekly",
-          "sibylfs-weekly", "kernels-push", "kernels-nightly",
-          "kernels-sanitizers-nightly", "manual-nightly", "formal-nightly"));
+      jobs, UnorderedElementsAre(
+                "presubmit", "coverage", "full", "xfstests", "asan", "ubsan",
+                "msan", "noisy", "sanitizers-weekly",
+                "xfstests-sanitizers-weekly", "sibylfs-weekly", "kernels-push",
+                "kernels-nightly", "kernels-sanitizers-nightly",
+                "manual-nightly", "formal-nightly", "released-nightly"));
 }
 
 TEST(KernelCacheTest, TheKernelTargetsAreListed) {

@@ -293,9 +293,11 @@ on:
         default: false
       manual:
         description: >-
-          Also run the `manual-nightly` and `formal-nightly` jobs, which the
-          nightly schedule always runs: the manual guest tests that run nowhere
-          else, in the plain build and under ASan and UBSan, and the models.
+          Also run the `manual-nightly`, `formal-nightly` and
+          `released-nightly` jobs, which the nightly schedule always runs: the
+          manual guest tests that run nowhere else, in the plain build and under
+          ASan and UBSan, the models, and the guest tests on the release's
+          daemon.
         type: boolean
         default: false
       cold:
@@ -317,7 +319,8 @@ on:
   # (Mondays) runs those jobs and the push gate's jobs stay skipped; the
   # nightly one runs the kernel variants (`kernels-nightly`,
   # `kernels-sanitizers-nightly`), the
-  # manual tests (`manual-nightly` the guests, `formal-nightly` the models) and
+  # manual tests (`manual-nightly` the guests, `formal-nightly` the models),
+  # the guest tests on the release's daemon (`released-nightly`) and
   # the suite (`presubmit`, `full`, `xfstests`, after `kernels`), and
   # every job that runs on the weekly one tests for it by its cron string.
   schedule:
@@ -2538,6 +2541,34 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
 
+  released-nightly:
+    # Every guest test that is not manual again, its daemon built as the release
+    # is (--//test/qemu:release_daemon), every night and on demand
+    # (workflow_dispatch with `manual`). As in run.yml, Bazel alone runs here:
+    # BuildBuddy's executors build and test. A test whose inputs have not
+    # changed since the night before is not run again.
+    # After `formal-nightly`, whatever it found: one of a night's runners for
+    # both (kRunnersOfANight).
+    needs: formal-nightly
+    if: ${{ !cancelled() && (github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.manual)) }}
+    runs-on: ubuntu-24.04
+    # Only to end a hang.
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Give Bazel the BuildBuddy key
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - name: Have BuildBuddy build and test
+        run: printf '%s\n' "common --config=remote --color=no --curses=no --show_progress_rate_limit=30" >user.bazelrc
+      - name: Test
+        run: tools/bazel test --keep_going --test_output=errors --//test/qemu:release_daemon //test/qemu/...
+
   sanitizers-weekly:
     # Step 5.13: ASan and UBSan runs of idle_long_test, pjdfstest and
     # bench_full_test deferred from per-push CI (//tools:ci_test_driver --weekly).
@@ -2752,6 +2783,7 @@ jobs:
       - kernels-sanitizers-nightly
       - manual-nightly
       - formal-nightly
+      - released-nightly
       - sanitizers-weekly
       - xfstests-sanitizers-weekly
     runs-on: ubuntu-24.04
