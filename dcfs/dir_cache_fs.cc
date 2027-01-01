@@ -68,6 +68,7 @@
 #include "dcfs/cache_mark.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_holds.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/hidden_files.h"
@@ -1781,9 +1782,10 @@ absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(Request &request,
   return entry;
 }
 
-absl::Status DirCacheFS::ServeMountpoint(
-    Request &state, FuseRequest &req, const ProtocolRequest &request,
-    std::string_view name, absl::FunctionRef<absl::Status()> handler) {
+absl::Status DirCacheFS::ServeMountpoint(Request &state, FuseRequest &req,
+                                         const ProtocolRequest &request,
+                                         std::string_view name,
+                                         DiskRef handler) {
   // INFO, once per name per run (russ, 2026-12-18: "INFO, once per name per
   // run"): systemd's check that a mount point is empty, before it mounts
   // the bind, reaches dcfs at every boot, so the line says what is known,
