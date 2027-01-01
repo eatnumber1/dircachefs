@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "absl/base/log_severity.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/flags/parse.h"
@@ -403,7 +404,8 @@ struct MountChoice {
 // mounted) the mount is tried, and a failure says so. Both are usage errors
 // that leave nothing behind: nothing is made before this.
 absl::StatusOr<MountChoice> ChooseMount(const FileDescriptor &source_fd,
-                                        const HelperOptions &options) {
+                                        const HelperOptions &options)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   MountChoice choice;
   ASSIGN_OR_RETURN(MountFlags backing_flags, SourceMountFlags(source_fd));
   absl::StatusOr<MountFlags> flags =
@@ -447,7 +449,8 @@ struct PreparedDaemon {
 // RunDaemon, whose code after the mount resolves no path.
 absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
                                              const std::string &cache_db,
-                                             const HelperOptions &options) {
+                                             const HelperOptions &options)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   // The backing tree is reached through `source_fd`, the clone, alone from
   // here on: never through a path again, which is what makes mounting dcfs
   // back over SOURCE itself (a supported configuration) safe.
@@ -654,7 +657,8 @@ absl::Status HandOver(StartupReporter &reporter, FileDescriptor mount,
 // if anything does, and else that dcfs has no support for NFS yet. `root` is
 // SOURCE's root.
 absl::Status RefuseNfs(const HeldSourceMount &source,
-                       const FileDescriptor &root) {
+                       const FileDescriptor &root)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(std::string options, SuperblockOptions(source));
   RETURN_IF_ERROR(RefuseMountOptions(options));
   RETURN_IF_ERROR(RefuseDirectoryDelegations(

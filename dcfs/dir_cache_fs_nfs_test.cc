@@ -66,6 +66,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
@@ -1067,6 +1068,7 @@ class NamesBelowTest : public DirCacheFSTest {
   }
   absl::Status TryStartAgain(const Names &names, Stop stop,
                              std::string_view boot_id) {
+    AssertMayWaitForDisk();
     if (se_ != nullptr) EndSession(se_);
     se_ = nullptr;
     if (stop == Stop::kOrderly) {

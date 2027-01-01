@@ -20,6 +20,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_holds.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
@@ -141,6 +142,7 @@ class World {
 
  private:
   static FileDescriptor NewDescriptor(int number, int flags) {
+    AssertMayWaitForDisk();
     g_data.fds.next = number;
     FileDescriptor none;
     return *ReopenFd(none, flags);

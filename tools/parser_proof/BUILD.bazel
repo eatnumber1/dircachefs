@@ -250,6 +250,7 @@ AS_CALLER_TEST_DEPS = [
     ":real_thread",
     "@bedrock//bedrock:status",
     "@bedrock//bedrock/testonly:assert_ok_and_assign",
+    "//dcfs:disk_wait",
     "//dcfs:exit_status",
     "//tools/kernel_proof:credential_calls",
     "@absl//absl/log",
@@ -1787,7 +1788,10 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 call_proof(
@@ -1845,7 +1849,10 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 call_proof(
@@ -1894,7 +1901,10 @@ call_proof(
         ":align_stub",
         ":run_as_caller_stub",
     ],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 # A read and a write on the stand-ins that are proved against the kernel
@@ -1947,6 +1957,7 @@ cc_library(
         source = "proof_only/harness_io_change.cc",
         deps = [
             ":io_change_ghost",
+            "//dcfs:disk_wait",
             "//tools/kernel_proof:io_calls",
             "@absl//absl/base:nullability",
             "@bedrock//bedrock:status",
@@ -2063,6 +2074,7 @@ cc_library(
         stubs = [":space_change_stubs"],
         deps = [
             ":space_change_ghost",
+            "//dcfs:disk_wait",
             "//tools/kernel_proof:space_calls",
             "@absl//absl/base:nullability",
             "@bedrock//bedrock:status",
@@ -2190,6 +2202,7 @@ cc_library(
 )
 
 CALLS_DEPS = [
+    "//dcfs:disk_wait",
     "@bedrock//bedrock:status",
     ":calls_ghost",
     "@bedrock//bedrock/proof:crucible",
@@ -2455,12 +2468,16 @@ call_proof(
         (
             "as_root",
             "not-as-the-caller",
-            "  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, " +
-            "in, out_size); });\n",
+            "  return AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return IoctlFd(fd, cmd, in, out_size);\n" +
+            "  });\n",
             "  if (caller.uid == 0) return IoctlFd(fd, cmd, in, " +
             "out_size);\n" +
-            "  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, " +
-            "in, out_size); });\n",
+            "  return AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return IoctlFd(fd, cmd, in, out_size);\n" +
+            "  });\n",
         ),
     ],
     replaced = CALLS_STUBS,
@@ -7397,12 +7414,16 @@ call_proof(
         (
             "without_the_callers_groups",
             "switch-caller",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  Credentials without = caller;\n" +
             "  without.groups.clear();\n" +
-            "  read = AsCaller(without, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(without, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
         (
             "a_byte_too_much_room",
@@ -7478,8 +7499,10 @@ call_proof(
         (
             "a_list_after_the_switch",
             "list-as-another",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  absl::Status switched = AsCaller(caller, [] { return " +
             "absl::OkStatus(); });\n" +
             "  if (!switched.ok()) {\n" +
@@ -7559,22 +7582,30 @@ call_proof(
         (
             "a_list_as_the_daemon",
             "not-as-the-caller",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  if (caller.uid != 0) {\n" +
             "    read = ListXattrsFdSized(fd, size);\n" +
             "    return 0;\n" +
             "  }\n" +
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
         (
             "a_list_with_more_capabilities",
             "capabilities",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
-            "  read = AsCallerKeepingCapFsetid(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
+            "  read = AsCallerKeepingCapFsetid(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
     ],
     replaced = XATTR_STUBS,
@@ -7903,8 +7934,8 @@ call_proof(
             "as_the_daemon",
             "changed-as-the-daemon",
             "return SetXattrAsCaller(caller, name, [&] {\n" +
-            "          return SetXattrOPath(fd, name, value, flags);\n" +
-            "        });",
+            "              return SetXattrOPath(fd, name, value, flags);\n" +
+            "            });",
             "static_cast<void>(caller);\n" +
             "        return SetXattrOPath(fd, name, value, flags);",
         ),
@@ -8656,8 +8687,9 @@ call_proof(
             "as_the_daemon",
             "caller",
             "  absl::StatusOr<int> made = co_await co::Blocking(\n" +
-            "      [&] { return GetXattrAs(caller, *fd, name, size, " +
-            "read); });\n",
+            "      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "        return GetXattrAs(caller, *fd, name, size, read);\n" +
+            "      });\n",
             "  static_cast<void>(&GetXattrAs);\n" +
             "  static_cast<void>(caller);\n" +
             "  read = co_await CoGetXattr(*fd, name, size);\n" +
@@ -9588,6 +9620,7 @@ ATTRIBUTE_CHANGE_REPLACED = [
 ATTRIBUTE_CHANGE_DEPS = [
     ":attribute_change_ghost",
     "//tools/kernel_proof:attribute_calls",
+    "//dcfs:disk_wait",
     "@fusewire//fusewire:fuse_wire",
     "@absl//absl/base:nullability",
     "@absl//absl/types:optional_ref",
@@ -26608,6 +26641,7 @@ cc_library(
         "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:file_holds",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
