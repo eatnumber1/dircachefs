@@ -56,18 +56,19 @@ cc_test(
         "reply_answers_test.cc",
         "//:README.md",
         "//:design_docs",
+        "//:docs/limitations.md",
         "//dcfs:all_cxx_sources",
         "//dcfs:shipped_sources",
         "//test/qemu:all_cxx_sources",
         "//tools:modules_tree",
-        "@fuse_table_of_the_loop//file",
+        "@fusewire//kernel/extract:table.txt",
         "@fusewire//proofs:reply_proofs.txt",
     ],
     env = {
         "ANSWERS": "$(rootpath reply_answers.txt)",
         "PROOFS": "$(rootpath @fusewire//proofs:reply_proofs.txt)",
         "SHIPPED_SOURCES": "$(rootpath //dcfs:shipped_sources)",
-        "TABLE": "$(rootpath @fuse_table_of_the_loop//file)",
+        "TABLE": "$(rootpath @fusewire//kernel/extract:table.txt)",
     },
     deps = [
         "//dcfs:fuse_init_policy",
@@ -84,6 +85,7 @@ cc_test(
         "@fusewire//fusewire:served_lib",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@re2",
     ],
 )
 

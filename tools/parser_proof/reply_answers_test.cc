@@ -3,7 +3,8 @@
 // Each rule the kernel holds a reply of dcfs's to (the `reply` and `rule` rows
 // of fusewire's kernel/extract/table.txt) has one answer in reply_answers.txt,
 // and each answer a rule. The key is all that an answer leans on, a condition
-// with both its ends or a rule's words, so a rule that changes asks again. One
+// with what both its ends return or a rule's words, so a rule that changes asks
+// again, and one that fusewire only words otherwise does not (StaysOf). One
 // that is only about requests dcfs does not serve and notifications it does not
 // send, by the row's `for=`, has no answer until dcfs does. What an answer
 // cites is there; whether its words are true, a person reads.
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -35,6 +37,7 @@
 #include "fusewire/served.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "re2/re2.h"
 #include "tools/test_environment.h"
 
 namespace dcfs {
@@ -97,9 +100,40 @@ struct Rules {
   absl::btree_map<std::string, uint32_t> ops;  // by name
 };
 
+// What stays of the ends of a condition when fusewire reads the same kernel
+// better: what each returns, and what it refuses for certain. That something
+// "may" be refused further on is left out, for that is a row of its own, of the
+// function that refuses; so is whose inode it is that is bad. What else an end
+// says is of a kind this does not know, and fails: it is either to be left out
+// here too, or every answer under it is to be read again.
+// Not caught yet: that a function which may refuse further on has no such row.
+// The table does not name them all (F4196).
+std::string StaysOf(std::string ends) {
+  static constexpr LazyRE2 kFurtherOn = {
+      .pattern_ = R"(, and (?:what [^,;]* calls may refuse too|)"
+                  R"([^,;]* may (?:be bad|be aborted|have an error)))"};
+  static constexpr LazyRE2 kWhoseInode = {
+      .pattern_ = R"(, and (?:`[^`]*`|an inode of [^,;]*'s) is bad)"};
+  static constexpr LazyRE2 kMore = {.pattern_ = R"(, and ([^,;]*))"};
+  static constexpr LazyRE2 kKnown = {
+      .pattern_ =
+          R"(an inode is bad|the connection (?:is aborted|has an error)|)"
+          R"(\w+ is given -E\w+)"};
+  RE2::GlobalReplace(&ends, *kFurtherOn, "");
+  RE2::GlobalReplace(&ends, *kWhoseInode, ", and an inode is bad");
+  std::string_view rest = ends;
+  std::string more;
+  while (RE2::FindAndConsume(&rest, *kMore, &more)) {
+    EXPECT_TRUE(RE2::FullMatch(more, *kKnown))
+        << "a new kind of end: " << more << " in" << ends;
+  }
+  return ends;
+}
+
 // A `reply` row, `KERNEL FILE:FUNC reply#N if `CONDITION` | then END | else
 // END | for=NAMES`, or `holds if` and no ends, with what the macros stand for
-// after the condition: its key and whose replies it is about.
+// after the condition, or a `switch`, `if `VALUE` | `CASE`, ...: END | else:
+// END | for=NAMES`: its key and whose replies it is about.
 void AddCondition(std::string_view line, Rules &rules) {
   std::vector<std::string_view> quoted = absl::StrSplit(line, '`');
   std::vector<std::string_view> whose = absl::StrSplit(line, " | for=");
@@ -110,10 +144,19 @@ void AddCondition(std::string_view line, Rules &rules) {
   std::string ends = " is what it says";
   if (!absl::StrContains(quoted[0], " holds if ")) {
     size_t then = whose[0].rfind(" | then ");
-    ASSERT_NE(then, std::string_view::npos) << line;
-    ends =
-        absl::StrReplaceAll(whose[0].substr(then),
-                            {{" | then ", " then "}, {" | else ", ", else "}});
+    size_t cases = whose[0].find("` | ");
+    if (then != std::string_view::npos) {
+      ends = absl::StrReplaceAll(
+          whose[0].substr(then),
+          {{" | then ", " then "}, {" | else ", ", else "}});
+    } else {
+      ASSERT_NE(cases, std::string_view::npos) << line;
+      constexpr size_t kBetween = 4;
+      ends = absl::StrCat(" switch ",
+                          absl::StrReplaceAll(whose[0].substr(cases + kBetween),
+                                              {{" | ", "; "}}));
+    }
+    ends = StaysOf(std::move(ends));
   }
   Names &names =
       rules.conditions[absl::StrCat(words[1], " `", quoted[1], "`", ends)];
@@ -352,8 +395,13 @@ class Citations {
     } else if (kind == "not-granted") {
       absl::btree_map<std::string, uint64_t> flags = {
           {"FUSE_ALLOW_IDMAP", FUSE_ALLOW_IDMAP},
+          {"FUSE_ASYNC_DIO", FUSE_ASYNC_DIO},
+          {"FUSE_ATOMIC_O_TRUNC", FUSE_ATOMIC_O_TRUNC},
+          {"FUSE_CREATE_SUPP_GROUP", FUSE_CREATE_SUPP_GROUP},
           {"FUSE_MAP_ALIGNMENT", FUSE_MAP_ALIGNMENT},
-          {"FUSE_OVER_IO_URING", FUSE_OVER_IO_URING}};
+          {"FUSE_OVER_IO_URING", FUSE_OVER_IO_URING},
+          {"FUSE_SECURITY_CTX", FUSE_SECURITY_CTX},
+          {"FUSE_WRITEBACK_CACHE", FUSE_WRITEBACK_CACHE}};
       auto flag = flags.find(name);
       ASSERT_TRUE(flag != flags.end()) << name;
       EXPECT_EQ(granted_ & flag->second, 0u)
