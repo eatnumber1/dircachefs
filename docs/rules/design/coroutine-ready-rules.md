@@ -116,6 +116,12 @@ rule here"):
    whether any of its files is marked or has moved since its `Version`. If so,
    it builds the answer once more under the write lock.
 
+   A mark may end before the commit of a caller's transaction if its change
+   only adds doubt (a file that is suspect or late from here on) and stays
+   where the commit fails. An answer begun before the mark's end is refused if
+   it is checked after the mark's start. One checked earlier is of the time
+   before. One begun later finds the doubt there, whatever the rows say.
+
 A write lock guards the cache, and not one thread that writes, as chosen on
 2026-12-27 (russ, 2026-12-30: "Write lock", to "Use one write lock instead of
 the writer thread you chose?"). A request writes by itself, with no switch of

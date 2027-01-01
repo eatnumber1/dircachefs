@@ -1300,7 +1300,7 @@ TEST_F(DirCacheFSTest, AListingThatKnowsTheClientsNameEndsNoSuspicion) {
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(Id(".nfs01", d), IsOk());
-  hidden_->Suspect(d, {});
+  hidden_->Suspect(AnswerMark(ctx_.answers, d), d, {});
   std::shared_ptr<int> probes = CountProbes();
   ASSERT_THAT(ListAndProbe(ctx_, d), IsOk());
   EXPECT_EQ(*probes, 0);
@@ -2278,7 +2278,7 @@ class ReadingInPartsTest : public DirCacheFSTest {
 TEST_F(ReadingInPartsTest, AReadingOfTwoRequestsEndsTheSuspicion) {
   ASSERT_NO_FATAL_FAILURE(Build());
   HideRemovedFiles();
-  hidden_->Suspect(d_, {});
+  hidden_->Suspect(AnswerMark(ctx_.answers, d_), d_, {});
   ReadAPart(d_);
   EXPECT_THAT(ListAndProbe(ctx_, d_), IsOk());
   EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(true));

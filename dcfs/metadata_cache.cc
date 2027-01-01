@@ -1325,8 +1325,12 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
     if (born == Born::kHere) return absl::OkStatus();
     return JudgeNewRow(ctx, result.id, stx);
   }));
-  if (ctx.hidden_files.has_value()) {
-    ctx.hidden_files->NoteHandle(result.id, handle);
+  if (ctx.hidden_files.has_value() &&
+      ctx.hidden_files->late().contains(handle)) {
+    // While there are requests this is inside the caller's transaction, whose
+    // commit the mark need not outlast: see AnswerMark.
+    ctx.hidden_files->NoteHandle(AnswerMark(ctx.answers, result.id), result.id,
+                                 handle);
   }
   return result;
 }
@@ -2090,8 +2094,10 @@ absl::Status NoteNamedInLateDirectory(Context &ctx, InodeId dir, InodeId id) {
   // failed.
   ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, id));
   LateObject late[] = {{.object = row.handle, .ino = row.attr.backing_ino}};
+  // It need not outlast the commit of a caller's transaction: see AnswerMark.
+  AnswerMark mark(ctx.answers, id);
   RETURN_IF_ERROR(hidden_files.AddLate(late));
-  hidden_files.NoteHandle(id, row.handle);
+  hidden_files.NoteHandle(mark, id, row.handle);
   return absl::OkStatus();
 }
 
@@ -2099,7 +2105,8 @@ absl::Status FindLateRows(Context &ctx, HiddenFiles &hidden_files) {
   for (const auto &[handle, late] : hidden_files.late()) {
     ASSIGN_OR_RETURN(std::optional<InodeId> id,
                      RowOfHandle(ctx, late.ino, handle));
-    if (id.has_value()) hidden_files.NoteHandle(*id, handle);
+    if (!id.has_value()) continue;
+    hidden_files.NoteHandle(AnswerMark(ctx.answers, *id), *id, handle);
   }
   return absl::OkStatus();
 }
