@@ -102,6 +102,8 @@ struct Object {
   bool unreadable = false;
   bool unread = false;
   uint64_t counted_links = 0;
+
+  bool operator==(const Object &) const = default;
 };
 
 // What the database says of an object, and of a name.
@@ -120,21 +122,29 @@ struct Row {
   // Its hold's row (ObjectState).
   bool held = false;
   bool held_written = false;
+
+  bool operator==(const Row &) const = default;
 };
 // The dirty row of an object, a mutation's or a store's, which outlives the
 // object's own.
 struct DirtyMark {
   bool dirty = false;
   bool store_row = false;
+
+  bool operator==(const DirtyMark &) const = default;
 };
 struct Dentry {
   LookupResult::Kind kind = LookupResult::Kind::kUnknown;
   InodeId id = 0;
+
+  bool operator==(const Dentry &) const = default;
 };
 struct NamesDatabase {
   std::array<Row, kObjects> rows;
   std::array<DirtyMark, kObjects> dirty_rows;
   std::array<Dentry, kNames> dentries;
+
+  bool operator==(const NamesDatabase &) const = default;
 };
 
 // The reads of a new object, in the order in which they are made.
@@ -267,6 +277,8 @@ struct Names {
   // Whether a TMPFILE that fails has begun to undo itself (EndWrites): what
   // fails from there on is the deletion of the row.
   bool undoing = false;
+
+  bool operator==(const Names &) const = default;
 };
 extern Names g_names __asm__("proof_names_ghost");
 
@@ -345,6 +357,10 @@ void FailedCommit(const NamesDatabase &before);
 // An object and a name as the cache's invariant sees them, by `db`.
 ObjectState ObjectIn(size_t at, const NamesDatabase &db);
 NameState NameIn(size_t name, const NamesDatabase &db);
+
+// Each clause of the invariant, of the database and of what a power cut may
+// leave of it.
+void EachClauseOfTheNames(ClauseSink says);
 
 // What a request before this one left of the objects and names that a harness
 // has chosen, what it has not chosen of them, and all of `on_disk`: any that

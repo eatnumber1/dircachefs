@@ -136,6 +136,15 @@ void EachClauseAfterAPowerCut(ClauseSink says) {
   }
 }
 
+}  // namespace
+
+void EachClauseOfTheNames(ClauseSink says) {
+  EachClauseOfTheDatabase(says);
+  EachClauseAfterAPowerCut(says);
+}
+
+namespace {
+
 // (`name` is a whole literal.)
 void CheckClause(bool holds, std::string_view name) {
   Check(holds, name.data());
@@ -198,16 +207,12 @@ void AnyRest() {
     AnyOnDiskOfTheName(name);
   }
   AllClauses all;
-  EachClauseOfTheDatabase(all);
-  EachClauseAfterAPowerCut(all);
+  EachClauseOfTheNames(all);
   Assume(all.hold());
 }
 
 void CheckTheNamesAreTrue() {
-  if (g_names.checks_the_invariant) {
-    EachClauseOfTheDatabase(CheckClause);
-    EachClauseAfterAPowerCut(CheckClause);
-  }
+  if (g_names.checks_the_invariant) EachClauseOfTheNames(CheckClause);
   for (size_t at = 0; at < kObjects; ++at) {
     const Object &object = g_names.objects[at];
     const Row &row = g_names.db.rows[at];
