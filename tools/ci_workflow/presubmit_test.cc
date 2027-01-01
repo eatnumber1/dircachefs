@@ -333,10 +333,13 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
                      "      - check-success = //:presubmit\n"
                      "      - or:\n"
                      "          - check-success = //:own_mistakes\n"
+                     "          - check-success = //:redundant_tests\n"
                      "          - and:\n"
                      "              - number <= 800\n"
                      "              - -check-pending = //:own_mistakes\n"
-                     "              - -check-failure = //:own_mistakes\n");
+                     "              - -check-failure = //:own_mistakes\n"
+                     "              - -check-pending = //:redundant_tests\n"
+                     "              - -check-failure = //:redundant_tests\n");
     EXPECT_THAT(QueueProblems(
                     Edited(mergify, {.old_text = conditions, .new_text = ""})),
                 ElementsAre(HasSubstr(list)));
@@ -352,14 +355,23 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
                               .new_text = absl::StrReplaceAll(
                                   conditions, {{"//:own_mistakes", "osv"}})})),
                 ElementsAre(HasSubstr(list)));
-    // The way in without own_mistakes' own check is for the pull requests
-    // from before its action alone, and not while a run of it says otherwise.
+    // The way in without that check is for the pull requests from before its
+    // action alone, and not while a run of it says otherwise, under either of
+    // the names it has for the change of name.
     for (const Edit &wider :
          {Edit{.old_text = "number <= 800", .new_text = "number <= 8000"},
           Edit{.old_text = "              - number <= 800\n", .new_text = ""},
           Edit{.old_text = "              - -check-pending = //:own_mistakes\n",
                .new_text = ""},
           Edit{.old_text = "              - -check-failure = //:own_mistakes\n",
+               .new_text = ""},
+          Edit{.old_text =
+                   "              - -check-pending = //:redundant_tests\n",
+               .new_text = ""},
+          Edit{.old_text =
+                   "              - -check-failure = //:redundant_tests\n",
+               .new_text = ""},
+          Edit{.old_text = "          - check-success = //:redundant_tests\n",
                .new_text = ""},
           Edit{.old_text = "          - and:\n",
                .new_text = "          - or:\n"}}) {
