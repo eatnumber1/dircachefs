@@ -108,6 +108,7 @@
 #include "absl/status/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -183,6 +184,7 @@ constexpr bool kOnTheBoundary = false;
 }
 
 absl::Status AskIt(DirCacheFS &fs, FuseRequest &request) {
+  AssertMayWaitForDisk();
   Request state;
   InodeId parent = kIds[kOldDirectory];
   if (kOnTheBoundary) {

@@ -45,6 +45,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/read_request_ghost.h"
@@ -106,6 +107,7 @@ void AnObject(const Case &c) {
 
 absl::Status Ask(const Case &c, AskedRequest &asked, DirCacheFS &fs,
                  uint64_t handle) {
+  AssertMayWaitForDisk();
   Request state;
   switch (kRequest) {
     case Handler::kReadlink:
@@ -125,6 +127,7 @@ absl::Status Ask(const Case &c, AskedRequest &asked, DirCacheFS &fs,
 
 // What dcfs answers in `c`.
 absl::Status Answer(const Case &c) {
+  AssertMayWaitForDisk();
   Request state;
   AskedRequest asked(c.read);
   asked.ctx().filesystem.checks_the_requester = ServerDecides(c);

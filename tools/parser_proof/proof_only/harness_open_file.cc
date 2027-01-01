@@ -98,6 +98,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -306,6 +307,7 @@ void CheckAsksTheServer(uint32_t flags) {
 
 #ifdef ON_THE_BOUNDARY
 void ProveRefusedOnTheBoundary() {
+  AssertMayWaitForDisk();
   constexpr InodeId kBoundary = -1;
   World world;
   Storage<FuseRequest> request;
@@ -330,6 +332,7 @@ void ProveRefusedOnTheBoundary() {
 }
 
 [[maybe_unused]] void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   World world;
   DirCacheFS &fs = world.fs();

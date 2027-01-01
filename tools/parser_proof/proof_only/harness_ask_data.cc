@@ -48,6 +48,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/data_world.h"
@@ -61,6 +62,7 @@ enum class Asked : uint8_t { kRead, kLseek, kFsync };
 constexpr Asked kAsk = Asked::ASK;
 
 absl::Status Ask(DirCacheFS &fs, FuseRequest &request, bool datasync) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_data.offset = static_cast<int64_t>(Any64("offset"));

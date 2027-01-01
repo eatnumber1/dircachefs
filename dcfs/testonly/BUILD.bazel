@@ -556,6 +556,7 @@ cc_library(
     hdrs = ["in_process_mount.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
+        ":own_request",
         ":seeded_bitgen",
         "//dcfs:backing",
         "//dcfs:cache_mark",
@@ -954,6 +955,7 @@ cc_library(
         ":invariant_checker",
         ":mount_stats_text",
         ":observers",
+        ":own_request",
         ":trace_recorder",
         "//dcfs:backing",
         "//dcfs:backing_filesystem",
@@ -1729,6 +1731,18 @@ cc_test(
         "@bedrock//bedrock:sqlite",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# The request of a test that calls dcfs's functions itself.
+cc_library(
+    name = "own_request",
+    hdrs = ["own_request.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:context",
+        "//dcfs:disk_wait",
+        "@absl//absl/base:core_headers",
     ],
 )
 
