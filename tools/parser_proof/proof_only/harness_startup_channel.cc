@@ -290,8 +290,8 @@ void CheckDaemon(const absl::StatusOr<StartupReporter> &reporter) {
     CheckStillAttached(reporter.status(), failed);
     return;
   }
-  Check(g_startup.new_session && g_startup.at_the_root && g_startup.nulled[0] &&
-            g_startup.nulled[1] && g_startup.nulled[2],
+  Check(g_startup.at_the_root && g_startup.nulled[0] && g_startup.nulled[1] &&
+            g_startup.nulled[2],
         "not-detached");
   Check(ClosedAt(kNull) != 0, "null-device-kept");
   Check(

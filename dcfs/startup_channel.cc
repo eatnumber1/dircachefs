@@ -84,12 +84,11 @@ absl::Status SendAll(const FileDescriptor &channel, std::string_view bytes,
   return absl::OkStatus();
 }
 
-// The daemon's own half of the fork: its own session, no controlling
-// terminal, nothing held on the directory the wrapper ran in, stdio on
-// /dev/null (a daemon that kept the wrapper's pipes open would keep
-// whatever waits for the wrapper's output waiting too).
+// The daemon's own half of the fork: nothing held on the directory the wrapper
+// ran in, stdio on /dev/null (a daemon that kept the wrapper's pipes open would
+// keep whatever waits for the wrapper's output waiting too). Not yet a session
+// of its own (startup_channel.h).
 absl::Status DetachDaemon() {
-  RETURN_IF_ERROR(syscalls::setsid().status());
   RETURN_IF_ERROR(syscalls::chdir("/"));
   ASSIGN_OR_RETURN(FileDescriptor null,
                    BackingOpenat(DirFd::kCwd, "/dev/null", O_RDWR));
