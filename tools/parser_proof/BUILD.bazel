@@ -3022,6 +3022,143 @@ LOG_STUBS = [
     "IcEEEE",
 ]
 
+# The look at a directory's side (harness_look_at_side.cc).
+cc_library(
+    name = "side_ghost",
+    hdrs = ["side_ghost.h"],
+    deps = [
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
+    name = "side_stubs",
+    srcs = [
+        "proof_only/runtime_stubs.cc",
+        "proof_only/side_stubs.cc",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":raw_answer",
+        ":side_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that side_stubs.cc defines in dcfs's own file.
+SIDE_NOT_INLINED = [
+    "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_9CacheFillERK5statx",
+    ("_ZN4dcfs8ParentOfERNS_7ContextERNS_7RequestElNSt3__18optionalINS_17Int" +
+     "erruptionPointEEE"),
+    "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl",
+]
+
+# The read of the attributes that the look records, and then the end of what an
+# earlier look left.
+SIDE_READ = (
+    "  ASSIGN_OR_RETURN(struct statx stx, StatNode(ctx, request, id));\n" +
+    "  // What an earlier look left goes, or the record would be refused. " +
+    "Not sooner:\n" +
+    "  // until the mark is made it holds off every other record of this " +
+    "directory,\n" +
+    "  // so there is no wait between the two.\n"
+)
+
+ENTRY_GOES = "  ctx.mountpoints.unsettled.erase(id);\n"
+
+call_proof(
+    name = "look_at_side",
+    src = "backing.cc",
+    # (The names of the mountpoints and the way up are B-trees.)
+    asserts = False,
+    not_inlined = ANSWER_MARK_STUBS + SIDE_NOT_INLINED,
+    plants = [
+        (
+            "entry_gone_before_the_read",
+            "nothing-says-it-is-unknown",
+            SIDE_READ + ENTRY_GOES,
+            ENTRY_GOES + SIDE_READ,
+        ),
+        (
+            "entry_gone_before_the_way_up",
+            "nothing-says-it-is-unknown",
+            "    ASSIGN_OR_RETURN(bool below, FindSide(ctx, request, id));\n",
+            ENTRY_GOES +
+            "    ASSIGN_OR_RETURN(bool below, FindSide(ctx, request, id));\n",
+        ),
+        (
+            "entry_kept",
+            "an-error-of-nothing",
+            SIDE_READ + ENTRY_GOES,
+            SIDE_READ,
+        ),
+        (
+            "failure_not_noted",
+            "failure-not-noted",
+            "  mountpoints.unsettled.insert(id);\n  return settled;\n",
+            "  return settled;\n",
+        ),
+        (
+            "one_below_recorded",
+            "recorded-below-a-name",
+            "    if (below) return absl::OkStatus();\n",
+            "    if (below && id == 0) return absl::OkStatus();\n",
+        ),
+        (
+            "one_below_not_noted",
+            "side-not-known",
+            "  NoteSide(mountpoints, AnswerMark(ctx.answers, ids), ids, " +
+            "*below);\n",
+            "  NoteSide(mountpoints, AnswerMark(ctx.answers, ids), ids, " +
+            "false);\n",
+        ),
+        (
+            "record_not_looked_at",
+            "side-not-known",
+            "  if (known) return absl::OkStatus();\n" +
+            "  return FailedPreconditionErrorBuilder()\n" +
+            "         << \"the attributes of directory",
+            "  if (known || id != 0) return absl::OkStatus();\n" +
+            "  return FailedPreconditionErrorBuilder()\n" +
+            "         << \"the attributes of directory",
+        ),
+        (
+            "snapshot_after_the_statx",
+            "snapshot-after-the-statx",
+            "  CacheFill snapshot = BeginFill(ctx);\n" + SIDE_READ,
+            SIDE_READ + "  CacheFill snapshot = BeginFill(ctx);\n",
+        ),
+    ],
+    replaced = ANSWER_MARK_STUBS + LOG_STUBS + SIDE_NOT_INLINED +
+               SMALL_TABLE_STUB + [
+        "_ZN4dcfs12KnownOutsideERNS_7ContextEl",
+        "_ZN4dcfs13GetGenerationERNS_7ContextEl",
+        "_ZN4dcfs21ModeIfNotKnownOutsideERNS_7ContextEl",
+        "_ZN4dcfs9BeginFillERKNS_7ContextE",
+        "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEl",
+    ],
+    source = "proof_only/harness_look_at_side.cc",
+    stubs = [
+        "@bedrock//bedrock/proof:log_stubs",
+        ":answer_mark_stubs",
+        ":side_stubs",
+        ":small_table_stub",
+    ],
+    deps = [
+        ":side_ghost",
+        ":xattr_context",
+        "//dcfs:context",
+    ],
+)
+
 cc_library(
     name = "spinup_ghost",
     hdrs = ["spinup_ghost.h"],
