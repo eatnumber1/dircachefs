@@ -116,15 +116,19 @@
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fuse_dispatch.h"
+#include "dcfs/fuse_request.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/interrupts.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/session_loop.h"
 #include "dcfs/silly_renames.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/sync_point.h"
@@ -137,11 +141,7 @@
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/trace_recorder.h"
-#include "fusewire/fuse_request.h"
-#include "fusewire/interrupts.h"
-#include "fusewire/kernel_cache.h"
 #include "fusewire/proc_dir.h"
-#include "fusewire/session_loop.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -1685,7 +1685,7 @@ class DirCacheFSTest : public ::testing::Test {
 
  private:
   // The loops' termination flag, which no handler sets here: the harness
-  // installs none (fusewire's TerminationSignalsTest has them).
+  // installs none (bedrock's TerminationSignalsTest has them).
   TerminationFlag termination_;
   // Where the loops write the number of the request that they serve, which dcfs
   // does not read (main.cc).
@@ -1767,7 +1767,7 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
  protected:
-  // A drop of the kernel's cached attributes (fusewire/kernel_cache.h) as the
+  // A drop of the kernel's cached attributes (dcfs/kernel_cache.h) as the
   // test saw it when dcfs made it: of which inode, whether the request being
   // served had been replied to already, and how a GETATTR of the inode sent
   // right then was answered. dcfs serves one request at a time, so that
@@ -2023,7 +2023,7 @@ class WarningCapture : public absl::LogSink {
 };
 
 // Records the inodes whose kernel attributes dcfs drops
-// (fusewire/kernel_cache.h), answering each drop with `result`.
+// (dcfs/kernel_cache.h), answering each drop with `result`.
 class FakeKernelCache final : public KernelCache {
  public:
   absl::Status DropAttributes(uint64_t ino) override;

@@ -58,7 +58,7 @@ of its attributes, an open, an fsync, a mutation's syscall and what follows it.
 How an interruption point learns of the interrupt: the kernel queues a
 request's `FUSE_INTERRUPT` only after dcfs read the request, and libfuse's
 own loop reads the next message only once the handler has returned, so a
-request never saw its own interrupt. `SessionLoop` (`fusewire/session_loop.h`,
+request never saw its own interrupt. `SessionLoop` (`dcfs/session_loop.h`,
 the daemon's loop) drains `/dev/fuse` without blocking at each interruption
 point (one `poll`): an interrupt goes to libfuse at once (`do_interrupt`
 marks the request, `fuse_req_interrupted` reports it), and the drain stops

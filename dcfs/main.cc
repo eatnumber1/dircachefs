@@ -79,6 +79,8 @@
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
+#include "dcfs/interrupts.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_context.h"
 #include "dcfs/mount_dcfs.h"
@@ -90,6 +92,7 @@
 #include "dcfs/nfs_client.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/remount.h"
+#include "dcfs/session_loop.h"
 #include "dcfs/startup_channel.h"
 #include "dcfs/stats.h"
 #include "dcfs/superblock_probe.h"
@@ -98,10 +101,7 @@
 #include "dcfs/umount_helper.h"
 #include "dcfs/version.h"
 #include "fusewire/fuse_mount.h"
-#include "fusewire/interrupts.h"
-#include "fusewire/kernel_cache.h"
 #include "fusewire/proc_dir.h"
-#include "fusewire/session_loop.h"
 
 namespace dcfs {
 namespace {
@@ -897,11 +897,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   SuperblockProbe superblock = SuperblockProbe::Of(connection);
 
   // The session loop, draining /dev/fuse at an interruption point so that a
-  // request sees its own FUSE_INTERRUPT (fusewire/session_loop.h). The wrapper
+  // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
   // dcfs reads the device, decodes and serves every message, and writes
-  // the replies (fusewire/session_loop.h). The device's descriptor, held here,
+  // the replies (dcfs/session_loop.h). The device's descriptor, held here,
   // also registers passthrough backing files.
   fs.set_device(device);
   DeviceMessageSource messages(device);

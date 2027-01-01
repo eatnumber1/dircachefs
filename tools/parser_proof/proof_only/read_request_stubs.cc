@@ -21,10 +21,10 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/fuse_request.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/periodic_sync.h"
-#include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -237,8 +237,8 @@ absl::Status FuseRequest::ReplyReadlink(std::string_view target) {
   g_own.told_target = target == g_own.target.value.view();
   return Replies();
 }
-absl::Status FuseRequest::ReplyStatfs(const struct statvfs &size) {
-  g_own.told_size = size.f_blocks == g_own.blocks;
+absl::Status FuseRequest::ReplyStatfs(const struct statvfs &stbuf) {
+  g_own.told_size = stbuf.f_blocks == g_own.blocks;
   return Replies();
 }
 absl::Status FuseRequest::ReplyOpen(const OpenReply &open) {

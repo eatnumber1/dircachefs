@@ -27,10 +27,10 @@
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/disk_wait.h"
+#include "dcfs/fuse_request.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/stats.h"
-#include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 
 namespace dcfs {
@@ -129,7 +129,7 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   ClockReading arrived = ctx.now();
   fs.spinups().Begins(arrived);
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
-  // The request interruption points ask about (fusewire/interrupts.h).
+  // The request interruption points ask about (dcfs/interrupts.h).
   state.interrupts->Begin(state.unique, fr.caller_thread());
   {
     RequestScope scope(*ctx.events, ctx, request);

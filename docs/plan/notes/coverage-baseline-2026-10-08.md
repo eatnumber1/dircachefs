@@ -117,4 +117,4 @@ The functions never called (0 hits) number 30 of 723; the ten shown are the ones
 | `backing.cc:dcfs::backing::(anonymous namespace)::RemoveXattrOps(dcfs::Credentials const&, std::__1::basic_stri` | dcfs/backing.cc:1070 | 0 | 9 |
 | `fuse_ops.cc:dcfs::(anonymous namespace)::Access(fuse_req*, unsigned long, int)::$_0::operator()(dcfs::DirCache` | dcfs/fuse_ops.cc:306 | 0 | 7 |
 | `fuse_ops.cc:dcfs::(anonymous namespace)::Read(fuse_req*, unsigned long, unsigned long, long, fuse_file_info*):` | dcfs/fuse_ops.cc:186 | 0 | 7 |
-| `dcfs::FuseRequest::operator=(dcfs::FuseRequest&&)` | dcfs/fuse_request.cc:60 | 0 | 6 |
+| `dcfs::FuseRequest::operator=(dcfs::FuseRequest&&)` | dcfs/fuse_request.cc | 0 | 6 |

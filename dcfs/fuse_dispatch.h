@@ -6,7 +6,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/disk_wait.h"
-#include "fusewire/fuse_request.h"
+#include "dcfs/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
 

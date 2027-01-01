@@ -284,6 +284,7 @@ dcfs/fsck_test.cc|Install|const_local_value|1
 dcfs/fsck_test.cc|TEST|const_local_value|13
 dcfs/fsck_test.cc|TEST_F|const_local_value|7
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
+dcfs/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
 dcfs/hidden_files.h|late|bedrock-unstable-element|1
 dcfs/instance_lock_test.cc|Acquire|status_without_builder|1
 dcfs/instruction_counts_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
@@ -368,6 +369,9 @@ dcfs/remount.cc|RemountDcfs|change_without_mutation|1
 dcfs/remount.cc|RemountDcfs|google-runtime-int|1
 dcfs/removed_files.h|Find|bedrock-unstable-element|2
 dcfs/removed_files.h|end|bedrock-unstable-element|1
+dcfs/session_loop.cc|DeviceReplySink::Write|change_without_mutation|1
+dcfs/session_loop.cc|SessionLoop::Drain|google-runtime-int|1
+dcfs/session_loop.h|<file scope>|pointer_without_nullability|3
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/startup_channel.cc|DescribeWaitStatus|misc-include-cleaner|3
 dcfs/stats.cc|StatsOfMount|change_without_mutation|1
