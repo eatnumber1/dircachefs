@@ -285,7 +285,7 @@ std::vector<std::string> FactRows(const CacheMarks &marks);
 
 // The refusals of the list text `list` (that file) against the rows of
 // `marks`: a row the list lacks and a row no fact has. The list only shrinks
-// and asks for russ's words to grow (tools/grows.h), so a fact that is
+// and asks for russ's words to grow (//tools:grows_tool), so a fact that is
 // added, takes a column or a wider condition, or turns from defect to
 // allowed, cannot get past the range check without them.
 std::vector<std::string> CheckFactList(const CacheMarks &marks,
