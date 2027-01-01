@@ -367,8 +367,10 @@ RecoverD(d) ==
                    !.attrValid = FALSE, !.attr = 0,
                    !.dirty = FALSE, !.fDent = "unknown"]
     ELSE d
-\* (Step 23.11: and every dentry pointing at a dirty F, its name in D,
-\* becomes unknown.)
+\* (Step 23.11: and every dentry pointing at an F dirty for a mutation, its
+\* name in D, becomes unknown: kSqlRecoverResetDentriesUnknown. An access
+\* time's row and an unseen store's keep the name, which neither changed.
+\* RecoveredNameUnreached is the witness.)
 \* (And F's xattrs, its security.capability, for a mutation's row:
 \* RecoverDirty's kSqlRecoverResetXattrs, rows whose reason is 'mutation'; an
 \* unseen store's forgets the capability alone, CapForgetting.)
@@ -376,7 +378,8 @@ RecoverF(d) ==
     IF d.fDirty # "no"
     THEN [d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fDirty = "no",
                    !.fWritten = FALSE,
-                   !.fDent = IF @ = "present" THEN "unknown" ELSE @,
+                   !.fDent = IF d.fDirty = "mut" /\ @ = "present"
+                             THEN "unknown" ELSE @,
                    !.fCap = IF CapForgetting(d.fDirty) THEN "unknown" ELSE @]
     ELSE d
 \* (P6-S7: E's likewise, its own dirty row; its listing is never

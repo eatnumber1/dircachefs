@@ -2761,7 +2761,7 @@ the audit's G17):
 | `LostRowProbed` | invariant | Its consequence: whatever a crash leaves, a row of F whose object the crash may have lost is in the dirty set for a mutation, so the start's probe (`RowsToRecover::mutated`) finds it and deletes it |
 | `DirtyBeforeChange` | action property | The dirty set's condition (i) per inode (step 23.10's, re-expressed): every change of the backing filesystem that D's records (its names, its attributes, F's name) or F's (its attributes but the access time) cover comes when every database state a crash may leave has that inode dirty for a mutation, or (for F) no row; an access time when F's mark is committed |
 | `ClearOnlyAfterSync` | action property | Condition (ii): a mark goes (or F's becomes atime-only) only when nothing it covers is unsynced and nothing of the inode is in flight; F's whole mark only when F is not open either |
-| `RecoveryForgetsDirty` | invariant | Condition (iii): recovery forgets D's names, F's name and D's attributes for a dirty D, F's attributes and dentry for a dirty F |
+| `RecoveryForgetsDirty` | invariant | Condition (iii): recovery forgets D's names, F's name and D's attributes for a dirty D, F's attributes for a dirty F, and its dentry for one dirty for a mutation (row F3029) |
 
 **G5: a fill that inserts the row first.** The created object's row is
 outside the create's mutation (`BeginCreate` names the parent only), so a
