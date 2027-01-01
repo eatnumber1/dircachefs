@@ -13,8 +13,10 @@
 //   O_APPEND that the client refuses beside it, unless dcfs was asked for
 //   both). Else it follows no symlink there and waits for nobody (O_NOFOLLOW,
 //   O_NONBLOCK).
-// - It is made as the caller, with no capability but those that LinkFd names,
-//   and what comes before it is not.
+// - It is made as the caller, and what comes before it is not. With no
+//   capability but the caller's, and those that LinkFd names; and CAP_FSETID,
+//   if it makes a file for a caller whose groups dcfs does not know, unless the
+//   filesystem judges the caller itself.
 // - The directories are opened to be read, and the object that a link names by
 //   its path alone, both still open at the syscall and closed after it.
 // - The answer is OK exactly if nothing failed, and else has the errno of what
@@ -116,6 +118,8 @@ void Prove() {
   XattrContext ctx;
   g_calls.exclusive = Either("exclusive");
   ctx.get().filesystem.exclusive_create_keeps_times = g_calls.exclusive;
+  g_calls.server_judges = Either("server-judges");
+  ctx.get().filesystem.checks_the_requester = g_calls.server_judges;
   std::optional<FileDescriptor> given = Numbered(kGiven);
 
   absl::Status answer = Ask(ctx.get(), caller, *given);

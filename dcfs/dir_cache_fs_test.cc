@@ -1942,8 +1942,10 @@ class FailedMakeTest : public DirCacheFSTest {
     EXPECT_FALSE(maker.answer.ok());
     return error;
   }
+  // As the maker's thread, which alone is told of what its make left.
   int LookupError(std::string_view name) {
-    return Lookup(kRootInode, name).first.error;
+    return Send(FUSE_LOOKUP, kRootInode, NameBody(name), kStranger, kStranger)
+        .error;
   }
   // The next LOOKUP of `name` finds the object that was made.
   void ExpectFound(std::string_view name) {
@@ -1989,6 +1991,7 @@ TEST_F(FailedMakeTest, TheErrorWaitsForTheWalkToTheName) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId to_root, Id("to_root"));
   Make fifo = Mknod("fifo", S_IFIFO);
+  request_pid_ = PidOf(kStranger);  // root's requests too: one thread
   ASSERT_EQ(AskAndMake(fifo), -ESTALE);
   EXPECT_EQ(LookupError("d"), 0);
   EXPECT_EQ(Getattr(d).first.error, 0);
@@ -2002,6 +2005,7 @@ TEST_F(FailedMakeTest, TheErrorWaitsForTheWalkToTheName) {
 // Nothing else that the thread does meets the error later.
 TEST_F(FailedMakeTest, AnotherChangeOfTheThreadEndsTheWait) {
   Start();
+  request_pid_ = PidOf(kStranger);  // root's requests too: one thread
   ASSERT_EQ(AskAndMake(Mknod("fifo", S_IFIFO)), -ESTALE);
   EXPECT_EQ(Ask(Mknod("other", S_IFIFO), /*uid=*/0), 0);
   ExpectFound("fifo");
@@ -2047,6 +2051,9 @@ TEST_F(FailedMakeTest, WhereNobodyRepeatsTheBackingsErrorIsTheAnswer) {
   // (include/linux/threads.h).
   constexpr pid_t kKthreadd = 2;
   constexpr pid_t kNobody = (4 << 20) + 1;
+  // dcfs knows no groups of these, so else what the mode allows would be the
+  // kernel's alone to refuse.
+  ctx_.filesystem.checks_the_requester = true;
   for (pid_t pid : {kKthreadd, pid_t{0}, kNobody}) {
     std::string name = absl::StrCat("by_", pid);
     SCOPED_TRACE(name);

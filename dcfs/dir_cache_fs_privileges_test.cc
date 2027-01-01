@@ -504,6 +504,60 @@ TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsLinksByTheRightOfAGroup) {
   EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("d/l")), IsOk());
 }
 
+// The same of the calls that an NFS client of dcfs cannot make (nfs_test's
+// AMemberOfADirectorysGroupChangesItAsNatively has the others): an O_TMPFILE,
+// which keeps setgid, as the kernel has judged that too, and user.* xattrs; and
+// both times set to now. A filesystem that judges the caller itself is asked as
+// the caller alone.
+// No proof: tried tools/parser_proof/proof_only/harness_remove_child.cc, which
+// proves whom an unlink is made as, and harness_name_call.cc, what TmpfileAt
+// adds to that. That the backing filesystem lets such a caller by is its own
+// code, which no proof runs.
+TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsIsLetByUnlessAServerJudges) {
+  constexpr mode_t kGroupWrites = 0770;
+  constexpr mode_t kSetgid = S_ISGID | S_IRWXG;
+  constexpr gid_t kSupplementary = kThreadFsuid + 1;
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), kGroupWrites), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("d"), 0, kSupplementary, 0),
+              IsOk());
+  ASSERT_THAT(
+      BackingFchmodat(DirFd::kCwd, Path("d"), S_ISGID | kGroupWrites, 0),
+      IsOk());
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("f"), 0, kSupplementary, 0),
+              IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), kGroupWrites, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto set = [&] { return Setxattr(f, "user.k", "v", kThreadFsuid).error; };
+  auto remove = [&] {
+    return Send(FUSE_REMOVEXATTR, static_cast<uint64_t>(f), NameBody("user.k"),
+                kThreadFsuid, kThreadFsuid)
+        .error;
+  };
+  auto touch = [&] {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_ATIME | FATTR_ATIME_NOW | FATTR_MTIME | FATTR_MTIME_NOW;
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, kThreadFsuid,
+                kThreadFsuid)
+        .error;
+  };
+  request_pid_ = 0;  // a caller of another pid namespace
+  EXPECT_EQ(touch(), 0);
+  EXPECT_EQ(set(), 0);
+  EXPECT_EQ(remove(), 0);
+  Created made = Tmpfile(d, O_RDWR, kSetgid, 0, kThreadFsuid);
+  EXPECT_EQ(made.reply.error, 0);
+  EXPECT_EQ(Getattr(made.id).second.mode & ALLPERMS, kSetgid);
+  ctx_.filesystem.checks_the_requester = true;
+  EXPECT_EQ(Tmpfile(d, O_RDWR, kSetgid, 0, kThreadFsuid).reply.error, -EACCES);
+  EXPECT_EQ(set(), -EACCES);
+  request_pid_.reset();
+}
+
 // A SETATTR is of the object that its request names by nodeid, whatever becomes
 // of the object's name once dcfs has opened it.
 // Pinned: BackingCallsFactsTest.AnEmptyPathIsTheObjectWhateverItsNamesAre
@@ -915,9 +969,9 @@ TEST_F(DirCacheFSTest,
       auto restore_groups = WithThreadGroups(c.groups);
       // Started here, the thread has this thread's groups.
       std::optional<ThreadAtFsuid> thread;
-      if (c.without_cap_fsetid) {
-        request_pid_ = thread.emplace(c.uid, CapFsetid::kDropped).tid();
-      }
+      request_pid_ = c.without_cap_fsetid
+                         ? thread.emplace(c.uid, CapFsetid::kDropped).tid()
+                         : syscalls::getpid();
       if (c.capability) {
         EXPECT_EQ(Removexattr(f, "security.capability", c.uid, c.gid).error, 0);
       }
