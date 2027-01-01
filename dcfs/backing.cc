@@ -6,6 +6,7 @@
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>  // CAP_FSETID
+#include <linux/falloc.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>    // FS_IOC_GETVERSION, FSLABEL_MAX
 #include <linux/limits.h>  // PATH_MAX, XATTR_*
@@ -7753,12 +7754,11 @@ absl::Status ChangeMode(const Credentials &caller, const FileDescriptor &fd,
 
 // Runs `truncate`, one call on a file of the group `gid`, as the caller, with
 // `required` and with CAP_FSETID but where the call is to clear setuid and
-// setgid.
-absl::Status TruncateAsCaller(const Credentials &caller,
-                              const AttrUpdate &update, gid_t gid,
+// setgid (`clears`).
+absl::Status TruncateAsCaller(const Credentials &caller, bool clears, gid_t gid,
                               CapabilitySet required,
                               absl::FunctionRef<absl::Status()> truncate) {
-  if (!TruncateClearsSuidgid(update)) {
+  if (!clears) {
     required.Add(CAP_FSETID);  // As AsCallerKeepingCapFsetid.
     return AsCallerRaising(caller, required, RootCapabilities::kTheDaemons,
                            truncate);
@@ -7787,7 +7787,8 @@ absl::Status TruncateByPath(const Credentials &caller, const FileDescriptor &fd,
   if (update.filesystem_checks_caller) return AsCaller(caller, truncate);
   CapabilitySet required;
   required.Add(CAP_DAC_OVERRIDE);
-  return TruncateAsCaller(caller, update, gid, required, truncate);
+  return TruncateAsCaller(caller, TruncateClearsSuidgid(update), gid, required,
+                          truncate);
 }
 
 // A SETATTR's size: only ever valid for a regular file, same as the
@@ -7808,7 +7809,8 @@ absl::Status ApplySize(const Credentials &caller,
     return TruncateByPath(caller, opath_fd, update, stx.stx_gid);
   }
   auto truncate = [&](const FileDescriptor &fd) {
-    return TruncateAsCaller(caller, update, stx.stx_gid, CapabilitySet(), [&] {
+    bool clears = TruncateClearsSuidgid(update);
+    return TruncateAsCaller(caller, clears, stx.stx_gid, CapabilitySet(), [&] {
       return BackingFtruncate(fd, static_cast<off_t>(update.request.size));
     });
   };
@@ -7828,6 +7830,27 @@ absl::Status RemoveCapability(const FileDescriptor &fd,
   if (!update.remove_capability) return absl::OkStatus();
   absl::Status removed = RemoveXattrOPath(fd, kCapabilityXattr);
   return OkIfErrno(OkIfErrno(removed, ENODATA), EOPNOTSUPP);
+}
+
+// What a write by `caller` takes away from `fd`'s file, which is append-only
+// (AttrUpdate::kill_priv and remove_capability): setuid, setgid and the
+// capability. No chmod, removexattr or truncate may change such a file, but an
+// fallocate that leaves its size takes them away as a write does. It is of a
+// byte that has data, which allocates nothing, or else of the one after the
+// end, where the write will put some.
+// Pinned: SetidFactsTest.AFallocateInAnAppendOnlyFileTakesPrivilegeAsAWrite
+absl::Status ClearPrivilegeOfAppendOnly(const Credentials &caller,
+                                        const FileDescriptor &fd,
+                                        const struct statx &stx,
+                                        const AttrUpdate &update) {
+  ASSIGN_OR_RETURN(FileDescriptor writer,
+                   ReopenFd(fd, O_WRONLY | O_APPEND | O_CLOEXEC));
+  absl::StatusOr<off_t> data = BackingLseek(writer, 0, kSeekData);
+  RETURN_IF_ERROR(OkIfErrno(data.status(), ENXIO));
+  off_t at = data.ok() ? *data : static_cast<off_t>(stx.stx_size);
+  return TruncateAsCaller(
+      caller, update.kill_priv, stx.stx_gid, CapabilitySet(),
+      [&] { return BackingFallocate(writer, FALLOC_FL_KEEP_SIZE, at, 1); });
 }
 
 // The time a SETATTR carries as seconds and nanoseconds, as a timespec.
@@ -7915,9 +7938,14 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   // Every call below works on any descriptor, O_PATH or not: the reopens go
   // through /proc/self/fd, fchownat and the *OPath helpers take an empty
   // path.
-  ASSIGN_OR_RETURN(
-      struct statx stx,
-      BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_UID | STATX_GID));
+  ASSIGN_OR_RETURN(struct statx stx, BackingStatx(fd, "", AT_EMPTY_PATH,
+                                                  STATX_MODE | STATX_UID |
+                                                      STATX_GID | STATX_SIZE));
+
+  if (update.remove_capability &&
+      (stx.stx_attributes & STATX_ATTR_APPEND) != 0) {
+    return ClearPrivilegeOfAppendOnly(caller, fd, stx, update);
+  }
 
   if (set.size) RETURN_IF_ERROR(ApplySize(caller, fd, stx, update));
 

@@ -7,6 +7,7 @@
 // dcfs/as_caller.cc:CallerEffective does.
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/falloc.h>
 #include <linux/stat.h>
 #include <linux/xattr.h>
 #include <sys/stat.h>
@@ -21,6 +22,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -80,6 +82,15 @@ int64_t WriteRefusal(const AttributeObject &object, int64_t of_the_bits) {
   return object.immutable ? -EPERM : of_the_bits;
 }
 
+int64_t KernelWritesRemoval(AttributeObject &object, AttributeCaller &caller,
+                            const AttributeFate &fate) {
+  bool append_only = std::exchange(object.append_only, false);
+  int64_t answer =
+      KernelFtruncate(object, caller, /*writable=*/true, object.size, fate);
+  object.append_only = append_only;
+  return answer;
+}
+
 AttributeCaller TheDaemon() {
   return {.fsuid = 0,
           .fsgid = 0,
@@ -128,12 +139,17 @@ std::string ProcFdPath(const FileDescriptor &fd) {
 absl::StatusOr<struct statx> BackingStatx(DirFd fd, std::string_view path,
                                           int flags, unsigned int mask) {
   dcfs::CheckIsTheObject(fd, path);
-  constexpr unsigned int kAsked = STATX_MODE | STATX_UID | STATX_GID;
+  constexpr unsigned int kAsked =
+      STATX_MODE | STATX_UID | STATX_GID | STATX_SIZE;
   dcfs::Check(flags == AT_EMPTY_PATH && (mask & kAsked) == kAsked, "statx");
   struct statx stx = {};
   stx.stx_mode = static_cast<uint16_t>(dcfs::g_attributes.object.mode);
   stx.stx_uid = dcfs::g_attributes.object.owner;
   stx.stx_gid = dcfs::g_attributes.object.group;
+  stx.stx_size = static_cast<uint64_t>(dcfs::g_attributes.object.size);
+  if (dcfs::g_attributes.object.append_only) {
+    stx.stx_attributes = STATX_ATTR_APPEND;
+  }
   return stx;
 }
 
@@ -150,7 +166,37 @@ absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dir, std::string_view path,
   if (object.mount_refusal != 0) return dcfs::StatusOf(object.mount_refusal);
   int64_t refused = dcfs::WriteRefusal(object, /*of_the_bits=*/0);
   if (refused != 0) return dcfs::StatusOf(refused);
+  if (object.append_only && (flags & O_APPEND) == 0) {
+    return dcfs::StatusOf(-EPERM);
+  }
   return FileDescriptor();
+}
+
+// The first byte that has data, or none.
+absl::StatusOr<off_t> BackingLseek(const FileDescriptor &fd, off_t offset,
+                                   int whence) {
+  dcfs::Check(
+      &fd != dcfs::g_attributes.given && offset == 0 && whence == kSeekData,
+      "seek");
+  // (Clang loads the value before it looks at the status, so there is one.)
+  absl::StatusOr<off_t> at = dcfs::g_attributes.data_at;
+  if (!dcfs::g_attributes.has_data) at = ErrnoToStatus(ENXIO, "");
+  return at;
+}
+
+// SetidFactsTest.AFallocateInAnAppendOnlyFileTakesPrivilegeAsAWrite: of a byte
+// that has data, or else of the one after the end, it takes of the object what
+// a write does, and nothing else.
+absl::Status BackingFallocate(const FileDescriptor &fd, int mode, off_t offset,
+                              off_t len) {
+  dcfs::AttributeWorld &world = dcfs::g_attributes;
+  dcfs::Check(&fd != world.given && world.as_caller, "fallocate-by-another");
+  dcfs::Check(
+      mode == FALLOC_FL_KEEP_SIZE && len == 1 &&
+          offset == (world.has_data ? world.data_at : world.object.size),
+      "allocates");
+  return dcfs::StatusOf(
+      dcfs::KernelWritesRemoval(world.object, world.as, world.fate));
 }
 
 absl::Status BackingFchmodat2(DirFd fd, std::string_view path, mode_t mode,

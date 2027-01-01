@@ -684,6 +684,63 @@ TEST(SetidFactsTest, AWriteRemovesAFileCapabilityWhoeverWrites) {
   }
 }
 
+// An append-only file, which takes no chmod, removexattr or ftruncate, loses
+// setuid and its capability by a write at its end, and in the same way by an
+// fallocate of a byte that it has, which leaves its size and its blocks: ext4
+// refuses both the setuid bit, and xfs and btrfs neither. So dcfs has a write's
+// removal made by such an fallocate (dcfs/backing.cc).
+// No proof: tried none, as the claim is what the built ext4, xfs and btrfs do,
+// whose code neither crux-llvm nor TLA+ runs.
+TEST(SetidFactsTest, AFallocateInAnAppendOnlyFileTakesPrivilegeAsAWrite) {
+  // `change`, by bob, of a new such file: its result, and what it left.
+  auto after =
+      [](mode_t mode, bool capable,
+         absl::FunctionRef<absl::Status(const FileDescriptor &)> change)
+      -> absl::StatusOr<std::string> {
+    std::string path = Path(Native(), "append_only");
+    RETURN_IF_ERROR(WriteFile(path, std::string(kPage, 'a')));
+    RETURN_IF_ERROR(syscalls::chmod(path, mode));
+    if (capable) RETURN_IF_ERROR(SetFileCapability(path));
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     syscalls::open(path, O_WRONLY | O_APPEND));
+    RETURN_IF_ERROR(BackingFsync(fd));
+    ASSIGN_OR_RETURN(struct stat before, syscalls::stat(path));
+    int flags = 0;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
+    int with = flags | FS_APPEND_FL;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(fd, &with).status());
+    absl::Cleanup clear = [&] {
+      EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
+      EXPECT_THAT(syscalls::unlink(path), IsOk());
+    };
+    EXPECT_EQ(ResultAs([&] { return BackingFtruncate(fd, kPage); }, Bob()),
+              "EPERM");
+    std::string result = ResultAs([&] { return change(fd); }, Bob());
+    ASSIGN_OR_RETURN(struct stat st, syscalls::stat(path));
+    bool grew = st.st_size != before.st_size;
+    EXPECT_TRUE(grew || st.st_blocks == before.st_blocks);
+    return absl::StrCat(result, " ", Mode(path), " ", Capability(path),
+                        grew ? " grew" : "");
+  };
+  auto write = [](const FileDescriptor &fd) {
+    return BackingWrite(fd, "b", 1).status();
+  };
+  auto fallocate = [](const FileDescriptor &fd) {
+    return BackingFallocate(fd, FALLOC_FL_KEEP_SIZE, 0, 1);
+  };
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(Native()));
+  bool ext4 = fs.f_type == EXT4_SUPER_MAGIC;
+  constexpr mode_t kPlain = 0666;
+  constexpr mode_t kSetuid = 04666;
+  std::string capable = "ok 666 ENODATA";
+  EXPECT_THAT(after(kPlain, true, write), IsOkAndHolds(capable + " grew"));
+  EXPECT_THAT(after(kPlain, true, fallocate), IsOkAndHolds(capable));
+  std::string setuid = ext4 ? "EPERM 4666 ENODATA" : "ok 666 ENODATA";
+  EXPECT_THAT(after(kSetuid, false, write),
+              IsOkAndHolds(setuid + (ext4 ? "" : " grew")));
+  EXPECT_THAT(after(kSetuid, false, fallocate), IsOkAndHolds(setuid));
+}
+
 // None of these changes gives a file security.capability: they only ever take
 // it away (dentry_needs_remove_privs's ATTR_KILL_PRIV,
 // security/commoncap.c:cap_inode_killpriv). dcfs keeps an absent record of
