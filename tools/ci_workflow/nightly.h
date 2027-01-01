@@ -42,6 +42,10 @@ Problems ConcurrencyProblems(const Workflow &workflow);
 // hold exact pins of divergences.
 Problems SibylfsProblems(const Workflow &workflow);
 
+// What is wrong with the weekly run of the whole suite under
+// ThreadSanitizer, the only run of it (row F4011).
+Problems ThreadSanitizerProblems(const Workflow &workflow);
+
 // What is wrong with the nightly run of the guest tests on each other
 // kernel. Every such test is manual and tagged with its kernel, since
 // development runs on 6.18 alone and CI finds what another kernel breaks
