@@ -41,7 +41,8 @@ constexpr std::string_view kWritesOwnMistakesRc =
 constexpr std::string_view kBuildsOwnMistakes =
     R"re(tools/bazel run --config=remote --script_path="$HOME/own_mistakes" @bedrock//tools/own_mistakes -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/own_mistakes.bazelrc")re";
 constexpr std::string_view kRunsOwnMistakes = R"('"$HOME/own_mistakes"')";
-// The way into the queue without own_mistakes' own check, for the pull
+// own_mistakes is being renamed to redundant_tests, so the queue takes its
+// check under either name. The way in without that check is for the pull
 // requests from before its action: their branches never report it, and their
 // //:presubmit ran own_mistakes itself.
 constexpr std::string_view kQueueConditions =
@@ -50,10 +51,13 @@ constexpr std::string_view kQueueConditions =
     "      - check-success = //:presubmit\n"
     "      - or:\n"
     "          - check-success = //:own_mistakes\n"
+    "          - check-success = //:redundant_tests\n"
     "          - and:\n"
     "              - number <= 800\n"
     "              - -check-pending = //:own_mistakes\n"
-    "              - -check-failure = //:own_mistakes\n";
+    "              - -check-failure = //:own_mistakes\n"
+    "              - -check-pending = //:redundant_tests\n"
+    "              - -check-failure = //:redundant_tests\n";
 // The step that needs the key, and the one place that names it. `:?` fails
 // without one.
 constexpr std::string_view kWritesTheKey =
@@ -313,14 +317,13 @@ Problems QueueProblems(std::string_view mergify) {
     // the merge, and no test reads those. Neither takes a fork, whose code
     // would run on a branch here, with our secrets.
     for (std::string_view list : {"queue_conditions", "merge_conditions"}) {
-      Require(
-          absl::StrContains(text,
-                            absl::StrCat("\n    ", list, kQueueConditions)),
-          absl::StrCat("the queue ", name,
-                       " does not ask for //:presubmit, //:own_mistakes and no "
-                       "fork in ",
-                       list),
-          problems);
+      Require(absl::StrContains(text,
+                                absl::StrCat("\n    ", list, kQueueConditions)),
+              absl::StrCat("the queue ", name,
+                           " does not ask for //:presubmit, //:own_mistakes or "
+                           "//:redundant_tests, and no fork in ",
+                           list),
+              problems);
     }
   }
   return problems;

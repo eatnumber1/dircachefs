@@ -106,9 +106,11 @@ from BuildBuddy's app alone, so that no other app can report it; GitHub offers
 that source once the check has run.
 `.mergify.yml` names `//:presubmit` and `//:own_mistakes` twice, to enter the
 queue and to be submitted, so the queue asks for them whatever GitHub's settings
-say. For the change-over, a pull request up to 800 also enters without
-`//:own_mistakes` while nothing reports it: an older branch's `//:presubmit` ran
-`own_mistakes` itself, and its batch has the new action and must pass it. The
+say. `own_mistakes` is being renamed to `redundant_tests`, so the queue takes
+the second check under either name. For the change-over, a pull request up to
+800 also enters without that check while nothing reports it: an older branch's
+`//:presubmit` ran `own_mistakes` itself, and its batch has the new action and
+must pass it. The
 ruleset covers `main` only: other branches, `badges` among them, and release
 tags are pushed as before.
 
