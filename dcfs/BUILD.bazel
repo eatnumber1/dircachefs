@@ -2,6 +2,7 @@
 
 load("@bedrock//test/qemu:unit_initramfs.bzl", "unit_initramfs")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools/shared_state:shared_state.bzl", "shared_state_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_cc//cc/toolchains:fdo_profile.bzl", "fdo_profile")
 load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUBJECTS", "DIR_CACHE_FS_TRACED_SUITES")
@@ -5541,6 +5542,26 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+# What the requests share is guarded, or in the list.
+shared_state_test(
+    name = "shared_state_test",
+    size = "small",
+    timeout = "short",
+    # Of C: what they write of ours counts as written.
+    not_read = [
+        "@@liburing+//:uring",
+        "@siphash",
+        "@sqlite//:sqlite3",
+    ],
+    program = ":main",
+    roots = [
+        "dcfs::Context",
+        "dcfs::DirCacheFS",
+    ],
+    serving = "dcfs::SessionLoop::Run",
+    unguarded = "shared_state.txt",
 )
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
