@@ -29,9 +29,7 @@
 //   client may have made the name, or if what it leads to may move below a
 //   mountpoint;
 // - what was told is counted as looked up once, and nothing is if the reply
-//   fails or tells of nothing;
-// - no placeholder is being made anew once the LOOKUP has ended, whatever
-//   failed: a later request would change the one that the kernel holds.
+//   fails or tells of nothing.
 //
 // Not covered: how a name is resolved (LookupOrPopulate), a parent found
 // (ParentOf) and the attributes read (EntryFor: harness_getattr.cc); what
@@ -69,15 +67,6 @@
 
 namespace dcfs {
 namespace {
-
-// DirCacheFS's private member, as in harness_getattr.cc.
-template <typename Tag, auto kMember>
-struct Expose {
-  friend constexpr auto MemberOf(Tag) { return kMember; }
-};
-struct RemakingTag {};
-constexpr auto MemberOf(RemakingTag);
-template struct Expose<RemakingTag, &DirCacheFS::remaking_placeholder_>;
 
 using Kind = LookupResult::Kind;
 
@@ -185,9 +174,7 @@ absl::Status Answer(const Case &c) {
   }
   AWorld(c);
   DirCacheFS &fs = asked.fs();
-  absl::Status answer = fs.Lookup(state, asked.request(), c.directory, c.name);
-  Check(!(fs.*MemberOf(RemakingTag{})).has_value(), "still-being-made");
-  return answer;
+  return fs.Lookup(state, asked.request(), c.directory, c.name);
 }
 
 // The caller is told `right`, and nothing is replied but by a reply that fails.

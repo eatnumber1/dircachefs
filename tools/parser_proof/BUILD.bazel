@@ -12705,16 +12705,6 @@ call_proof(
             "  ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(",
         ),
         (
-            "a_placeholder_left_being_made",
-            "still-being-made",
-            "  absl::Cleanup remade = [&] {\n" +
-            "    remaking_placeholder_.reset();\n",
-            "  absl::Cleanup remade = [&] {\n" +
-            "    if (remade_placeholder_.has_value()) {\n" +
-            "      remaking_placeholder_.reset();\n" +
-            "    }\n",
-        ),
-        (
             "the_parent_as_itself",
             "entry-of-another",
             "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, request, " +

@@ -14,7 +14,6 @@
 #include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/stat.h>
-#include <sys/stat.h>
 
 #include <cerrno>
 #include <cstdint>

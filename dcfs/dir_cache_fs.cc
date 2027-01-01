@@ -1476,10 +1476,10 @@ bool DirCacheFS::IsMadePlaceholder(InodeId id) const {
 
 absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
     Request &request, const SubvolumeRow &stub) {
-  bool remake = remaking_placeholder_ == stub.id;
-  auto held = placeholders_.find(stub.id);
-  if (!remake && held != placeholders_.end() && held->second.attr.valid) {
-    return held->second;
+  bool remake = request.remaking_placeholder == stub.id;
+  if (auto it = placeholders_.find(stub.id);
+      !remake && it != placeholders_.end() && it->second.attr.valid) {
+    return it->second;
   }
   // The parent is no stub: a stub refuses everything inside it.
   ASSIGN_OR_RETURN(CachedAttr parent_row, RequireAttr(stub.parent));
@@ -1487,6 +1487,9 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
       EntryForAttr(request, stub.parent, parent_row, std::nullopt);
   absl::StatusOr<absl::Time> now = ctx_.now().ToStatusOr();
   const absl::Status &made = parent.ok() ? now.status() : parent.status();
+  // Looked up after the parent was asked: nothing that points into the table
+  // is held across a call of the backing.
+  auto held = placeholders_.find(stub.id);
   // An error would have the kernel detach what is mounted on the one it holds
   // (EntryOfKnownDirectory).
   if (!made.ok() && held != placeholders_.end() && AnswersThoughUnread(made)) {
@@ -1533,7 +1536,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
                                .ctime = absl::ToTimespec(*now)};
   }
   if (remake) {
-    remade_placeholder_ = reply;
+    request.remade_placeholder = reply;
   } else {
     placeholders_.emplace(stub.id, reply);
   }
@@ -3107,11 +3110,7 @@ absl::Status DirCacheFS::Lookup(Request &request, FuseRequest &req,
   // each lookup that finds no dentry of it (PlaceholderAttr). It replaces
   // the one the kernel holds only once its reply reaches the kernel: a
   // failed lookup leaves the held one, as btrfs does.
-  absl::Cleanup remade = [&] {
-    remaking_placeholder_.reset();
-    remade_placeholder_.reset();
-  };
-  if (IsMadePlaceholder(result.id)) remaking_placeholder_ = result.id;
+  if (IsMadePlaceholder(result.id)) request.remaking_placeholder = result.id;
   // A mountpoint's name (the mount's path walk looks it up): its empty
   // directory (EntryFor).
   if (parent == kRootInode) {
@@ -3120,8 +3119,8 @@ absl::Status DirCacheFS::Lookup(Request &request, FuseRequest &req,
   ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(request, result.id));
   entry.entry_timeout = std::min(entry.entry_timeout, EntryTimeoutFor(name));
   RETURN_IF_ERROR(ReplyEntry(request, req, entry));
-  if (remade_placeholder_.has_value()) {
-    placeholders_.insert_or_assign(result.id, *remade_placeholder_);
+  if (request.remade_placeholder.has_value()) {
+    placeholders_.insert_or_assign(result.id, *request.remade_placeholder);
   }
   return absl::OkStatus();
 }
