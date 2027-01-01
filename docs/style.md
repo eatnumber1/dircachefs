@@ -73,6 +73,11 @@ author may decline a review finding on an Abseil tip with a reason. [details](ht
 - The comment of a limit must cite the source of the limit. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/numbers-cite-their-source.md)
 - An author must propose a rule with a check. When a check covers a rule, the
   rule must name the check. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/mechanize-rules.md)
+- An author should write a general-purpose LLVM pass instead of an optimization
+  that complicates code.
+- When a special-purpose LLVM pass replaces an optimization that complicates
+  code, russ must judge the optimization.
+- Only russ may approve a special-purpose LLVM pass. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/llvm-passes.md)
 
 ### 1.2 Narrowing Google's rules
 
@@ -450,8 +455,10 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
 - A test that lacks an own claim is a duplicate test. An author must not write a
   duplicate test. When a new test lacks an own planted mistake, the commit must
   carry a `Catches` line. When `own_mistakes` lacks the kind of a named mistake,
-  the author must add the kind to `own_mistakes`. A `Catches` line must name the
-  kind or the reason. Only the cheapest check may make a claim. A single
+  the author must add the kind to `own_mistakes`. A `Catches` line of a named
+  mistake must name the kind or the reason. A `Catches` line of a kernel fact must name
+  the function of the kernel fact. A reviewer must judge each `Catches` line of a
+  kernel fact. Only the cheapest check may make a claim. A single
   parameterized test must cover the variants of a test. When an upstream test
   duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
   subsumes an upstream test, an author must not run the upstream test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)

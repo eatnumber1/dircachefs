@@ -2,10 +2,10 @@
   "_comment": "Maps every pin to the package URL its SBOM entry uses. 'shipped' lists the Bazel modules linked into the shipped dcfs binary (the external repositories of the dependency graph of //dcfs:main, which //tools/sbom:sbom_test checks against //dcfs:linked_deps): 'version' is the resolved BCR module version (checked against MODULE.bazel.lock), 'repo' the upstream git repository, 'tag' and 'commit' the upstream release tag and the git commit it points at (the commit is what OSV matches: the osv job checks the pair against the upstream tags), 'http_archive' that it is an http_archive of MODULE.bazel and no module (its 'version' is then checked against the archive's strip_prefix; with no upstream release at its commit it has no 'tag'), 'osv' whether OSV holds advisories with git ranges for that repository ('records') or none today ('no-records'; the scan still runs and will match when one appears). 'build_only' lists external repositories in that graph that contribute no code to the binaries (build rules, platform constraints, Bazel's own tools), with the reason. Everything else is test-only (informational scan): 'shipped_debs' lists the Debian packages of the toolchain's sysroot (toolchain_files.txt) whose files are linked into the shipped binary, each with the scope of what is (the note becomes the dcfs:scope-note property): they are in the shipped SBOM as pkg:deb entries (OSV matches them by package) and in shipped-debs.cdx.json, which the osv job scans as well. 'bazel_dep' and 'repository' map each pin in MODULE.bazel to its purl ('purl' without version; 'version' says where a repository's version comes from: 'strip_prefix' or 'url:<regex>' with one group; 'kind' is 'code' (used to build or run what the tests run), 'build-rules' or 'tool'). OSV matches only purl types with an OSV ecosystem (deb and apk here); every other test-only entry is carried so the SBOM is complete. //tools/sbom:sbom_test fails when a pin has no entry here.",
   "shipped": {
     "bedrock": {
-      "version": "01b78d1a157e0a178b7e89a3e3d54c31466f1aab",
+      "version": "36d0f19eeb51910685dd59267f907ebc5d900578",
       "repo": "https://github.com/eatnumber1/bedrock",
       "tag": "",
-      "commit": "01b78d1a157e0a178b7e89a3e3d54c31466f1aab",
+      "commit": "36d0f19eeb51910685dd59267f907ebc5d900578",
       "osv": "no-records"
     },
     "fusewire": {
