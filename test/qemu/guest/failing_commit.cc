@@ -62,10 +62,12 @@ void Sync(Syncing &syncing, absl::FunctionRef<absl::Status()> sync) {
 
 // Waits until the thread sleeps: a syncfs for the server's answer, a request to
 // dcfs for dcfs's. Or until it is done. (Asked again and again: nothing tells
-// of either.)
+// of either.) It yields between the asks: on one CPU under time travel (UML),
+// no tick takes the CPU from a loop, and the thread would never run.
 absl::Status WaitUntilAsleep(const Syncing &syncing) {
   constexpr std::string_view kState = ") ";
   while (!syncing.done) {
+    std::this_thread::yield();
     if (syncing.thread == 0) continue;
     ASSIGN_OR_RETURN(std::string stat,
                      ReadFileToString(absl::StrCat(

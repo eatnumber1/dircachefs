@@ -4150,7 +4150,7 @@ The model has both identities, by a constant:
 
 Either identity can sit on a **network backing** (step 14.10,
 `docs/design.md` "Backings without a filesystem UUID"; the evidence an NFS
-client gives, measured by `//test/qemu:nfs_backing_test`, is `NfsEvidence`:
+client gives, measured by `//test/qemu:nfs_backing_test_uml`, is `NfsEvidence`:
 the server's generation inside the handle, enforced by the server's
 decode). Three things only a network backing does are in the model: the
 backing replaced by another whose objects have byte-identical handles

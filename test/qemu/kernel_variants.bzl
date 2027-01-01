@@ -116,9 +116,9 @@ PUSH = {
         "NFS client: the directory where the client mounts another " +
         "export of its server",
     ),
-    "//test/qemu:nfs_backing_test": {
-        "latest": "NFS client: the handles, birth times and statfs of " +
-                  "a mount, on which dcfs's design for it rests",
+    "//test/qemu:nfs_backing_qemu_test": {
+        "latest": "NFS client: the birth time of a mount, on which " +
+                  "dcfs's design for it rests",
     },
     "//test/qemu:nfs_listing_test": _latest(
         "NFS client: what the client asks its server for in a cold " +
@@ -127,6 +127,14 @@ PUSH = {
     "//test/qemu:nfs_recall_test": _latest(
         "NFS client: the return of delegations that the server's " +
         "shrinker recalls",
+    ),
+    "//test/qemu:kernel_facts_nfs_test_uml": _latest(
+        "NFS client: the handles, attributes, caches, delegations and " +
+        "commits of a mount, on which dcfs's design for it rests",
+    ),
+    "//test/qemu:nfs_backing_test_uml": _latest(
+        "NFS client: the handles and statfs of a mount, on which dcfs's " +
+        "design for it rests",
     ),
     "//test/qemu:nfs_late_request_test": _latest(
         "NFS client: a call whose program was killed, which the server " +

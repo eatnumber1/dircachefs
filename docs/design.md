@@ -458,8 +458,9 @@ backing is supported for an administrator who can guarantee exclusive access,
 which the write-through protocol needs whatever the filesystem.
 
 **What the kernel offers.** Measured on the test kernel against its own
-knfsd exporting ext4, by `//test/qemu:nfs_backing_test` (each fact below is
-one of its checks, so a kernel that changes one fails that test):
+knfsd exporting ext4, by `//test/qemu:nfs_backing_test_uml` and, for the
+birth time, `//test/qemu:nfs_backing_qemu_test` (each fact below is one of
+their checks, so a kernel that changes one fails that test):
 
 - An NFS client mount has no identity of its own. `FS_IOC_GETFSUUID` fails
   with `ENOTTY` (the client never calls `super_set_uuid()`), `statfs`'s

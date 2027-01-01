@@ -54,6 +54,11 @@ std::string KernelLabelOf(const Kernels &kernels, const std::string &name) {
   return absl::StrCat("@bedrock//test/env:kernel_", name);
 }
 
+// The UML kernel of the same release, which a UML guest names instead.
+std::string UmlKernelLabelOf(const std::string &name) {
+  return absl::StrCat("@bedrock//third_party/linux:uml_", name);
+}
+
 // The labels a rule reaches by any input, itself included. A guest target's
 // closure holds its binary and everything the binary links, its image, and
 // whatever else it names.
@@ -101,7 +106,8 @@ struct Target {
   std::string dcfs;  // the first label of dcfs it reaches, "" if none
 };
 
-// The guest targets: rules named by a kernel label among their inputs.
+// The guest targets: rules named by a kernel label, QEMU's or UML's, among
+// their inputs.
 std::vector<Target> GuestTargets(
     const absl::btree_map<std::string, GuestRule> &rules, Reach &reach,
     const KernelPinWorld &world) {
@@ -110,7 +116,8 @@ std::vector<Target> GuestTargets(
     if (!absl::EndsWith(rule.kind, "_test")) continue;
     for (const std::string &kernel : world.kernels.names) {
       if (!absl::c_linear_search(rule.inputs,
-                                 KernelLabelOf(world.kernels, kernel))) {
+                                 KernelLabelOf(world.kernels, kernel)) &&
+          !absl::c_linear_search(rule.inputs, UmlKernelLabelOf(kernel))) {
         continue;
       }
       const absl::flat_hash_set<std::string> &closure = reach.Of(label);
