@@ -989,7 +989,7 @@ absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
 // the root where the cache has none. If not, it is known to be outside from
 // here on. No directory, or none of these names: nothing. If that fails, or its
 // attributes cannot be recorded, an error, and it is taken for one that is
-// below, so that nothing is recorded, until the next request.
+// below, so that nothing is recorded, until a later call for it succeeds.
 absl::Status LookAtSide(Context &ctx, Request &request, InodeId id);
 
 // The directory containing directory `dir` (the root is its own parent).

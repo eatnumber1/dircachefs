@@ -1722,7 +1722,6 @@ absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
 }
 
 void DirCacheFS::LookAtSides(Request &state, const ProtocolRequest &request) {
-  ctx_.mountpoints.unsettled.clear();
   for (Ino ino : {request.ino, request.newparent}) {
     absl::Status looked = LookAtSide(ctx_, state, static_cast<InodeId>(ino));
     if (looked.ok()) continue;
@@ -1730,7 +1729,7 @@ void DirCacheFS::LookAtSides(Request &state, const ProtocolRequest &request) {
     LOG_EVERY_N_SEC(WARNING, 60)
         << "whether directory " << ino
         << " is below a name of mountpoints= is not known, so nothing of "
-           "it is cached by this request: "
+           "it is cached until a look finds it: "
         << looked;
   }
 }
@@ -3688,9 +3687,8 @@ absl::StatusOr<bool> DirCacheFS::TakesDirectoryAcross(Request &request,
   }
   if (!directory) return false;
   for (InodeId dir : {parent, newparent}) {
-    // The request's own look at it failed: now it must be known.
+    // A look at it failed: now it must be known.
     if (!mountpoints.unsettled.contains(dir)) continue;
-    mountpoints.unsettled.erase(dir);
     RETURN_IF_ERROR(LookAtSide(ctx_, request, dir));
   }
   return mountpoints.Below(parent) != mountpoints.Below(newparent);
