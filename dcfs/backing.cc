@@ -184,7 +184,8 @@ absl::StatusOr<std::string> WholeTarget(const absl::FixedArray<char> &buf,
 }
 
 co::Co<absl::StatusOr<std::string>> ReadLinkAt(const FileDescriptor &fd,
-                                               uint64_t size) {
+                                               uint64_t size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::FixedArray<char> buf(RoomForTarget(size));
   CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::readlinkat(
                                          fd, "", buf.data(), buf.size()));
@@ -313,7 +314,8 @@ absl::StatusOr<std::string> GetXattrWhole(const FileDescriptor &fd,
 // GetXattrOPath and GetXattrWhole for a coroutine.
 co::Co<absl::StatusOr<XattrBytes>> CoGetXattr(const FileDescriptor &fd,
                                               std::string_view name,
-                                              size_t size) {
+                                              size_t size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   std::string path = ProcFdPath(fd);
   if (size == 0) {
     CO_ASSIGN_OR_RETURN(
@@ -327,7 +329,8 @@ co::Co<absl::StatusOr<XattrBytes>> CoGetXattr(const FileDescriptor &fd,
                        .bytes = std::string(buf.data(), length)};
 }
 co::Co<absl::StatusOr<std::string>> CoGetXattrWhole(const FileDescriptor &fd,
-                                                    std::string_view name) {
+                                                    std::string_view name)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   CO_ASSIGN_OR_RETURN(XattrBytes sized, co_await CoGetXattr(fd, name, 0));
   if (sized.length == 0) co_return std::string();
   CO_ASSIGN_OR_RETURN(XattrBytes value,
@@ -337,7 +340,8 @@ co::Co<absl::StatusOr<std::string>> CoGetXattrWhole(const FileDescriptor &fd,
 
 // ListXattrOPath, ListXattrNamesWhole and ListXattrNamesAtOnce for one.
 co::Co<absl::StatusOr<XattrBytes>> CoListXattr(const FileDescriptor &fd,
-                                               size_t size) {
+                                               size_t size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   std::string path = ProcFdPath(fd);
   if (size == 0) {
     CO_ASSIGN_OR_RETURN(size_t length,
@@ -352,14 +356,14 @@ co::Co<absl::StatusOr<XattrBytes>> CoListXattr(const FileDescriptor &fd,
                        .bytes = std::string(buf.data(), length)};
 }
 co::Co<absl::StatusOr<std::vector<std::string>>> CoListXattrNamesWhole(
-    const FileDescriptor &fd) {
+    const FileDescriptor &fd) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   CO_ASSIGN_OR_RETURN(XattrBytes sized, co_await CoListXattr(fd, 0));
   if (sized.length == 0) co_return std::vector<std::string>();
   CO_ASSIGN_OR_RETURN(XattrBytes list, co_await CoListXattr(fd, sized.length));
   co_return SplitXattrList(list.bytes);
 }
 co::Co<absl::StatusOr<std::vector<std::string>>> CoListXattrNamesAtOnce(
-    const FileDescriptor &fd) {
+    const FileDescriptor &fd) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::StatusOr<XattrBytes> list = co_await CoListXattr(fd, kUsualListBytes);
   if (ErrnoOf(list.status()) == ERANGE) {
     co_return co_await CoListXattrNamesWhole(fd);
@@ -685,7 +689,8 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> OwnXattrsOf(
 
 // The same for a coroutine.
 co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-CoOwnXattrsOf(const BackingFilesystem &filesystem, const FileDescriptor &fd) {
+CoOwnXattrsOf(const BackingFilesystem &filesystem, const FileDescriptor &fd)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   std::vector<std::pair<std::string, std::string>> xattrs;
   absl::StatusOr<std::vector<std::string>> names =
       filesystem.derived_xattrs.empty() ? co_await CoListXattrNamesWhole(fd)
@@ -1502,7 +1507,7 @@ absl::StatusOr<ReachedObject> AskByHandle(Context &ctx,
 constexpr int kQuietFlags = O_PATH | O_NOFOLLOW;
 co::Co<absl::StatusOr<ReachedObject>> AskQuietly(
     const MountFds &mounts, const BackingFilesystem &filesystem,
-    const AttrAndHandle &row) {
+    const AttrAndHandle &row) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ReachedObject reached;
   CO_ASSIGN_OR_RETURN(
       reached.fd,
@@ -2208,7 +2213,8 @@ namespace {
 
 // AskAttrs for a caller that is no coroutine.
 absl::StatusOr<ReachedObject> AskAttrsAtOnce(Context &ctx,
-                                             const AttrsQuestion &question) {
+                                             const AttrsQuestion &question)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   InlineIo io;
   co::Request<absl::StatusOr<ReachedObject>> run(io, AskAttrs(ctx, question));
   return AnswerAtOnce(io, run);
@@ -3023,7 +3029,8 @@ absl::StatusOr<std::optional<std::string>> XattrOf(
 // The same for a coroutine. (An ACL that dcfs makes, which is on NFS alone, is
 // still read with blocking calls: F4157.)
 co::Co<absl::StatusOr<std::optional<std::string>>> CoXattrOf(
-    Context &ctx, const FileDescriptor &fd, std::string_view name) {
+    Context &ctx, const FileDescriptor &fd, std::string_view name)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (ctx.filesystem.nfs4_acls && name == kAclAccessXattr) {
     co_return XattrOf(ctx.filesystem, fd, name);
   }

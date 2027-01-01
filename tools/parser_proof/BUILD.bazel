@@ -1275,6 +1275,7 @@ call_proof(
     source = "//dcfs:inline_io_test.cc",
     test = "InlineIoTest.AnOperationIsCalledOnceAndAnsweredAtOnce",
     deps = [
+        "//dcfs:disk_wait",
         "//dcfs:inline_io",
         "@absl//absl/status:status_matchers",
         "@bedrock//bedrock/proof:proved_test",

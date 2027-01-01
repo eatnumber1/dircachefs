@@ -116,6 +116,7 @@ Answer Whole(absl::StatusOr<std::optional<std::string>> read) {
 // What `run` answers, whose calls each answer at once here.
 template <typename T>
 absl::StatusOr<T> AnswerOf(InlineIo &io, co::Request<absl::StatusOr<T>> &run) {
+  AssertMayWaitForDisk();
   g_xattr.waits = true;
   absl::StatusOr<T> answer = AnswerAtOnce(io, run);
   g_xattr.waits = false;
