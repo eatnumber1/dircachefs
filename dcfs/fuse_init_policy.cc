@@ -48,15 +48,23 @@ absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
     }
   }
   // Granted when offered: libfuse's defaults (ASYNC_READ, AUTO_INVAL_DATA,
-  // ASYNC_DIO, READDIRPLUS_AUTO for a filesystem with both readdirs;
-  // INIT_EXT; MAX_PAGES; BIG_WRITES, which libfuse sets even unoffered but
-  // every supported kernel offers), and DirCacheFS::Init's own.
+  // READDIRPLUS_AUTO for a filesystem with both readdirs; INIT_EXT; MAX_PAGES;
+  // BIG_WRITES, which libfuse sets even unoffered but every supported kernel
+  // offers), and DirCacheFS::Init's own.
   for (InitFlag flag :
        {InitFlag::kAsyncRead, InitFlag::kExportSupport, InitFlag::kBigWrites,
         InitFlag::kAutoInvalData, InitFlag::kDoReaddirplus,
-        InitFlag::kReaddirplusAuto, InitFlag::kAsyncDio, InitFlag::kInitExt}) {
+        InitFlag::kReaddirplusAuto, InitFlag::kInitExt}) {
     choice.grants.Grant(flag);
   }
+  // Not granted, though libfuse does: ASYNC_DIO, with which the kernel tells a
+  // program whose direct write the backing cut short EIO, and takes what was
+  // written past the end of the file away again (fs/fuse/file.c:
+  // fuse_get_res_by_io, fuse_direct_IO, Linux v6.18).
+  // Read, not pinned: where a kernel tells the short count, dcfs loses only
+  // speed. FullBackingTest.AWriteThatFillsTheBackingIsShortAsNatively has what
+  // a program gets through dcfs.
+
   // With the flag the kernel asks for a target once (fs/fuse/dir.c:
   // fuse_get_link), and dcfs could stamp no later read or walk.
   // Pinned: KernelFactsFuseRequestsTest.ATargetIsAskedForAgainUnlessKept
