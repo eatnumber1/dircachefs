@@ -61,6 +61,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/lifetime.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
@@ -194,6 +195,7 @@ void CheckLog(bool warned) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   g_log = {.named = kLines};
   AnyRelease();

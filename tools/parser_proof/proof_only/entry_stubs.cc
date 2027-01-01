@@ -13,6 +13,7 @@
 #include <variant>
 
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -23,6 +24,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/caller.h"
 #include "fusewire/fuse_request.h"
@@ -63,7 +65,9 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, Request &, InodeId id,
 co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &request,
                                                        InodeId id,
                                                        ReplyAttr /*current*/) {
-  co_return [&]() -> absl::StatusOr<ReplyAttr> {
+  AssertMayWaitForDisk();
+  co_return [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                kMayWaitForDisk) -> absl::StatusOr<ReplyAttr> {
     struct statx stx{};
     size_t at = PlaceOf(id);
     if (at < kObjects && g_names.objects[at].open) {

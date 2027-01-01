@@ -21,6 +21,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -140,6 +141,7 @@ co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(
 co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(Context &ctx,
                                                       Request &request,
                                                       InodeId id) {
+  AssertMayWaitForDisk();
   co_return OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW);
 }
 

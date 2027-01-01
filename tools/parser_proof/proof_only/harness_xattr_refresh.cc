@@ -51,6 +51,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/inline_io.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -123,6 +124,7 @@ absl::StatusOr<T> AnswerOf(InlineIo &io, co::Request<absl::StatusOr<T>> &run) {
 
 Answer AskOn(Context &ctx, const Case &c,
              absl::optional_ref<const FileDescriptor> open) {
+  AssertMayWaitForDisk();
   // (AnObject's name: one that another request changes keeps it.)
   std::string_view name = g_xattr.xattrs[0].name.view();
   // Its first call was made: the time of that is not asked for again.

@@ -83,6 +83,7 @@
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/schema_before_mark.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -1188,7 +1189,7 @@ TEST_F(FullCacheTest, AStartThatCannotLookForTheMarkFails) {
   CacheMark nowhere(std::move(file), "db");
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  Request request;
+  OwnRequest request;
   ctx.mark = &nowhere;
   ASSERT_THAT(SetNoAtime(mounts), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
