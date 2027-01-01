@@ -2692,7 +2692,7 @@ absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory,
   return ctx.db.Transaction([&]() -> absl::Status {
     for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     ids.push_back(directory);
-    return InsertDirty(ctx, ids, DirtyNeeds::kChanged);
+    return MarkDirty(ctx, ids);
   });
 }
 
