@@ -809,6 +809,13 @@ class DirCacheFS : private Bookkeeping {
   // or read and recorded.
   absl::StatusOr<std::string> AclOf(Request &request, InodeId id);
 
+  // Who asks for a call that the mode of a directory or of an object allows.
+  // One whose groups dcfs does not know (nfsd's client, a program outside
+  // dcfs's pid namespace) has CAP_DAC_OVERRIDE: the kernel has judged it by
+  // them (default_permissions), and the backing filesystem could not. Not where
+  // that judges by itself.
+  absl::StatusOr<Credentials> CallerTheKernelJudged(
+      const FuseRequest &req) const;
   // OK if the server lets `req`'s caller do `mode` (R_OK, W_OK, X_OK) with
   // `id`, asked as the caller, or if the source has no server that decides
   // (BackingFilesystem::checks_the_requester).

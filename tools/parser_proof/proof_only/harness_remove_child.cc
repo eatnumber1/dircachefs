@@ -12,7 +12,9 @@
 // step that ended the request: ENOENT for a name that is not there, EBUSY for a
 // boundary stub and ESTALE for a directory or a stub with no row, else what the
 // step failed with, whatever fails after it; the syscall is made as the caller
-// (its uid); the kernel's attributes of both objects, and of no other, are
+// (its uid), with CAP_DAC_OVERRIDE exactly if dcfs does not know its groups, by
+// which the kernel has judged it, and the filesystem does not judge it itself;
+// the kernel's attributes of both objects, and of no other, are
 // dropped after any change and before the reply; the row of an open file stays;
 // a removed object that the kernel holds is kept for it; nothing looks for the
 // request's interrupt. Where nothing fails and no other change overlaps, all
@@ -262,6 +264,8 @@ void AnyStart() {
   g_removal.is_dir = kIsDir;
   g_removal.on_nfs = kIsNfs;
   g_removal.caller = Any32("uid");
+  g_removal.groups_unknown = Either("groups-unknown");
+  g_removal.server_judges = Either("server-judges");
   g_removal.owns_parent = Either("owns-parent");
   g_removal.owns_child = Either("owns-child");
   g_removal.backing.name = Either("name");
@@ -306,6 +310,7 @@ void Prove() {
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.kernel_cache = &kernel;
   ctx.value.filesystem.removal_renames_held_files = g_removal.renames_held;
+  ctx.value.filesystem.checks_the_requester = g_removal.server_judges;
 #ifdef NFS
   PutHiddenFiles(ctx.value);
 #endif
