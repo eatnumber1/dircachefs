@@ -28,6 +28,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/dirty_ages.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/interrupted_readings.h"
 #include "dcfs/mount_fds.h"
@@ -234,6 +235,9 @@ struct MountpointNames {
   absl::flat_hash_set<int64_t> unsettled;
 
   bool Covers(int64_t id) const { return ids.contains(id); }
+  bool KnowsSideOrName(int64_t id) const {
+    return Covers(id) || outside.contains(id) || below.contains(id);
+  }
   // Whether anything may be below a name.
   bool Guarded() const { return names.size() > subvolumes.size(); }
   // Whether the first record that shows an object to be outside needs a dirty
@@ -533,6 +537,23 @@ struct Context {
   // SOURCE, where it changes with no request, so as below a mountpoint name
   // nothing is recorded of it until the cache has a name for it (KnownOutside).
   bool unnamed_rows = false;
+  void NoteUnnamedRows(const AllAnswerMark &) { unnamed_rows = true; }
+
+  // Only a derived nodeid can replace a row under the same number.
+  std::optional<int64_t> MountpointIdToClean(uint64_t ino) const {
+    if (!filesystem.handle_format.has_value() || mountpoints.names.empty()) {
+      return std::nullopt;
+    }
+    auto id = static_cast<int64_t>(kDerivedNodeidBase + ino);
+    if (!mountpoints.KnowsSideOrName(id)) return std::nullopt;
+    return id;
+  }
+  AnswerMark MarkMountpointRow(uint64_t ino) {
+    std::optional<int64_t> id = MountpointIdToClean(ino);
+    return {answers,
+            id.has_value() ? std::span(&*id, 1) : std::span<int64_t>()};
+  }
+
   // Whether there may be rows with that nothing recorded (KnownOutside).
   bool MayLackSide() const { return mountpoints.Guarded() || unnamed_rows; }
   // The protocol events (dcfs/protocol_events.h): records nothing in
