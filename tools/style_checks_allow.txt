@@ -925,7 +925,17 @@ test/qemu/guest/kernel_facts_test.cc|ReadSysctl|status_without_builder|1
 test/qemu/guest/kernel_facts_test.cc|TEST|status_without_builder|1
 tools/gated_files_main.cc|main|char_pointer_string|1
 tools/parser_proof/open_file_state.h|MemberOf|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_commit.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_commit.cc|Of|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_directory.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_directory.cc|Of|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_file.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_file.cc|Of|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_top_dirty.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_top_dirty.cc|Of|bedrock-unseen-lock-call|1
 tools/parser_proof/proof_only/harness_written_stop.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/sync_table_stubs.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/sync_table_stubs.cc|Of|bedrock-unseen-lock-call|1
 tools/release/bundle_main.cc|main|pointer_without_nullability|1
 tools/release/bundle_main.cc|Run|status_without_builder|1
 tools/release/notices.cc|<file scope>|cppcoreguidelines-use-enum-class|1

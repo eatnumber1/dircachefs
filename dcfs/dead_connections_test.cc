@@ -23,6 +23,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -67,7 +68,7 @@ class DeadConnectionsTest : public ::testing::Test {
   absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   // What a test passes to the functions that it calls itself.
-  Request request_;
+  OwnRequest request_;
   DeadConnections connections_{ctx_};
 };
 

@@ -21767,10 +21767,10 @@ call_proof(
             "the_data_alone",
             "data-alone",
             "return FsyncFd(fd, /*datasync=*/false);\n" +
-            "      }));\n" +
+            "                               })));\n" +
             "  if (!synced) return false;",
             "return FsyncFd(fd, /*datasync=*/true);\n" +
-            "                   }));\n" +
+            "                               })));\n" +
             "  if (!synced) return false;",
         ),
         (
@@ -21977,25 +21977,6 @@ SYNC_DIRECTORY_ABOVE_PLANTS = [
     ]
 ]
 
-# A call through a pointer to a member function (member_call_stubs.cc).
-cc_library(
-    name = "member_call_stubs",
-    srcs = ["proof_only/member_call_stubs.cc"],
-    deps = [
-        ":io_ghost",
-        "@absl//absl/base:nullability",
-    ],
-)
-
-# The symbol that member_call_stubs.cc defines.
-MEMBER_CALL_STUBS = [
-    "_ZN4absl12lts_2026081719functional_internal12InvokeObjectIRNSt3__114__" +
-    "bind_front_tIMN4dcfs9SyncPointEFNS0_8StatusOrINS6_6LookedEEERNS5_" +
-    "7ContextERNS5_7RequestERKNS5_8DirtyRowEEJPS6_NS3_17reference_" +
-    "wrapperISA_EENSK_ISC_EEEEES9_JSG_EEET0_NS1_7VoidPtrEDpNS1_8ForwardTI" +
-    "T1_E4typeE",
-]
-
 # The walks of a sync point (sync_table_stubs.cc).
 cc_library(
     name = "sync_table_ghost",
@@ -22148,15 +22129,15 @@ SYNC_WALKS_EVENTFUL = [
             first,
             [],
         ) if third == SYNC_WALKS_CASES else [],
-        replaced = MEMBER_CALL_STUBS + SYNC_TABLE_STUBS,
+        replaced = SYNC_TABLE_STUBS,
         source = "proof_only/harness_sync_walks.cc",
         stubs = [
-            ":member_call_stubs",
             ":sync_table_stubs",
         ],
         deps = [
             ":sync_table_ghost",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:metadata_cache",
             "//dcfs:sync_point",
             "@absl//absl/random",
@@ -22407,8 +22388,8 @@ SYNC_COMMIT_PLANTS = {
         (
             "the_data_alone_for_held_times",
             "cleared-without-its-fsync",
-            "return fsyncs ? FsyncFd(fd, /*datasync=*/false) : " +
-            "BackingWriteOut(fd);",
+            "return fsyncs ? FsyncFd(fd, /*datasync=*/false)\n" +
+            "                                     : BackingWriteOut(fd);",
             "return BackingWriteOut(fd);",
         ),
     ],
@@ -22429,12 +22410,10 @@ SYNC_COMMIT_PLANTS = {
             "BETWEEN=" + between,
         ],
         plants = SYNC_COMMIT_PLANTS.get(name, []),
-        replaced = LOG_STUBS + MEMBER_CALL_STUBS + SYNC_COMMIT_STUBS +
-                   SYNC_OBJECT_STUBS,
+        replaced = LOG_STUBS + SYNC_COMMIT_STUBS + SYNC_OBJECT_STUBS,
         source = "proof_only/harness_sync_commit.cc",
         stubs = [
             "@bedrock//bedrock/proof:log_stubs",
-            ":member_call_stubs",
             ":sync_commit_stubs",
             ":sync_object_stubs",
         ],
@@ -22444,6 +22423,7 @@ SYNC_COMMIT_PLANTS = {
             ":sync_point_ghost",
             "//dcfs:backing_filesystem",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:metadata_cache",
             "//dcfs:sync_point",
             "@absl//absl/random",
