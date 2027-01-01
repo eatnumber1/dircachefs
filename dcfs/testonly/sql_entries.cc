@@ -51,6 +51,7 @@
 #include "bedrock/clock_reading.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
@@ -3778,8 +3779,9 @@ std::vector<SqlEntry> MakeMarkEntries() {
       .arguments = "ib",
       .function = [](Context &ctx, std::span<const SqlCell> args)
           -> absl::StatusOr<std::vector<SqlCells>> {
-        ctx.dirty.unrecorded_failures.insert(Number(args[0]));
-        RETURN_IF_ERROR(StartClean(ctx, Number(args[0]),
+        int64_t id = Number(args[0]);
+        ctx.dirty.unrecorded_failures.insert(id);
+        RETURN_IF_ERROR(StartClean(ctx, AnswerMark(ctx.answers, id), id,
                                    static_cast<uint32_t>(Number(args[1]))));
         return std::vector<SqlCells>{};
       },

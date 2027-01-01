@@ -1284,7 +1284,8 @@ int UntoldWriteError(const Context &ctx, InodeId id);
 // stood for an object that is gone, with a failure it still had to tell of. (A
 // trigger of the insert drops a row that only the database knows of.)
 // What is only known of an object, and can be asked again, goes in either case.
-absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen);
+absl::Status StartClean(Context &ctx, const AnswerMark &mark, InodeId id,
+                        uint32_t fuse_gen);
 
 // Notes that the kernel, if it holds the nodeid `id`, whose row goes, has the
 // generation `fuse_gen` of it (Context::held_generations). InvalidateInode
@@ -1298,6 +1299,9 @@ void ForgetHeldGeneration(Context &ctx, const AnswerMark &mark, InodeId id);
 // (Context::mountpoints). Callers pass only names of the root, and an object's
 // id.
 absl::Status NoteInRoot(Context &ctx, std::string_view name, InodeId id);
+// For a root name recorded in a transaction that the caller will end.
+absl::Status NoteInRoot(Context &ctx, const AnswerMark &mark,
+                        std::string_view name, InodeId id);
 // No open of `id` is left.
 void EndWriteErrors(Context &ctx, InodeId id);
 // The same for every written file, once a syncfs has failed: it does not say

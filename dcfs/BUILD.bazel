@@ -4259,6 +4259,7 @@ cc_library(
         ":backing_filesystem",
         ":change_clock",
         ":dirty_ages",
+        ":handle_identity",
         ":hidden_files",
         ":interrupted_readings",
         ":mount_fds",
