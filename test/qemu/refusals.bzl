@@ -33,6 +33,16 @@ def sanitized_image_refusal(name, sanitized, no_dcfs, checked_dcfs, size):
         )
     return None
 
+def booted_daemon_refusal(name, released, built_by_release):
+    """Why booted_daemon refuses its binary, or None."""
+    if released and not built_by_release:
+        return refusal(
+            "booted_daemon(%s): binary is not built as the release is" % name,
+            "give a release_binary target",
+            "tools/release_build.bzl",
+        )
+    return None
+
 def guest_filesystem_refusal(name, daemons, images):
     """Why guest_filesystem refuses this description, or None."""
     if not name or "/" in name:
