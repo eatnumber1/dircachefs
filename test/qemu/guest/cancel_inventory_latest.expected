@@ -1,0 +1,87 @@
+# Expected numbers of cancel_inventory_latest_test_uml, checked by
+# uml_runner against boot 1 of the guest (test/qemu/README.md, "Expected
+# numbers"): all three sets in the plain build only (russ, 2026-12-20).
+# The rows of Linux 7.3.9 without CONFIG_SMP, as UML is. Only so has it more
+# READDIRPLUS than 6.18: pcp_spin_trylock (mm/page_alloc.c) then always fails,
+# alloc_pages_bulk gives one page, and fuse_readdir_alloc_buf
+# (fs/fuse/readdir.c) makes that the buffer of a request. With SMP both
+# kernels ask alike (test/qemu/README.md, "Expected numbers").
+# <set> | <step> | <metric> | <value>, the set plain, max or cost.
+# A step is a TT-LOG step of guest/cancel_inventory_test.cc (metric ms: virtual
+# milliseconds) or diskN-KIND (N: the disk's number, 0 for vda; KIND: its
+# requests' kind), whose metrics are the requests and their bytes over the
+# whole run.
+
+plain | start-new-cache | ms | 140
+plain | cold-lookup-depth3 | ms | 50
+plain | warm-lookup | ms | 0
+plain | cold-populate-big | ms | 2600
+plain | backing-only-cold-ls-l-big | ms | 1660
+plain | warm-readdirplus-stat-big | ms | 140
+plain | cold-open-read | ms | 90
+plain | create | ms | 100
+plain | rename | ms | 20
+plain | unlink | ms | 50
+plain | write-32m | ms | 100
+plain | fsync-after-32m | ms | 80
+plain | write-fsync-32m | ms | 100
+plain | cold-read-32m | ms | 60
+plain | destroy-finishrun-500 | ms | 200
+plain | start-clean | ms | 180
+plain | start-after-crash-500-dirty | ms | 210
+plain | disk0-read | runs | 1550
+plain | disk0-read | bytes | 33223680
+plain | disk1-read | runs | 448
+plain | disk1-read | bytes | 46381056
+plain | disk0-write | runs | 3032
+plain | disk0-write | bytes | 211013632
+plain | disk0-flush | runs | 348
+plain | disk0-flush | bytes | 0
+plain | disk1-write | runs | 796
+plain | disk1-write | bytes | 177188864
+plain | disk1-flush | runs | 66
+plain | disk1-flush | bytes | 0
+
+plain | clock-at-end | ns | 1700000010975166827
+plain | rng-at-end | hash | 6247060885279664209
+
+# Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
+# may only fall. Each is plain's measurement (the sanitizer builds' were 3218
+# reads and 1557 writes, the guest's writeback, F4004; they are no longer
+# judged).
+max | disk1-read | runs | 448
+max | disk1-write | runs | 796
+max | disk1-flush | runs | 66
+
+# The daemon's counts, every count of the COST-DAEMON line (summed over the
+# test's daemon starts), exact in the plain build.
+cost | daemon | backing_calls | 41131
+cost | daemon | cache_durable_points | 2
+cost | daemon | durable_transactions | 10
+cost | daemon | io_backing_read_bytes | 582423
+cost | daemon | io_backing_read_calls | 3827
+cost | daemon | io_backing_resize_calls | 0
+cost | daemon | io_backing_sync_calls | 4
+cost | daemon | io_backing_write_bytes | 0
+cost | daemon | io_backing_write_calls | 0
+cost | daemon | io_cache_read_bytes | 82528860
+cost | daemon | io_cache_read_calls | 20152
+cost | daemon | io_cache_resize_calls | 47
+cost | daemon | io_cache_sync_calls | 148
+cost | daemon | io_cache_write_bytes | 207205380
+cost | daemon | io_cache_write_calls | 94199
+cost | daemon | requests_CREATE | 1004
+cost | daemon | requests_FSYNC | 2
+cost | daemon | requests_GETATTR | 2009
+cost | daemon | requests_GETXATTR | 503
+cost | daemon | requests_LOOKUP | 1038
+cost | daemon | requests_MKDIR | 2
+cost | daemon | requests_OPEN | 2
+cost | daemon | requests_OPENDIR | 3
+cost | daemon | requests_READDIRPLUS | 2062
+cost | daemon | requests_RELEASE | 1005
+cost | daemon | requests_RELEASEDIR | 3
+cost | daemon | requests_RENAME | 1
+cost | daemon | requests_UNLINK | 1
+cost | daemon | steps | 596249
+cost | daemon | transactions | 5343

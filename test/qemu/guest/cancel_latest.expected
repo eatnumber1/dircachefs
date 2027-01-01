@@ -1,0 +1,67 @@
+# Expected numbers of cancel_latest_test_uml, checked by uml_runner against
+# boot 1 of the guest (test/qemu/README.md, "Expected numbers"): all three sets
+# in the plain build only (russ, 2026-12-20).
+# The rows of Linux 7.3.9 without CONFIG_SMP, as UML is. Only so has it more
+# READDIRPLUS than 6.18: pcp_spin_trylock (mm/page_alloc.c) then always fails,
+# alloc_pages_bulk gives one page, and fuse_readdir_alloc_buf
+# (fs/fuse/readdir.c) makes that the buffer of a request. With SMP both
+# kernels ask alike (test/qemu/README.md, "Expected numbers").
+# The requests are those of a device whose segments are one page and whose
+# requests are at most 254 pages (vhost_user_blk.cc, kSizeMax): not what a
+# virtio-blk that merges pages would receive (README.md, "Disk request
+# counts"). clock-at-end and rng-at-end are what the guest prints when it
+# powers off (uml_start.h): the wall clock in nanoseconds and a hash of the
+# first random bytes then.
+# <set> | <step> | <metric> | <value>, the set plain, max or cost.
+# A step is a TT-LOG step of guest/cancel_test.cc or diskN-KIND (N: the disk's
+# number, 0 for vda; KIND: its requests' kind), whose metrics are the
+# requests and their bytes over the whole run.
+
+plain | ls-sigint-reads | count | 48
+plain | find-sigkill-reads | count | 49
+plain | full-listing-reads | count | 1394
+plain | disk0-read | runs | 445
+plain | disk0-read | bytes | 10056704
+plain | disk1-read | runs | 280
+plain | disk1-read | bytes | 6572032
+plain | disk0-write | runs | 2474
+plain | disk0-write | bytes | 121364480
+plain | disk0-flush | runs | 175
+plain | disk0-flush | bytes | 0
+plain | disk1-write | runs | 1321
+plain | disk1-write | bytes | 198520832
+plain | disk1-flush | runs | 49
+plain | disk1-flush | bytes | 0
+plain | clock-at-end | ns | 1700000007885166827
+plain | rng-at-end | hash | 6353529212528374298
+
+# Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
+# may only fall (plain's measurement).
+max | disk1-read | runs | 280
+max | disk1-write | runs | 1321
+max | disk1-flush | runs | 49
+
+# The daemon's counts, every count of the COST-DAEMON line (summed over the
+# test's daemon starts), exact in the plain build.
+cost | daemon | backing_calls | 23854
+cost | daemon | cache_durable_points | 0
+cost | daemon | durable_transactions | 3
+cost | daemon | io_backing_read_bytes | 193580
+cost | daemon | io_backing_read_calls | 1272
+cost | daemon | io_backing_resize_calls | 0
+cost | daemon | io_backing_sync_calls | 2
+cost | daemon | io_backing_write_bytes | 0
+cost | daemon | io_backing_write_calls | 0
+cost | daemon | io_cache_read_bytes | 61128812
+cost | daemon | io_cache_read_calls | 14926
+cost | daemon | io_cache_resize_calls | 23
+cost | daemon | io_cache_sync_calls | 73
+cost | daemon | io_cache_write_bytes | 118241620
+cost | daemon | io_cache_write_calls | 51844
+cost | daemon | requests_GETATTR | 1
+cost | daemon | requests_LOOKUP | 9
+cost | daemon | requests_OPENDIR | 4
+cost | daemon | requests_READDIRPLUS | 2056
+cost | daemon | requests_RELEASEDIR | 4
+cost | daemon | steps | 515257
+cost | daemon | transactions | 1283
