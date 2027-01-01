@@ -548,7 +548,10 @@ number. So on NFS an equal root is not enough. The start needs one of
   as the server may have a disk to spin up; the first that is unchanged ends
   it. A row is tried only if its attributes are known and it is not dirty: a
   file open for writing or mapped has unknown attributes, and a dirty row's
-  object may have been changed by what a crash cut.
+  object may have been changed by what a crash cut. If no row's are known, as
+  after a start that doubted them all (`ForgetEveryOwner`), those that are
+  unknown are tried: an unchanged object is proof, and a changed one shows
+  nothing.
 
 A change time in second 0 is no proof: a filesystem that keeps none for its
 root makes it up (FAT's at each mount, `fs/fat/inode.c`, `fat_read_root`). Nor
@@ -569,7 +572,8 @@ If there is no proof, the start says one of three things:
   (`fs/nfs/export.c:nfs_fh_to_dentry`), so a server that is starting again, or
   answers `EACCES`, looks like one that has never had the file. (The model's
   `RightSourceNotCalledAnother`; `known_bugs/ident_net_estale_is_another`.)
-- *Nothing to compare* (the root dirty or unknown, and no other row to try): the
+- *Nothing to compare* (the root dirty or unknown, and no other row to try, or
+  only unknown ones, each of whose objects answers and has changed): the
   cache is not known to be right and has little in it, so a cold one takes its
   place, with a WARNING; that is refused while a mount of the cache's lives
   (`RefuseColdStartOverLiveMount`), as every cold start over an old cache is.
