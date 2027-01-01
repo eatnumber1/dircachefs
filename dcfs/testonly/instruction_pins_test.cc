@@ -28,6 +28,7 @@ using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::SizeIs;
+using ::testing::StartsWith;
 
 // A pin, and the counts around it that the policy (1%) separates.
 constexpr uint64_t kPinned = 10000;
@@ -320,7 +321,7 @@ TEST(InstructionPinsTest, PinsRoundTrip) {
   measured["getattr"] =
       Profile("getattr", kPinned, {{"a()", kBusy}, {"b()", kQuiet}});
   measured["create"] = Profile("create", kMoved, {{"c()", kMoved}});
-  std::string text = RenderPins("# header\n", kOrder, measured);
+  std::string text = RenderPins("# header\n", kOrder, {}, measured);
   ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(text));
   ASSERT_THAT(pins, SizeIs(kOrder.size()));
   EXPECT_EQ(pins.at("getattr").served, kPinned);
@@ -343,7 +344,7 @@ TEST(InstructionPinsTest, TheFunctionsKeptAreTheTwentyWithTheMost) {
   }
   absl::btree_map<std::string, OperationProfile> measured;
   measured["x"] = Profile("x", kPinned, self);
-  std::string text = RenderPins("", kOrder, measured);
+  std::string text = RenderPins("", kOrder, {}, measured);
   ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(text));
   ASSERT_THAT(pins.at("x").top, SizeIs(kPinnedFunctionCount));
   EXPECT_EQ(pins.at("x").top.front().first, "f30");
@@ -361,7 +362,7 @@ TEST(InstructionPinsTest, ALongNameIsCutInItsRow) {
                            {absl::StrCat(prefix, "::Two"), kQuiet},
                            {whole, kSmall}});
   std::string cut = absl::StrCat(prefix, "...");
-  EXPECT_EQ(RenderPins("", kOrder, measured),
+  EXPECT_EQ(RenderPins("", kOrder, {}, measured),
             absl::StrCat("op/x ", kPinned, "\n",             //
                          "fn/x\t", kBusy, "\t", cut, "\n",   //
                          "fn/x\t", kQuiet, "\t", cut, "\n",  //
@@ -414,6 +415,80 @@ TEST(InstructionPinsTest,
                         "up to 2% more per operation"));
   EXPECT_THAT(failures[0], HasSubstr(absl::StrCat("+", kBusy, "  walk()")));
   EXPECT_FALSE(absl::StrContains(failures[0], "x()"));
+}
+
+// The pins of a getattr of kPinned instructions beside the exempt ones: twice
+// as many, so that 1% of them would show.
+absl::StatusOr<absl::btree_map<std::string, Pin>> PinsWithExemptions() {
+  return ParsePins(absl::StrCat(
+      "op/getattr ", kPinned, "\npass/getattr/no-frame ", kPinned,
+      " | general: dcfs/a.cc Getattr\npass/getattr/no-nested-frame ", kPinned,
+      " | russ 2027-01-01: dcfs/b.h Read: a second place\n"));
+}
+constexpr uint64_t kExempt = 2 * kPinned;
+
+// No proof: none was tried, because the verdict is a text, built from maps of
+// strings, and the pins come from ParsePins, which reads text with RE2.
+TEST(InstructionPinsTest, WhatAFuturePassTakesAwayIsBesideThePin) {
+  ASSERT_OK_AND_ASSIGN(auto pins, PinsWithExemptions());
+  absl::btree_map<std::string, OperationProfile> measured;
+  for (uint64_t holds : {kAtTheLimitAbove, kAtTheLimitBelow}) {
+    measured["getattr"] = Profile("getattr", kExempt + holds, {});
+    EXPECT_THAT(ComparePins(pins, measured), IsEmpty()) << holds;
+  }
+  for (uint64_t moved : {kPastTheLimitAbove, kPastTheLimitBelow}) {
+    measured["getattr"] = Profile("getattr", kExempt + moved, {});
+    std::vector<std::string> failures = ComparePins(pins, measured);
+    ASSERT_THAT(failures, SizeIs(1)) << moved;
+    EXPECT_THAT(failures[0], HasSubstr(absl::StrCat(
+                                 "getattr: ", kExempt + moved,
+                                 " instructions against the pin of ", kPinned,
+                                 " and ", kExempt, " for future LLVM passes")));
+  }
+  // The passes came, and their rows did not go.
+  measured["getattr"] = Profile("getattr", kPinned, {});
+  EXPECT_THAT(ComparePins(pins, measured),
+              ElementsAre(HasSubstr("take out the pass/ row")));
+}
+
+// No proof: none was tried, because the file is a text, built from maps of
+// strings.
+TEST(InstructionPinsTest, ARewriteKeepsTheExemptionsBesideThePins) {
+  constexpr std::array<std::string_view, 1> kOrder = {"getattr"};
+  ASSERT_OK_AND_ASSIGN(auto pins, PinsWithExemptions());
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["getattr"] = Profile("getattr", kExempt + kMoved, {});
+  EXPECT_EQ(
+      RenderPins("", kOrder, pins, measured),
+      absl::StrCat("op/getattr ", kMoved, "\npass/getattr/no-frame ", kPinned,
+                   " | general: dcfs/a.cc Getattr\n",
+                   "pass/getattr/no-nested-frame ", kPinned,
+                   " | russ 2027-01-01: dcfs/b.h Read: a second place\n"));
+  // Fewer than are exempt: nothing is left for the pin.
+  measured["getattr"] = Profile("getattr", kMoved, {});
+  EXPECT_THAT(RenderPins("", kOrder, pins, measured),
+              StartsWith("op/getattr 0\n"));
+}
+
+// No proof: none was tried, because ParsePins reads text with RE2 into maps of
+// strings.
+TEST(InstructionPinsTest, AnExemptionNamesItsOperationItsPassAndItsPlace) {
+  for (std::string_view row :
+       {"pass/getattr 5 | general: dcfs/a.cc",
+        "pass/getattr/ 5 | general: dcfs/a.cc",
+        "pass//no-frame 5 | general: dcfs/a.cc", "pass/getattr/no-frame 5",
+        "pass/getattr/no-frame 5 | general: ",
+        "pass/getattr/no-frame 5 | dcfs/a.cc",
+        "pass/getattr/no-frame 5 | not general: dcfs/a.cc",
+        "pass/getattr/no-frame 5 | russ: dcfs/a.cc",
+        "pass/getattr/no-frame many | general: dcfs/a.cc",
+        "pass/getattr/no-frame | general: dcfs/a.cc",
+        "pass/create/no-frame 5 | general: a.cc",
+        "pass/getattr/x 5 | general: a\npass/getattr/x 5 | general: b"}) {
+    EXPECT_THAT(ParsePins(absl::StrCat("op/getattr 10\n", row, "\n")),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << row;
+  }
 }
 
 TEST(InstructionPinsTest, BelowOnePercentFailsAskingForALowerPin) {
