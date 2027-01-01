@@ -87,6 +87,8 @@ class World {
     ctx_.value.kernel_cache = &TheKernel();
     ctx_.value.filesystem.flushes_at_close = Either("flushes");
     static constexpr std::string_view kXattrs[] = {kCapabilityXattr};
+    g_data.in_pieces = may_copy_in_pieces_ && Either("in-pieces");
+    ctx_.value.filesystem.copy_ends_at_a_signal = g_data.in_pieces;
     if (flags_change_the_xattr_) {
       ctx_.value.filesystem.xattrs_of_flags = kXattrs;
     }
@@ -118,6 +120,12 @@ class World {
   // file's flags.
   World &FlagsChangeTheXattr() {
     flags_change_the_xattr_ = true;
+    return *this;
+  }
+
+  // The filesystem may be one that ends a copy at a signal.
+  World &MayCopyInPieces() {
+    may_copy_in_pieces_ = true;
     return *this;
   }
 
@@ -229,6 +237,7 @@ class World {
   bool reads_or_writes_ = false;
   bool may_be_closed_ = false;
   bool flags_change_the_xattr_ = false;
+  bool may_copy_in_pieces_ = false;
   int sync_flags_ = 0;
   bool past_the_backing_ = false;
   bool passed_through_ = false;

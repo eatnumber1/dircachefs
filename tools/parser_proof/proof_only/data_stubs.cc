@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -525,19 +526,45 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
                                        const FileDescriptor &fd_out,
                                        off_t off_out, size_t len,
                                        unsigned int flags) {
+  // Another piece of the one copy.
+  if (g_data.copy_goes_on) g_data.asked = false;
   CheckMayAsk(NumberOf(fd_out), caller);
   Check(
       NumberOf(fd_in) == (g_data.other_file != nullptr ? kOtherFd : kSharedFd),
       "copy-from-another");
-  Check(off_in == g_data.other_offset && off_out == g_data.offset &&
-            len == g_data.size && flags == g_data.flags,
+  auto before = static_cast<off_t>(g_data.count);
+  size_t rest = g_data.size - g_data.count;
+  Check(off_in == g_data.other_offset + before &&
+            off_out == g_data.offset + before && flags == g_data.flags,
         "another-copy");
+  Check(len == rest || (g_data.in_pieces && len != 0 && len < rest),
+        "another-length");
   // With O_APPEND it is refused (fs/read_write.c:generic_copy_file_checks,
   // Linux v6.18: EBADF), though the program's own has the flag no more.
   int number = NumberOf(fd_out);
   Check((g_fd_flags.at(static_cast<size_t>(number)) & O_APPEND) == 0,
         "copy-to-an-appending-one");
-  return AnyCount(number);
+  g_data.copy_goes_on = false;
+  absl::Status changed = AnyChange(number);
+  if (!changed.ok()) {
+    // What was copied before is the answer.
+    if (g_data.count != 0) g_data.error = 0;
+    return changed;
+  }
+  size_t copied = Any64("count");
+  Assume(copied <= len);
+  g_data.count += copied;
+  // What was copied ends where a file may end: none is longer
+  // (fs/read_write.c:generic_copy_file_checks and generic_write_check_limits,
+  // Linux v6.18, by s_maxbytes, which is an loff_t. Read, not pinned).
+  constexpr uint64_t kMost = std::numeric_limits<off_t>::max();
+  for (int64_t offset : {g_data.offset, g_data.other_offset}) {
+    Assume(
+        g_data.count == 0 ||
+        (offset >= 0 && g_data.count <= kMost - static_cast<uint64_t>(offset)));
+  }
+  g_data.copy_goes_on = copied == len && g_data.count != g_data.size;
+  return copied;
 }
 
 absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {
