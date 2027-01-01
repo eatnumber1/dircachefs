@@ -45,13 +45,12 @@ class SpinupMonitor {
 
   // A request arrived, or the daemon begins work of its own.
   void Begins(ClockReading now);
-  // The request asks for a name that the kernel has, and asks for again only
-  // because dcfs has it do so.
-  void KernelHasName() { kernel_has_name_ = true; }
   // It was answered: `reached_backing`, whether dcfs asked the source for it;
-  // `errnum`, the reply's errno, 0 for none.
+  // `kernel_has_name`, whether it asked for a name that the kernel has, and
+  // asks for again only because dcfs has it do so; `errnum`, the reply's
+  // errno, 0 for none.
   void Answered(const ProtocolRequest &request, bool reached_backing,
-                int errnum, ClockReading now);
+                bool kernel_has_name, int errnum, ClockReading now);
   // The daemon has done work of its own, or a part of it: what follows each
   // request, and what its timer begins. It has made `backing_calls` calls on
   // the source since it started.
@@ -79,8 +78,6 @@ class SpinupMonitor {
   std::optional<SpinupEstimate> estimate_;
   DiskIos last_ios_;
   absl::Time last_look_;
-  // Said of the request under way.
-  bool kernel_has_name_ = false;
   // What may have used the disks: the calls on the source when Worked last
   // asked, and whether an object was let go since.
   uint64_t backing_calls_ = 0;

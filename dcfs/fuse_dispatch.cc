@@ -155,7 +155,8 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     fr.ReplyFailureAndLogIfNotOk(status);
     int errnum = fr.replied() ? fr.errno_sent() : kNotReplied;
     ctx.events->Replied(ctx, errnum);
-    fs.spinups().Answered(request, state.backing_calls != 0, errnum, arrived);
+    fs.spinups().Answered(request, state.backing_calls != 0,
+                          state.kernel_has_name, errnum, arrived);
   }
   state.interrupts->End();
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
