@@ -665,6 +665,13 @@ default. If dcfs is restarted more often than that, the list keeps growing.
 After a reboot, or if the backing filesystem was unmounted meanwhile, the start
 reads the entries of the list again, as after a crash.
 
+**The first reboot after a cache was made** is another matter: dcfs then reads
+the whole tree again, each directory when it is next used. A new cache cannot
+know of a write that failed before it was there, which the kernel goes on
+showing until a reboot. Later reboots keep the cache. A cache from before this
+version counts as made on the boot of its last start, so it is read again once.
+Until the first reboot, a start over another mount of the source does the same.
+
 **`SIGTERM`, `SIGINT` and `SIGHUP`** also stop dcfs, but it never unmounts
 itself. The mount stays, dead (`Transport endpoint is not connected`), until you
 unmount it (`umount -l MOUNTPOINT` if it is busy). Do that before you start dcfs

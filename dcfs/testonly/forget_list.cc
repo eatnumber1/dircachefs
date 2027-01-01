@@ -406,6 +406,14 @@ ForgetList MakeForgetList() {
        .harm = "a stat shows a link too many for a file whose other name the "
                "client removes later, and a listing's times move"});
   list.kept.push_back(
+      {.table = "cache_state",
+       .columns = {"made_on_boot"},
+       .predicate = "1",
+       .reason = "it alone says that no dirty row tells of the writes that "
+                 "failed before the cache was made",
+       .harm = "after a power loss a stat shows a size, a mode or a name that "
+               "the disk never had"});
+  list.kept.push_back(
       {.table = "noted_directories",
        .columns = {"seq", "handle_type", "handle", "boot_id", "connection"},
        .predicate = "1",
@@ -534,9 +542,9 @@ CacheMarks MakeCacheMarks() {
   bookkeeping("dirty", {"inode", "reason", "seq", "carried"},
               "which of these rows a power loss may have made wrong; a fresh "
               "cache owes a sync instead");
-  bookkeeping("dirty", {"needs"}, "see H4 for the failed one",
-              "of the values other than 3 (failed)");
-  only_here("dirty", {"needs"}, "H4", "of the value 3 (failed)");
+  bookkeeping("dirty", {"needs"},
+              "as the others; another boot believes nothing of a fresh cache "
+              "(made_on_boot)");
   only_here("dirty", {"untold"}, "H5");
   bookkeeping("dirty", {"fuse_gen"}, "whose failure the row still tells of");
   only_here("held_inodes", {"inode", "written"}, "H6");
@@ -551,6 +559,9 @@ CacheMarks MakeCacheMarks() {
   bookkeeping("cache_state", {"missed_boot_id"},
               "whether these rows can be trusted; a fresh cache doubts until "
               "the next boot");
+  bookkeeping("cache_state", {"made_on_boot"},
+              "whether another boot can trust these rows; of a fresh cache it "
+              "cannot");
   only_here("noted_directories",
             {"handle_type", "handle", "boot_id", "connection"}, "H7");
   bookkeeping("noted_directories", {"seq"}, "the order of these rows");
@@ -607,10 +618,6 @@ CacheMarks MakeCacheMarks() {
   defect("H3", {"dentries.rowid"}, "F3149",
          "an NFS client in the middle of a listing goes on with a cookie of "
          "the old cache: names twice, or missed");
-  defect("H4", {"dirty.needs"}, "F3151",
-         "fsync failed for a file, so its size may never reach the disk "
-         "while the kernel shows it; a fresh cache records that size as "
-         "current and its sync says OK");
   defect("H5", {"dirty.untold"}, "F3152",
          "the next fsync says OK where it had to tell the error");
   defect("H6",

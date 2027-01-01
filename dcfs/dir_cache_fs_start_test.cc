@@ -398,6 +398,25 @@ TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
   ctx_.events = &NoProtocolEvents();
 }
 
+// A cache is made on the boot whose start pays the sync, though an earlier
+// boot's start, which has recorded its boot, could not pay: what it then
+// caches is doubted on the next boot (cache_state.made_on_boot).
+// No proof: it is StartRun and InitRoot over the real database. Tried:
+// //tools/parser_proof:start_run_* prove StartRun's part over stubs.
+TEST_F(DirCacheFSTest, ACacheIsMadeOnTheBootWhoseStartPaysTheSync) {
+  Start();
+  ASSERT_THAT(SetSyncOwed(db_, true), IsOk());
+  SyncfsFailure() = EIO;
+  EXPECT_EQ(ErrnoOf(Restart("first")), EIO);
+  ASSERT_THAT(GetBootId(db_),
+              IsOkAndHolds(::testing::Optional(std::string("first"))));
+  SyncfsFailure() = 0;
+  ASSERT_THAT(Restart("second"), IsOk());
+  EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(true));
+  ASSERT_THAT(Restart("third"), IsOk());
+  EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(false));
+}
+
 // Counts the syncfs calls, and from the first on takes the source for one like
 // an NFS mount, once a start has looked at what it is.
 class SyncfsCallsOnNfs final : public ProtocolEvents {

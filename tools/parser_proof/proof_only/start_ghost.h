@@ -129,6 +129,9 @@ struct StartDatabase {
   bool unnamed_rows = false;
   // cache_state.sync_owed.
   bool sync_owed = false;
+  // Whether cache_state.made_on_boot is there. Then what the last run's mount
+  // showed may be a change that the disk never got.
+  bool made_on_boot = false;
 };
 
 struct StartGhost {
@@ -141,6 +144,8 @@ struct StartGhost {
   bool clean_before = false;
   bool rebooted_before = false;
   bool same_instance_before = false;
+  // Whether it was made on a boot or a mount that this one is not.
+  bool doubted_before = false;
   // And whether its record vouched for the mapping of ids.
   bool ids_vouched_before = false;
   Names names = Names::kNone;
@@ -164,6 +169,8 @@ struct StartGhost {
   bool lost_names_of_dead = false;
   bool synced = false;
   bool sides_told = false;
+  // Or need not be: no row is in doubt.
+  bool no_side_doubted = false;
   bool sides_forgotten = false;
   int transactions = 0;
   // Whether a statement's failure has ended the whole transaction.
@@ -208,8 +215,8 @@ size_t StartIndex(InodeId id);
 // leave, since it may be the last before a crash:
 // - the attributes of a held object are unknown;
 // - what is cached and is not what the backing filesystem has is owed: a dirty
-//   row says so, one that the next start will recover, so none that is carried
-//   or that a clean shutdown makes it trust;
+//   row says so that the next start will recover, so none that is carried or
+//   that a clean shutdown makes it trust, or made_on_boot and another mount do;
 // - if ids are cached by another mapping, the record of the last one does not
 //   say that it is this start's;
 // - whatever a power cut may undo is owed: by a dirty row, or by the hold it

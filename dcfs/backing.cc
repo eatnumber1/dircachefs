@@ -7152,6 +7152,21 @@ absl::Status ForgetUnrecordedReads(Context &ctx, bool dead_open) {
   });
 }
 
+// A cache knows nothing of a write that failed before it was made: the kernel
+// has told of it, and goes on showing what the disk does not have, and the sync
+// that the cache owed may have said nothing (formal/writeback.tla, NewCache).
+// Another boot shows the disk; another mount on the same boot may show either.
+absl::Status ForgetAFreshCache(Context &ctx, bool same_instance) {
+  if (same_instance) return absl::OkStatus();
+  ASSIGN_OR_RETURN(bool fresh, GetMadeOnBoot(ctx.db));
+  if (!fresh) return absl::OkStatus();
+  ASSIGN_OR_RETURN(int64_t rows, ForgetEverySide(ctx));
+  LOG(INFO) << "the cache was made on the last boot, or over another mount of "
+               "SOURCE: its "
+            << rows << " rows are read again when used";
+  return absl::OkStatus();
+}
+
 LastRun HowItEnded(bool unclean, bool rebooted) {
   if (rebooted) return LastRun::kAnotherBoot;
   return unclean ? LastRun::kDied : LastRun::kStopped;
@@ -7221,6 +7236,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
   // left, and so are their objects (dcfs_steps.tla, CarriedAcross). So a
   // crash of a run that wrote nothing costs its start no disk read.
   if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));
+  // Before ForgetUnrecordedReads, which makes a cache with rows owe one.
+  ASSIGN_OR_RETURN(bool made_now, GetSyncOwed(ctx.db));
   RETURN_IF_ERROR(ForgetOwnersMappedOtherwise(
       ctx, /*first_start=*/!last_boot_id.has_value(), same_instance));
   // A dead connection of this cache lives (formal/dcfs_steps.tla,
@@ -7251,6 +7268,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
   // Before the recovery forgets the names that this goes by.
   ASSIGN_OR_RETURN(std::string mountpoints,
                    ForgetForMountpoints(ctx, request, rebooted));
+  RETURN_IF_ERROR(ForgetAFreshCache(ctx, same_instance));
   if (!trusted) {
     ASSIGN_OR_RETURN(recovered, RecoverDirty(ctx, dead_open));
   }
@@ -7311,6 +7329,11 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
           for (uint32_t number : mounts) {
             RETURN_IF_ERROR(RemoveHeldMount(ctx.db, number));
           }
+        }
+        if (made_now) {
+          RETURN_IF_ERROR(SetMadeOnBoot(ctx.db, boot_id));
+        } else if (rebooted) {
+          RETURN_IF_ERROR(SetMadeOnBoot(ctx.db, std::nullopt));
         }
         RETURN_IF_ERROR(SetBootId(ctx.db, boot_id));
         RETURN_IF_ERROR(SetMountId(ctx.db, mount_id));

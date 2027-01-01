@@ -738,6 +738,8 @@ absl::StatusOr<std::vector<InodeId>> ListNotShownOutside(
 // and listing. (A symlink's target cannot.) The rows stay, with their marks and
 // handles, not known to be outside. One transaction.
 absl::Status ForgetSides(Context &ctx, std::span<const InodeId> ids);
+// The same of every row: how many there are.
+absl::StatusOr<int64_t> ForgetEverySide(Context &ctx);
 
 // The row of the backing object whose handle, generation and statx these
 // are, if the cache has one, whether or not a name leads to it: matched as

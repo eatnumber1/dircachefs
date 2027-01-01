@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a deleted cache loses of an fsync that failed (guest/wipe_test.cc has
-// the other cases; dcfs/testonly/cache_facts.txt, H4 and H5). The source is on
+// the other cases; dcfs/testonly/cache_facts.txt, H5), and what a cache made
+// after a write that failed may not say after a power loss. The source is on
 // a disk under a device-mapper device whose writes the test makes fail or be
 // lost: an ext4 without a journal, which dcfs syncs object by object, or one of
 // the others.
@@ -283,16 +284,16 @@ class NewCachePowerLossTest
   }
 };
 
-// H4 (dirty.needs of 3, failed): a change did not reach the disk, and the
-// kernel shows it all the same. A cache that is kept remembers, and after a
-// power loss asks the disk. One made anew after the failure records what the
-// kernel shows as current (the sync that its first start owes is told of the
-// failure, so that start fails; the next is not), and after a power loss it
-// still shows what the disk has not (row F3151).
+// A change did not reach the disk, and the kernel shows it all the same. A
+// cache that is kept remembers, and after a power loss asks the disk. One made
+// anew after the failure records what the kernel shows (the sync that its first
+// start owes is told of the failure, so that start fails; the next is not), and
+// knows only that it was made on that boot (cache_state.made_on_boot): so after
+// the next one it asks for everything.
 // No proof: it is what four filesystems do with a write that fails. Tried:
 // formal/writeback.tla has the rule, of what it says they do.
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
-TEST_P(NewCachePowerLossTest, H4ALostChangeIsCurrentToANewCache) {
+TEST_P(NewCachePowerLossTest, ALostChangeIsNotCurrentToANewCache) {
   const LossySource &source = GetParam().input;
   for (bool wipe : {false, true}) {
     SCOPED_TRACE(wipe ? "the cache deleted" : "the control");
@@ -313,7 +314,7 @@ TEST_P(NewCachePowerLossTest, H4ALostChangeIsCurrentToANewCache) {
     // The power loss: what is not on the disk by now never is. (The syncfs is
     // told of the failure where no other was.)
     std::string synced = SyncTheSource();
-    LOG(INFO) << "PIN H4 wipe=" << wipe
+    LOG(INFO) << "PIN wipe=" << wipe
               << " syncfs before the power loss: " << synced;
     ASSERT_THAT(DropWrites(), IsOk());
     ASSERT_THAT(Unmount(), IsOk());
@@ -322,7 +323,7 @@ TEST_P(NewCachePowerLossTest, H4ALostChangeIsCurrentToANewCache) {
     ASSERT_THAT(world->StartDaemon(), IsOk());
     std::string through = LookAt(world->Mount(name));
     EXPECT_EQ(LookAt(world->Source(name)), source.on_disk);
-    EXPECT_EQ(through, wipe ? source.shown : source.on_disk) << "through dcfs";
+    EXPECT_EQ(through, source.on_disk) << "through dcfs";
     ASSERT_THAT(world->Stop(StopHow::kInOrder), IsOk());
     ASSERT_THAT(Unmount(), IsOk());
   }

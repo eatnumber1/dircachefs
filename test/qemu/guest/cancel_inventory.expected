@@ -78,5 +78,5 @@ cost | daemon | requests_RELEASE | 1005
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 1023278
+cost | daemon | steps | 1023283
 cost | daemon | transactions | 5343

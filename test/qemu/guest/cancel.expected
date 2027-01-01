@@ -58,5 +58,5 @@ cost | daemon | requests_LOOKUP | 9
 cost | daemon | requests_OPENDIR | 4
 cost | daemon | requests_READDIRPLUS | 1354
 cost | daemon | requests_RELEASEDIR | 4
-cost | daemon | steps | 942557
+cost | daemon | steps | 942560
 cost | daemon | transactions | 1283

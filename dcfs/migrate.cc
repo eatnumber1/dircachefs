@@ -769,6 +769,21 @@ absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<bool> GetMadeOnBoot(sqlite3::Connection &db) {
+  return ReadCacheState<bool>(
+      db, kSqlGetMadeOnBoot,
+      [](sqlite3::Statement &row) { return !row.ColumnIsNull(0); });
+}
+
+absl::Status SetMadeOnBoot(sqlite3::Connection &db,
+                           std::optional<std::string_view> made_on) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlSetMadeOnBoot));
+  RETURN_IF_ERROR(stmt->Bind(1, made_on));
+  RETURN_IF_ERROR(stmt->ExecuteOnce());
+  RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
+  return absl::OkStatus();
+}
+
 absl::StatusOr<bool> GetUnnamedRows(sqlite3::Connection &db) {
   return ReadCacheState<bool>(
       db, kSqlGetUnnamedRows,

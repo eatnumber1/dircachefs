@@ -6891,6 +6891,35 @@ SqlEntry MakeMigrateEntry() {
           "refuses inside a transaction"};
 }
 
+// The schema step from v26: a cache of an earlier build was made on the boot of
+// its last start, if it had one.
+SqlEntry MakeMadeOnBootEntry() {
+  static constexpr std::string_view kStep =
+      "UPDATE cache_state SET made_on_boot = boot_id";
+  return SqlEntry{
+      .name = "MadeOnTheLastBoot",
+      .group = SqlGroup::kStart,
+      .tables = {"cache_state"},
+      .statements = {kStep},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(sqlite3::Statement * stmt, ctx.db.Prepared(kStep));
+        RETURN_IF_ERROR(stmt->ExecuteOnce());
+        return std::vector<SqlCells>{};
+      },
+      .spec = [](const SqlDb &db, std::span<const SqlCell>) -> SqlOutcome {
+        SqlOutcome out{.after = db};
+        SqlRow state = SqlRowsOf(out.after, "cache_state").front();
+        state["made_on_boot"] = state["boot_id"];
+        return out;
+      },
+      .first =
+          SqlScopeShape{.cache_states = {StateWith({}),
+                                         StateWith({{"boot_id", SqlCell{}}})}},
+      .own_database = "the row of cache_state is another than Migrate's"};
+}
+
 // The entries of the start group.
 std::vector<SqlEntry> MakeStartEntries() {
   std::vector<SqlEntry> entries;
@@ -6906,6 +6935,7 @@ std::vector<SqlEntry> MakeStartEntries() {
                                              "entries' databases, has prepared "
                                              "the statement on theirs"});
   entries.push_back(MakeMigrateEntry());
+  entries.push_back(MakeMadeOnBootEntry());
   return entries;
 }
 

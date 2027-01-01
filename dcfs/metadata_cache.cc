@@ -2061,6 +2061,17 @@ absl::Status ForgetSides(Context &ctx, std::span<const InodeId> ids) {
   });
 }
 
+absl::StatusOr<int64_t> ForgetEverySide(Context &ctx) {
+  std::vector<InodeId> ids;
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlListInodes));
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    ids.push_back(row.Column<InodeId>(0));
+    return absl::OkStatus();
+  }));
+  RETURN_IF_ERROR(ForgetSides(ctx, ids));
+  return std::ssize(ids);
+}
+
 absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
     Context &ctx, const FileHandle &handle, uint64_t backing_gen,
     const struct statx &stx) {
