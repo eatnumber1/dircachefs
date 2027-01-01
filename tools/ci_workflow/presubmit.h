@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The rules of buildbuddy.yaml, the one check that decides whether a pull
-// request may be submitted, of who may use the BuildBuddy key, of Mergify's
-// queue, which waits for that check, and of the label that lets a pull request
-// into it.
+// The rules of the two checks that decide whether a pull request may be
+// submitted, `//:presubmit` (buildbuddy.yaml) and `//:own_mistakes`
+// (.github/workflows/own_mistakes.yml), of who may use the BuildBuddy key, and
+// of Mergify's queue, which waits for both.
 #ifndef DCFS_TOOLS_CI_WORKFLOW_PRESUBMIT_H_
 #define DCFS_TOOLS_CI_WORKFLOW_PRESUBMIT_H_
 
@@ -13,11 +13,11 @@
 namespace dcfs {
 
 // What is wrong with the text of buildbuddy.yaml. BuildBuddy must report the
-// checks `//:presubmit` and `//:own_mistakes` for each pull request, and each
-// must fail first for a pull request from a fork, which has no key. The first
-// check must run the whole presubmit, built from the base, for the others: with
-// a mode of CI (--pull-request) or with --before-tests the presubmit leaves out
-// the tests, and --local would run them all on the check's own machine.
+// check `//:presubmit` and no other for each pull request, and it must fail
+// first for a pull request from a fork, which has no key. For the others it must
+// run the whole presubmit, built from the base: with a mode of CI
+// (--pull-request) or with --before-tests the presubmit leaves out the tests,
+// and --local would run them all on the check's own machine.
 Problems PresubmitProblems(std::string_view buildbuddy);
 
 // What is wrong with the machine that a pull request's check starts from. A
@@ -42,12 +42,15 @@ Problems UnpacksTwice(std::string_view buildbuddy);
 // presubmit, whose failure ends the check.
 Problems DependentProblems(std::string_view buildbuddy);
 
-// What is wrong with the action //:own_mistakes, which runs
-// @bedrock//tools/own_mistakes to refuse new duplicate unit tests. It is built
-// at refs/presubmit/base with its own --config=remote rc file and runs at
-// refs/presubmit/tip, on the commits that //:presubmit judges, which does not
-// run it as well.
-Problems OwnMistakesProblems(std::string_view buildbuddy);
+// What is wrong with the workflow of the check //:own_mistakes, which runs
+// @bedrock//tools/own_mistakes to refuse new duplicate unit tests. It must run
+// for each pull request to main, with a token that may only read, and fail for
+// one from a fork. It is built at refs/presubmit/base with its own
+// --config=remote rc file and runs at refs/presubmit/tip, on the commits that
+// `buildbuddy`, the text of buildbuddy.yaml, makes //:presubmit judge, which
+// does not run it as well.
+Problems OwnMistakesProblems(std::string_view buildbuddy,
+                             const Workflow &workflow);
 
 // What in the text of buildbuddy.yaml could give the BuildBuddy key away.
 // BuildBuddy hands it to every step, and shows the log to everyone.

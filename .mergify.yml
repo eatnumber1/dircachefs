@@ -2,7 +2,7 @@
 # Mergify's merge queue (docs/ci.md, "The presubmit"). A pull request enters
 # it when somebody with write access asks for it through Mergify's API, or
 # comments `@mergifyio queue`, and is submitted once the checks `//:presubmit`
-# and `//:own_mistakes` (buildbuddy.yaml) passed on what main will hold. Mergify
+# and `//:own_mistakes` (docs/ci.md) passed on what main will hold. Mergify
 # reads this file from main, so a pull request can't change the rules it is
 # submitted by.
 #
@@ -38,12 +38,12 @@ queue_rules:
     # How long a batch's check may take, the wait for a runner included.
     # Mergify's default is what recent checks took, about 30 minutes: while a
     # full CI run held the runners it threw a good pull request out (#52,
-    # 2026-12-27). The job has a limit of its own (buildbuddy.yaml), so this only
-    # ends a check that never comes.
+    # 2026-12-27). Each check has a limit of its own, so this only ends one that
+    # never comes.
     checks_timeout: 6 hours
     # For the change-over only, the `or`: a pull request up to 800 whose branch
-    # is from before the action //:own_mistakes never reports it, and its own
-    # //:presubmit ran own_mistakes. Its batch holds main's buildbuddy.yaml,
+    # is from before the check //:own_mistakes never reports it, and its own
+    # //:presubmit ran own_mistakes. Its batch holds main's own_mistakes.yml,
     # which reports the check as pending at once, so there it must pass. The
     # plain condition comes back once no open pull request is numbered 800 or
     # less.

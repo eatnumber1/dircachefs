@@ -29,32 +29,39 @@ main runs the rest. So a new finding of `osv` shows on main, not before.
 
 ## The presubmit
 
-`buildbuddy.yaml` has two actions, whose checks are called `//:presubmit` and
-`//:own_mistakes` on GitHub. They decide whether a pull request may be
-submitted. `//:presubmit` runs the presubmit that also judges a submission by
-hand (`tools/history_gate_main.cc`), whole: the checks of the range, the
-coverage of the changed lines and every test, over the commits that the pull
-request adds to main. So it runs more than a target of that name does.
-BuildBuddy runs each action on [a machine of its
-own](https://www.buildbuddy.io/docs/workflows-config), at the same time, and
-reports the results to GitHub, so they take none of GitHub's runners. The builds
-and tests run on BuildBuddy's executors (`--config=remote`), so what an earlier
-presubmit, worktree or pull request built is served from the cache. The tests
-tagged `no-remote-exec` run on the machine, which has no KVM. One step analyzes
-a module that depends on this one (`test/non_root_module`). `//:own_mistakes`
-runs `@bedrock//tools/own_mistakes`, built from the base, to refuse any new unit
-test that catches no mistake missed by the existing tests and proofs. It is an
-action of its own for the time: BuildBuddy's free tier ends a run after 1h,
-which one run of both passed with a batch of the merge queue (2027-01-01).
+Two checks decide whether a pull request may be submitted: `//:presubmit`
+(`buildbuddy.yaml`) and `//:own_mistakes`
+(`.github/workflows/own_mistakes.yml`). `//:presubmit` runs the presubmit that
+also judges a submission by hand (`tools/history_gate_main.cc`), whole: the
+checks of the range, the coverage of the changed lines and every test, over the
+commits that the pull request adds to main. So it runs more than a target of
+that name does. BuildBuddy runs it on [a machine of its
+own](https://www.buildbuddy.io/docs/workflows-config) and reports the result to
+GitHub, so it takes none of GitHub's runners. The builds and tests run on
+BuildBuddy's executors (`--config=remote`), so what an earlier presubmit,
+worktree or pull request built is served from the cache. The tests tagged
+`no-remote-exec` run on the machine, which has no KVM. One step analyzes a
+module that depends on this one (`test/non_root_module`).
 
-The machine is a saved one, with a Bazel server that has read the tree already,
-as main had it at the last scheduled run (once a day). A presubmit whose
-builds were all in the cache took 2.5 to 3 minutes from a saved machine, 6 on a
-new one and 8 to 10 on GitHub's runners (2026-12-28). It starts from
-main's machine or from its own branch's, never from another branch's. Its
-coverage stages have a Bazel server and an output base of their own, so that
-they run beside the tests, and Bazel's repo contents cache lets the two share
-what one of them unpacked.
+`//:own_mistakes` runs `@bedrock//tools/own_mistakes`, built from the base, to
+refuse any new unit test that catches no mistake missed by the existing tests
+and proofs. It judges the commits that `//:presubmit` judges, with the builds
+and tests on BuildBuddy's executors too, but it is a job on a runner of
+GitHub's: BuildBuddy's free tier ends a run after 1h, and has a quota for its
+machines, while GitHub allows 6 hours. Its Bazel starts cold, which takes 2
+minutes of it; a cache of GitHub's saved nothing (2027-01-01). A change of a
+pull request's base alone does not start it. If a pull request is based on
+another one, change its base to `main` first and push then. If it is pushed
+already, close it and reopen it.
+
+The presubmit's machine is a saved one, with a Bazel server that has read the
+tree already, as main had it at the last scheduled run (once a day). A presubmit
+whose builds were all in the cache took 2.5 to 3 minutes from a saved machine, 6
+on a new one and 8 to 10 on GitHub's runners (2026-12-28). It starts from main's
+machine or from its own branch's, never from another branch's. Its coverage
+stages have a Bazel server and an output base of their own, so that they run
+beside the tests, and Bazel's repo contents cache lets the two share what one of
+them unpacked.
 
 A merge queue tests pull requests together before it submits them. It may join
 them with merge commits, which the presubmit refuses, and then submit the
@@ -108,21 +115,21 @@ that source once the check has run.
 queue and to be submitted, so the queue asks for them whatever GitHub's settings
 say. For the change-over, a pull request up to 800 also enters without
 `//:own_mistakes` while nothing reports it: an older branch's `//:presubmit` ran
-`own_mistakes` itself, and its batch has the new action and must pass it. The
+`own_mistakes` itself, and its batch has the check and must pass it. The
 ruleset covers `main` only: other branches, `badges` among them, and release
 tags are pushed as before.
 
-The check runs once somebody has linked the repository to BuildBuddy
+`//:presubmit` runs once somebody has linked the repository to BuildBuddy
 (https://app.buildbuddy.io/workflows/, which installs its GitHub app).
 BuildBuddy hands the app's token to each step, and with the read-write app that
 token can push a branch, as whoever may change the steps can too. BuildBuddy
 gives the steps its key too, and shows their log to everyone. The first step
 writes the key to `~/.bazelrc`, and no other names it. A pull request from a
 fork gets no key: the check fails there at its first step. To submit it, push
-its commits to a branch of this repository. The jobs of ci.yml take the key from
-the secret `BUILDBUDDY_API_KEY` of the repository (Settings, Secrets and
-variables, Actions), a BuildBuddy key that may write the cache and run actions.
-Only `.github/actions/buildbuddy-key` gets it.
+its commits to a branch of this repository. `//:own_mistakes` and the jobs of
+ci.yml take the key from the secret `BUILDBUDDY_API_KEY` of the repository
+(Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
+cache and run actions. Only `.github/actions/buildbuddy-key` gets it.
 `//tools/ci_workflow:ci_workflow_test` holds `buildbuddy.yaml`, the workflows
 and the key's use to this.
 
