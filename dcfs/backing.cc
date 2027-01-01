@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cerrno>
 #include <cstddef>
@@ -1861,8 +1862,10 @@ bool OfAStaleHandle(const absl::Status &status) {
 }
 
 void NoteIfRootIsRefused(Context &ctx, const absl::Status &status) {
-  if (!SaysRootIsRefused(ctx, status) || ctx.said_root_is_refused) return;
-  ctx.said_root_is_refused = true;
+  if (!SaysRootIsRefused(ctx, status) ||
+      ctx.said_root_is_refused.exchange(true, std::memory_order_relaxed)) {
+    return;
+  }
   LOG(ERROR) << "the NFS server refuses root what dcfs has to do as root: "
                 "export SOURCE with no_root_squash (exports(5): root_squash is "
                 "the default). Said once: "

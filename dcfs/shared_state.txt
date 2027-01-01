@@ -78,7 +78,6 @@ dcfs::ChangeClock::touched|written|holds for all requests: it needs a guard
 dcfs::Context::AtimeNotDue::atime|written|an answer that is kept for later requests
 dcfs::Context::AtimeNotDue::changes|written|an answer that is kept for later requests
 dcfs::Context::AtimeNotDue::id|written|an answer that is kept for later requests
-dcfs::Context::backing_calls|written|counted for people, and no answer depends on it
 dcfs::Context::dead_held|written|holds for all requests: it needs a guard
 dcfs::Context::files_unseen|written|holds for all requests: it needs a guard
 dcfs::Context::fine_now|callable|it reads a clock and writes nothing
@@ -97,7 +96,6 @@ dcfs::Context::owner_is_mapped|written|an answer that is kept for later requests
 dcfs::Context::removed|written|written as the filesystem starts and stops, never while it serves
 dcfs::Context::rng|opaque|holds for all requests: it needs a guard
 dcfs::Context::rng|written|holds for all requests: it needs a guard
-dcfs::Context::said_root_is_refused|written|counted for people, and no answer depends on it
 dcfs::Context::source_read_only_at_start|written|holds for all requests: it needs a guard
 dcfs::Context::unmarked_holds|pointer|to a set that is written while dcfs serves: that set needs a guard
 dcfs::Context::unmarked_holds|written|written as the filesystem starts and stops, never while it serves
@@ -113,10 +111,8 @@ dcfs::DirCacheFS::FailedMake::parent|written|holds for all requests: it needs a 
 dcfs::DirCacheFS::FailedMake::thread|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::bad_time_warned_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::failed_make_|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::held_cap_logged_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::last_backing_access_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::mountpoints_logged_|written|counted for people, and no answer depends on it
-dcfs::DirCacheFS::no_process_vm_readv_logged_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::pins_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::placeholders_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::rows_dropped_at_sweep_|written|holds for all requests: it needs a guard
@@ -228,8 +224,6 @@ dcfs::OpenFiles::directories_|written|holds for all requests: it needs a guard
 dcfs::OpenFiles::files_|written|holds for all requests: it needs a guard
 dcfs::OpenFiles::next_handle_|written|holds for all requests: it needs a guard
 dcfs::OpenFiles::opens_|written|holds for all requests: it needs a guard
-dcfs::PassthroughRegistrar::off_|written|holds for all requests: it needs a guard
-dcfs::PassthroughRegistrar::told_file_refused_|written|counted for people, and no answer depends on it
 dcfs::PendingDeletes::Refused::fuse_gen|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::Refused::held|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::refused_|written|holds for all requests: it needs a guard
