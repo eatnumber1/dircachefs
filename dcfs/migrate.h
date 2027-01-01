@@ -257,6 +257,11 @@ bool SaysDamage(const absl::Status &status);
 absl::Status RefuseDamagedDatabase(std::string_view cache_db,
                                    const absl::Status &status);
 
+// Opens the cache database `path` as what serves it has it: with no other
+// connection beside it (ConnectionFactory::only_user), which is less work for
+// each request.
+absl::StatusOr<sqlite3::Connection> OpenCacheDatabase(std::string path);
+
 // Creates the cache in `db` for `root`, or finds that it is `root`'s and can be
 // served; a start does this first. Until then a database is only read, and a
 // refused one stays as it was. FailedPrecondition, naming the file and the way
