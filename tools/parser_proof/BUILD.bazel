@@ -7164,21 +7164,20 @@ call_proof(
         (
             "an_equal_time_is_after",
             "due",
-            "a.tv_nsec <= b.tv_nsec",
-            "a.tv_nsec < b.tv_nsec",
+            "times.atime.tv_nsec) >\n",
+            "times.atime.tv_nsec) >=\n",
         ),
         (
             "the_change_time_forgotten",
             "due",
-            "not_after(atime, mtime) ||\n" +
-            "             not_after(atime, ctime);",
-            "not_after(atime, mtime);",
+            "is_after(times.mtime) && is_after(times.ctime)",
+            "is_after(times.mtime)",
         ),
         (
             "strict_as_relative",
             "due",
-            "ctx.atime == AtimePolicy::kStrict || not_after(atime, mtime)",
-            "not_after(atime, mtime)",
+            "ctx.atime == AtimePolicy::kStrict || !IsAfterTheChanges(times)",
+            "!IsAfterTheChanges(times)",
         ),
         (
             "before_the_change",
@@ -7189,8 +7188,8 @@ call_proof(
         (
             "by_the_modify_time",
             "fine-clock-read",
-            "if (!not_after(ctime, now)) {",
-            "if (!not_after(mtime, now)) {",
+            "std::pair(ctime.tv_sec, ctime.tv_nsec)",
+            "std::pair(mtime.tv_sec, mtime.tv_nsec)",
         ),
         (
             "a_failed_clock_is_a_time",
