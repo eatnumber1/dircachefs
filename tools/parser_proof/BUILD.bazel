@@ -29677,6 +29677,164 @@ LINK_PLANTS = {
     }.items()
 ]
 
+# The link of an object that was removed, which has a record and no row.
+cc_library(
+    name = "link_removed_ghost",
+    hdrs = ["link_removed_ghost.h"],
+    deps = [
+        ":xattr_request_ghost",
+        "//dcfs:kernel_cache",
+        "//dcfs:metadata_cache",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
+    name = "link_removed_stubs",
+    srcs = [
+        "proof_only/link_removed_stubs.cc",
+        "proof_only/runtime_stubs.cc",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":link_removed_ghost",
+        ":mutation_names",
+        ":raw_answer",
+        ":xattr_request_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:fuse_request",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:proc_dir",
+    ],
+    alwayslink = True,
+)
+
+# Those that are called in dir_cache_fs.cc.
+LINK_REMOVED_NOT_INLINED = [
+    OWNER_MAY_SHOW_OTHERWISE,
+    "_ZN4dcfs10DirCacheFS10ReplyEntryERNS_7RequestERNS_11FuseRequestENS_10En" +
+    "tryReplyE",
+    "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
+    "_ZN4dcfs10DirCacheFS11NoteRowBackERKNS_10AnswerMarkERNS_7RequestElRKNS_" +
+    "11RemovedFileE",
+    "_ZN4dcfs10DirCacheFS12PrepareNamesERNS_7RequestESt16initializer_listINS" +
+    "0_12NameToChangeEE",
+    "_ZN4dcfs10DirCacheFS18AnswerToFailedMakeERNS_7RequestEPKNS_11FuseReques" +
+    "tElNSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEN4absl12lts_20260" +
+    "8176StatusENS6_8optionalIlEE",
+    "_ZNK4dcfs10DirCacheFS14KernelMayWriteEl",
+]
+
+call_proof(
+    name = "link_removed",
+    src = "dir_cache_fs.cc",
+    not_inlined = LINK_REMOVED_NOT_INLINED,
+    plants = [
+        (
+            "ended_before_the_syscall",
+            "under-no-mutation",
+            "  absl::Status linked =\n      LinkFd(",
+            "  mutation.End();\n  absl::Status linked =\n      LinkFd(",
+        ),
+        (
+            "guards_ended_before_the_syscall",
+            "under-no-guards",
+            "  absl::Status linked =\n      LinkFd(",
+            "  guards_of_src.End();\n  absl::Status linked =\n      LinkFd(",
+        ),
+        (
+            "guards_held_over_the_record",
+            "read-under-the-guards",
+            "  guards_of_src.End();\n",
+            "",
+        ),
+        (
+            "ended_before_it_is_recorded",
+            "under-no-mutation",
+            "  absl::StatusOr<struct statx> relinked =\n",
+            "  mutation.End();\n  absl::StatusOr<struct statx> relinked =\n",
+        ),
+        (
+            "record_kept",
+            "record-not-let-go",
+            "    removed_.Erase(*begun, src);\n",
+            "",
+        ),
+        (
+            "name_not_noted",
+            "name-not-noted",
+            "    removed->second.named = true;\n",
+            "",
+        ),
+        (
+            "removed_object_not_dropped",
+            "object-not-dropped",
+            "    DropKernelAttrs(std::to_array({src}), \"Link\");\n" +
+            "    return AnswerToFailedMake(",
+            "    return AnswerToFailedMake(",
+        ),
+    ],
+    replaced = LINK_REMOVED_NOT_INLINED + LOG_STUBS + SMALL_TABLE_STUB +
+               NO_SQLITE_STUBS + [
+        "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
+        "ashMapPolicyIlN4dcfs11RemovedFileEEEJEE4findIlEENS7_8iteratorERKl",
+        "_ZN4dcfs11BeginCreateERNS_7ContextElNSt3__117basic_string_viewIcNS2_" +
+        "11char_traitsIcEEEE",
+        "_ZN4dcfs12FromTimespecERK8timespec",
+        "_ZN4dcfs12RemovedFiles5EraseERKNS_10AnswerMarkEl",
+        "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm18446744073709" +
+        "551615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10Dir" +
+        "tyNeedsES5_",
+        "_ZN4dcfs14RecordRelinkedERNS_7ContextERNS_7RequestERKNS_8MutationERK" +
+        "NS_10AnswerMarkEljRKN7bedrock14FileDescriptorElNSt3__117basic_string" +
+        "_viewIcNSE_11char_traitsIcEEEE",
+        "_ZN4dcfs15BeginGuardsOnlyERNS_7ContextENSt3__14spanIKlLm184467440737" +
+        "09551615EEE",
+        "_ZN4dcfs15MayWarnUncachedERNS_7ContextE",
+        "_ZN4dcfs6LinkFdERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock" +
+        "11CredentialsERKNS7_14FileDescriptorElNSt3__117basic_string_viewIcNS" +
+        "E_11char_traitsIcEEEE",
+        "_ZN4dcfs8Mutation3EndEv",
+        "_ZN4dcfs8MutationC1EOS0_",
+        "_ZN4dcfs8MutationC2EOS0_",
+        "_ZN4dcfs8MutationD1Ev",
+        "_ZN4dcfs8MutationD2Ev",
+        "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
+    ],
+    source = "proof_only/harness_link_removed.cc",
+    stubs = [
+        "@bedrock//bedrock/proof:log_stubs",
+        ":link_removed_stubs",
+        ":no_sink",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+    ],
+    deps = [
+        ":cleared",
+        ":link_removed_ghost",
+        ":xattr_read_request",
+        ":xattr_request_ghost",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
+        "//dcfs:fuse_request",
+        "//dcfs:metadata_cache",
+        "@absl//absl/time",
+        "@bedrock//bedrock:status",
+    ],
+)
+
 # That the disk may be left with a commit that dcfs was told had failed.
 call_run(
     name = "link_file_failed_commit",
