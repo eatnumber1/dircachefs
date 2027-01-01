@@ -2986,14 +2986,19 @@ Step 23.4.
   refresh or drop (`formal/README.md`, "What is modelled, and what is not");
   a trim discards the backing's free space, never that of dcfs's cache
   filesystem. Their arguments are the same for a 32-bit caller, whose are
-  forwarded. Three differences remain, each FUSE's, and a limit of dcfs's. A
-  get copies out only the filesystem's own label size (ext4 17 bytes, xfs
-  13, btrfs the label without its NUL), leaving the rest of the caller's
-  buffer as it was; through FUSE the whole `FSLABEL_MAX` comes back, the
-  rest zeros (dcfs zeroes its buffer). A trim runs on dcfs's one thread
-  until it is done: a fatal signal to the caller, which stops a native trim
-  between groups (`ext4_trim_interrupted`, `xfs_trim_should_stop`), does not
-  reach the daemon's thread, and other requests wait for it (row
+  forwarded. A reply has the bytes that the backing writes and no more
+  (`BytesWritten`): of a label ext4 writes 17, xfs 13 and btrfs the label
+  without its NUL, and of `FS_IOC_GETVERSION`'s long each writes an int. The
+  kernel copies to the caller as many as the reply has
+  (`fs/fuse/ioctl.c:fuse_do_ioctl`, Linux v6.18), and a caller's buffer may be
+  no longer than what is written natively. Until 2027-01-01 dcfs answered with
+  the whole argument, zeros behind, which overwrote 4 bytes behind a caller's
+  int. `trim_label_test` compares each command's buffer with the backing's.
+  Two differences remain, each FUSE's, and a limit of dcfs's. A trim runs on
+  dcfs's one thread until it is done: a fatal signal to the caller, which
+  stops a native trim between groups (`ext4_trim_interrupted`,
+  `xfs_trim_should_stop`), does not reach the daemon's thread, and other
+  requests wait for it (row
   F1485). And a read-only view does not refuse a label set: the
   kernel makes no write check for a FUSE ioctl, and dcfs refuses nothing for
   it, so a mount started `ro`, one remounted read-only and a

@@ -2701,10 +2701,10 @@ namespace {
 // The buffer an ioctl of the allowlist is made on: large enough for every
 // forwarded command's argument, so the backing filesystem reads and writes
 // within it whatever sizes the request claims; and zeroed, because a
-// filesystem may write less than the output the request asked for (a label
-// get copies ext4's 17 bytes, xfs's 13 and on btrfs the label without its
-// NUL; FS_IOC_GETVERSION an int of the long the kernel sizes it as), and the
-// rest goes back to the caller. `in` first.
+// filesystem may write less than the output the request asked for. A handler
+// must send back only what was written (BytesWritten): the caller's buffer may
+// end there, and a zero more goes over what the caller has behind it. `in`
+// first.
 absl::FixedArray<char> IoctlBuffer(std::string_view in, size_t out_size) {
   absl::FixedArray<char> buf(
       std::max<size_t>({in.size(), out_size, FSLABEL_MAX}), '\0');

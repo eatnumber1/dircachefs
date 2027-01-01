@@ -540,6 +540,14 @@ cc_test(
     ],
 )
 
+# The ioctls that dcfs hands to the backing filesystem.
+cc_library(
+    name = "forwarded_ioctls",
+    hdrs = ["forwarded_ioctls.h"],
+    visibility = ["//test/qemu:__pkg__"],
+    deps = ["@bedrock//bedrock:syscalls"],
+)
+
 # What dcfs does differently for one backing file system, in one place.
 cc_library(
     name = "backing_filesystem",
@@ -2697,6 +2705,7 @@ cc_library(
         ":disk_wait",
         ":file_handle",
         ":file_holds",
+        ":forwarded_ioctls",
         ":fuse_init_policy",
         ":fuse_request",
         ":handle_walks",

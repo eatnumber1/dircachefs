@@ -23,6 +23,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -34,9 +35,11 @@
 #include "absl/strings/str_replace.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/forwarded_ioctls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -101,11 +104,11 @@ class TrimLabelTest : public ::testing::Test {
     // Each test's own source directory and cache: the disk outlives a test.
     std::string name =
         ::testing::UnitTest::GetInstance()->current_test_info()->name();
-    std::string source = Path(TestTmp(), name);
-    ASSERT_THAT(Mkdir(source), IsOk());
-    ASSERT_THAT(WriteFile(Path(source, "f"), "data"), IsOk());
+    source_ = Path(TestTmp(), name);
+    ASSERT_THAT(Mkdir(source_), IsOk());
+    ASSERT_THAT(WriteFile(Path(source_, "f"), "data"), IsOk());
     ASSERT_OK_AND_ASSIGN(
-        mount_, StartDcfsMount({.source = source,
+        mount_, StartDcfsMount({.source = source_,
                                 .mountpoint = std::string(kMnt),
                                 .cache_db = absl::StrCat("/tmp/", name, ".db"),
                                 .flags = {}}));
@@ -162,6 +165,7 @@ class TrimLabelTest : public ::testing::Test {
   }
 
   bool btrfs_ = false;
+  std::string source_;
   std::unique_ptr<DaemonMount> mount_;
   FileDescriptor native_;
   FileDescriptor served_;
@@ -273,6 +277,72 @@ TEST_F(TrimLabelTest, TheLabelIsReadAndSetAsNatively) {
   ExpectSameAsBacking(native_set, AsAlice(kMnt, set));
   ExpectSameAsBacking(AsAlice(TestTmp(), LabelOutcome),
                       AsAlice(kMnt, LabelOutcome));
+}
+
+// Each ioctl that dcfs forwards writes the same bytes of the caller's buffer as
+// natively: a zero more goes over what the caller has behind it. Not
+// FS_IOC_SHUTDOWN, which writes nothing and leaves no filesystem to ask.
+// No sanitizer sees this, as the kernel writes the bytes: ASan's check of an
+// ioctl is off unless asked for and takes an int for FS_IOC_GETVERSION, MSan's
+// looks for unset memory, and UBSan for none.
+// No proof: tried tools/parser_proof/proof_only/harness_ioctl.cc, which proves
+// what is replied, but not what a filesystem writes: it runs no kernel.
+TEST_F(TrimLabelTest, EachIoctlWritesTheBytesThatTheBackingWrites) {
+  ASSERT_THAT(SetFsLabel(native_, "native"), IsOk());
+  auto open = [](const std::string &path) {
+    return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_CLOEXEC);
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor native, open(Path(source_, "f")));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor served, open(Path(kMnt, "f")));
+  // What the sets set is what is there.
+  constexpr char kFill = '\x7f';
+  ASSERT_OK_AND_ASSIGN(std::string flags,
+                       BufferAfterIoctl(native, FS_IOC_GETFLAGS, "", kFill));
+  ASSERT_OK_AND_ASSIGN(std::string xattr,
+                       BufferAfterIoctl(native, FS_IOC_FSGETXATTR, "", kFill));
+  ASSERT_OK_AND_ASSIGN(std::string label,
+                       BufferAfterIoctl(native, FS_IOC_GETFSLABEL, "", '\0'));
+  // Then a trim writes back the same each time, as it does in
+  // FstrimOnTheMountTrimsAsNatively.
+  ASSERT_THAT(BackingSyncfs(native_), IsOk());
+  ASSERT_THAT(Fitrim(native_, kWholeRange), IsOk());
+  struct Case {
+    std::string_view name;
+    unsigned int cmd;
+    std::string input;
+  };
+  std::vector<Case> cases = {
+      {.name = "GETFLAGS", .cmd = FS_IOC_GETFLAGS, .input = ""},
+      {.name = "FSGETXATTR", .cmd = FS_IOC_FSGETXATTR, .input = ""},
+      {.name = "GETVERSION", .cmd = FS_IOC_GETVERSION, .input = ""},
+      {.name = "GETFSLABEL", .cmd = FS_IOC_GETFSLABEL, .input = ""},
+      {.name = "FITRIM", .cmd = FITRIM, .input = InputBytes(kWholeRange)},
+      {.name = "SETFLAGS",
+       .cmd = FS_IOC_SETFLAGS,
+       .input = flags.substr(0, sizeof(int))},
+      {.name = "FSSETXATTR",
+       .cmd = FS_IOC_FSSETXATTR,
+       .input = xattr.substr(0, sizeof(struct fsxattr))},
+      {.name = "SETFSLABEL",
+       .cmd = FS_IOC_SETFSLABEL,
+       .input = label.substr(0, FSLABEL_MAX)},
+  };
+  for (const ForwardedIoctl &forwarded : kForwardedIoctls) {
+    if (forwarded.cmd == kFsIocShutdown) continue;
+    EXPECT_TRUE(absl::c_any_of(
+        cases, [&](const Case &c) { return c.cmd == forwarded.cmd; }))
+        << "dcfs forwards the ioctl " << absl::StrCat(absl::Hex(forwarded.cmd))
+        << ", and no case here looks at what it writes";
+  }
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    ASSERT_OK_AND_ASSIGN(std::string natively,
+                         BufferAfterIoctl(native, c.cmd, c.input, kFill));
+    ASSERT_OK_AND_ASSIGN(std::string through_dcfs,
+                         BufferAfterIoctl(served, c.cmd, c.input, kFill));
+    ExpectSameAsBacking(absl::CHexEscape(natively),
+                        absl::CHexEscape(through_dcfs));
+  }
 }
 
 // A backing remounted read-only (under the running dcfs) is trimmed through
