@@ -8,7 +8,7 @@ load("@rules_cc//cc/toolchains:fdo_profile.bzl", "fdo_profile")
 load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUBJECTS", "DIR_CACHE_FS_TRACED_SUITES")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:cc_test.bzl", "cc_test")
-load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "SHORT_OF_TSAN_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
@@ -5660,6 +5660,10 @@ shared_state_test(
         "dcfs::DirCacheFS",
     ],
     serving = "dcfs::SessionLoop::Run",
+    # It asks about the source of the program that is shipped. A sanitizer's
+    # build has code of its own that shares things, and under MSan a C++ library
+    # with no facts, which the rule refuses as it is analysed.
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
     unguarded = "shared_state.txt",
 )
 
