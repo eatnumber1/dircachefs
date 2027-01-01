@@ -386,6 +386,9 @@ absl::Status InFlightAreDirty(Context &ctx) {
 
 // answer-marks: no mark outlives the request that made it.
 absl::Status NoneMarked(const Context &ctx) {
+  if (ctx.answers.all_inflight != 0) {
+    return Violation(kAnswerMarks, "all files are marked between requests");
+  }
   if (ctx.answers.inflight.empty()) return absl::OkStatus();
   return Violation(kAnswerMarks, "inode ",
                    SortedKeys(ctx.answers.inflight).front(),

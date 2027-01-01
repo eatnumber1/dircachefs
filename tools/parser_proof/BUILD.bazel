@@ -7216,6 +7216,33 @@ call_proof(
     ],
 )
 
+call_proof(
+    name = "all_files_change_clock",
+    src = "change_clock.cc",
+    plants = [
+        (
+            "all_files_unmarked",
+            "blocked-while-marked",
+            "since < floor || all_inflight != 0",
+            "since < floor",
+        ),
+        (
+            "inner_end_unmarks_all_files",
+            "blocked-after-inner-end",
+            "  --all_inflight;",
+            "  all_inflight = 0;",
+        ),
+        (
+            "floor_not_raised_at_end",
+            "before-invalidated",
+            "  floor = ++seq;\n}\n\nbool ChangeClock::UnchangedSince",
+            "  ++seq;\n}\n\nbool ChangeClock::UnchangedSince",
+        ),
+    ],
+    source = "proof_only/harness_change_clock.cc",
+    deps = ["//dcfs:change_clock"],
+)
+
 cc_library(
     name = "xattr_change_ghost",
     hdrs = ["xattr_change_ghost.h"],

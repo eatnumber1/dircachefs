@@ -437,6 +437,7 @@ struct Context {
   // (MayStoreUnseen), nor kept by the kernel (DirCacheFS::AttrTimeoutFor).
   // DirCacheFS::CheckDeadConnections ends it (EndUnseenReads).
   bool files_unseen = false;
+  void ClearFilesUnseen(const AllAnswerMark &) { files_unseen = false; }
   // Whether a recovering start is reading what it forgot (Startup): no request
   // waits for what a look-up finds, so one that cannot be recorded has failed
   // (ResolveName).

@@ -2441,6 +2441,7 @@ cc_library(
     hdrs = ["dead_connections.h"],
     deps = [
         ":backing",
+        ":change_clock",
         ":context",
         ":metadata_cache",
         ":migrate",
