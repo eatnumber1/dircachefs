@@ -13392,9 +13392,9 @@ LISTING_PLANTS = {
         (
             "names_before_the_failure_given_twice",
             "a-name-twice",
-            "    entries.clear();\n" +
-            "    return ListNames(",
-            "    return ListNames(",
+            "                entries.clear();\n" +
+            "                return ListNames(",
+            "                return ListNames(",
         ),
     ],
     "list_one_backing_from_23": [
@@ -19461,11 +19461,11 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:fuse_request",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/types:optional_ref",
@@ -19479,8 +19479,8 @@ cc_library(
 # The symbols that make_stubs.cc defines.
 MAKE_STUBS = [
     "_ZN4dcfs10DirCacheFS11CreateChildERNS_7RequestElNSt3__117basic_string_v" +
-    "iewIcNS3_11char_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS9_6Sta" +
-    "tusERKNS_8MutationERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
+    "iewIcNS3_11char_traitsIcEEEENS_7DiskRefIFN4absl12lts_202608176StatusERK" +
+    "NS_8MutationERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
     "_ZN4dcfs10DirCacheFS11RequireAttrEl",
     "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ERNS_7RequestElRK5statxN4absl12lt" +
     "s_2026081712optional_refIS4_EE",
@@ -20604,23 +20604,21 @@ call_proof(
         (
             "open_file_asked_about",
             "asked",
-            "    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) " +
-            "return;\n",
-            "    if (ctx_.dead_held.contains(id)) return;\n",
+            "if (holds_.Holds(id) || ctx_.dead_held.contains(id))",
+            "if (ctx_.dead_held.contains(id))",
         ),
         (
             "dead_connections_file_asked_about",
             "asked",
-            "    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) " +
-            "return;\n",
-            "    if (holds_.Holds(id)) return;\n",
+            "if (holds_.Holds(id) || ctx_.dead_held.contains(id))",
+            "if (holds_.Holds(id))",
         ),
         (
             "asks_of_a_gone_mount",
             "asked",
             "    if (mount_gone_) {\n" +
             "      ended.push_back(id);\n" +
-            "      return;\n" +
+            "      continue;\n" +
             "    }\n",
             "",
         ),
@@ -20654,9 +20652,9 @@ call_proof(
         (
             "read_before_the_answer",
             "read-though-held",
-            "    BackingCall(request, \"NoOpenFileLeft\");\n" +
+            "BackingCall(request, \"NoOpenFileLeft\");\n" +
             "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
-            "    StatFd(ctx_, request, *held).status().IgnoreError();\n" +
+            "StatFd(ctx_, request, *held).status().IgnoreError();\n" +
             "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
         ),
         (
@@ -24448,15 +24446,16 @@ PERIODIC_SYNC_DEPS = [
     ":periodic_sync_ghost",
     ":raw_answer",
     "//dcfs:context",
+    "//dcfs:disk_wait",
     "//dcfs:metadata_cache",
     "//dcfs:periodic_sync",
     "//dcfs:protocol_events",
-    "@bedrock//bedrock:sqlite",
     "//dcfs:sync_point",
     "@absl//absl/base:nullability",
     "@absl//absl/random",
     "@absl//absl/time",
     "@bedrock//bedrock:clock_reading",
+    "@bedrock//bedrock:sqlite",
     "@bedrock//bedrock:status",
 ]
 
@@ -24813,7 +24812,7 @@ call_proof(
             "step-before-the-beginning",
             "!BeginDueSyncPoint(now, as_one_begins)) return false;\n" +
             "  }\n",
-            "!BeginDueSyncPoint(now, [] {})) return false;\n" +
+            "!BeginDueSyncPoint(now, DiskRef<void()>([] {}))) return false;\n" +
             "    bool more = StepSyncPoint(request, now);\n" +
             "    as_one_begins();\n" +
             "    return more;\n" +
@@ -25200,7 +25199,7 @@ call_proof(
             "a-point-begins",
             "  uint64_t seq_before = ctx_.dirty.seq;\n",
             "  uint64_t seq_before = ctx_.dirty.seq;\n" +
-            "  static_cast<void>(RunDueSyncPoint(request, now, [] {}));\n",
+            "  static_cast<void>(RunDueSyncPoint(request, now, DiskRef<void()>([] {})));\n",
         ),
         (
             "another_errno_answered",
@@ -30314,14 +30313,14 @@ MAKE_PLANTS = {
         (
             "made_with_another_mode",
             "make-mode",
-            "                           mode, rdev);",
-            "                           S_IFREG, rdev);",
+            "name, mode, rdev);",
+            "name, S_IFREG, rdev);",
         ),
         (
             "made_with_another_device",
             "make-device",
-            "                           mode, rdev);",
-            "                           mode, rdev + 1);",
+            "name, mode, rdev);",
+            "name, mode, rdev + 1);",
         ),
         (
             "object_not_recorded",
@@ -30456,18 +30455,18 @@ MAKE_PLANTS = {
         (
             "writes_not_foretold",
             "dirty-needs",
-            "      },\n" +
+            "          }),\n" +
             "      &req, writable);",
-            "      },\n" +
+            "          }),\n" +
             "      &req, false);",
         ),
         (
             "another_flag",
             "create-flags",
             "open_flags, request.mode)\n" +
-            "                                  .status();",
+            "                        .status();",
             "open_flags | O_TRUNC, request.mode)\n" +
-            "                                  .status();",
+            "                        .status();",
         ),
         (
             "not_opened_but_another_error",
@@ -30548,23 +30547,27 @@ MAKE_PLANTS = {
         (
             "the_open_of_what_is_there_not_told",
             "another-errno",
-            "        return OpenFileAt(ctx_, state, mutation, caller, " +
-            "parent_fd, name,\n" +
-            "                          open_flags)\n" +
-            "            .status();\n",
-            "        OpenFileAt(ctx_, state, mutation, caller, parent_fd, " +
-            "name,\n" +
-            "                   open_flags)\n" +
-            "            .IgnoreError();\n" +
-            "        return status;\n",
+            "                return OpenFileAt(ctx_, state, mutation, " +
+            "caller, parent_fd,\n" +
+            "                                  name, open_flags)\n" +
+            "                    .status();\n",
+            "                OpenFileAt(ctx_, state, mutation, caller, " +
+            "parent_fd,\n" +
+            "                           name, open_flags)\n" +
+            "                    .IgnoreError();\n" +
+            "                return status;\n",
         ),
         (
             "a_new_file_asked_for_and_another_opened",
             "another-errno",
-            "        if (!may_be_there || StatusToErrno(status) != " +
-            "EEXIST) return status;\n",
-            "        if (StatusToErrno(status) != EEXIST) return status;\n" +
-            "        if (!may_be_there) return ErrnoToStatus(ELOOP, \"\");\n",
+            "                if (!may_be_there || StatusToErrno(status) != " +
+            "EEXIST) {\n" +
+            "                  return status;\n" +
+            "                }\n",
+            "                if (StatusToErrno(status) != EEXIST) return " +
+            "status;\n" +
+            "                if (!may_be_there) return " +
+            "ErrnoToStatus(ELOOP, \"\");\n",
         ),
         (
             "opened_for_a_program",
@@ -30800,7 +30803,8 @@ NFS_RENAME_PLANTS = {
             "an_unread_number_left_out",
             "number-not-named",
             "    return RemoveDirectory(request, names.newparent, " +
-            "std::nullopt, rename);\n",
+            "std::nullopt,\n" +
+            "                           DiskRef<absl::Status()>(rename));\n",
             "    return rename();\n",
         ),
     ],
@@ -34979,7 +34983,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS13HasReinstatedEv",
     "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_7RequestERNS_11FuseRequestERK" +
     "NS_15ProtocolRequestENSt3__117basic_string_viewIcNS8_11char_traitsIcEEE" +
-    "ENS_7DiskRefE",
+    "ENS_7DiskRefIFN4absl12lts_202608176StatusEvEEE",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17ReconcileUnmarkedEv",
     "_ZN4dcfs10DirCacheFS33FollowOverflowIdsOfIdmappedSourceEv",
