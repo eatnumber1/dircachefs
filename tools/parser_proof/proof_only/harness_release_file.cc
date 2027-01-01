@@ -95,6 +95,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_request.h"
@@ -358,6 +359,7 @@ void CheckWhatIsNoted(DirCacheFS &fs) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();

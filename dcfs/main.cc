@@ -75,6 +75,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/disk_counters.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/held_mounts.h"
@@ -693,6 +694,7 @@ absl::Status LeaveCallersSession(const HelperOptions &options) {
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
+  AssertMayWaitForDisk();
   const HelperArgs &args = request.args;
   const HelperOptions &options = request.options;
   if (!options.cache_db.has_value()) {
@@ -946,6 +948,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // wake-ups are the requests and the watch above), before the failure is
   // read: their late close commits.
   loop.SetEndCheck([&fs] {
+    AssertMayWaitForDisk();
     Request check;  // Its own: no request asked for it.
     fs.CheckDeadConnections(check);
     return fs.CacheFailure();
