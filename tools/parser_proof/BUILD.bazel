@@ -16662,6 +16662,30 @@ call_proof(
     lines = True,
     plants = [
         (
+            "told_of_what_was_told",
+            "told-of-too-much",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, id)});\n" +
+            "\n" +
+            "  return req.ReplyOpen(opened);\n",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = 0});\n" +
+            "\n" +
+            "  return req.ReplyOpen(opened);\n",
+        ),
+        (
+            "declined_one_not_flushed",
+            "another-flush",
+            "          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};\n",
+            "          .no_flush = !CloseCanFail(writable)};\n",
+        ),
+        (
+            "readers_close_flushed",
+            "another-flush",
+            "          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};\n",
+            "          .no_flush = backing_id.has_value() && !CloseCanFail(!writable)};\n",
+        ),
+        (
             "flags_read_of_any_refused_one",
             "flags-read",
             "  if (StatusToErrno(refused) != EPERM) return refused;\n",
@@ -19033,6 +19057,36 @@ call_proof(
     lines = True,
     plants = [
         (
+            "syncs_data_alone",
+            "another-sync",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "\n" +
+            "  entry->entry_timeout",
+            "               .sync_flags = open_flags & O_DSYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "told_of_what_was_told",
+            "told-of-too-much",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "\n" +
+            "  entry->entry_timeout",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = 0});\n" +
+            "\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "close_of_a_writer_not_flushed",
+            "another-flush",
+            "OpenReplyOf(counted->backing_id, writable);\n",
+            "OpenReplyOf(counted->backing_id, false);\n",
+        ),
+        (
             "failed_ones_written_file_let_go",
             "written-hold-of-no-written-file",
             "    return CreatedButNotCompleted(parent, name, entry.status());\n" +
@@ -19309,6 +19363,32 @@ call_proof(
     src = "dir_cache_fs.cc",
     lines = True,
     plants = [
+        (
+            "syncs_data_alone",
+            "another-sync",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "  entry->entry_timeout",
+            "               .sync_flags = open_flags & O_DSYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "told_of_what_was_told",
+            "told-of-too-much",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "  entry->entry_timeout",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = 0});\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "close_not_flushed",
+            "another-flush",
+            "OpenReplyOf(IdOf(made), /*writable=*/true);\n",
+            "OpenReplyOf(IdOf(made), /*writable=*/false);\n",
+        ),
         (
             "hold_as_an_opens",
             "written-without-its-hold",
