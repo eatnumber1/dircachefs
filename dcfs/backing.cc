@@ -3435,11 +3435,12 @@ absl::Status AskForNamesAgain(Context &ctx, Request &request,
 
 // Whether what a population begun at `snapshot` found of `dir` is still so:
 // nothing changed it, and nothing cleared its completeness since the reading of
-// `names` began.
+// `names` began, which the table still has.
 absl::StatusOr<bool> MayRecord(Context &ctx, CacheFill snapshot, InodeId dir,
                                const DirectoryNames &names) {
   ASSIGN_OR_RETURN(int64_t epoch, DirEpoch(ctx, dir));
-  return CanFill(ctx, snapshot, dir) && epoch == names.epoch();
+  return CanFill(ctx, snapshot, dir) && epoch == names.epoch() &&
+         !names.is_dropped();
 }
 
 // Appends the names of the parts of `names` from the `first`-th to the one
@@ -3568,14 +3569,15 @@ absl::Status AfterClientsName(Context &ctx, Request &request, InodeId file) {
 }
 
 // The reading of `dir`'s names that a request left, unless `dir` was found
-// changed behind dcfs since (OpenToList looks), or a new one.
-absl::StatusOr<DirectoryNames> NamesToRead(Context &ctx, Request &request,
-                                           InodeId dir) {
+// changed behind dcfs since (OpenToList looks), or a new one. It stays in the
+// table while this request uses it.
+absl::StatusOr<absl_nonnull InterruptedReadings::InUse> NamesToRead(
+    Context &ctx, Request &request, InodeId dir) {
   ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, request, dir));
   ASSIGN_OR_RETURN(int64_t epoch, DirEpoch(ctx, dir));
-  std::optional<DirectoryNames> left = ctx.interrupted_readings.Take(dir);
-  if (left.has_value() && left->epoch() == epoch) return *std::move(left);
-  return std::move(opened).ReadFrom(epoch);
+  InterruptedReadings::InUse left = ctx.interrupted_readings.Take(dir);
+  if (left != nullptr && left->epoch() == epoch) return left;
+  return ctx.interrupted_readings.Begin(dir, std::move(opened).ReadFrom(epoch));
 }
 
 // Tells the events of the names that a population of `dir` has: those that the
@@ -3631,6 +3633,9 @@ absl::StatusOr<bool> RecordReading(Context &ctx, CacheFill snapshot,
   ASSIGN_OR_RETURN(held, NamesHeld(ctx, dir, names));
   RETURN_IF_ERROR(PruneDentriesNotIn(ctx, dir, held));
   RETURN_IF_ERROR(MarkDirComplete(ctx, dir, true));
+  // Nobody needs another one, and the rows of absent names, which say what
+  // became of a name that it read, are gone (formal/listing_two.tla).
+  ctx.interrupted_readings.Drop(dir);
   return true;
 }
 
@@ -3639,7 +3644,9 @@ absl::StatusOr<bool> RecordReading(Context &ctx, CacheFill snapshot,
 absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
                                             InodeId dir) {
   // Phase A: all the I/O, no transaction.
-  ASSIGN_OR_RETURN(DirectoryNames names, NamesToRead(ctx, request, dir));
+  ASSIGN_OR_RETURN(InterruptedReadings::InUse reading,
+                   NamesToRead(ctx, request, dir));
+  DirectoryNames &names = *reading;
   // Taken after OpenNode, whose own ReconcileAttrs may legitimately clear
   // `dir`'s completeness first, and before the listing's I/O.
   const CacheFill snapshot = BeginFill(ctx);
@@ -3687,7 +3694,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, Request &request,
   ctx.events->PopulateCommitted(ctx, dir, snapshot.seq, result.cached);
   if (result.waits) {
     if (result.cached) names.MarkRecorded(names.parts().size());
-    ctx.interrupted_readings.Leave(dir, std::move(names));
+    ctx.interrupted_readings.Leave(dir, std::move(reading));
   }
   return result;
 }

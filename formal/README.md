@@ -6746,9 +6746,11 @@ The rules:
    directory gives a name that does not change exactly once
    (`kernel_facts_listing_test.cc`), and the row that a change wrote is not
    pruned at the end: the code probes each changed name again then.
-   (`ReadingInPartsTest.AChangeOfNamesLeavesIt`.) The place may be lost all
-   the same (`ReadingLost`), for the memory it takes; the next population then
-   begins again.
+   (`ReadingInPartsTest.AChangeOfNamesLeavesIt`.) So a reading is told of each
+   change, also while a request uses it.
+   (`ReadingInPartsTest.ANameMadeWhileARequestReadsIsThere`.) The place may be
+   lost all the same (`ReadingLost`), for the memory it takes; the next
+   population then begins again.
 5. **After a read that fails, no inode is read for the reader** (F3126). A
    probe that fails ends its request's fill. For the reader
    the directory's names are then read alone, once: getdents64 reads no inode,
@@ -6778,6 +6780,11 @@ The rules:
    again between two parts (`OpenedAgain`). It claims the invariants below and
    not that the reader comes to its end: it may open again and again with no
    reply between, which nfsd does not.
+
+8. **A whole listing ends every other reading of the directory** (F4161).
+   Two requests at once have a reading each, and both are told of each change
+   (`listing_two.tla`, which claims the invariants and not that the reader comes
+   to its end). (`ReadingInPartsTest.AWholeListingEndsTheReadingOfAnother`.)
 
 What it claims:
 
@@ -6816,8 +6823,10 @@ Distinct states and TLC's time on a remote executor (2026-12-28):
 | `MC_listing_reads_fail.cfg` | `MC_listing.cfg`'s with reads that fail, one change, and one forgetting, recovery or name lost | 5,441,745 | 977 s |
 | `MC_listing_reopen.cfg` | the invariants with reads that fail and a reader that opens the directory again; three names, one forgetting, recovery or name lost | 1,973,739 | 85 s |
 | `MC_listing_reopen_change.cfg` | the same with two names and one change | 314,560 | 10 s |
+| `MC_listing_two.cfg` | the invariants with two requests that list at once; two names, two changes, one forgetting or recovery (2027-01-01) | 202,328 | 7 s |
 
-The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
+The witnesses, `MC_listing_reach_*.cfg` (and `MC_listing_two_reach_both.cfg`:
+two requests, each amid the names): a reader amid a directory whose
 population ended early (`fill_ended`), one that is given a name no probe has
 reached after a read that failed (`unprobed_given`), and one that gets a renamed
 file under both its names (`renamed_twice`).
@@ -6829,6 +6838,8 @@ file under both its names (`renamed_twice`).
 | `forget_deletes` | `GivenByTheEnd` | the code before F3068: the absent rows are deleted, and the highest number goes to a name that the reader, past it, misses (rule 3) |
 | `recover_deletes` | `GivenOnce` | the code before F3123: a start after a crash deletes the rows of a changed directory, and an NFS client's reader gets a name again under its new number (rule 3) |
 | `prunes_unlisted` | `RowsTrue` | the row of a name made since the names were read is deleted with the listing complete |
+| `in_use_misses` | `RowsTrue` | the code before F4161: a name is made while a request goes on with a reading, which is not told of it, and the next request deletes its row with the listing complete (rule 4) |
+| `others_go_on` | `RowsTrue` | in `listing_two.tla`: a name is read and removed, another request's whole listing deletes its absent row, and the first request records the name as listed (rule 8) |
 | `renumbers` | `GivenOnce` | a row written again gets a new number, as `INSERT OR REPLACE` gives one, and the reader gets its name again (rule 3) |
 | `gives_unknown` | `NoneThatNeverWas` | a name removed before the reader's start is given, its row unknown (rule 1) |
 | `drops_all` | `ReadingEnds` | the code before F3068: what a population that ended early had probed is dropped, and the next starts from nothing (rule 4) |

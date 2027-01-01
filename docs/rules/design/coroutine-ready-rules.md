@@ -141,8 +141,6 @@ order is in the
   them together.
 - Some calls that make something known take neither a snapshot nor a
   `Mutation`, and some that change the disk take no `Mutation` (row F4160).
-- A name created while another request reads on in an interrupted listing is
-  not noted (row F4161).
 - Every `Request` has the one `Context::interrupts`, which knows a single
   current request, from its `Begin` to its `End`. Of two that overlap, one
   would ask about the interrupt of the other, or end it (row F4165).
