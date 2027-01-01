@@ -15,6 +15,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -28,6 +29,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/dirty_ages.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/interrupted_readings.h"
@@ -596,7 +598,8 @@ struct Context {
   // How often the backing filesystem was reached so far, in a request or not
   // (each ProtocolEvents::BackingCall site).
   uint64_t backing_calls = 0;
-  void NoteBackingCall(Request &of, std::string_view what) {
+  void NoteBackingCall(Request &of, std::string_view what)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
     ++backing_calls;
     ++of.backing_calls;
     if (of.first_backing_call.empty()) {
