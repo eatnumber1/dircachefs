@@ -18,8 +18,9 @@
 
 // Not covered: which rows the point meets, that the calls it makes on them
 // succeeded, and what it leaves to a later point (harness_sync_left.cc).
-// Committed says yes to a failed row too: that a walk of one commit meets none
-// (DirtyKind::kAll and kWritten) is not proved here.
+// Committed says yes to a failed row too. A walk of one commit meets none: what
+// its two statements read of each small table is compared with that
+// (dcfs/testonly/sql_entries.cc, NextDirtyAll and NextDirtyWritten).
 #include <sys/stat.h>
 
 #include <cstdint>

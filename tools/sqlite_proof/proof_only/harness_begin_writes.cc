@@ -7,7 +7,9 @@
 // dirty as written, and in flight; all is synced, but with DIRTY_BEFORE.
 // Without OK all is as it was. Of a file that is not dirty; with COPY_BEFORE,
 // held with a copy; with DIRTY_BEFORE, dirty and held for writing; with NO_ROW,
-// without a row, which is NotFound.
+// without a row: NotFound. With STORE_BEFORE dirty by a store that nobody saw,
+// and with FAILED_BEFORE for a failed fsync, which it stays, with the errno.
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -40,19 +42,30 @@ constexpr bool kDirtyBefore = false;
 // end none does.
 #ifdef EARLY_CALLS
 constexpr int64_t kFirstCall = 0;
-constexpr int64_t kEndOfCalls = 9;
+constexpr int64_t kEndOfCalls = 6;
 #elif defined(LATE_CALLS)
-constexpr int64_t kFirstCall = 9;
+constexpr int64_t kFirstCall = 6;
 constexpr int64_t kEndOfCalls = INT64_MAX;
 #else
 constexpr int64_t kFirstCall = 0;
 constexpr int64_t kEndOfCalls = INT64_MAX;
 #endif
 
-constexpr DirtySays kChangedRow = {
+[[maybe_unused]] constexpr DirtySays kChangedRow = {
     .needs = static_cast<int64_t>(DirtyNeeds::kChanged)};
+[[maybe_unused]] constexpr DirtySays kWrittenRow = {
+    .needs = static_cast<int64_t>(DirtyNeeds::kWritten)};
+// Another errno than the failing call's.
+[[maybe_unused]] constexpr DirtySays kFailedRow = {
+    .needs = static_cast<int64_t>(DirtyNeeds::kFailed), .untold = ENOSPC};
+#ifdef FAILED_BEFORE
+constexpr const DirtySays *absl_nullable kBefore = &kFailedRow;
+#elif defined(STORE_BEFORE)
+constexpr const DirtySays *absl_nullable kBefore = &kWrittenRow;
+#else
 constexpr const DirtySays *absl_nullable kBefore =
     kDirtyBefore ? &kChangedRow : nullptr;
+#endif
 
 #ifndef NO_ROW
 #ifdef COPY_BEFORE
@@ -60,8 +73,8 @@ constexpr bool kCopyBefore = true;
 #else
 constexpr bool kCopyBefore = false;
 #endif
-constexpr DirtySays kWrittenRow = {
-    .needs = static_cast<int64_t>(DirtyNeeds::kWritten)};
+constexpr const DirtySays *absl_nullable kAfter =
+    kBefore == &kFailedRow ? kBefore : &kWrittenRow;
 constexpr WorldRow kRow = kWorldRows[static_cast<size_t>(kId) - 1];
 
 // Whether `all` has the inode, if `held`, as one held for writing or not.
@@ -103,7 +116,7 @@ void CheckInode(bool after) {
   Check(HasCapability(World(), kId, !after) &&
             HasCapability(Reader(), kId, !after),
         "its-capability");
-  const DirtySays *absl_nullable row = after ? &kWrittenRow : kBefore;
+  const DirtySays *absl_nullable row = after ? kAfter : kBefore;
   Check(DirtyRowIs(World(), kId, row) && DirtyRowIs(Reader(), kId, row),
         "its-dirty-row");
 }
@@ -112,14 +125,9 @@ void CheckInode(bool after) {
 // Not covered: what harness_get_row.cc does not; the other inodes; the names,
 // the other xattrs, and what a dirty row says else (its reason, its number);
 // xattrs that a change can only remove; the names forgotten that it gives back;
-// one that is dirty as a written one or for a failure; an open transaction; and
-// with COPY_BEFORE, the one failure that os_ghost.h names (mark_kept_locked).
+// and an open transaction.
 void Prove() {
   Context &ctx = World();
-#ifdef COPY_BEFORE
-  absl::Status held = HoldInode(ctx, kId);
-  Check(held.ok(), "the-hold-before");
-#endif
   // As after a sync point, so that what sets it is seen.
   ctx.dirty.any = false;
   g_os.fail_at = CrucibleInt64("the call that fails");
@@ -130,11 +138,6 @@ void Prove() {
   absl::StatusOr<Mutation> begun =
       BeginWrites(ctx, kId, {.changed = kChangedByWrites, .removed = {}});
   g_os.armed = false;
-#if defined(COPY_BEFORE) && !defined(LATE_CALLS)
-  // The read after the hold before moves a read mark.
-  CrucibleAssume(static_cast<uint8_t>(!g_os.mark_kept_locked),
-                 "not that a read mark stays locked", 0);
-#endif
   Check(!ctx.db.InTransaction(), "left-open");
 #ifdef NO_ROW
   Check(!begun.ok(), "begun-without-a-row");
@@ -151,7 +154,8 @@ void Prove() {
     Check(g_os.failed && !absl::IsNotFound(begun.status()),
           "an-error-with-no-failure");
     Check(ctx.fills.inflight.empty(), "in-flight-after-an-error");
-    Check(DurableIs(ctx, kBefore), "durable-after-an-error");
+    Check(DurableIs(ctx, kDirtyBefore ? kBefore : nullptr),
+          "durable-after-an-error");
     CheckInode(/*after=*/false);
 #ifdef VACUITY_REFUSE
     Check(false, "vacuity-refuse");
@@ -169,6 +173,19 @@ void Prove() {
 }
 
 }  // namespace
+
+void EndOfSetup() {
+#ifdef COPY_BEFORE
+  Check(HoldInode(World(), kId).ok(), "setup: a hold with a copy");
+#endif
+#ifdef FAILED_BEFORE
+  Check(MarkSyncFailed(World(), kId, ENOSPC).ok(), "setup: a failed fsync");
+#endif
+#ifdef STORE_BEFORE
+  Check(MarkUnseenStore(World(), kId).ok(), "setup: a store");
+#endif
+}
+
 }  // namespace dcfs
 
 int main() {
