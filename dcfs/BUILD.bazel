@@ -810,12 +810,12 @@ BACKING_FAULT_DEPS = [
     ":as_caller",
     "@bedrock//bedrock:span_of",
     "@absl//absl/base:nullability",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs/testonly:cache_rows",
     "//dcfs/testonly:own_request",
     "@bedrock//bedrock/testonly:wrapper_calls",
     ":backing",
     "@bedrock//bedrock:capability_set",
-    ":disk_wait",
     ":context",
     "@bedrock//bedrock:credentials",
     ":exit_status",
@@ -1391,8 +1391,8 @@ cc_test(
     timeout = "short",
     srcs = ["inline_io_test.cc"],
     deps = [
-        ":disk_wait",
         ":inline_io",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "//tools/parser_proof:inline_io_named",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1544,7 +1544,7 @@ cc_library(
     deps = [
         "@absl//absl/base:core_headers",
         "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
+        "@absl//absl/status:statusor",
     ],
 )
 
@@ -1563,6 +1563,7 @@ cc_library(
         ":context",
         ":disk_wait",
         ":inline_io",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/base:core_headers",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -2821,7 +2822,7 @@ cc_library(
 # filesystem hands out. A target of its own, so the wraps affect nothing
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
-    ":disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs/testonly:own_request",
     "//dcfs/testonly:atime_fixture",
     "//dcfs/testonly:dir_cache_fs_test_fixture",
@@ -4521,6 +4522,7 @@ qemu_cc_test(
         ":subvolume",
         ":time_convert",
         ":written_files",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "//dcfs/testonly:cache_rows",
         "//dcfs/testonly:phase1_order_log",
         "@absl//absl/algorithm:container",
@@ -4694,6 +4696,7 @@ qemu_cc_test(
         ":as_caller",
         ":disk_wait",
         ":exit_status",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "//tools/kernel_proof:credential_calls",
         "//tools/parser_proof:real_thread",
         "//tools/parser_proof:real_thread_native",
@@ -4829,7 +4832,6 @@ wrapped_qemu_cc_test(
         ":clone_source",
         ":context",
         ":device_id",
-        ":disk_wait",
         ":file_handle",
         ":handle_identity",
         ":inline_io",
@@ -4837,6 +4839,7 @@ wrapped_qemu_cc_test(
         ":migrate",
         ":mount_fds",
         ":protocol_events",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "//dcfs/testonly:backing_fixture",
         "//dcfs/testonly:cache_rows",
         "//dcfs/testonly:list_and_probe",

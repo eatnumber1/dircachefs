@@ -10,6 +10,7 @@
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
 #include "dcfs/inline_io.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "ringwork/co.h"
 
 // As errors they would leave no object file for Bazel.
@@ -138,6 +139,10 @@ absl::Status MadeBeforeTheLock()
       AnswerAtOnce(io, made);  // expected-warning {{requires holding}}
   return answer.status();
 }
+
+// Only its friends make one.
+static_assert(!std::is_default_constructible_v<NoLockHeld>);
+static_assert(!std::is_copy_constructible_v<NoLockHeld>);
 
 absl::Status WhatNobodyCallsUnderALock() {
   AssertMayWaitForDisk();

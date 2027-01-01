@@ -103,7 +103,8 @@ rule here"):
    other writer would wait with it, and never taken twice, which would wait
    for itself. Clang refuses the first: each backing call requires the absence
    of a capability, `may_wait_for_disk`, that a `WriteLock` takes, and a
-   function that reaches the disk is passed on only as a `DiskRef`.
+   function that reaches the disk is passed on only as a `DiskRef`. Only what
+   begins with no lock may say so, as a friend of `NoLockHeld`.
    `ProtocolEvents::BackingCall` refuses it when it runs. After the backing
    syscall of a mutation, nothing of the request can be cancelled.
 7. **An answer from the cache is checked as a fill is.** Reads use other

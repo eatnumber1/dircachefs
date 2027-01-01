@@ -42,6 +42,7 @@ struct Incoming {
   DirCacheFS &fs;
   ReplySink &sink;
   const DecodedRequest &request;
+  [[no_unique_address]] NoLockHeld no_lock;
 
   // The header's node id, as DirCacheFS and the protocol events name it.
   InodeId node() const { return static_cast<InodeId>(request.header.nodeid); }
@@ -119,7 +120,7 @@ Request Begun(const Incoming &in) {
 template <typename Handler>
 void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
            Handler handler) {
-  AssertMayWaitForDisk();
+  in.no_lock.AssertMayWaitForDisk();
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
@@ -182,7 +183,7 @@ void Lookup(const Incoming &in, const LookupRequest &r) {
 // FORGET and BATCH_FORGET are no protocol-event frame (they change nothing
 // the model has), but they are invariant-check frames like any request.
 void Forget(const Incoming &in, const ForgetRequest &r) {
-  AssertMayWaitForDisk();
+  in.no_lock.AssertMayWaitForDisk();
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
@@ -198,7 +199,7 @@ void Forget(const Incoming &in, const ForgetRequest &r) {
 }
 
 void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
-  AssertMayWaitForDisk();
+  in.no_lock.AssertMayWaitForDisk();
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
@@ -494,7 +495,7 @@ void Lseek(const Incoming &in, const LseekRequest &r) {
 // request on a node, so it is no request frame of the protocol events,
 // whose sync point frame stands alone, and it touches no node of its own.
 void SyncIoctl(const Incoming &in) {
-  AssertMayWaitForDisk();
+  in.no_lock.AssertMayWaitForDisk();
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   fs.spinups().Begins(fs.context().now());
@@ -589,7 +590,8 @@ void NotDispatched(const Incoming &in) {
 }  // namespace
 
 void FuseDispatch::Serve(const DecodedRequest &request, ReplySink &sink) {
-  Incoming in{.fs = fs_, .sink = sink, .request = request};
+  Incoming in{
+      .fs = fs_, .sink = sink, .request = request, .no_lock = NoLockHeld()};
   std::visit(absl::Overload{
                  [&](const LookupRequest &r) { Lookup(in, r); },
                  [&](const ForgetRequest &r) { Forget(in, r); },
@@ -640,7 +642,7 @@ void FuseDispatch::Serve(const DecodedRequest &request, ReplySink &sink) {
 }
 
 void FuseDispatch::Destroy() {
-  AssertMayWaitForDisk();
+  NoLockHeld().AssertMayWaitForDisk();
   // The cache is discarded (main.cc renames it aside), so there is nothing
   // to record, and no invariant of it to check.
   if (!fs_.CacheFailure().ok()) return;
