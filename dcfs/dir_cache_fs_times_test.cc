@@ -2818,7 +2818,7 @@ TEST_F(ListingAtimeTest, TheFlagIsKnownWhileTheKernelHoldsTheDirectory) {
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(d, &flags), IsOk());
   for (bool batch : {false, true}) {
     SCOPED_TRACE(batch);
-    LearnAtimeFlag(ctx_, request_, d_, d);
+    LearnAtimeFlag(ctx_, request_, d_, d, [] { return true; });
     EXPECT_TRUE(ctx_.keeps_atime.contains(d_));
     if (batch) {
       BatchForget({{d_, 1}});
@@ -2830,11 +2830,32 @@ TEST_F(ListingAtimeTest, TheFlagIsKnownWhileTheKernelHoldsTheDirectory) {
   }
 }
 
+// Nor does a listing keep what it read of the flag before another request
+// changed it, which has told of it itself.
+// No proof: none was tried of a listing whole, which is a stand-in in
+// //tools/parser_proof (probe_stubs.cc): its reads and its records go through
+// SQLite. That a change of the flags tells of them is proved
+// (ioctl_set_flags).
+TEST_F(ListingAtimeTest, AListingLeavesAFlagThatChangedMeanwhile) {
+  StartOverOldDirectory();
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  AtBackingCall change("ioctl", [this](int /*n*/) {
+    InodeId ids[] = {d_};
+    Mutation mutation = BeginGuardsOnly(ctx_, ids);
+    ctx_.keeps_atime.insert(d_);
+  });
+  observers_->Add(&change);
+  EXPECT_THAT(PopulateDirectory(ctx_, request_, d_), IsOk());
+  observers_->Remove(&change);
+  EXPECT_EQ(change.count(), 1);
+  EXPECT_TRUE(ctx_.keeps_atime.contains(d_));
+}
+
 // One whose flags cannot be read is stamped as any other, and that is said.
 TEST_F(ListingAtimeTest, ADirectoryWhoseFlagsCannotBeReadIsStamped) {
   StartOverOldDirectory();
   WarningCapture capture;
-  LearnAtimeFlag(ctx_, request_, d_, FileDescriptor());
+  LearnAtimeFlag(ctx_, request_, d_, FileDescriptor(), [] { return true; });
   EXPECT_THAT(capture.lines,
               ElementsAre(HasSubstr("could not read the flags")));
   ASSERT_THAT(List(d_, false), IsOk());
@@ -2848,7 +2869,7 @@ TEST_F(ListingAtimeTest, AFilesystemWithoutTheFlagsIsNoFailure) {
   WarningCapture capture;
   for (int err : {ENOTTY, EOPNOTSUPP, EINVAL}) {
     FsIoctl() = {.enabled = true, .cmd = FS_IOC_GETFLAGS, .err = err};
-    LearnAtimeFlag(ctx_, request_, d_, source);
+    LearnAtimeFlag(ctx_, request_, d_, source, [] { return true; });
     EXPECT_EQ(FsIoctl().calls, 1);
   }
   EXPECT_THAT(capture.lines, IsEmpty());
@@ -3018,7 +3039,7 @@ TEST_F(IdmappedSourceTest, AnUnmappedOwnersTimeDoesNot) {
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
                                                        O_RDONLY | O_DIRECTORY));
-  LearnAtimeFlag(ctx_, request_, d_, d);
+  LearnAtimeFlag(ctx_, request_, d_, d, [] { return true; });
   ASSERT_THAT(List(d_, false), IsOk());
   EXPECT_EQ(source_reads_.count(), 2);
   struct fuse_setattr_in chown = {};
@@ -3032,6 +3053,35 @@ TEST_F(IdmappedSourceTest, AnUnmappedOwnersTimeDoesNot) {
   EXPECT_GT(BackingAtime(Path("d")), old_);
   EXPECT_EQ(RowAtime(d_), BackingAtime(Path("d")));
   EXPECT_THAT(capture.lines, IsEmpty());
+}
+
+// A chown while the source is asked, at any of the calls for it, leaves the new
+// owner unknown.
+// No proof: none was tried of SourceStamps whole, which reads rows of SQLite
+// before and after its calls. What it decides of the times is proved
+// (due_atime), and that a chown forgets the owner first (setattr_owner).
+TEST_F(IdmappedSourceTest, AChownMeanwhileLeavesTheOwnerUnknown) {
+  StartOverDirectoryOf(0);
+  for (std::string_view call : {"open_by_handle_at", "getdents64"}) {
+    for (int at = 1, calls = at; at <= calls; ++at) {
+      SCOPED_TRACE(absl::StrCat(call, " ", at));
+      SetTimes(Path("d"), kOldAtimeAgo, kOldMtimeAgo);
+      ctx_.owner_is_mapped.clear();
+      AtBackingCall chown(call, [&](int n) {
+        if (n != at) return;
+        InodeId ids[] = {d_};
+        Mutation mutation = BeginGuardsOnly(ctx_, ids);
+      });
+      observers_->Add(&chown);
+      EXPECT_THAT(
+          SourceStamps(ctx_, request_, options_.proc_dir, d_, clock_.TimeNow()),
+          IsOkAndHolds(false));
+      observers_->Remove(&chown);
+      calls = chown.count();
+      ASSERT_GT(calls, 0);
+      EXPECT_TRUE(ctx_.owner_is_mapped.empty());
+    }
+  }
 }
 
 // An owner that may have no mapping may show otherwise with no change of the

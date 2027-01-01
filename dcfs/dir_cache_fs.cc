@@ -135,13 +135,19 @@ absl::StatusOr<bool> ChangesCasefold(const FileDescriptor &fd,
   return ((InodeFlagsIn(wanted) ^ InodeFlagsIn(current)) & FS_CASEFOLD_FL) != 0;
 }
 
-// After an ioctl set the flags of `fd`, `id`'s, or failed to; `ioctl_flags` are
-// the request's.
-void LearnFlagsSet(Context &ctx, Request &request, InodeId id,
+// After an ioctl set the flags of `fd`, `id`'s, or failed to, in the one of the
+// mutations that there is; `ioctl_flags` are the request's. If another change
+// overlaps, which may be of the flags too, they are unknown.
+void LearnFlagsSet(Context &ctx, Request &request,
+                   absl::optional_ref<const Mutation> mutation,
+                   absl::optional_ref<const Mutation> of_removed, InodeId id,
                    const FileDescriptor &fd, unsigned int ioctl_flags) {
-  if ((ioctl_flags & FUSE_IOCTL_DIR) != 0) {
-    LearnAtimeFlag(ctx, request, id, fd);
-  }
+  if ((ioctl_flags & FUSE_IOCTL_DIR) == 0) return;
+  ctx.keeps_atime.erase(id);
+  LearnAtimeFlag(ctx, request, id, fd, [&] {
+    return (mutation.has_value() && mutation->Owns(id)) ||
+           (of_removed.has_value() && of_removed->Owns(id));
+  });
 }
 
 // A refresh made only on the way out of a failed operation, whose own error
@@ -2890,7 +2896,6 @@ absl::Status DirCacheFS::Setattr(Request &state, FuseRequest &req, InodeId id,
   // reopens the inode by its file handle for whatever access each change needs,
   // but for an ftruncate(2) where there is a write descriptor (WriterFor).
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
-  ctx_.owner_is_mapped.erase(id);  // This may be a chown.
   if (update.kill_priv || RunsAChown(update)) {
     ASSIGN_OR_RETURN(StatFields now, OwnerNow(state, id, current));
     RETURN_IF_ERROR(
@@ -2919,6 +2924,9 @@ absl::Status DirCacheFS::Setattr(Request &state, FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(Mutation mutation,
                    SetsAtime(update) ? BeginAtimeSet(ctx_, id, side_effects)
                                      : BeginAttrChange(ctx_, id, side_effects));
+  // This may be a chown. (Nobody learns of the owner from here to its end:
+  // LetSourceStamp.)
+  ctx_.owner_is_mapped.erase(id);
 
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
@@ -7248,7 +7256,7 @@ absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
   if (mutation.has_value()) {
     MutationReturned(*mutation, out.status(), /*journaled=*/false);
   }
-  LearnFlagsSet(ctx_, request, id, fd, flags);
+  LearnFlagsSet(ctx_, request, mutation, of_removed, id, fd, flags);
   if (!out.ok()) {
     return AfterFailedIoctl(request, id, fd, mutation, out.status());
   }
