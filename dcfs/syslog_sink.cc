@@ -9,6 +9,7 @@
 #include <sys/syslog.h>
 #include <sys/types.h>
 #include <sys/un.h>
+#include <unistd.h>  // IWYU pragma: keep (STDERR_FILENO)
 
 #include <cerrno>
 #include <cstddef>
@@ -76,18 +77,28 @@ absl::Status SendDatagram(const FileDescriptor &socket,
 }  // namespace
 
 SyslogSink::SyslogSink(absl::LogSeverityAtLeast threshold,
-                       std::string_view socket_path)
+                       std::string_view socket_path,
+                       StandardError standard_error)
     : threshold_(threshold),
       pid_(syscalls::getpid()),
+      standard_error_(standard_error),
       place_(PlaceOf(socket_path)) {
   absl::StatusOr<FileDescriptor> socket =
-      syscalls::socket(AF_UNIX, SOCK_DGRAM, 0);
+      // SOCK_NONBLOCK for descriptor 2 (TakeStandardError); the sink's own
+      // sends never wait as it is (SendDatagram).
+      syscalls::socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0);
   if (!socket.ok()) {
     unreachable_ = socket.status();
     return;
   }
   socket_ = *std::move(socket);
   unreachable_ = ConnectTo(*socket_, socket_path);
+  if (unreachable_.ok()) unreachable_ = TakeStandardError(*socket_);
+}
+
+absl::Status SyslogSink::TakeStandardError(const FileDescriptor &socket) const {
+  if (standard_error_ == StandardError::kKept) return absl::OkStatus();
+  return syscalls::dup2(socket, STDERR_FILENO);
 }
 
 absl::StatusOr<SyslogSink::Place> SyslogSink::PlaceOf(std::string_view path) {
@@ -115,7 +126,8 @@ absl::Status SyslogSink::ConnectAgain(const FileDescriptor &socket) {
                        place_->directory, place_->name, O_PATH,
                        RESOLVE_CACHED | RESOLVE_NO_XDEV | RESOLVE_NO_SYMLINKS));
   // connect(2) has no at-form: through the descriptor's magic link.
-  return ConnectTo(socket, ProcFdPath(logger));
+  RETURN_IF_ERROR(ConnectTo(socket, ProcFdPath(logger)));
+  return TakeStandardError(socket);
 }
 
 absl::Status SyslogSink::Deliver(const FileDescriptor &socket,

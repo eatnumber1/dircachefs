@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
+#include <unistd.h>  // IWYU pragma: keep (STDERR_FILENO)
 
 #include <array>
 #include <cerrno>
@@ -492,27 +493,49 @@ absl::StatusOr<std::vector<std::string>> Drain(const FileDescriptor &logger) {
   }
 }
 
-// Waits for the datagram holding `needle`, which `logger` must get before
-// the one holding `marker`: the line of a request the test made after the
-// needle's (a request's line is sent after its reply, so after the caller's
-// syscall returned, and lines go in the order sent). The marker first means
-// the needle's line was lost: an error, not a wait without end.
-absl::Status ReceiveBefore(const FileDescriptor &logger,
-                           std::string_view needle, std::string_view marker) {
+// The datagrams `logger` gets up to the one holding `marker`, that one last:
+// the line of a request the test made after those it looks for (a request's
+// line is sent after its reply, so after the caller's syscall returned, and
+// lines go in the order sent).
+absl::StatusOr<std::vector<std::string>> ReceiveUpTo(
+    const FileDescriptor &logger, std::string_view marker) {
   std::vector<std::string> lines;
   while (true) {
     ASSIGN_OR_RETURN(std::vector<std::string> now, Drain(logger));
     for (std::string &line : now) {
-      if (absl::StrContains(line, needle)) return absl::OkStatus();
-      if (absl::StrContains(line, marker)) {
-        return NotFoundErrorBuilder()
-               << "no line holding " << needle << " before " << marker << ":\n"
-               << absl::StrJoin(lines, "\n");
-      }
       lines.push_back(std::move(line));
+      if (absl::StrContains(lines.back(), marker)) return lines;
     }
     RETURN_IF_ERROR(syscalls::poll(logger, POLLIN, -1).status());
   }
+}
+
+// How many of `lines` hold `needle`.
+int Holding(const std::vector<std::string> &lines, std::string_view needle) {
+  int holding = 0;
+  for (const std::string &line : lines) {
+    if (absl::StrContains(line, needle)) ++holding;
+  }
+  return holding;
+}
+
+// A copy of descriptor 2 of the daemon that sent `line`
+// ("<PRI>dcfs[PID]: ...").
+absl::StatusOr<FileDescriptor> StandardErrorOfSender(std::string_view line) {
+  size_t open = line.find('[') + 1;
+  size_t close = line.find(']');
+  pid_t pid = 0;
+  if (close == std::string_view::npos ||
+      !absl::SimpleAtoi(line.substr(open, close - open), &pid)) {
+    return InvalidArgumentErrorBuilder() << "no pid in " << line;
+  }
+  ASSIGN_OR_RETURN(FileDescriptor daemon, syscalls::pidfd_open(pid));
+  return syscalls::pidfd_getfd(daemon, STDERR_FILENO);
+}
+
+// Writes `text` to `fd` with one write(2).
+absl::Status WriteOnce(const FileDescriptor &fd, std::string_view text) {
+  return BackingWrite(fd, text.data(), text.size()).status();
 }
 
 // A daemon (not in the foreground) logs to syslog (SyslogSink) through the
@@ -522,6 +545,9 @@ absl::Status ReceiveBefore(const FileDescriptor &logger,
 // went away (its socket closed and its name removed), when a send fails and
 // the line is lost, nor when a new logger is bound at the name, which the
 // daemon connects to by descriptor and which gets the lines from then on.
+// The daemon's descriptor 2 is that socket too, so that what glibc or a
+// library writes there is a line of the log, before and after the logger's
+// restart; Abseil's own output to it is off, so no line comes twice.
 TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   std::string log = absl::StrCat(TestTmp(), "/strace_syslog.log");
   // The logger's queue, which a socket takes from net.unix.max_dgram_qlen when
@@ -554,8 +580,16 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   // logger's queue is far larger than these lines: see BindLogger's caller).
   ASSERT_THAT(syscalls::stat(Mnt("dir/old")), IsOk());
   EXPECT_EQ(StatusToErrno(syscalls::stat(Mnt("dir/marker")).status()), ENOENT);
-  EXPECT_THAT(ReceiveBefore(logger, "name=\"old\") -> OK", "name=\"marker\")"),
-              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> first,
+                       ReceiveUpTo(logger, "name=\"marker\")"));
+  EXPECT_EQ(Holding(first, "name=\"old\") -> OK"), 1)
+      << absl::StrJoin(first, "\n");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor standard_error,
+                       StandardErrorOfSender(startup.front()));
+  ASSERT_THAT(Drain(logger), IsOk());
+  ASSERT_THAT(WriteOnce(standard_error, "to descriptor 2"), IsOk());
+  EXPECT_THAT(Drain(logger),
+              absl_testing::IsOkAndHolds(testing::Contains("to descriptor 2")));
   // The logger goes away; the lines of the requests after it are lost.
   logger = FileDescriptor();
   ASSERT_THAT(syscalls::unlink(kLogSocket), IsOk());
@@ -564,8 +598,14 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   ASSERT_OK_AND_ASSIGN(logger, BindLogger());
   EXPECT_EQ(StatusToErrno(syscalls::stat(Mnt("dir/back")).status()), ENOENT);
   EXPECT_EQ(StatusToErrno(syscalls::stat(Mnt("dir/marker2")).status()), ENOENT);
-  EXPECT_THAT(ReceiveBefore(logger, "name=\"back\")", "name=\"marker2\")"),
-              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> back,
+                       ReceiveUpTo(logger, "name=\"marker2\")"));
+  EXPECT_EQ(Holding(back, "name=\"back\") -> OK"), 1)
+      << absl::StrJoin(back, "\n");
+  ASSERT_THAT(Drain(logger), IsOk());
+  ASSERT_THAT(WriteOnce(standard_error, "to descriptor 2 again"), IsOk());
+  EXPECT_THAT(Drain(logger), absl_testing::IsOkAndHolds(
+                                 testing::Contains("to descriptor 2 again")));
   ASSERT_THAT(mount->Unmount(), IsOk());
   ExpectNoPathUses(log, /*every_row=*/false);
   ASSERT_OK_AND_ASSIGN(std::string trace, ReadFileToString(log));

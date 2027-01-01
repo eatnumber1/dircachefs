@@ -311,6 +311,14 @@ errors only. `stderrthreshold=0` adds the lifecycle lines, and `v` and `vmodule`
 need it too. At `v=2` or more dcfs logs every request, which is a lot for
 syslog.
 
+The daemon's standard error goes to syslog too, so that what a C library or
+another library writes there, such as the message of an abort, is in the log.
+Such a line has no `dcfs` identity or `daemon` facility: the syslog daemon
+files it under its own default, so `journalctl -t dcfs` may not show it, while
+`journalctl -u` of the mount unit does. It is not subject to
+`stderrthreshold`. It is lost if the syslog daemon restarted and dcfs has
+logged no line since.
+
 A mistake found before the daemon forks (a bad option, not root) and a start
 that fails are printed by `mount.dcfs` on its standard error, not in syslog.
 
