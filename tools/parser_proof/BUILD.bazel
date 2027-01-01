@@ -21987,7 +21987,6 @@ STARTUP_CHANNEL_REPLACED = LOG_STUBS + [
     ("_ZN7bedrock8syscalls5chdirENSt3__117basic_string_viewIcNS1_11char_trai" +
      "tsIcEEEE"),
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
-    "_ZN7bedrock8syscalls6setsidEv",
     ("_ZN7bedrock8syscalls7recvmsgERKNS_14FileDescriptorENSt3__14spanISt4byt" +
      "eLm18446744073709551615EEEm"),
     ("_ZN7bedrock8syscalls7sendmsgERKNS_14FileDescriptorENSt3__14spanIKSt4by" +
@@ -22296,12 +22295,6 @@ call_proof(
             "  LogIfFailed(parent_end.Close(), \"the close of the wrappe" +
             "r's end\");\n",
             "  parent_end.Close().IgnoreError();\n",
-        ),
-        (
-            "in_the_wrappers_session",
-            "not-detached",
-            "  RETURN_IF_ERROR(syscalls::setsid().status());\n",
-            "",
         ),
         (
             "in_another_directory",

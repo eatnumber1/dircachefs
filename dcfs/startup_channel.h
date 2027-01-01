@@ -5,7 +5,9 @@
 // How mount.dcfs daemonizes and learns that the daemon is serving (phase 15,
 // decision 13; docs/design.md "Daemonization"). ForkDaemon forks before any
 // thread, the database or the mount exists. The child becomes the daemon
-// (new session, working directory "/", stdio on /dev/null) and holds the
+// (working directory "/", stdio on /dev/null; its own session is its caller's
+// to make, once it resolves no more paths, since autofs lets only the mount
+// helper's process group past a mount point under way) and holds the
 // reporting end of a socket pair; the parent waits on the other end for the
 // daemon's StartupReport and exits with the status the wrapper exits with.
 // "Ready" (dcfs answered FUSE_INIT) comes with the mount, which is attached
