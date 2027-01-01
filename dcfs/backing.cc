@@ -4667,6 +4667,25 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, Request &request,
   return result;
 }
 
+namespace {
+
+// What the making of a file needs beside what `caller` holds: CAP_FSETID, if
+// dcfs does not know its groups. The kernel has taken setgid from the mode
+// where they do not allow it (fs/namei.c:vfs_prepare_mode, Linux v6.18); the
+// backing filesystem, which would from each, has nothing left to take.
+// Read, not pinned: else such a caller could make a setgid file of a group that
+// it is not in.
+CapabilitySet RequiredToMakeAFile(const Context &ctx,
+                                  const Credentials &caller) {
+  CapabilitySet required;
+  if (caller.groups_unknown && !ctx.filesystem.checks_the_requester) {
+    required.Add(CAP_FSETID);
+  }
+  return required;
+}
+
+}  // namespace
+
 absl::Status MkdirAt(Context &ctx, Request &request, const Credentials &caller,
                      const FileDescriptor &parent_fd, std::string_view name,
                      mode_t mode) {
@@ -4679,8 +4698,9 @@ absl::Status MknodAt(Context &ctx, Request &request, const Credentials &caller,
                      const FileDescriptor &parent_fd, std::string_view name,
                      mode_t mode, dev_t rdev) {
   BackingCall(ctx, request, "mknodat");
-  return AsCaller(caller,
-                  [&] { return BackingMknodat(parent_fd, name, mode, rdev); });
+  return AsCallerRaising(
+      caller, RequiredToMakeAFile(ctx, caller), RootCapabilities::kTheDaemons,
+      [&] { return BackingMknodat(parent_fd, name, mode, rdev); });
 }
 
 absl::Status SymlinkAt(Context &ctx, Request &request,
@@ -4707,9 +4727,11 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, Request &request,
     if (!may_find_another && (flags & O_DIRECT) == 0) flags &= ~O_APPEND;
   }
   BackingCall(ctx, request, "openat O_CREAT");
-  absl::StatusOr<FileDescriptor> made = AsCaller(caller, [&] {
-    return BackingOpenat(parent_fd, name, flags | O_CREAT | how, mode);
-  });
+  absl::StatusOr<FileDescriptor> made = AsCallerRaising(
+      caller, RequiredToMakeAFile(ctx, caller), RootCapabilities::kTheDaemons,
+      [&] {
+        return BackingOpenat(parent_fd, name, flags | O_CREAT | how, mode);
+      });
   if (!may_find_another) return made;
   // The open of what is no regular file succeeds (a FIFO), or fails in many
   // ways: EISDIR, ELOOP, ENXIO, and EIO where the server says that it is none.
@@ -4753,10 +4775,12 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx, Request &request,
                                          const FileDescriptor &parent_fd,
                                          int flags, mode_t mode) {
   BackingCall(ctx, request, "openat O_TMPFILE");
-  return AsCaller(caller, [&] {
-    return BackingOpenat(parent_fd, ".", O_TMPFILE | O_RDWR | (flags & O_EXCL),
-                         mode);
-  });
+  return AsCallerRaising(caller, RequiredToMakeAFile(ctx, caller),
+                         RootCapabilities::kTheDaemons, [&] {
+                           return BackingOpenat(
+                               parent_fd, ".",
+                               O_TMPFILE | O_RDWR | (flags & O_EXCL), mode);
+                         });
 }
 
 absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
@@ -7767,13 +7791,12 @@ struct timespec TimespecOf(uint64_t seconds, uint32_t nanoseconds) {
 }
 
 // Sets the times of `update`, but for an mtime of now that an ftruncate(2) has
-// set with the size (AttrUpdate::truncates_by_path).
-//
-// One time alone, to now, has CAP_FOWNER: a utimensat(2) of it needs the owner
-// (fs/attr.c:setattr_prepare, Linux v6.18), and nfsd may ask for it for a
-// client that only may write (fs/nfsd/vfs.c:nfsd_setattr). The kernel's FUSE
-// side has judged every other caller. Not where the filesystem judges. Why no
-// other time has it is in docs/design.md.
+// set with the size (AttrUpdate::truncates_by_path). What the kernel has judged
+// is let through (docs/design.md), unless the filesystem judges: one time
+// alone, to now, which needs the owner (fs/attr.c:setattr_prepare, Linux
+// v6.18), but which nfsd asks for for any writer (fs/nfsd/vfs.c:nfsd_setattr),
+// and both for a writer by a group that dcfs does not know. Neither lets a
+// given time by.
 // Pinned: NfsFactsTest.AWriterWhoIsNotTheOwnerTruncatesAndSetsTheMtimeToNow
 absl::Status ChangeTimes(const Credentials &caller, const FileDescriptor &fd,
                          const AttrUpdate &update) {
@@ -7802,9 +7825,12 @@ absl::Status ChangeTimes(const Credentials &caller, const FileDescriptor &fd,
     return time.tv_nsec == UTIME_NOW && other.tv_nsec == UTIME_OMIT;
   };
   CapabilitySet required;
-  if (!update.filesystem_checks_caller &&
-      (is_one_alone(times[0], times[1]) || is_one_alone(times[1], times[0]))) {
-    required.Add(CAP_FOWNER);
+  if (!update.filesystem_checks_caller) {
+    if (is_one_alone(times[0], times[1]) || is_one_alone(times[1], times[0])) {
+      required.Add(CAP_FOWNER);
+    } else if (caller.groups_unknown) {
+      required.Add(CAP_DAC_OVERRIDE);
+    }
   }
   return AsCallerRaising(caller, required, RootCapabilities::kTheDaemons,
                          [&] { return FutimensOPath(fd, times); });

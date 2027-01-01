@@ -544,6 +544,26 @@ cc_library(
     ],
 )
 
+# What a member of a directory's group changes there over NFS
+# (guest/group_member_changes.h), for nfsd over a disk and over dcfs.
+cc_library(
+    name = "group_member_changes",
+    testonly = 1,
+    srcs = ["guest/group_member_changes.cc"],
+    hdrs = ["guest/group_member_changes.h"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//test/qemu:guest",
+    ],
+)
+
 cc_library(
     name = "spinup_disk",
     testonly = 1,
@@ -4624,6 +4644,7 @@ CTHON04_TEST_DEPS = [
     uml_sanitizers = True,
     deps = CTHON04_TEST_DEPS + [
         ":deployment_checks",
+        ":group_member_changes",
         "@absl//absl/base:no_destructor",
         "@bedrock//bedrock:proc_file",
         "@bedrock//bedrock/testonly:syscalls_extra",
@@ -5165,6 +5186,7 @@ cc_library(
     srcs = ["guest/kernel_facts_nfs_test.cc"],
     deps = CTHON04_TEST_DEPS + [
         ":failing_commit",
+        ":group_member_changes",
         ":nfs_booted_client",
         ":nfs_directory_names",
         ":nfs_facts_fixture",

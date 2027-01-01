@@ -625,14 +625,18 @@ not do. The [manual](manual.md) says how to run it.
   refused, since its status can show credentials other than the ones the
   request carries. So an overlayfs mounted inside a user namespace over dcfs
   gets `EPERM` for a chmod of a file of another of the namespace's uids.
-- **A caller outside dcfs's pid namespace has no supplementary groups for a
-  create, a delete or a rename.** Where dcfs runs in a container of its own, it
-  cannot read the groups of a process on the machine or in another container.
-  The backing filesystem then judges the call without them, and answers
-  `EACCES` where only one of those groups may write to the directory; natively
-  the call succeeds (by reading, not tested). A hard link is not refused.
-  Running dcfs's container in the machine's pid namespace (`--pid=host`) avoids
-  it.
+- **Two things go wrong where dcfs cannot know a caller's supplementary
+  groups.** That is a client of an NFS export of dcfs, and, where dcfs runs in a
+  container of its own, a process on the machine or in another container
+  (running dcfs's container in the machine's pid namespace, `--pid=host`, avoids
+  that one).
+  - The owner of a file cannot give it to one of those groups: its `chgrp` gets
+    `EPERM`.
+  - A setgid file that its group may not run, and whose group is one of those,
+    loses its setgid bit at a truncate, a chown, a chgrp or a set of its ACL by
+    that caller. Natively it keeps it. The bit does nothing on such a file. The
+    kernel does not tell dcfs whether the caller is in the group, and to keep
+    the bit for one who is not would be worse.
 - **A root caller without `CAP_SYS_ADMIN` sees `trusted.*` names.** ext4
   and xfs list `trusted.*` xattr names only to a holder of `CAP_SYS_ADMIN`;
   through dcfs a caller of another uid is listed as natively (dcfs leaves
