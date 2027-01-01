@@ -33,6 +33,7 @@
 #include "dcfs/interrupted_readings.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/reply_attr.h"
 #include "dcfs/write_error.h"
 #include "dcfs/written_files.h"
 #include "fusewire/interrupts.h"
@@ -350,6 +351,11 @@ struct Request {
   // Whether it asks for a name that the kernel has, and asks for again only
   // because dcfs has it do so (SpinupMonitor::Answered).
   bool kernel_has_name = false;
+  // The placeholder a LOOKUP of its name is making anew (DirCacheFS::Lookup),
+  // and the instance made for it, which replaces the held one once the reply
+  // has reached the kernel.
+  std::optional<InodeId> remaking_placeholder = std::nullopt;
+  std::optional<ReplyAttr> remade_placeholder = std::nullopt;
 };
 
 // Everything a dcfs operation may touch, passed explicitly as the first

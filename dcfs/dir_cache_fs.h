@@ -1881,11 +1881,6 @@ class DirCacheFS : private Bookkeeping {
   };
   std::optional<FailedMake> failed_make_;
 
-  // The placeholder a LOOKUP of its name is making anew (Lookup), and the
-  // instance PlaceholderAttr made for it, not yet replied.
-  std::optional<InodeId> remaking_placeholder_;
-  std::optional<ReplyAttr> remade_placeholder_;
-
   // The inodes whose backing has reported a time that is no time, warned
   // about since their last lookup began (LogBadTimes): once each, so a
   // backing that always reports one does not log on every stat. LogBadTimes
