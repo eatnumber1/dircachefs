@@ -3616,6 +3616,40 @@ TEST_F(ClockTest, AReadlinkOfARemovedLinkIsTheSources) {
   EXPECT_GT(atime(), set);
 }
 
+// A symlink that is removed while a READLINK or a GETATTR of it is at the
+// source, whose row goes then, is answered from the descriptor that holds it,
+// as natively. What the requests do with that is proved
+// (tools/parser_proof/proof_only/harness_readlink.cc). This shows that a
+// removal leaves what the proof takes from it; no proof of that, and none
+// tried: it takes SQLite's rows after another request.
+TEST_F(ClockTest, ALinkRemovedWhileItIsReadIsAnsweredFromItsDescriptor) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("t")), IsOk());
+  Start();
+  InodeId s = static_cast<InodeId>(Lookup(kRootInode, "s").second.nodeid);
+  InodeId t = static_cast<InodeId>(Lookup(kRootInode, "t").second.nodeid);
+  ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, s), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, t), IsOk());
+  auto remove_amid = [&](const std::string &name) {
+    return AtBackingCall("open_by_handle_at", [this, name](int call) {
+      if (call == 1) EXPECT_EQ(Unlink(kRootInode, name).error, 0);
+    });
+  };
+  AtBackingCall read = remove_amid("s");
+  observers_->Add(&read);
+  EXPECT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
+  observers_->Remove(&read);
+  EXPECT_TRUE(fs_->bookkeeping().IsRemoved(s));
+  AtBackingCall stat = remove_amid("t");
+  observers_->Add(&stat);
+  auto [reply, attr] = Getattr(t);
+  observers_->Remove(&stat);
+  EXPECT_TRUE(fs_->bookkeeping().IsRemoved(t));
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_EQ(attr.nlink, 0);
+}
+
 // F4074. The access time dcfs replies for a directory it listed and a symlink
 // it read, where the row had to be read again from the source, which has an
 // older one: natively nothing but the listing, or the readlink, moves it.
