@@ -8,6 +8,7 @@
 // that failed. The others are as they were, and without OK all are. Three runs
 // of each: of every nodeid; and, with A_CALL_FAILS, of one inode, while any one
 // system call of SQLite's fails with EIO; and again of one whose copy is there.
+// With DURABLE, MarkHeld's OK is of a hold that is synced.
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -16,6 +17,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/proof/crucible.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
@@ -56,7 +58,12 @@ constexpr Hold HoldAfter(const WorldRow &row) {
 }
 #elif defined(MARK_HELD)
 constexpr bool kMarks = false;
-absl::Status Run(InodeId id) { return MarkHeld(World(), id); }
+#ifdef DURABLE
+constexpr sqlite3::Durability kDurability = sqlite3::Durability::kSync;
+#else
+constexpr sqlite3::Durability kDurability = sqlite3::Durability::kNormal;
+#endif
+absl::Status Run(InodeId id) { return MarkHeld(World(), id, kDurability); }
 constexpr Hold HoldAfter(const WorldRow &row) {
   return {.held = true, .copied = row.id == kCopied};
 }
@@ -139,17 +146,12 @@ void CheckHolds(std::span<const WorldRow> rows, InodeId done) {
 
 // Not covered: what harness_get_row.cc does not; the names, the other tables
 // and what GetAttr does not read; a call in an open transaction, as
-// MarkWrittenHeld, EndHold and EndWrittenHold are made; MarkHeld at
-// Durability::kSync; with a failed call, any other inode; and where a copy is
-// there, the one failure that os_ghost.h names (mark_kept_locked).
+// MarkWrittenHeld, EndHold and EndWrittenHold are made; and with a failed call,
+// any other inode.
 void Prove() {
 #ifdef A_CALL_FAILS
   std::span<const WorldRow> rows(&kOne, 1);
   InodeId id = kOne.id;
-#ifdef COPY_BEFORE
-  absl::Status held = HoldInode(World(), id);
-  Check(held.ok(), "the-hold-before");
-#endif
   g_os.fail_at = CrucibleInt64("the call that fails");
   g_os.armed = true;
 #else
@@ -158,11 +160,6 @@ void Prove() {
 #endif
   absl::Status done = Run(id);
   g_os.armed = false;
-#ifdef COPY_BEFORE
-  // The read after the hold before moves a read mark.
-  CrucibleAssume(g_os.mark_kept_locked ? 0 : 1,
-                 "not that a read mark stays locked", 0);
-#endif
   if (!done.ok()) {
     Check(g_os.failed && !absl::IsNotFound(done), "an-error-with-no-failure");
     CheckHolds(rows, /*done=*/0);
@@ -172,12 +169,22 @@ void Prove() {
     return;
   }
   CheckHolds(rows, id);
+#ifdef DURABLE
+  Check(AllSynced(), "ok-before-the-sync");
+#endif
 #ifdef VACUITY_ACCEPT
   Check(false, "vacuity-accept");
 #endif
 }
 
 }  // namespace
+
+#ifdef COPY_BEFORE
+void EndOfSetup() {
+  Check(HoldInode(World(), kCopied).ok(), "setup: a hold with a copy");
+}
+#endif
+
 }  // namespace dcfs
 
 int main() {

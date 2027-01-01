@@ -338,6 +338,9 @@ void ProofPrefix() {
             DirtyRowIs(g_reader->ctx, kGoneAgain, nullptr),
         "setup: no dirty row");
   EndOfSetup();
+  // A connection's first read after a write moves a read mark of the log.
+  Check(GetAttr(g_world->ctx, 1).ok() && GetAttr(g_reader->ctx, 1).ok(),
+        "setup: the read marks");
 }
 
 [[gnu::weak]] void EndOfSetup() {}

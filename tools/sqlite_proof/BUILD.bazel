@@ -1673,6 +1673,7 @@ _END = "return Execute(ctx, kSqlEndHold, id).status();"
         ],
         source = "proof_only/harness_hold.cc",
         vacuity = ["accept"],
+        deps = ["@bedrock//bedrock:sqlite"],
     )
     for name, plants in {
         "end_hold": [
@@ -1737,6 +1738,7 @@ _END = "return Execute(ctx, kSqlEndHold, id).status();"
             "accept",
             "refuse",
         ],
+        deps = ["@bedrock//bedrock:sqlite"],
     )
     for name, plants in {
         "end_hold": [_A_FAILED_WRITE_IS_NOT_FOUND],
@@ -1769,6 +1771,33 @@ _END = "return Execute(ctx, kSqlEndHold, id).status();"
     }.items()
 ]
 
+# As the last writer that leaves readers asks for it, which syncs.
+snapshot_proof(
+    name = "mark_held_durable",
+    defines = [
+        "A_CALL_FAILS",
+        "DURABLE",
+        "MARK_HELD",
+    ],
+    memory_mb = 7500,
+    plants = [(
+        "as_any_other",
+        "ok-before-the-sync",
+        "//dcfs:metadata_cache.cc",
+        _MARK,
+        _MARK.replace(
+            "durability",
+            "std::min(durability, sqlite3::Durability::kNormal)",
+        ),
+    )],
+    source = "proof_only/harness_hold.cc",
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
+    deps = ["@bedrock//bedrock:sqlite"],
+)
+
 # The same of an inode that is held already, with a copy.
 [
     snapshot_proof(
@@ -1788,6 +1817,7 @@ _END = "return Execute(ctx, kSqlEndHold, id).status();"
             "accept",
             "refuse",
         ],
+        deps = ["@bedrock//bedrock:sqlite"],
     )
     for name, plants in {
         "end_hold": [],
@@ -1815,6 +1845,9 @@ _END = "return Execute(ctx, kSqlEndHold, id).status();"
 _REMEMBERED = "ctx.dirty.unrecorded_failures.insert(id);"
 
 _CLEARED = "RETURN_IF_ERROR(ClearCovered(ctx, std::span(&id, 1)));"
+
+_CLEARS_A_CHANGE = "Execute(ctx, \"DELETE FROM dirty WHERE inode = ? " + \
+                   "AND needs = 1\", id)"
 
 _MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
 
@@ -2152,6 +2185,30 @@ absl::Status HoldInode("""
             ],
         ),
         (
+            "clear_synced_new",
+            ["NEW_BEFORE"],
+            [
+                (
+                    "only_a_changes_row",
+                    "its-dirty-row",
+                    "Execute(ctx, kSqlClearSynced, id)",
+                    _CLEARS_A_CHANGE,
+                ),
+            ],
+        ),
+        (
+            "clear_synced_after_a_store",
+            ["STORE_BEFORE"],
+            [
+                (
+                    "only_a_changes_row",
+                    "its-dirty-row",
+                    "Execute(ctx, kSqlClearSynced, id)",
+                    _CLEARS_A_CHANGE,
+                ),
+            ],
+        ),
+        (
             "clear_synced_failed",
             [
                 "DIRTY_BEFORE",
@@ -2168,6 +2225,20 @@ absl::Status HoldInode("""
         ),
     ]
 ]
+
+# What the row needed before is not looked at.
+_INSERTS_ANEW = _INSERTS_DIRTY.replace(
+    "kSqlInsertDirty",
+    "\"INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, " +
+    "'mutation', ?, ?) ON CONFLICT (inode) DO UPDATE SET " +
+    "reason = 'mutation', carried = 0, needs = excluded.needs\"",
+)
+
+_RAISES_A_NEED = """durable->second >= now) {
+        continue;
+      }
+      RETURN_IF_ERROR(
+          Execute(ctx, kSqlRaiseDirtyNeeds"""
 
 _FORGETS_CHANGED = (
     "for (std::string_view name : xattrs.changed) " +
@@ -2289,6 +2360,84 @@ _NEEDS_WRITTEN = """return MarkWrittenHeld(ctx, id);
                     _COMMITTED,
                 ),
             ],
+        ),
+        (
+            "begin_writes_failed",
+            [
+                "FAILED_BEFORE",
+                "LATE_CALLS",
+            ],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "its_failure_forgotten",
+                    "its-dirty-row",
+                    _INSERTS_DIRTY,
+                    _INSERTS_ANEW,
+                ),
+            ],
+        ),
+        (
+            "begin_writes_failed_early_calls",
+            [
+                "EARLY_CALLS",
+                "FAILED_BEFORE",
+            ],
+            ["refuse"],
+            [],
+        ),
+        (
+            "begin_writes_failed_again",
+            [
+                "DIRTY_BEFORE",
+                "FAILED_BEFORE",
+            ],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "its_failure_forgotten",
+                    "its-dirty-row",
+                    _RAISES_A_NEED,
+                    _RAISES_A_NEED.replace(">= now", "== now").replace(
+                        "kSqlRaiseDirtyNeeds",
+                        "\"UPDATE dirty SET needs = ? WHERE inode = ?\"",
+                    ),
+                ),
+            ],
+        ),
+        (
+            "begin_writes_after_a_store",
+            [
+                "LATE_CALLS",
+                "STORE_BEFORE",
+            ],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "its_need_lowered",
+                    "its-dirty-row",
+                    _INSERTS_DIRTY,
+                    _INSERTS_ANEW.replace("excluded.needs", "1"),
+                ),
+            ],
+        ),
+        (
+            "begin_writes_after_a_store_early_calls",
+            [
+                "EARLY_CALLS",
+                "STORE_BEFORE",
+            ],
+            ["refuse"],
+            [],
         ),
         (
             "begin_writes_no_row",
@@ -2569,6 +2718,13 @@ _MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Stat
                     "  return RecountDirty(ctx);",
                     "ctx.dirty.unrecorded_failed_syncfs = false;\n" +
                     "  return absl::OkStatus();",
+                ),
+                (
+                    "a_file_let_go_not_marked",
+                    "the-rows",
+                    "RETURN_IF_ERROR(Execute(ctx, kSqlMarkWrittenFailed)" +
+                    ".status());\n    return",
+                    "return",
                 ),
                 (
                     "a_held_file_not_marked",
