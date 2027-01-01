@@ -3362,6 +3362,10 @@ object, its one system call has `CAP_DAC_OVERRIDE`:
 - both times set to now ask for the owner, or the right to write to the object
   (`fs/attr.c:may_setattr`, Linux v6.18; `ChangeTimes`).
 
+A chgrp by the object's owner asks whether the caller is in the new group. So
+that one call is made as one who is (`SetAttrFd`): the kernel lets an owner who
+is no root give it to no other group (`fs/attr.c:chgrp_ok`, Linux v6.18).
+
 This rests on `default_permissions`: before the kernel sent the request it asked
 the same of the caller, with its true groups. Every other question is still the
 backing's to ask of the caller's own uid: who owns the object, for a chmod, a

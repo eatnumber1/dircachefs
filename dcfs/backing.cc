@@ -7993,7 +7993,15 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
     uid_t uid = set.uid ? static_cast<uid_t>(attr.uid) : static_cast<uid_t>(-1);
     gid_t gid = set.gid ? static_cast<gid_t>(attr.gid) : static_cast<gid_t>(-1);
     // fchownat works on an O_PATH fd via AT_EMPTY_PATH with an empty path.
-    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, [&] {
+    Credentials giver = caller;
+    // The kernel has let a caller whose groups dcfs does not know give the
+    // object to this group: then it is in it. (Root need not be, nor one who
+    // leaves the object its group, and being in it may keep setgid.)
+    if (set.gid && gid != stx.stx_gid && caller.groups_unknown &&
+        caller.uid != 0 && !update.filesystem_checks_caller) {
+      giver.groups = {gid};
+    }
+    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(giver, [&] {
       return BackingFchownat(fd, "", uid, gid, AT_EMPTY_PATH);
     }));
   }
