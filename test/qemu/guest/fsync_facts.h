@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -37,13 +38,19 @@ struct DiskRange {
   uint64_t length = 0;
 };
 
-// vdc, under a device-mapper device that works until FailWrites, mounted by
-// the test with Mount. vdc is formatted by the BUILD target; each test checks
-// its magic itself, as the fixtures of kernel_facts_test.cc do.
+// A disk, vdc unless the test names a SCSI one, under a device-mapper device
+// that works until FailWrites, mounted by the test with Mount. The disk is
+// formatted by the BUILD target; each test checks its magic itself, as the
+// fixtures of kernel_facts_test.cc do.
 class FailingDiskTest : public ::testing::Test {
  protected:
-  // Makes the device over vdc, which needs a write-back cache: a flush that
-  // fails is what a failed commit leaves.
+  FailingDiskTest() = default;
+  // `scsi_disk` is its name in BUILD.bazel, as "sda".
+  explicit FailingDiskTest(std::string scsi_disk)
+      : scsi_disk_(std::move(scsi_disk)) {}
+
+  // Makes the device over the disk, which needs a write-back cache: a flush
+  // that fails is what a failed commit leaves.
   void SetUp() override;
   // After the test's own unmounts: nothing may have the device open.
   void TearDown() override;
@@ -72,6 +79,11 @@ class FailingDiskTest : public ::testing::Test {
   std::string mount_point_;
 
  private:
+  // The table of a target that hands the disk every I/O.
+  std::string WholeDisk() const;
+
+  std::string scsi_disk_;  // none: vdc
+  std::string disk_;       // the kernel's name of it
   absl_nullable std::unique_ptr<DmDevice> dm_;
 };
 

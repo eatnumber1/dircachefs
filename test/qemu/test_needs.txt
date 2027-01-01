@@ -1460,9 +1460,19 @@
 //test/qemu:unbound_subvolume_idle_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:update_from_release_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:update_from_release_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:wipe_fault_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:wipe_fault_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:wipe_fault_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:wipe_fault_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:wipe_fault_test | module_xfs | the modules bundle has xfs
+//test/qemu:wipe_fault_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:wipe_fault_test | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:wipe_fault_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:wipe_fault_test_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:wipe_fault_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:wipe_fault_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:wipe_fault_test_latest | module_xfs | the modules bundle has xfs
+//test/qemu:wipe_fault_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:wipe_fault_test_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:wipe_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:wipe_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
