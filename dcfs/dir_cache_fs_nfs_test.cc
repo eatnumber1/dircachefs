@@ -94,6 +94,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::Contains;
+using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
 using ::testing::Field;
@@ -1958,6 +1959,22 @@ TEST_F(NamesBelowTest, AWalkReadsPastTheNamesOfOthers) {
   }
 }
 
+// Whether `dir` is held to be below a name each time a look asks the backing
+// for its parent.
+class HeldBelowWhileAsked final : public ProtocolEvents {
+ public:
+  explicit HeldBelowWhileAsked(InodeId dir) : dir_(dir) {}
+  void ParentLookupStarted(Context &ctx, Ino dir) override {
+    if (static_cast<InodeId>(dir) == dir_) {
+      held.push_back(ctx.mountpoints.Below(dir_));
+    }
+  }
+  std::vector<bool> held;
+
+ private:
+  InodeId dir_;
+};
+
 // Of a directory whose way to the root is not known nothing is recorded, and
 // its requests are served all the same.
 TEST_F(NamesBelowTest, ADirectoryWhoseSideCannotBeToldIsServedUnrecorded) {
@@ -1970,9 +1987,22 @@ TEST_F(NamesBelowTest, ADirectoryWhoseSideCannotBeToldIsServedUnrecorded) {
   EXPECT_NE(Find(e_, "g"), 0);
   EXPECT_FALSE(Known(e_));
   EXPECT_EQ(Cached(e_, "g").first, LookupResult::Kind::kUnknown);
-  // The next request finds it.
+  // Another's request leaves it as it is: a request of one directory says
+  // nothing of another's side.
+  EXPECT_EQ(Getattr(x_).first.error, 0);
+  EXPECT_TRUE(ctx_.mountpoints.Below(e_));
+  // The next request of it asks again, and until that has found the side it
+  // is held to be below.
+  HeldBelowWhileAsked asked(e_);
+  ProtocolEvents *before_asked = ctx_.events;
+  ctx_.events = &asked;
+  absl::Cleanup restore = [&] { ctx_.events = before_asked; };
+  // It finds it.
   uint64_t before = ctx_.answers.seq;
   EXPECT_NE(Find(e_, "g"), 0);
+  EXPECT_THAT(asked.held, Each(true));
+  EXPECT_THAT(asked.held, Not(IsEmpty()));
+  EXPECT_FALSE(ctx_.mountpoints.Below(e_));
   EXPECT_TRUE(Known(e_));
   EXPECT_FALSE(ctx_.answers.UnchangedSince(e_, before));
   EXPECT_TRUE(ctx_.answers.UnchangedSince(d_, before));

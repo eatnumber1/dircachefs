@@ -233,7 +233,10 @@ struct MountpointNames {
   // row that has the number now: StartClean takes one out for the next.
   absl::flat_hash_set<int64_t> below;
   absl::flat_hash_set<int64_t> outside;
-  // Those of this request for which that failed: not recorded, as if below.
+  // Those for which that failed, whose side is not known: nothing of them is
+  // recorded, as of one below, until a later look finds it (LookAtSide). A
+  // fact of the directory, not of the request that asked: another's request
+  // takes none of it out.
   absl::flat_hash_set<int64_t> unsettled;
 
   bool Covers(int64_t id) const { return ids.contains(id); }
