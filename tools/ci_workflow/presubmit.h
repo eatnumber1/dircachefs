@@ -13,12 +13,11 @@
 namespace dcfs {
 
 // What is wrong with the text of buildbuddy.yaml. BuildBuddy must report the
-// check `//:presubmit` for each pull request. The check must fail first for a
-// pull request from a fork, which has no key, and run the whole presubmit,
-// built from the base, for the others: with a mode of CI (--pull-request) or
-// with
-// --before-tests the presubmit leaves out the tests, and --local would run them
-// all on the check's own machine.
+// checks `//:presubmit` and `//:own_mistakes` for each pull request, and each
+// must fail first for a pull request from a fork, which has no key. The first
+// check must run the whole presubmit, built from the base, for the others: with
+// a mode of CI (--pull-request) or with --before-tests the presubmit leaves out
+// the tests, and --local would run them all on the check's own machine.
 Problems PresubmitProblems(std::string_view buildbuddy);
 
 // What is wrong with the machine that a pull request's check starts from. A
@@ -43,9 +42,11 @@ Problems UnpacksTwice(std::string_view buildbuddy);
 // presubmit, whose failure ends the check.
 Problems DependentProblems(std::string_view buildbuddy);
 
-// What is wrong with the step that runs @bedrock//tools/own_mistakes to refuse
-// new duplicate unit tests. It is built at refs/presubmit/base with its own
-// --config=remote rc file and runs at refs/presubmit/tip before history_gate.
+// What is wrong with the action //:own_mistakes, which runs
+// @bedrock//tools/own_mistakes to refuse new duplicate unit tests. It is built
+// at refs/presubmit/base with its own --config=remote rc file and runs at
+// refs/presubmit/tip, on the commits that //:presubmit judges, which does not
+// run it as well.
 Problems OwnMistakesProblems(std::string_view buildbuddy);
 
 // What in the text of buildbuddy.yaml could give the BuildBuddy key away.
@@ -62,11 +63,11 @@ Problems KeyProblems(const Workflow &workflow);
 Problems KeyActionProblems(std::string_view action);
 
 // What is wrong with the text of .mergify.yml: each queue must wait for the
-// check `//:presubmit` before a pull request enters and before it is submitted,
-// and submit each commit as it is, in one line. Only a request may let one in,
-// since nobody asks for a pull request that no reviewer read: the keys
-// `auto_merge_conditions`, `autoqueue` and `pull_request_rules` would queue one
-// without, so none may be there.
+// checks `//:presubmit` and `//:own_mistakes` before a pull request enters and
+// before it is submitted, and submit each commit as it is, in one line. Only a
+// request may let one in, since nobody asks for a pull request that no reviewer
+// read: the keys `auto_merge_conditions`, `autoqueue` and `pull_request_rules`
+// would queue one without, so none may be there.
 Problems QueueProblems(std::string_view mergify);
 
 }  // namespace dcfs

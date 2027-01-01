@@ -48,14 +48,31 @@ TEST(PresubmitTest, AForkThatDoesNotFailIsRejected) {
 }
 
 TEST(PresubmitTest, ACheckOfAnotherNameIsRejected) {
-  for (const Edit &edit : {Edit{.old_text = "  - name: //:presubmit\n",
-                                .new_text = "  - name: other\n"},
-                           Edit{.old_text = "actions:\n",
-                                .new_text = "actions:\n  - name: other\n"}}) {
-    EXPECT_THAT(PresubmitProblems(BuildBuddyEdited(edit)),
-                ElementsAre(HasSubstr("one action, named //:presubmit")))
-        << edit.new_text;
-  }
+  EXPECT_THAT(PresubmitProblems(BuildBuddyEdited(
+                  {.old_text = "actions:\n",
+                   .new_text = "actions:\n  - name: other\n"})),
+              ElementsAre(HasSubstr("//:presubmit and //:own_mistakes")));
+  // Renamed, the presubmit is gone, and all it must do with it.
+  EXPECT_THAT(PresubmitProblems(
+                  BuildBuddyEdited({.old_text = "  - name: //:presubmit\n",
+                                    .new_text = "  - name: other\n"})),
+              ElementsAre(HasSubstr("//:presubmit and //:own_mistakes"),
+                          HasSubstr("on every pull request"),
+                          HasSubstr("not built with the range"),
+                          HasSubstr("the presubmit at the tip")));
+  EXPECT_THAT(PresubmitProblems(
+                  BuildBuddyEdited({.old_text = "  - name: //:own_mistakes\n",
+                                    .new_text = "  - name: other\n"})),
+              ElementsAre(HasSubstr("//:presubmit and //:own_mistakes")));
+  std::string buildbuddy = FileOf(kBuildBuddy);
+  EXPECT_THAT(PresubmitProblems(buildbuddy.substr(
+                  0, buildbuddy.find("  - name: //:own_mistakes\n"))),
+              ElementsAre(HasSubstr("//:presubmit and //:own_mistakes")));
+  EXPECT_THAT(PresubmitProblems(
+                  EditedFrom(buildbuddy, "  - name: //:own_mistakes\n",
+                             {.old_text = "    steps:\n",
+                              .new_text = "    steps:\n      - run: ls\n"})),
+              ElementsAre(HasSubstr("fail for a pull request from a fork")));
 }
 
 TEST(PresubmitTest, ACheckThatMayNotRunIsRejected) {
@@ -152,7 +169,7 @@ TEST(PresubmitTest, APresubmitThatNeedNotRunOrPassIsRejected) {
         << edit.new_text;
   }
   EXPECT_THAT(PresubmitProblems("actions:\n"),
-              ElementsAre(HasSubstr("named //:presubmit"),
+              ElementsAre(HasSubstr("//:presubmit and //:own_mistakes"),
                           HasSubstr("on every pull request"),
                           HasSubstr("not built with the range"),
                           HasSubstr("the presubmit at the tip")));
@@ -180,45 +197,57 @@ TEST(PresubmitTest, ADependentModuleThatIsNotAnalyzedAtTheTipIsRejected) {
   }
 }
 
+// own_mistakes runs as an action of its own, on its own machine, beside the
+// presubmit and not in it: one run's hour does not hold both (BuildBuddy's free
+// tier ends a remote run at 1h). It judges the commits that the presubmit
+// judges.
 // No proof: tried PROVED_TEST; reads buildbuddy.yaml from disk via FileOf and
 // checks absl string matching against workflow text.
 TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
+  constexpr std::string_view kItsAction = "  - name: //:own_mistakes\n";
   EXPECT_THAT(OwnMistakesProblems(FileOf(kBuildBuddy)), IsEmpty());
-  struct Case {
-    Edit edit;
-    std::string_view problem;
-  };
-  for (const Case &broken : {
-           Case{.edit = {.old_text = "common --config=remote",
-                         .new_text = "common --config=local"},
-                .problem = "not built at the base"},
-           Case{.edit = {.old_text = "--base=refs/presubmit/base",
-                         .new_text = "--base=origin/main"},
-                .problem = "not built at the base"},
-           Case{.edit = {.old_text =
-                             R"( --bazelrc="$HOME/own_mistakes.bazelrc")",
-                         .new_text = ""},
-                .problem = "not built at the base"},
-           Case{.edit = {.old_text =
-                             "git checkout -q --detach refs/presubmit/base",
-                         .new_text = "ls"},
-                .problem = "not built at the base"},
-           Case{.edit = {.old_text = "      - run: '\"$HOME/own_mistakes\"'\n",
-                         .new_text =
-                             "      - run: '\"$HOME/own_mistakes\" || true'\n"},
-                .problem = "does not run at the tip"},
-           Case{.edit = {.old_text = "      - run: '\"$HOME/own_mistakes\"'\n",
-                         .new_text = ""},
-                .problem = "does not run at the tip"},
-           Case{.edit = {.old_text =
-                             "git checkout -q --detach refs/presubmit/tip",
-                         .new_text = "ls"},
-                .problem = "does not run at the tip"},
-       }) {
-    EXPECT_THAT(OwnMistakesProblems(BuildBuddyEdited(broken.edit)),
-                ElementsAre(HasSubstr(broken.problem)))
-        << broken.edit.old_text;
+  for (const Edit &edit :
+       {Edit{.old_text = "common --config=remote",
+             .new_text = "common --config=local"},
+        Edit{.old_text = "--base=refs/presubmit/base",
+             .new_text = "--base=origin/main"},
+        Edit{.old_text = R"( --bazelrc="$HOME/own_mistakes.bazelrc")",
+             .new_text = ""},
+        Edit{.old_text = "git fetch origin main",
+             .new_text = "git fetch origin topic"},
+        Edit{.old_text = "git checkout -q --detach refs/presubmit/base",
+             .new_text = "ls"},
+        Edit{.old_text = "git checkout -q --detach refs/presubmit/tip",
+             .new_text = "ls"},
+        Edit{.old_text = "      - run: '\"$HOME/own_mistakes\"'",
+             .new_text = "      - run: '\"$HOME/own_mistakes\" || true'"},
+        Edit{.old_text = "      - run: '\"$HOME/own_mistakes\"'",
+             .new_text = "      - run: ls"}}) {
+    EXPECT_THAT(
+        OwnMistakesProblems(EditedFrom(FileOf(kBuildBuddy), kItsAction, edit)),
+        ElementsAre(HasSubstr("the commits the presubmit judges")))
+        << edit.old_text;
   }
+  EXPECT_THAT(OwnMistakesProblems(BuildBuddyEdited(
+                  {.old_text = "      - run: env -C",
+                   .new_text = "      - run: '\"$HOME/own_mistakes\"'\n"
+                               "      - run: env -C"})),
+              ElementsAre(HasSubstr("//:presubmit runs own_mistakes")));
+  // Without that step in the presubmit, the two share none to compare.
+  EXPECT_THAT(OwnMistakesProblems(BuildBuddyEdited(
+                  {.old_text = "git checkout -q --detach refs/presubmit/base",
+                   .new_text = "ls"})),
+              ElementsAre(HasSubstr("the commits the presubmit judges")));
+  EXPECT_THAT(
+      PresubmitProblems(EditedFrom(FileOf(kBuildBuddy), kItsAction,
+                                   {.old_text = "merge_with_base: false",
+                                    .new_text = "merge_with_base: true"})),
+      ElementsAre(HasSubstr("on every pull request")));
+  EXPECT_THAT(MachineProblems(EditedFrom(
+                  FileOf(kBuildBuddy), kItsAction,
+                  {.old_text = "      allow-universal-snapshot: \"false\"\n",
+                   .new_text = ""})),
+              ElementsAre(HasSubstr("machine of another branch")));
 }
 
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
@@ -301,7 +330,13 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
         absl::StrCat("    ", list,
                      ":\n      - base = main\n      - -draft\n"
                      "      - -from-fork\n"
-                     "      - check-success = //:presubmit\n");
+                     "      - check-success = //:presubmit\n"
+                     "      - or:\n"
+                     "          - check-success = //:own_mistakes\n"
+                     "          - and:\n"
+                     "              - number <= 800\n"
+                     "              - -check-pending = //:own_mistakes\n"
+                     "              - -check-failure = //:own_mistakes\n");
     EXPECT_THAT(QueueProblems(
                     Edited(mergify, {.old_text = conditions, .new_text = ""})),
                 ElementsAre(HasSubstr(list)));
@@ -312,6 +347,28 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
              .new_text = absl::StrReplaceAll(
                  conditions, {{"success = //:presubmit", "success = osv"}})})),
         ElementsAre(HasSubstr(list)));
+    EXPECT_THAT(QueueProblems(Edited(
+                    mergify, {.old_text = conditions,
+                              .new_text = absl::StrReplaceAll(
+                                  conditions, {{"//:own_mistakes", "osv"}})})),
+                ElementsAre(HasSubstr(list)));
+    // The way in without own_mistakes' own check is for the pull requests
+    // from before its action alone, and not while a run of it says otherwise.
+    for (const Edit &wider :
+         {Edit{.old_text = "number <= 800", .new_text = "number <= 8000"},
+          Edit{.old_text = "              - number <= 800\n", .new_text = ""},
+          Edit{.old_text = "              - -check-pending = //:own_mistakes\n",
+               .new_text = ""},
+          Edit{.old_text = "              - -check-failure = //:own_mistakes\n",
+               .new_text = ""},
+          Edit{.old_text = "          - and:\n",
+               .new_text = "          - or:\n"}}) {
+      EXPECT_THAT(QueueProblems(
+                      Edited(mergify, {.old_text = conditions,
+                                       .new_text = Edited(conditions, wider)})),
+                  ElementsAre(HasSubstr(list)))
+          << wider.old_text;
+    }
     // The queue would test a fork's code on a branch here, with our secrets.
     EXPECT_THAT(
         QueueProblems(
