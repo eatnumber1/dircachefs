@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -15,6 +16,7 @@
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sorted_keys.h"
@@ -27,7 +29,8 @@ namespace {
 // a sweep of failures tells the callers apart.
 absl::StatusOr<struct statx> StatHeld(
     Context &ctx, Request &request, const FileDescriptor &held,
-    absl::SourceLocation site = absl::SourceLocation::current()) {
+    absl::SourceLocation site = absl::SourceLocation::current())
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ctx.NoteBackingCall(request, "StatFd");
   ctx.events->BackingCall(ctx, "StatFd", site);
   return StatFd(ctx, request, held);

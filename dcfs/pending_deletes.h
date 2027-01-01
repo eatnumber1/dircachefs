@@ -5,11 +5,13 @@
 #include <cstdint>
 #include <optional>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 
 namespace dcfs {
@@ -48,7 +50,7 @@ class PendingDeletes {
   void Retry(
       Request &request, absl::FunctionRef<bool(InodeId)> is_open,
       absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-          retire);
+          retire) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
  private:
   // `fuse_gen` is the row's generation, -1 if it could not be read, which is no
@@ -66,7 +68,7 @@ class PendingDeletes {
   void RetryRefused(
       Request &request, InodeId id,
       absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-          retire);
+          retire) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   Context &ctx_;
   absl::flat_hash_map<InodeId, Refused> refused_;

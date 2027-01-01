@@ -26,6 +26,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
@@ -54,6 +55,7 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/metadata_cache.h"
@@ -290,7 +292,8 @@ class Comparison {
 
   // Compares the tree whose root `root` is, at `path`.
   absl::StatusOr<SourceComparison> Run(const FileHandle &root,
-                                       const std::string &path);
+                                       const std::string &path)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // What Run found that can be made unknown.
   const std::deque<Repair> &repairs() const { return repairs_; }
   // The rows that Run found can be deleted: their objects are gone.
@@ -299,7 +302,8 @@ class Comparison {
  private:
   // Failures of the cache are returned, of the source are said and counted
   // (Unread): what they hide may be all that is wrong with it.
-  absl::Status ReadDirectory(DirectoryToRead dir);
+  absl::Status ReadDirectory(DirectoryToRead dir)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Why no row may be deleted for its object having no name, as
   // SourceComparison::rows_stay. An error if the source does not say.
   absl::StatusOr<std::string> WhyRowsStay() const;
@@ -308,13 +312,14 @@ class Comparison {
   // The rows that cannot be decoded, which the damage met on the walk is from.
   absl::Status FindUndecodableRows();
   absl::Status CompareName(const DirectoryToRead &dir, const FileDescriptor &fd,
-                           const struct statx &dir_stx,
-                           const std::string &name);
+                           const struct statx &dir_stx, const std::string &name)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status CompareWhatIsThere(const DirectoryToRead &dir,
                                   const std::string &name,
                                   const std::string &path,
                                   const FileDescriptor &fd,
-                                  const struct statx &stx);
+                                  const struct statx &stx)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // `names_kept`: false for a directory that WhyNamesCannotBeKept names.
   absl::Status CompareBoundary(const DirectoryToRead &dir,
                                const std::string &name, const std::string &path,
@@ -332,11 +337,13 @@ class Comparison {
   absl::Status CompareListing(InodeId dir, const std::string &path,
                               std::span<const ListedName> names);
   absl::Status CompareObject(InodeId id, const std::string &path,
-                             const FileDescriptor &fd, const struct statx &stx);
+                             const FileDescriptor &fd, const struct statx &stx)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status CompareTarget(InodeId id, const std::string &path,
                              const FileDescriptor &fd, const struct statx &stx);
   absl::Status CompareXattrs(InodeId id, const std::string &path,
-                             const FileDescriptor &fd, bool keeps_attributes);
+                             const FileDescriptor &fd, bool keeps_attributes)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Whether the next start keeps what the cache has of `id` (RecoverDirty), but
   // for owners that are mapped otherwise (NextStart::forgets_owners):

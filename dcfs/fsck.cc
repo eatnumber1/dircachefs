@@ -26,6 +26,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/container/fixed_array.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
@@ -47,6 +48,7 @@
 #include "bedrock/syscalls.h"
 #include "dcfs/cache_failure.h"
 #include "dcfs/cache_mark.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/fsck_source.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
@@ -719,7 +721,8 @@ int DeleteAfterStorageFailure(const std::string &path, std::string_view shown,
 
 // Compares the cache with its source and says what it found. The exit status.
 int ReportAgainstSource(const SourceToCompare &what, std::string_view shown,
-                        const FileDescriptor &locked) {
+                        const FileDescriptor &locked)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::StatusOr<SourceComparison> found =
       CompareWithSource(what, [](std::string_view line) {
         absl::FPrintF(stderr, "fsck.dcfs: %s\n", line);
@@ -1002,6 +1005,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
 }
 
 int FsckMain(std::span<const std::string> words) {
+  AssertMayWaitForDisk();  // The program runs for this, and holds no lock.
   absl::StatusOr<FsckArgs> args = ParseFsckArgs(words);
   if (!args.ok()) {
     LOG(ERROR) << args.status() << "; " << kUsage;

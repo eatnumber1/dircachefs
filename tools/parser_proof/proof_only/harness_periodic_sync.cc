@@ -79,6 +79,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
@@ -460,6 +461,7 @@ struct Call {
 };
 
 Call RunOnce(Context &ctx, PeriodicSync &sync) {
+  AssertMayWaitForDisk();
   Request state;
   Call call = {.no_time = Either("no-time")};
   ClockReading now = ClockReading(At(g_before.now));
@@ -598,6 +600,7 @@ void CheckLeftAlone(const DirtyState &dirty, const PeriodicSync &sync) {
 }
 
 void ProveAsked(Request &request, const DirtyState &dirty, PeriodicSync &sync) {
+  AssertMayWaitForDisk();
   const Before &before = g_before;
   g_no_clock = Either("no-clock");
   absl::Status answer = sync.SyncNow(request);

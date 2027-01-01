@@ -41,6 +41,7 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fsck_source.h"
 #include "dcfs/metadata_cache.h"
@@ -366,6 +367,7 @@ TEST_F(NfsSourceTest, ACacheOfAnotherExportOfTheSameFsidIsRefused) {
     // The same export, mounted again: its root is as it was.
     ASSERT_THAT(Serve(kThisDisk), IsOk());
     EXPECT_THAT(Start(), IsOk());
+    AssertMayWaitForDisk();  // The test holds no lock.
     EXPECT_THAT(
         CompareWithSource({.source = mount,
                            .cache_db = absl::StrCat("/cache/", child_),
