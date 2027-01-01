@@ -69,6 +69,12 @@ absl::StatusOr<std::vector<std::string>> ChangesByAGroupMember(
                  node);
             note("mkdir", syscalls::mkdir(below, 0755), below);
             note("symlink", syscalls::symlink("target", link), link);
+            auto give = [&](gid_t group) {
+              return BackingFchownat(DirFd::kCwd, made, static_cast<uid_t>(-1),
+                                     group, 0);
+            };
+            note("chgrp to its own", give(kMember), made);
+            note("chgrp to the shared", give(kShared), made);
             note("rename", syscalls::rename(made, node), node);
             note("unlink", syscalls::unlink(node), node);
             note("rmdir", syscalls::rmdir(below), below);

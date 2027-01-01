@@ -20,12 +20,14 @@ absl::StatusOr<std::vector<std::string>> ChangesByAGroupMember(
     const std::string &where);
 
 // Those over a disk.
-inline constexpr std::array<std::string_view, 9> kChangesByAGroupMember = {
+inline constexpr std::array<std::string_view, 11> kChangesByAGroupMember = {
     "create 0 102775 2000",
     "mknod 0 102664 2000",
     "mkdir 0 42755 2000",
     "symlink 0 120777 2000",
-    "rename 0 102775 2000",
+    "chgrp to its own 0 100775 1000",
+    "chgrp to the shared 0 100775 2000",
+    "rename 0 100775 2000",
     "unlink 0",
     "rmdir 0",
     "touch 0 100660 2000",

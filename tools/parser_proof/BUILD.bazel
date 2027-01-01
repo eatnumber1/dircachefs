@@ -9528,7 +9528,9 @@ ATTRIBUTE_CHANGE_DEPS = [
     call_proof(
         name = "attribute_change_" + name,
         src = "backing.cc",
-        defines = ["CALL=Call::" + call],
+        defines = ["CALL=Call::" + call] + (
+            ["GROUPS_UNKNOWN"] if name.endswith("_of_unknown_groups") else []
+        ),
         last = [":exact_memory_stubs"],
         plants = plants,
         replaced = ATTRIBUTE_CHANGE_REPLACED,
@@ -9575,7 +9577,7 @@ ATTRIBUTE_CHANGE_DEPS = [
                 (
                     "as_the_daemon",
                     "answer",
-                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(giver, " +
                     "[&] {\n" +
                     "      return BackingFchownat(fd, \"\", uid, gid, " +
                     "AT_EMPTY_PATH);\n    }));",
@@ -9585,14 +9587,14 @@ ATTRIBUTE_CHANGE_DEPS = [
                 (
                     "by_the_daemons_cap_fsetid",
                     "mode",
-                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(giver, " +
                     "[&] {\n",
                     "    RETURN_IF_ERROR(AsCaller(caller, [&] {\n",
                 ),
                 (
                     "always_with_cap_fsetid",
                     "mode",
-                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(giver, " +
                     "[&] {\n",
                     "    RETURN_IF_ERROR(AsCallerKeepingCapFsetid(caller," +
                     " [&] {\n",
@@ -9600,7 +9602,7 @@ ATTRIBUTE_CHANGE_DEPS = [
                 (
                     "as_a_root_of_its_own",
                     "another-kind-of-root",
-                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(giver, " +
                     "[&] {\n",
                     "    RETURN_IF_ERROR(AsCallerRaising(caller, " +
                     "CapabilitySet(),\n" +
@@ -9617,6 +9619,51 @@ ATTRIBUTE_CHANGE_DEPS = [
                     "ctime",
                     "if (RunsAChown(update)) {",
                     "if (set.uid || set.gid) {",
+                ),
+            ],
+        ),
+        (
+            "chown_of_unknown_groups",
+            "kChown",
+            [
+                (
+                    "a_group_not_let",
+                    "answer",
+                    "      giver.groups = {gid};\n",
+                    "",
+                ),
+                (
+                    "in_the_objects_group",
+                    "mode",
+                    "set.gid && gid != stx.stx_gid && caller.groups_unknown",
+                    "set.gid && caller.groups_unknown",
+                ),
+                (
+                    "root_in_the_new_group",
+                    "mode",
+                    "        caller.uid != 0 && " +
+                    "!update.filesystem_checks_caller) {\n" +
+                    "      giver",
+                    "        !update.filesystem_checks_caller) {\n" +
+                    "      giver",
+                ),
+            ],
+        ),
+        (
+            "times_of_unknown_groups",
+            "kTimes",
+            [
+                (
+                    "both_to_now_by_the_bits",
+                    "answer",
+                    "      required.Add(CAP_DAC_OVERRIDE);\n",
+                    "",
+                ),
+                (
+                    "anyones_as_the_owner",
+                    "answer",
+                    "      required.Add(CAP_DAC_OVERRIDE);\n",
+                    "      required.Add(CAP_FOWNER);\n",
                 ),
             ],
         ),

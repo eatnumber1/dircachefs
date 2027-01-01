@@ -507,8 +507,8 @@ TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsLinksByTheRightOfAGroup) {
 // The same of the calls that an NFS client of dcfs cannot make (nfs_test's
 // AMemberOfADirectorysGroupChangesItAsNatively has the others): an O_TMPFILE,
 // which keeps setgid, as the kernel has judged that too, and user.* xattrs; and
-// both times set to now. A filesystem that judges the caller itself is asked as
-// the caller alone.
+// both times set to now; and a chgrp of a file of its own to such a group. A
+// filesystem that judges the caller itself is asked as the caller alone.
 // No proof: tried tools/parser_proof/proof_only/harness_remove_child.cc, which
 // proves whom an unlink is made as, and harness_name_call.cc, what TmpfileAt
 // adds to that. That the backing filesystem lets such a caller by is its own
@@ -527,9 +527,26 @@ TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsIsLetByUnlessAServerJudges) {
   ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("f"), 0, kSupplementary, 0),
               IsOk());
   ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), kGroupWrites, 0), IsOk());
+  WriteFile(Path("own"));
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("own"), kThreadFsuid, 0, 0),
+              IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId own, Id("own"));
+  auto change = [&](InodeId id, const struct fuse_setattr_in &in) {
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_SETATTR, static_cast<uint64_t>(id), body, kThreadFsuid,
+                kThreadFsuid)
+        .error;
+  };
+  auto give = [&](InodeId id, gid_t group) {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_GID;
+    in.gid = group;
+    return change(id, in);
+  };
   auto set = [&] { return Setxattr(f, "user.k", "v", kThreadFsuid).error; };
   auto remove = [&] {
     return Send(FUSE_REMOVEXATTR, static_cast<uint64_t>(f), NameBody("user.k"),
@@ -539,11 +556,7 @@ TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsIsLetByUnlessAServerJudges) {
   auto touch = [&] {
     struct fuse_setattr_in in = {};
     in.valid = FATTR_ATIME | FATTR_ATIME_NOW | FATTR_MTIME | FATTR_MTIME_NOW;
-    std::string body;
-    AppendBytes(body, in);
-    return Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, kThreadFsuid,
-                kThreadFsuid)
-        .error;
+    return change(f, in);
   };
   request_pid_ = 0;  // a caller of another pid namespace
   EXPECT_EQ(touch(), 0);
@@ -552,7 +565,11 @@ TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsIsLetByUnlessAServerJudges) {
   Created made = Tmpfile(d, O_RDWR, kSetgid, 0, kThreadFsuid);
   EXPECT_EQ(made.reply.error, 0);
   EXPECT_EQ(Getattr(made.id).second.mode & ALLPERMS, kSetgid);
+  EXPECT_EQ(give(own, kSupplementary), 0);
+  EXPECT_EQ(Getattr(own).second.gid, kSupplementary);
+  EXPECT_EQ(give(f, 0), -EPERM);  // not its own
   ctx_.filesystem.checks_the_requester = true;
+  EXPECT_EQ(give(own, kSupplementary + 1), -EPERM);
   EXPECT_EQ(Tmpfile(d, O_RDWR, kSetgid, 0, kThreadFsuid).reply.error, -EACCES);
   EXPECT_EQ(set(), -EACCES);
   request_pid_.reset();
