@@ -19171,11 +19171,117 @@ MAKE_STUBS = [
     "yedEEEE",
 ]
 
+cc_library(
+    name = "failed_create_state",
+    testonly = True,
+    hdrs = ["failed_create_state.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cache_invariant",
+        ":open_file_state",
+        ":open_ghost",
+        "//dcfs:change_clock",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:protocol_events",
+    ],
+)
+
+cc_library(
+    name = "give_back_stub",
+    testonly = True,
+    srcs = ["proof_only/give_back_stub.cc"],
+    deps = [
+        ":failed_create_state",
+        ":io_ghost",
+        ":make_ghost",
+        ":open_file_state",
+        ":open_ghost",
+        "//dcfs:change_clock",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+# The symbol that give_back_stub.cc defines.
+GIVE_BACK_STUB = [
+    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenERKNS_10AnswerMarkElbbNS0_7HoldRowE",
+]
+
+# The undo of a create's open, where nobody else has the file open.
+call_proof(
+    name = "give_back",
+    src = "dir_cache_fs.cc",
+    lines = True,
+    plants = [
+        (
+            "file_left_open",
+            "failed-create-counted",
+            "  open_files_.Erase(id);\n" +
+            "  if (!held_here) return;\n",
+            "  if (!held_here) return;\n",
+        ),
+        (
+            "writes_not_ended",
+            "open-for-write",
+            "  if (writable && --file.writable_refs == 0) {\n" +
+            "    EndFailedWriter(mark, id, file);\n" +
+            "  }\n",
+            "  if (writable && --file.writable_refs == 0) {\n" +
+            "    file.DropWriterState();\n" +
+            "  }\n",
+        ),
+        (
+            "failed_ones_hold_left",
+            "failed-creates-hold",
+            "  holds_.LetGo(mark, id);\n" +
+            "  if (row == HoldRow::kNotWritten) return;\n",
+            "  if (row == HoldRow::kNotWritten) return;\n",
+        ),
+        (
+            "others_hold_let_go",
+            "others-hold-ended",
+            "  if (!held_here) return;\n" +
+            "  holds_.LetGo(mark, id);\n",
+            "  holds_.LetGo(mark, id);\n" +
+            "  if (!held_here) return;\n",
+        ),
+        (
+            "failed_ones_row_left",
+            "hold-row-of-nothing",
+            "    holds_.Hold(mark, id);\n" +
+            "    LOG(WARNING) << \"could not end the hold of inode",
+            "    LOG(WARNING) << \"could not end the hold of inode",
+        ),
+        (
+            "shared_descriptor_lost",
+            "descriptors",
+            "  open_files_.Erase(id);\n" +
+            "  if (!held_here) return;\n",
+            "  std::move(file.fd).Leak();\n" +
+            "  open_files_.Erase(id);\n" +
+            "  if (!held_here) return;\n",
+        ),
+    ],
+    replaced = OPEN_STUBS + NO_SQLITE_STUBS,
+    source = "proof_only/harness_give_back.cc",
+    stubs = [
+        "@bedrock//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+    ],
+    deps = OPEN_DEPS + [
+        ":cache_invariant",
+        ":failed_create_state",
+    ],
+)
+
 call_proof(
     name = "create_first",
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
     lines = True,
+    not_inlined = GIVE_BACK_STUB,
     plants = [
         (
             "syncs_data_alone",
@@ -19209,7 +19315,7 @@ call_proof(
         ),
         (
             "failed_ones_written_file_let_go",
-            "written-hold-of-no-written-file",
+            "changed-after-the-undo",
             "    return CreatedButNotCompleted(parent, name, entry.status());\n" +
             "  }\n" +
             "\n" +
@@ -19305,20 +19411,6 @@ call_proof(
             "      &req, false);\n",
         ),
         (
-            "failed_ones_hold_left",
-            "failed-creates-hold",
-            "  holds_.LetGo(mark, id);\n" +
-            "  if (row == HoldRow::kNotWritten) return;\n",
-            "  if (row == HoldRow::kNotWritten) return;\n",
-        ),
-        (
-            "failed_ones_row_left",
-            "hold-row-of-nothing",
-            "    holds_.Hold(mark, id);\n" +
-            "    LOG(WARNING) << \"could not end the hold of inode",
-            "    LOG(WARNING) << \"could not end the hold of inode",
-        ),
-        (
             "another_handle",
             "no-handle",
             "\n" +
@@ -19371,20 +19463,12 @@ call_proof(
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
             "new file or of\n",
         ),
-        (
-            "shared_descriptor_lost",
-            "descriptors",
-            "  open_files_.Erase(id);\n" +
-            "  if (!held_here) return;\n",
-            "  std::move(file.fd).Leak();\n" +
-            "  open_files_.Erase(id);\n" +
-            "  if (!held_here) return;\n",
-        ),
     ],
-    replaced = OPEN_STUBS + MAKE_STUBS + NO_SQLITE_STUBS,
+    replaced = OPEN_STUBS + MAKE_STUBS + NO_SQLITE_STUBS + GIVE_BACK_STUB,
     source = "proof_only/harness_create.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
+        ":give_back_stub",
         ":make_stubs",
         ":open_stubs",
         ":no_sqlite_stubs",
