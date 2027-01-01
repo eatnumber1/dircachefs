@@ -243,8 +243,12 @@
 //test/qemu:caller_capabilities_test | module_xfs | the modules bundle has xfs
 //test/qemu:caller_capabilities_test | quota | guest/caller_capabilities_test.cc:2261 sets hard limits on an ext4 disk
 //test/qemu:caller_capabilities_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:cancel_inventory_latest_test_uml | io_counters | guest/slow_backing.cc reads a block device's stat file
+//test/qemu:cancel_inventory_latest_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:cancel_inventory_test_uml | io_counters | guest/slow_backing.cc reads a block device's stat file
 //test/qemu:cancel_inventory_test_uml | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:cancel_latest_test_uml | io_counters | guest/slow_backing.cc reads a block device's stat file
+//test/qemu:cancel_latest_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:cancel_test_uml | io_counters | guest/slow_backing.cc reads a block device's stat file
 //test/qemu:cancel_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (tools/kernel_bugs/ext4_casefold_tune/reproduce.sh)
