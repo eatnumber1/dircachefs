@@ -1836,9 +1836,11 @@ absl::StatusOr<bool> SourceStamps(Context &ctx, Request &request,
                                   absl::Time now);
 // Asks the open directory `fd`, `id`'s, whether it is chattr +A, for
 // SourceStamps: no disk access. If it cannot be told it is taken for one that
-// is not.
+// is not. Keeps nothing unless the flags are `still_so`, asked after the read:
+// no other request may have changed them.
 void LearnAtimeFlag(Context &ctx, Request &request, InodeId id,
-                    const FileDescriptor &fd);
+                    const FileDescriptor &fd,
+                    absl::FunctionRef<bool()> still_so);
 
 }  // namespace dcfs
 
