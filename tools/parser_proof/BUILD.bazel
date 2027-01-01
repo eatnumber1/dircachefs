@@ -3704,6 +3704,32 @@ NFS_REMOVE_FILE_PLANTS = [
 
 NFS_REMOVE_DIR_PLANTS = [
     (
+        "number_not_named",
+        "number-not-named",
+        "  Mutation number =\n" +
+        "      BeginGuardsOnly(ctx_, " +
+        "{{GuardOfNumber(directory->before.backing_ino)}});\n",
+        "",
+    ),
+    (
+        "number_named_after_the_call",
+        "number-not-named",
+        "  Mutation number =\n" +
+        "      BeginGuardsOnly(ctx_, " +
+        "{{GuardOfNumber(directory->before.backing_ino)}});\n" +
+        "  absl::Status removed = remove();\n",
+        "  absl::Status removed = remove();\n" +
+        "  Mutation number =\n" +
+        "      BeginGuardsOnly(ctx_, " +
+        "{{GuardOfNumber(directory->before.backing_ino)}});\n",
+    ),
+    (
+        "an_unread_number_left_out",
+        "number-not-named",
+        "    AllAnswerMark every(ctx_.fills);\n",
+        "",
+    ),
+    (
         "left_suspect_once_emptied",
         "still-suspect",
         "    removed = remove();\n" +
@@ -30023,8 +30049,8 @@ MAKE_PLANTS = {
         (
             "made_anywhere",
             "made-elsewhere",
-            "below ? Born::kAnywhere : Born::kHere",
-            "below ? Born::kHere : Born::kAnywhere",
+            "below ? Born::kHereBelow : Born::kHere",
+            "below ? Born::kHere : Born::kHereBelow",
             "backing.cc",
         ),
         (
@@ -30427,6 +30453,15 @@ NFS_MAKE_PLANTS = {
 # (Those of what a removal does too, RemoveDirectory, are there:
 # NFS_REMOVE_DIR_PLANTS. Those of PrepareNames are of a link.)
 NFS_RENAME_PLANTS = {
+    "rename_onto_a_directory_in_one_directory": [
+        (
+            "an_unread_number_left_out",
+            "number-not-named",
+            "    return RemoveDirectory(request, names.newparent, " +
+            "std::nullopt, rename);\n",
+            "    return rename();\n",
+        ),
+    ],
     "rename_onto_a_file_in_one_directory": [
         (
             "ended_before_the_file_is_hidden",
@@ -30437,9 +30472,17 @@ NFS_RENAME_PLANTS = {
         (
             "a_replaced_file_lost",
             "file-lost",
-            "      !plan.replaced) {\n    return rename();",
-            "      !plan.replaced || !S_ISDIR(dst->before.st.st_mode)) {\n" +
-            "    return rename();",
+            "  HiddenFiles &hidden_files = *ctx_.hidden_files;\n" +
+            "  hidden_files.BeginChange();\n" +
+            "  absl::Cleanup end = [&hidden_files] { " +
+            "hidden_files.EndChange(); };\n" +
+            "  RETURN_IF_ERROR(\n      ReplaceAt(",
+            "  HiddenFiles &hidden_files = *ctx_.hidden_files;\n" +
+            "  if (flags == 0) return rename();\n" +
+            "  hidden_files.BeginChange();\n" +
+            "  absl::Cleanup end = [&hidden_files] { " +
+            "hidden_files.EndChange(); };\n" +
+            "  RETURN_IF_ERROR(\n      ReplaceAt(",
         ),
         (
             "not_held",

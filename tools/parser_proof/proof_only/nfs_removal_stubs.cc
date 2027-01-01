@@ -252,7 +252,17 @@ std::vector<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
   return {};
 }
 // Of the files whose suspicion ended. (Which ones: SuspicionChangeTest.)
-Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId>) {
+// Or of the number of the directory that goes.
+Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids) {
+  if (!ids.empty()) {
+    Check(ids.size() == 1 &&
+              ids.front() == GuardOfNumber(uint64_t{kRemovedChild}),
+          "names-another");
+    g_removal.number_named = true;
+    Mutation mutation(&ctx);
+    mutation.ids_.emplace_back(ids.front(), 1);
+    return mutation;
+  }
   g_nfs.fills_refused = g_nfs.suspicion_ended;
   g_removal.guards_only = true;
   return Mutation(&ctx);

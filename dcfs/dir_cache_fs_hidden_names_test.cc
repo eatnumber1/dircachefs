@@ -1501,6 +1501,72 @@ TEST_F(DirCacheFSTest, ADirectoryOfHiddenNamesCanBeRemoved) {
   EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(SizeIs(7)));
 }
 
+// What was read of a directory before its removal is not recorded after it:
+// another may have its number by then. Nor is it if the removal could not read
+// whose number it was.
+// No proof: tried remove_dir_on_nfs and the renames (tools/parser_proof), which
+// prove that the number is named, and upsert_inode_removed
+// (tools/sqlite_proof), that it is asked about, each with a stand-in for the
+// other. This runs both.
+TEST_F(DirCacheFSTest, NothingIsRecordedOfADirectoryFromBeforeItsRemoval) {
+  struct Case {
+    std::string dir;
+    bool by_rename = false;
+    bool unread = false;
+  };
+  // Dcfs cannot read the row of `id` when it looks at what the name holds.
+  struct UnreadUntilTheSyscall : ProtocolEvents {
+    explicit UnreadUntilTheSyscall(InodeId inode) : id(inode) {}
+    void NameResolved(Context &ctx, InodeId /*parent*/,
+                      std::string_view /*name*/, bool /*found*/) override {
+      SetOwner(ctx, -1);
+    }
+    void MutationSyscallStarting(Context &ctx) override { SetOwner(ctx, 0); }
+    void SetOwner(Context &ctx, int uid) const {
+      EXPECT_THAT(ctx.db.Exec(absl::StrCat("UPDATE inodes SET uid = ", uid,
+                                           " WHERE id = ", id)),
+                  IsOk());
+    }
+    InodeId id;
+  };
+  Case cases[] = {
+      {.dir = "removed"},
+      {.dir = "replaced", .by_rename = true},
+      {.dir = "removed_unread", .unread = true},
+      {.dir = "replaced_unread", .by_rename = true, .unread = true}};
+  for (const Case &c : cases) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(c.dir), 0755), IsOk());
+    ASSERT_THAT(
+        BackingMkdirat(DirFd::Cwd(), Path(absl::StrCat("new_", c.dir)), 0755),
+        IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.dir);
+    std::string new_dir = absl::StrCat("new_", c.dir);
+    ASSERT_NE(Lookup(kRootInode, new_dir).second.nodeid, 0u);
+    InodeId dir = static_cast<InodeId>(Lookup(kRootInode, c.dir).second.nodeid);
+    ASSERT_OK_AND_ASSIGN(AttrAndHandle read, GetAttrAndHandle(ctx_, dir));
+    ASSERT_OK_AND_ASSIGN(
+        struct statx stx,
+        BackingStatx(DirFd::Cwd(), Path(c.dir), AT_SYMLINK_NOFOLLOW,
+                     STATX_BASIC_STATS | STATX_BTIME));
+    UnreadUntilTheSyscall unread(dir);
+    if (c.unread) observers_->Add(&unread);
+    CacheFill snapshot = BeginFill(ctx_);
+    int error = c.by_rename
+                    ? Rename(kRootInode, new_dir, kRootInode, c.dir).error
+                    : Rmdir(kRootInode, c.dir).error;
+    if (c.unread) observers_->Remove(&unread);
+    ASSERT_EQ(error, 0);
+    absl::Status recorded =
+        UpsertInode(ctx_, snapshot, read.handle, stx, /*backing_gen=*/0)
+            .status();
+    EXPECT_EQ(StatusToErrno(recorded), ESTALE) << recorded;
+  }
+}
+
 // No program sees the modification time of a directory move by what dcfs does
 // there for itself: a hidden name that goes, or one that is made for a rename
 // which the server then refuses. That of a program's own change stays.
