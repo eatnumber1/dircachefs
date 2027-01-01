@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# The check `//:own_mistakes`: whether each new unit test catches a mistake of
-# its own (docs/ci.md, "The presubmit"). Mergify's queue asks for it beside
+# The check `//:redundant_tests`: whether each new unit test catches a mistake
+# of its own (docs/ci.md, "The presubmit"). Mergify's queue asks for it beside
 # `//:presubmit` (.mergify.yml), and it judges the same commits.
 #
 # It runs on a runner of GitHub's, as one run can take more than the hour after
@@ -12,7 +12,7 @@
 # to main first and push then, or else close the pull request and reopen it.
 #
 # Never `pull_request_target`, which would give the key to a fork's code.
-name: own_mistakes
+name: redundant_tests
 
 on:
   pull_request:
@@ -20,16 +20,16 @@ on:
 
 # A push ends the run for the commits before it.
 concurrency:
-  group: own_mistakes-${{ github.event.pull_request.number }}
+  group: redundant_tests-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  own_mistakes:
+  redundant_tests:
     # No `if:` here: GitHub counts a job that is skipped as passed.
-    name: //:own_mistakes
+    name: //:redundant_tests
     runs-on: ubuntu-24.04
     # Only to end a hang. It is the most that GitHub allows.
     timeout-minutes: 360
@@ -56,11 +56,11 @@ jobs:
       - run: git update-ref refs/presubmit/tip HEAD
       - run: git update-ref refs/presubmit/base "$(git merge-base origin/main HEAD^)"
       - run: git checkout -q --detach refs/presubmit/base
-      # own_mistakes is the base's own too, so a pull request cannot loosen what
-      # judges its new tests. Its own rc file turns on --config=remote without
-      # changing user.bazelrc or restarting the Bazel server. It plants its
-      # mistakes in this checkout.
-      - run: printf '%s\n' "common --config=remote" >"$HOME/own_mistakes.bazelrc"
-      - run: tools/bazel run --config=remote --script_path="$HOME/own_mistakes" @bedrock//tools/own_mistakes -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/own_mistakes.bazelrc"
+      # The check's tool is the base's own too, so a pull request cannot loosen
+      # what judges its new tests. Its own rc file turns on --config=remote
+      # without changing user.bazelrc or restarting the Bazel server. It plants
+      # its mistakes in this checkout.
+      - run: printf '%s\n' "common --config=remote" >"$HOME/redundant_tests.bazelrc"
+      - run: tools/bazel run --config=remote --script_path="$HOME/redundant_tests" //:redundant_tests -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/redundant_tests.bazelrc"
       - run: git checkout -q --detach refs/presubmit/tip
-      - run: '"$HOME/own_mistakes"'
+      - run: '"$HOME/redundant_tests"'

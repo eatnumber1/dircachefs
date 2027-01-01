@@ -37,7 +37,7 @@ the history gate, until russ, 2026-12-26: "gate -> presubmit", "land ->
 submit".) The presubmit check is `//:presubmit` on GitHub, from
 `buildbuddy.yaml`: the whole presubmit over the range, with its
 builds and tests on BuildBuddy (`docs/ci.md`, "The presubmit"). The queue also
-asks for `//:own_mistakes`, on a machine of its own. When both are green
+asks for `//:redundant_tests`, on a machine of its own. When both are green
 and the change is reviewed, anyone puts the pull request into the queue (russ,
 2026-12-26: "anyone may") by a request to Mergify's API (russ, 2026-12-30:
 "let's move to using Mergify's API as per what their guide for coding agents
