@@ -12,15 +12,14 @@
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
-#include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <array>
-#include <cerrno>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -28,20 +27,15 @@
 #include <utility>
 #include <vector>
 
-#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
-#include "bedrock/context_switches.h"
 #include "bedrock/fd.h"
 #include "bedrock/proc_file.h"
 #include "bedrock/status.h"
@@ -55,6 +49,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/task_watch.h"
 
 namespace bedrock {
 
@@ -95,9 +90,6 @@ constexpr int kTriggerReadFailed = 11;
 constexpr int kTriggerWriteFailed = 12;
 constexpr mode_t kFifoMode = 0600;
 constexpr mode_t kLogMode = 0600;
-constexpr size_t kPerfBufferPages = 2;
-constexpr size_t kStatAfterNameOffset = 2;
-constexpr size_t kPpidFieldIndex = 1;
 constexpr size_t kPollFds = 4;
 constexpr size_t kWrapperPollIndex = 0;
 constexpr size_t kAutofsPollIndex = 1;
@@ -105,99 +97,12 @@ constexpr size_t kWrapperSwitchPollIndex = 2;
 constexpr size_t kMountinfoPollIndex = 2;
 constexpr size_t kDaemonSwitchPollIndex = 3;
 
-// A pollable context-switch event on one task: perf_poll clears the pending
-// wakeup on each poll, so polling this alongside a pidfd and pipe wakes on
-// every switch without busy-spinning or timing out.
-class SwitchWatch {
- public:
-  static absl::StatusOr<SwitchWatch> Open(pid_t tid) {
-    ASSIGN_OR_RETURN(FileDescriptor event, PerfEventOpenContextSwitches(tid));
-    size_t size = kPerfBufferPages * syscalls::page_size();
-    ASSIGN_OR_RETURN(
-        void *absl_nonnull buffer,
-        syscalls::mmap(nullptr, size, PROT_READ, MAP_SHARED, event, 0));
-    return SwitchWatch(std::move(event), buffer, size);
-  }
-  SwitchWatch() = default;
-  SwitchWatch(SwitchWatch &&other) noexcept
-      : event_(std::move(other.event_)),
-        buffer_(std::exchange(other.buffer_, nullptr)),
-        size_(other.size_) {}
-  SwitchWatch &operator=(SwitchWatch &&other) noexcept {
-    if (this == &other) return *this;
-    Reset();
-    event_ = std::move(other.event_);
-    buffer_ = std::exchange(other.buffer_, nullptr);
-    size_ = other.size_;
-    return *this;
-  }
-  SwitchWatch(const SwitchWatch &) = delete;
-  SwitchWatch &operator=(const SwitchWatch &) = delete;
-  ~SwitchWatch() { Reset(); }
-
-  const FileDescriptor &fd() const { return event_; }
-  bool valid() const { return event_.valid(); }
-
- private:
-  SwitchWatch(FileDescriptor event, void *absl_nonnull buffer, size_t size)
-      : event_(std::move(event)), buffer_(buffer), size_(size) {}
-
-  void Reset() {
-    if (buffer_ != nullptr) {
-      LogIfFailed(syscalls::munmap(buffer_, size_), "unmapping perf buffer");
-      buffer_ = nullptr;
-    }
-    event_ = FileDescriptor();
-  }
-
-  FileDescriptor event_;
-  void *absl_nullable buffer_ = nullptr;
-  size_t size_ = 0;
-};
-
 absl::Status MountFusectlIfNeeded() {
   ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
   if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
     return absl::OkStatus();
   }
   return BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
-}
-
-// Trimmed text of /proc/<pid>/<name>, or nullopt if the task went away.
-absl::StatusOr<std::optional<std::string>> ReadProcField(
-    pid_t pid, std::string_view name) {
-  absl::StatusOr<std::string> text =
-      ReadFileToString(absl::StrCat("/proc/", pid, "/", name));
-  if (!text.ok()) {
-    if (StatusToErrno(text.status()) == ENOENT) return std::nullopt;
-    return text.status();
-  }
-  return std::string(absl::StripAsciiWhitespace(*text));
-}
-
-// The direct child of `parent` in /proc, if one exists.
-absl::StatusOr<std::optional<pid_t>> FindChildOf(pid_t parent) {
-  ASSIGN_OR_RETURN(std::vector<std::string> entries, ListDirectory("/proc"));
-  for (const std::string &name : entries) {
-    pid_t pid = 0;
-    if (!absl::SimpleAtoi(name, &pid) || pid <= 0) continue;
-    ASSIGN_OR_RETURN(std::optional<std::string> stat,
-                     ReadProcField(pid, "stat"));
-    if (!stat.has_value()) continue;
-    size_t close = stat->rfind(')');
-    if (close == std::string::npos ||
-        close + kStatAfterNameOffset >= stat->size()) {
-      continue;
-    }
-    std::vector<std::string_view> fields = absl::StrSplit(
-        std::string_view(*stat).substr(close + kStatAfterNameOffset), ' ');
-    pid_t ppid = 0;
-    if (fields.size() > kPpidFieldIndex &&
-        absl::SimpleAtoi(fields[kPpidFieldIndex], &ppid) && ppid == parent) {
-      return pid;
-    }
-  }
-  return std::nullopt;
 }
 
 // A direct autofs mount whose oz_pgrp is this process's own process group.
@@ -380,11 +285,7 @@ absl::Status CheckDaemonNotHung(pid_t wrapper, std::optional<pid_t> &daemon_pid,
     ASSIGN_OR_RETURN(std::optional<pid_t> child, FindChildOf(wrapper));
     if (!child.has_value()) return absl::OkStatus();
     daemon_pid = *child;
-    absl::StatusOr<SwitchWatch> watch = SwitchWatch::Open(*daemon_pid);
-    if (!watch.ok() && StatusToErrno(watch.status()) != ESRCH) {
-      return watch.status();
-    }
-    if (watch.ok()) daemon_switches = *std::move(watch);
+    ASSIGN_OR_RETURN(daemon_switches, SwitchWatch::Open(*daemon_pid));
   }
   return CheckPidNotHung(*daemon_pid, wrapper, daemon_pid);
 }
@@ -520,6 +421,37 @@ void CleanUpTrigger(const AutofsDirect &autofs, autofs_wqt_t pending_token,
     LogIfFailed(syscalls::waitpid(trigger_pid, &ignored, 0).status(),
                 "reaping trigger child");
   }
+}
+
+// The tests below look at tasks that end when they like. A look that finds
+// one ended says so, and does not fail: the wait on the pidfd says how it
+// ended.
+// No proof: what is read is the kernel's answer about a task that has ended.
+// Tried: crux-llvm and TLA+, which do not execute procfs and perf.
+TEST(EndedTaskTest, AFileOfATaskThatEndedSinceItsOpenReadsAsNone) {
+  ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::fork());
+  if (pid == 0) syscalls::_exit(0);
+  absl::StatusOr<FileDescriptor> wchan = BackingOpenat(
+      DirFd::kCwd, absl::StrCat("/proc/", pid, "/wchan"), O_RDONLY);
+  ASSERT_THAT(syscalls::waitpid(pid, nullptr, 0), IsOkAndHolds(pid));
+  ASSERT_THAT(wchan, IsOk());
+  // Opened by its descriptor: the open succeeds though the task is gone, and
+  // the read fails, as when the task ends between the two.
+  std::string path = ProcFdPath(*wchan);
+  std::string name = absl::StrCat("fd/", path.substr(path.rfind('/') + 1));
+  EXPECT_THAT(ReadProcField(syscalls::getpid(), name),
+              IsOkAndHolds(std::nullopt));
+}
+
+// No proof: the same. Tried: the same.
+TEST(EndedTaskTest, AWatchOfAnEndedTaskIsNone) {
+  ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::fork());
+  if (pid == 0) syscalls::_exit(0);
+  ASSERT_THAT(syscalls::waitid(pid, WEXITED | WNOWAIT), IsOk());
+  absl::StatusOr<SwitchWatch> watch = SwitchWatch::Open(pid);
+  EXPECT_THAT(syscalls::waitpid(pid, nullptr, 0), IsOkAndHolds(pid));
+  ASSERT_THAT(watch, IsOk());
+  EXPECT_FALSE(watch->valid());
 }
 
 TEST(AutofsMountTest, DirectAutomountBehindSystemdDoesNotHang) {

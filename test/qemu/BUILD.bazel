@@ -9206,6 +9206,24 @@ qemu_cc_test(
     ],
 )
 
+# A look at a task that may end at any moment.
+cc_library(
+    name = "task_watch",
+    testonly = 1,
+    srcs = ["guest/task_watch.cc"],
+    hdrs = ["guest/task_watch.h"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:context_switches",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
+    ],
+)
+
 # Mounting dcfs behind a direct autofs mount, as systemd's x-systemd.automount
 # does (guest/autofs_mount_test.cc, row F3239).
 qemu_cc_test(
@@ -9216,8 +9234,8 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         ":dcfs_mount",
+        ":task_watch",
         "//dcfs:mount_dcfs",
-        "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -9226,7 +9244,6 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@absl//absl/time",
         "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:context_switches",
         "@bedrock//bedrock:proc_file",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
