@@ -35,7 +35,6 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -529,8 +528,8 @@ AnswerMark HiddenFiles::MarkSuspected(ChangeClock &answers,
                                       int64_t directory) const {
   return {answers, directory};
 }
-absl::btree_set<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
-                                                   int64_t directory) {
+std::vector<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
+                                               int64_t directory) {
   Check(mark.Names(directory), "not-marked");
   EarlierDirectory &suspected = DirectoryOf(directory);
   Check(suspected.told_gone, "suspicion-ended-though-there");

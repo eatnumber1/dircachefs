@@ -222,6 +222,7 @@ void CheckHiddenFiles(const HiddenFiles &hidden_files) {
   Check(!g_nfs.parent_time_kept && !g_nfs.child_time_kept, "old-time-kept");
   if (kIsDir) {
     Check(g_nfs.suspicion_ended || g_removal.row_unread, "still-suspect");
+    Check(g_nfs.fills_refused || g_removal.row_unread, "old-links-filled");
     Check(g_nfs.note_forgotten || g_nfs.note_unread || g_removal.row_unread,
           "note-left");
     return;

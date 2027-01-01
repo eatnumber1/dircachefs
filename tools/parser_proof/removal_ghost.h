@@ -100,6 +100,8 @@ struct RemovalGhost {
   bool forgotten = false;
   // The mutation: in flight, and whether no other overlapped it, by object.
   bool in_flight = false;
+  // One of BeginGuardsOnly is in flight too, which ends before that one.
+  bool guards_only = false;
   bool owns_parent = false;
   bool owns_child = false;
   // The reply, and the drops of the kernel's attributes.

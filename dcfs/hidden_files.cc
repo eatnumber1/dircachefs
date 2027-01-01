@@ -183,13 +183,14 @@ AnswerMark HiddenFiles::MarkSuspected(ChangeClock &answers,
   return {answers, ids};
 }
 
-absl::btree_set<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
-                                                   int64_t directory) {
+std::vector<int64_t> HiddenFiles::EndSuspicion(const AnswerMark &mark,
+                                               int64_t directory) {
   auto suspected = suspects_.find(directory);
   if (suspected == suspects_.end()) return {};
   mark.ExpectNames(directory);
   for (int64_t file : suspected->second.files) mark.ExpectNames(file);
-  absl::btree_set<int64_t> files = std::move(suspected->second.files);
+  std::vector<int64_t> files(suspected->second.files.begin(),
+                             suspected->second.files.end());
   suspects_.erase(suspected);
   return files;
 }
