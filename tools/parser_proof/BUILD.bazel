@@ -9533,11 +9533,13 @@ ATTRIBUTE_CHANGE_REPLACED = [
      "11char_traitsIcEEEEij"),
     ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
      "_11char_traitsIcEEEEij"),
+    "_ZN7bedrock12BackingLseekERKNS_14FileDescriptorEli",
     "_ZN7bedrock15BackingTruncateENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEEl",
     ("_ZN7bedrock15BackingFchownatENS_5DirFdENSt3__117basic_string_viewIcN" +
      "S1_11char_traitsIcEEEEjji"),
     ("_ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_viewIc" +
      "NS1_11char_traitsIcEEEEji"),
+    "_ZN7bedrock16BackingFallocateERKNS_14FileDescriptorEill",
     "_ZN7bedrock16BackingFtruncateERKNS_14FileDescriptorEl",
     ("_ZN7bedrock16BackingUtimensatENS_5DirFdENSt3__117basic_string_viewIc" +
      "NS1_11char_traitsIcEEEEPK8timespeci"),
@@ -9922,6 +9924,32 @@ ATTRIBUTE_CHANGE_DEPS = [
                     "`truncate`",
                     "return FchmodOPath(fd, mode & ~(cleared & S_ISUID));\n" +
                     "}\n\n// Runs `truncate`",
+                ),
+                (
+                    "append_only_by_a_chmod",
+                    "answer",
+                    "(stx.stx_attributes & STATX_ATTR_APPEND) != 0",
+                    "(stx.stx_attributes & STATX_ATTR_IMMUTABLE) != 0",
+                ),
+                (
+                    "opened_to_write_anywhere",
+                    "answer",
+                    "ReopenFd(fd, O_WRONLY | O_APPEND | O_CLOEXEC)",
+                    "ReopenFd(fd, O_WRONLY | O_CLOEXEC)",
+                ),
+                (
+                    "a_block_past_the_end",
+                    "allocates",
+                    "  off_t at = data.ok() ? *data : static_cast<off_t>",
+                    "  off_t at = static_cast<off_t>",
+                ),
+                (
+                    "the_bits_by_the_daemons_cap_fsetid",
+                    "mode",
+                    "caller, update.kill_priv, stx.stx_gid, CapabilitySet()," +
+                    "\n      [&] { return BackingFallocate",
+                    "caller, update.request.changes.size, stx.stx_gid, CapabilitySet()," +
+                    "\n      [&] { return BackingFallocate",
                 ),
                 (
                     "as_a_chown_of_nothing",
