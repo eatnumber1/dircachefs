@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# One Bazel command on a pushed branch, for whoever works here, in place of
+# `bb remote` (docs/ci.md, "A command on a branch"):
+#
+#   gh workflow run run.yml --ref BRANCH -f command='test //tools/...'
+#   gh workflow run run.yml --ref BRANCH -f commands='["test //a", "test //b"]'
+#
+# Bazel runs on a runner of GitHub's, and the builds and tests on BuildBuddy's
+# executors. Only who may push to the repository can start it.
+#
+# Anyone can read the log. GitHub masks the key there, but not another form of
+# it, such as its base64. So give it only a command of your own.
+name: Run
+run-name: bazel ${{ inputs.commands || inputs.command }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: What comes after `tools/bazel`, quoted as for a shell, which does not read it.
+      commands:
+        description: In place of `command`, a JSON list of such commands, each for a job of its own.
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ matrix.command }}
+    strategy:
+      fail-fast: false
+      # The account has 20 runners for everything, main and the checks of the
+      # pull requests included.
+      max-parallel: 4
+      matrix:
+        command: ${{ fromJSON(inputs.commands || format('[{0}]', toJSON(inputs.command))) }}
+    runs-on: ubuntu-24.04
+    # Only to end a hang. It is the most that GitHub allows.
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # for the checks that read the commits
+      - uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - run: printf '%s\n' "common --config=remote --color=no --curses=no --show_progress_rate_limit=30" "common --repository_cache=~/.cache/bazel-repo-cache --repo_contents_cache=~/.cache/bazel-repo-contents" >user.bazelrc
+      # xargs reads the quotes, and nothing else of a shell's.
+      - run: xargs tools/bazel <<<"${COMMAND:?no command was given}"
+        env:
+          COMMAND: ${{ matrix.command }}
