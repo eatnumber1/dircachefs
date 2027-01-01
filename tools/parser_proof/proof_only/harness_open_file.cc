@@ -10,6 +10,9 @@
 // one beside any number of others, of which any number may write:
 // - a granted open is counted once, among the writers exactly if it may write;
 //   it has its handle's entry, and the reply names the registration there is;
+// - a granted one is told of no write that failed but those nobody had been
+//   told of, and sends its FLUSH unless the kernel has none of its pages and no
+//   close of it can tell of an error;
 // - a failed one is counted nowhere, its handle has no entry, the registration
 //   is as it was, and so is the hold's row, unless the open found the object
 //   gone: then both its rows are;
@@ -70,14 +73,10 @@
 // - a commit that fails but is durable;
 // - a file of which more may change unseen on a server (Context::files_unseen,
 //   a suspect file: MayStoreUnseen);
-// - whether the reply asks for no FLUSH, which is held by
-//   DirCacheFSTest.OnlyACloseThatCanTellAnErrorIsFlushed, and for a create's
-//   and an O_TMPFILE's by
-//   DirCacheFSTest.TmpfileAndCreateRepliesCarryTheirOpenPart;
 // - a dcfs without a mark (Context::mark is null), as a unit test has;
 // - which writer's descriptor is kept (O_APPEND, access mode 3);
-// - what else an open remembers: before_writes, write_errors_seen, sync_flags,
-//   source_read_only_at_start;
+// - what else an open remembers: before_writes, source_read_only_at_start, and
+//   sync_flags (CheckItsSyncFlags says why);
 // - Context::unmarked_holds after a failed open, or when it need not have the
 //   file;
 // - another id than this one, whose hash crux would have to follow;
@@ -108,8 +107,8 @@
 namespace dcfs {
 namespace {
 
-void CheckGranted(DirCacheFS &fs, const Before &before, const SharedFd &now,
-                  bool writes) {
+void CheckGranted(const Context &ctx, DirCacheFS &fs, const Before &before,
+                  const SharedFd &now, bool writes) {
   Check(now.refs == before.refs + 1, "refs");
   Check(now.writable_refs == before.writable_refs + (writes ? 1 : 0),
         "writable-refs");
@@ -118,6 +117,7 @@ void CheckGranted(DirCacheFS &fs, const Before &before, const SharedFd &now,
   if (entry != Opens(fs).end()) {
     Check(entry->second.ino == kId && entry->second.writable == writes,
           "the-handles-file");
+    CheckWhatItKeeps(ctx, entry->second);
   }
   Check(g_open.with_backing_id == g_open.kernel.registered,
         "reply-registration");
@@ -356,7 +356,7 @@ void ProveRefusedOnTheBoundary() {
   bool granted = g_open.replies > 0;
   Check(g_open.replies == 1 || !answer.ok(), "no-reply");
   if (granted) {
-    CheckGranted(fs, before, now, writes);
+    CheckGranted(world.ctx(), fs, before, now, writes);
     Check(!IsRefusedByItsFlags(flags, refuses_direct_append) &&
               !g_open.is_a_directory && (flags & O_TRUNC) == 0,
           "not-refused");
