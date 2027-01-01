@@ -58,7 +58,6 @@
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
-#include "bedrock/ioctl_requests.h"
 #include "bedrock/proc_status.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/sqlite.h"
@@ -71,6 +70,7 @@
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
 #include "dcfs/file_holds.h"
+#include "dcfs/forwarded_ioctls.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/hidden_files.h"
@@ -7134,78 +7134,6 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
 
 namespace {
 
-// What a forwarded ioctl is to the object it is sent on, and to dcfs.
-enum class IoctlEffect {
-  // Reads the object (its flags, its generation): forwarded as root.
-  kReadsObject,
-  // Changes the object's flags and its ctime: a mutation of its attributes,
-  // made as the caller.
-  kChangesObject,
-  // Addresses the backing filesystem, not the object (FITRIM discards its
-  // free space; the label is its superblock's): no object changes and
-  // nothing dcfs records does (formal/README.md, "What is modelled, and
-  // what is not"), so no mutation, no refresh and no drop. Made as the
-  // caller, so that the backing filesystem's own check of CAP_SYS_ADMIN
-  // decides as natively.
-  kAddressesFilesystem,
-  // F1442: stops the backing filesystem (FS_IOC_SHUTDOWN), as
-  // kAddressesFilesystem goes, with the flag the caller's memory holds at
-  // the request's pointer. Nothing dcfs records changes: what the stop
-  // costs the backing filesystem is what a crash at that instant costs it,
-  // which the dirty set already covers, and the sync points that follow
-  // fail (formal/dcfs_steps.tla's BackingStop, StopSafe).
-  kStopsFilesystem,
-};
-
-// The ioctls Ioctl forwards (FITRIM, the label and FS_IOC_SHUTDOWN: russ,
-// 2026-12-11, "Behave like the backing"). Their arguments are plain buffers,
-// framed by the kernel from their _IOC direction and size (fs/fuse/ioctl.c:
-// fuse_do_ioctl; Linux v6.12 and v7.3-rc7; docs/design.md, "Ioctls" and
-// "Discard and the label", has each one's), which leaves FS_IOC_SHUTDOWN's
-// flag out (StopBacking reads it). `same_in_compat`: the layout is the same
-// for a 32-bit caller (three __u64, a char array, a u32), so its ioctl is
-// forwarded as it is. The framing is pinned for FS_IOC_SHUTDOWN alone; the
-// sizes FITRIM's and the labels' buffers get are read, not pinned.
-// Pinned: FuseShutdownFactsTest.TheServerGetsOnlyThePointerAndReadsTheFlagThere
-struct ForwardedIoctl {
-  unsigned int cmd;
-  IoctlEffect effect;
-  bool same_in_compat;
-};
-constexpr ForwardedIoctl kForwardedIoctls[] = {
-    {.cmd = FS_IOC_GETFLAGS,
-     .effect = IoctlEffect::kReadsObject,
-     .same_in_compat = false},
-    {.cmd = FS_IOC_SETFLAGS,
-     .effect = IoctlEffect::kChangesObject,
-     .same_in_compat = false},
-    {.cmd = FS_IOC_FSGETXATTR,
-     .effect = IoctlEffect::kReadsObject,
-     .same_in_compat = false},
-    {.cmd = FS_IOC_FSSETXATTR,
-     .effect = IoctlEffect::kChangesObject,
-     .same_in_compat = false},
-    {.cmd = FS_IOC_GETVERSION,
-     .effect = IoctlEffect::kReadsObject,
-     .same_in_compat = false},
-    {.cmd = FITRIM,
-     .effect = IoctlEffect::kAddressesFilesystem,
-     .same_in_compat = true},
-    {.cmd = FS_IOC_GETFSLABEL,
-     .effect = IoctlEffect::kAddressesFilesystem,
-     .same_in_compat = true},
-    {.cmd = FS_IOC_SETFSLABEL,
-     .effect = IoctlEffect::kAddressesFilesystem,
-     .same_in_compat = true},
-    {.cmd = static_cast<unsigned int>(kFsIocShutdown),
-     .effect = IoctlEffect::kStopsFilesystem,
-     .same_in_compat = true},
-};
-
-}  // namespace
-
-namespace {
-
 // The Mutation of the set that the ioctl `cmd` makes of `id`: of its
 // attributes, its flags being no part of the cache, and of the xattrs that go
 // with them. A `removed` object has no record: it moves the guards alone.
@@ -7263,6 +7191,7 @@ absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
   if (forwarded->effect == IoctlEffect::kReadsObject) {
     BackingCall(request, "IoctlFd");
     ASSIGN_OR_RETURN(std::string out, IoctlFd(fd, cmd, in, out_size));
+    out.resize(BytesWritten(ctx_.filesystem, cmd, out));
     return req.ReplyIoctl(0, out);
   }
   if (forwarded->effect == IoctlEffect::kStopsFilesystem) {
@@ -7278,6 +7207,7 @@ absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
     BackingCall(request, "IoctlFd");
     ASSIGN_OR_RETURN(IoctlAnswer answer,
                      FilesystemIoctlFd(caller, fd, cmd, in, out_size));
+    answer.out.resize(BytesWritten(ctx_.filesystem, cmd, answer.out));
     // A failure's errno with the buffer as the filesystem left it, where it
     // wrote into the caller's own input (btrfs writes FITRIM's range back
     // after a failed trim; fs/fuse/ioctl.c:fuse_do_ioctl copies a reply's
