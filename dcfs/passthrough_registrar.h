@@ -2,6 +2,7 @@
 #ifndef DCFS_PASSTHROUGH_REGISTRAR_H_
 #define DCFS_PASSTHROUGH_REGISTRAR_H_
 
+#include <atomic>
 #include <optional>
 
 #include "absl/base/nullability.h"
@@ -44,10 +45,10 @@ class PassthroughRegistrar {
   // has passthrough off (fs/fuse/backing.c:fuse_backing_open, Linux
   // v7.3-rc7), for good. No registration is asked for after it.
   // Pinned: FusePassthroughFactsTest.ARegistrationWithoutTheGrantIsEperm
-  bool off_ = false;
+  std::atomic<bool> off_ = false;
   // Set by the first registration refused for its file alone (ELOOP, or
   // anything else), which logs, once: they recur per file.
-  bool told_file_refused_ = false;
+  std::atomic<bool> told_file_refused_ = false;
 };
 
 }  // namespace dcfs

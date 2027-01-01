@@ -6,6 +6,7 @@
 #include <sys/resource.h>
 #include <sys/types.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -1885,7 +1886,7 @@ class DirCacheFS : private Bookkeeping {
   // entries and the count of the ones holding a descriptor change together,
   // in WrittenFiles' operations alone.
   WrittenFiles written_;
-  bool held_cap_logged_ = false;
+  std::atomic<bool> held_cap_logged_ = false;
 
   // The kernel's walks to what is below a mountpoint name.
   HandleWalks walks_;
@@ -1895,7 +1896,7 @@ class DirCacheFS : private Bookkeeping {
   absl::flat_hash_set<InodeId> stubs_logged_;
   // F1442: whether StopBacking has said, in this run, that the kernel has no
   // process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH), once.
-  bool no_process_vm_readv_logged_ = false;
+  std::atomic<bool> no_process_vm_readv_logged_ = false;
 
   // An O_PATH descriptor on the root of each stub dcfs has handed out
   // (PinnedRootStat; formal/subvol_pins.tla): writes inside a subvolume
