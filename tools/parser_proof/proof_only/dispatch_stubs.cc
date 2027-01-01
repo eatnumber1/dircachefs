@@ -298,7 +298,8 @@ absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
 }
 absl::Status DirCacheFS::ServeMountpoint(Request &, FuseRequest &req,
                                          const ProtocolRequest &,
-                                         std::string_view, DiskRef handler) {
+                                         std::string_view,
+                                         DiskRef<absl::Status()> handler) {
   Check(g_dispatch.mountpoint, "served-as-a-mountpoint");
   ++g_dispatch.served_there;
   if (Either("as-any-other")) return handler();

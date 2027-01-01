@@ -149,9 +149,10 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
           if (!mountpoint.has_value()) return handler(fs, state, fr);
           return fs.ServeMountpoint(
               state, fr, request, *mountpoint,
-              DiskRef([&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                return handler(fs, state, fr);
-              }));
+              DiskRef<absl::Status()>(
+                  [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                    return handler(fs, state, fr);
+                  }));
         }());
     AnswerAsTheSource(fs, status);
     // Before the next request can reach a nodeid the request gave its row
