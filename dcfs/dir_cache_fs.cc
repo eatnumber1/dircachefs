@@ -3091,16 +3091,16 @@ absl::Status DirCacheFS::Lookup(Request &request, FuseRequest &req,
   // each lookup that finds no dentry of it (PlaceholderAttr). It replaces
   // the one the kernel holds only once its reply reaches the kernel: a
   // failed lookup leaves the held one, as btrfs does.
+  absl::Cleanup remade = [&] {
+    remaking_placeholder_.reset();
+    remade_placeholder_.reset();
+  };
   if (IsMadePlaceholder(result.id)) remaking_placeholder_ = result.id;
   // A mountpoint's name (the mount's path walk looks it up): its empty
   // directory (EntryFor).
   if (parent == kRootInode) {
     RETURN_IF_ERROR(NoteInRoot(ctx_, name, result.id));
   }
-  absl::Cleanup remade = [&] {
-    remaking_placeholder_.reset();
-    remade_placeholder_.reset();
-  };
   ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(request, result.id));
   entry.entry_timeout = std::min(entry.entry_timeout, EntryTimeoutFor(name));
   RETURN_IF_ERROR(ReplyEntry(request, req, entry));

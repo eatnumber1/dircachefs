@@ -29,19 +29,22 @@
 //   client may have made the name, or if what it leads to may move below a
 //   mountpoint;
 // - what was told is counted as looked up once, and nothing is if the reply
-//   fails or tells of nothing.
+//   fails or tells of nothing;
+// - no placeholder is being made anew once the LOOKUP has ended, whatever
+//   failed: a later request would change the one that the kernel holds.
 //
 // Not covered: how a name is resolved (LookupOrPopulate), a parent found
-// (ParentOf) and the attributes read (EntryFor: harness_getattr.cc); a
-// placeholder that is made anew at each lookup; a boundary's stub in the root
-// that a mountpoint covers; a directory below a mountpoint; how it is decided
-// whether the kernel searches the directory rightly, whether nothing of it is
-// recorded and whose name it may be (KernelSearchesRightly, IsNeverRecorded,
-// MayHaveNameOfClient); "." of a removed directory; names that a killed
-// run may take away; the disks' spin-ups; two failures, but for those of a walk
-// that is refused and of a row; what is logged.
+// (ParentOf) and the attributes read (EntryFor: harness_getattr.cc); what
+// a placeholder made anew shows (PlaceholderAttr); a boundary's stub in the
+// root that a mountpoint covers; a directory below a mountpoint; how it is
+// decided whether the kernel searches the directory rightly, whether nothing of
+// it is recorded and whose name it may be (KernelSearchesRightly,
+// IsNeverRecorded, MayHaveNameOfClient); "." of a removed directory; names that
+// a killed run may take away; the disks' spin-ups; two failures, but for those
+// of a walk that is refused and of a row; what is logged.
 
 #include <asm-generic/errno.h>
+#include <linux/btrfs_tree.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -66,6 +69,15 @@
 
 namespace dcfs {
 namespace {
+
+// DirCacheFS's private member, as in harness_getattr.cc.
+template <typename Tag, auto kMember>
+struct Expose {
+  friend constexpr auto MemberOf(Tag) { return kMember; }
+};
+struct RemakingTag {};
+constexpr auto MemberOf(RemakingTag);
+template struct Expose<RemakingTag, &DirCacheFS::remaking_placeholder_>;
 
 using Kind = LookupResult::Kind;
 
@@ -93,6 +105,8 @@ struct Case {
   bool absent_row = false;
   // There is a mountpoint.
   bool guarded = false;
+  // A placeholder is made anew at each lookup, as of btrfs.
+  bool made = false;
   uid_t caller = kRequestCaller;
   // Of an entry that cannot be read: a mountpoint covers its directory; and
   // what the row has.
@@ -166,8 +180,14 @@ absl::Status Answer(const Case &c) {
     ctx.mountpoints.names.insert(std::string(kMountpointName, 'm'));
   }
   if (c.covered) ctx.mountpoints.ids.try_emplace(kLookupChild);
+  if (c.made) {
+    ctx.filesystem.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
+  }
   AWorld(c);
-  return asked.fs().Lookup(state, asked.request(), c.directory, c.name);
+  DirCacheFS &fs = asked.fs();
+  absl::Status answer = fs.Lookup(state, asked.request(), c.directory, c.name);
+  Check(!(fs.*MemberOf(RemakingTag{})).has_value(), "still-being-made");
+  return answer;
 }
 
 // The caller is told `right`, and nothing is replied but by a reply that fails.
@@ -411,6 +431,12 @@ void ProveNames() {
     ProveMayNotWalk({.directory = directory, .leads_to = Kind::kNegative});
   }
   ProveFails({.directory = kRootInode}, LookupStep::kNote);
+  Case made = {.directory = kRootInode,
+               .leads_to = Kind::kRefused,
+               .type = S_IFDIR,
+               .made = true};
+  ProveAnswers(made, kLookupChildStub);
+  ProveFails(made, {LookupStep::kNote, LookupStep::kEntry, LookupStep::kReply});
   // Root walks everywhere.
   ProveAnswers({.caller = 0}, kLookupChild);
   Check(g_lookup.asked == 0, "asked-for-root");
