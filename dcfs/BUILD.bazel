@@ -4250,6 +4250,18 @@ cc_library(
 )
 
 cc_library(
+    name = "reply_attr",
+    hdrs = ["reply_attr.h"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
+    deps = ["@absl//absl/time"],
+)
+
+cc_library(
     name = "context",
     hdrs = ["context.h"],
     visibility = [
@@ -4267,6 +4279,7 @@ cc_library(
         ":interrupted_readings",
         ":mount_fds",
         ":protocol_events",
+        ":reply_attr",
         ":write_error",
         ":written_files",
         "@absl//absl/algorithm:container",
@@ -4306,6 +4319,7 @@ cc_library(
         ":migrate",
         ":protocol_events",
         ":rename_plan",
+        ":reply_attr",
         ":sql_statements",
         ":subvolume",
         ":time_convert",
