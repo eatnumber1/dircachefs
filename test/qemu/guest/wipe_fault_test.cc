@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a deleted cache loses of an fsync that failed (guest/wipe_test.cc has
-// the other cases; dcfs/testonly/cache_facts.txt, H4 and H5). The source is an
-// ext4 without a journal, which dcfs syncs object by object, on vdc, under a
-// device-mapper device whose writes the test makes fail or be lost.
+// the other cases; dcfs/testonly/cache_facts.txt, H4 and H5). The source is on
+// a disk under a device-mapper device whose writes the test makes fail or be
+// lost: an ext4 without a journal, which dcfs syncs object by object, or one of
+// the others.
 
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #include <cstddef>
 #include <memory>
@@ -22,9 +24,11 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_replace.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
@@ -49,13 +53,6 @@ absl::Status WritePage(const FileDescriptor &file, char with) {
   return BackingPwrite(file, page.data(), page.size(), 0).status();
 }
 
-std::string ModeOf(const std::string &path) {
-  absl::StatusOr<struct stat> st =
-      BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
-  if (!st.ok()) return Result(st.status());
-  return absl::StrFormat("%o", st->st_mode & kPermissionBits);
-}
-
 // What the fsync of an open for reading, made now, is told. (One for writing
 // makes the file's row dirty, and a start then reads the file again.)
 absl::StatusOr<std::string> FsyncOfANewOpen(const std::string &path) {
@@ -66,11 +63,18 @@ absl::StatusOr<std::string> FsyncOfANewOpen(const std::string &path) {
 
 class WipeFaultTest : public FailingDiskTest {
  protected:
+  // The ext4 without a journal, unless the test names another.
+  explicit WipeFaultTest(std::string disk = "sda")
+      : FailingDiskTest(std::move(disk)) {}
+
   // The daemon on vdc's file system, which is mounted.
   absl::StatusOr<std::unique_ptr<WipeWorld>> World(bool wipe) const {
+    // A parameterized test's name has a slash before its parameter's.
     std::string dir = absl::StrCat(
         TestTmp(), "/",
-        ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+        absl::StrReplaceAll(
+            ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+            {{"/", "_"}}),
         wipe ? "w" : "c");
     RETURN_IF_ERROR(MakeDirectory(dir));
     return WipeWorld::Create(dir, mount_point_);
@@ -165,53 +169,146 @@ TEST_F(WipeFaultTest, H5AnErrorNobodyWasToldOfGoesWithTheCache) {
       << "the cache deleted";
 }
 
-// H4 (dirty.needs of 3, failed): an fsync told that a change did not reach the
-// disk, and the kernel shows the change all the same. A cache that is kept
-// remembers, and after a power loss asks the disk; one made anew after the
-// failure records what the kernel shows as current (its first start is told of
-// the failure by the sync it owes, and fails; the next is not), and after a
-// power loss it still shows what the disk has not. A mode here: the kernel
-// writes a file's inode once and does not try again, where the size of data
-// that failed goes with the next write of the inode.
-TEST_F(WipeFaultTest, H4AChangeThatNeverReachedTheDiskIsCurrentToANewCache) {
-  // The inodes of a block are written together: the file's block is one that no
-  // other inode's change writes (16 inodes of 256 bytes, on either side).
-  constexpr int kNeighbours = 40;
-  constexpr int kBefore = 20;
-  // By wipe: the mode in the source and through the mount, after the power
-  // loss.
-  absl::btree_map<bool, std::pair<std::string, std::string>> modes;
-  for (bool wipe : {false, true}) {
-    ASSERT_THAT(Mount(kExt4, ""), IsOk());
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world, World(wipe));
-    std::string name = absl::StrCat("mode", wipe ? "w" : "c");
+// What of a change the kernel keeps showing though it will never be on the
+// disk.
+enum class Lost {
+  // A chmod whose inode the kernel wrote in vain, once.
+  kMode,
+  // The second half page of a file, whose data failed: the size with it.
+  kSize,
+  // A new directory, whose commit failed: ext4's journal aborted, and nothing
+  // has asked for it since.
+  kDirectory,
+};
+
+// A source with a disk of its own, and the change that it loses.
+struct LossySource {
+  std::string_view disk;
+  std::string_view fstype;
+  std::string_view options;
+  Lost lost;
+  // What the kernel shows until the power loss, and the disk has after it.
+  std::string_view shown;
+  std::string_view on_disk;
+};
+
+class NewCachePowerLossTest
+    : public WipeFaultTest,
+      public testing::WithParamInterface<bedrock::NamedInput<LossySource>> {
+ protected:
+  NewCachePowerLossTest() : WipeFaultTest(std::string(GetParam().input.disk)) {}
+
+  // Makes the change to `name` through the mount, and has the disk fail it.
+  // The disk works again after it.
+  void LoseTheChange(const WipeWorld &world, const std::string &name) {
+    switch (GetParam().input.lost) {
+      case Lost::kMode:
+        LoseAMode(world, name);
+        break;
+      case Lost::kSize:
+        LoseASize(world, name);
+        break;
+      case Lost::kDirectory:
+        LoseADirectory(world, name);
+        break;
+    }
+  }
+
+  // An object's type, mode and size, or the errno of a look at it.
+  static std::string LookAt(const std::string &path) {
+    absl::StatusOr<struct stat> st =
+        BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
+    if (!st.ok()) return Result(st.status());
+    if (S_ISDIR(st->st_mode)) return "a directory";
+    return absl::StrFormat("%o, %d bytes", st->st_mode & kPermissionBits,
+                           st->st_size);
+  }
+
+ private:
+  void LoseAMode(const WipeWorld &world, const std::string &name) {
+    // The inodes of a block are written together: the file's block is one that
+    // no other inode's change writes (16 inodes of 256 bytes, on either side).
+    constexpr int kNeighbours = 40;
+    constexpr int kBefore = 20;
     for (int i = 0; i < kNeighbours; ++i) {
-      std::string other = absl::StrCat("n", wipe ? "w" : "c", i);
+      std::string other = absl::StrCat("n", i, name);
       ASSERT_THAT(
-          WriteStringToFile(world->Mount(i == kBefore ? name : other), ""),
+          WriteStringToFile(world.Mount(i == kBefore ? name : other), ""),
           IsOk());
     }
-    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, world->Mount(name), 0600, 0),
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, world.Mount(name), 0600, 0),
                 IsOk());
-    ASSERT_THAT(SyncPointOf(*world), IsOk());
-    {
-      ASSERT_OK_AND_ASSIGN(
-          FileDescriptor file,
-          BackingOpenat(DirFd::kCwd, world->Mount(name), O_RDWR));
-      ASSERT_THAT(BackingFsync(file), IsOk());
-      ASSERT_EQ(SyncTheSource(), "ok");
+    ASSERT_THAT(SyncPointOf(world), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                         BackingOpenat(DirFd::kCwd, world.Mount(name), O_RDWR));
+    ASSERT_THAT(BackingFsync(file), IsOk());
+    ASSERT_EQ(SyncTheSource(), "ok");
+    ASSERT_THAT(FailWrites(), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, world.Mount(name), 0640, 0),
+                IsOk());
+    EXPECT_EQ(Result(BackingFsync(file)), "EIO");
+    ASSERT_THAT(Works(), IsOk());
+  }
+
+  void LoseASize(const WipeWorld &world, const std::string &name) {
+    constexpr size_t kHalf = kPage / 2;
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor file,
+        BackingOpenat(DirFd::kCwd, world.Mount(name), O_RDWR | O_CREAT, 0600));
+    std::string half(kHalf, 'a');
+    ASSERT_THAT(BackingPwrite(file, half.data(), half.size(), 0), IsOk());
+    ASSERT_THAT(BackingFsync(file), IsOk());
+    ASSERT_THAT(SyncPointOf(world), IsOk());
+    ASSERT_EQ(SyncTheSource(), "ok");
+    // The data alone: btrfs writes it elsewhere, and nothing else before the
+    // hour of its commit interval.
+    if (GetParam().input.fstype == "btrfs") {
       ASSERT_THAT(FailWrites(), IsOk());
-      ASSERT_THAT(BackingFchmodat(DirFd::kCwd, world->Mount(name), 0640, 0),
-                  IsOk());
-      EXPECT_EQ(Result(BackingFsync(file)), "EIO");
-      ASSERT_THAT(Works(), IsOk());
+    } else {
+      ASSERT_OK_AND_ASSIGN(DiskRange block, BlockOf(world.Source(name)));
+      ASSERT_THAT(FailRange(block), IsOk());
     }
+    ASSERT_THAT(BackingPwrite(file, half.data(), half.size(), kHalf), IsOk());
+    EXPECT_EQ(Result(BackingFsync(file)), "EIO");
+    ASSERT_THAT(Works(), IsOk());
+  }
+
+  void LoseADirectory(const WipeWorld &world, const std::string &name) {
+    ASSERT_THAT(SyncPointOf(world), IsOk());
+    ASSERT_EQ(SyncTheSource(), "ok");
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, world.Mount(name), 0700), IsOk());
+    ASSERT_THAT(FailWrites(), IsOk());
+    EXPECT_EQ(SyncTheSource(), "EIO");
+    ASSERT_THAT(Works(), IsOk());
+  }
+};
+
+// H4 (dirty.needs of 3, failed): a change did not reach the disk, and the
+// kernel shows it all the same. A cache that is kept remembers, and after a
+// power loss asks the disk. One made anew after the failure records what the
+// kernel shows as current (the sync that its first start owes is told of the
+// failure, so that start fails; the next is not), and after a power loss it
+// still shows what the disk has not (row F3151).
+// No proof: it is what four filesystems do with a write that fails. Tried:
+// formal/writeback.tla has the rule, of what it says they do.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NewCachePowerLossTest, H4ALostChangeIsCurrentToANewCache) {
+  const LossySource &source = GetParam().input;
+  for (bool wipe : {false, true}) {
+    SCOPED_TRACE(wipe ? "the cache deleted" : "the control");
+    ASSERT_THAT(Mount(source.fstype, source.options), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world, World(wipe));
+    std::string name = absl::StrCat("lost", wipe ? "w" : "c");
+    ASSERT_NO_FATAL_FAILURE(LoseTheChange(*world, name));
     EXPECT_THAT(Restart(*world, wipe),
                 absl_testing::IsOkAndHolds(wipe ? "EIO" : "ok"));
-    EXPECT_EQ(ModeOf(world->Mount(name)), "640") << "what the kernel shows";
-    EXPECT_THAT(FsyncOfANewOpen(world->Mount(name)),
-                absl_testing::IsOkAndHolds("ok"));
-    ASSERT_THAT(SyncPointOf(*world), IsOk());
+    EXPECT_EQ(LookAt(world->Mount(name)), source.shown);
+    // A sync point over the journal that aborted is for its own tests.
+    if (source.lost != Lost::kDirectory) {
+      EXPECT_THAT(FsyncOfANewOpen(world->Mount(name)),
+                  absl_testing::IsOkAndHolds("ok"));
+      ASSERT_THAT(SyncPointOf(*world), IsOk());
+    }
     ASSERT_THAT(world->Stop(StopHow::kInOrder), IsOk());
     // The power loss: what is not on the disk by now never is. (The syncfs is
     // told of the failure where no other was.)
@@ -221,20 +318,49 @@ TEST_F(WipeFaultTest, H4AChangeThatNeverReachedTheDiskIsCurrentToANewCache) {
     ASSERT_THAT(DropWrites(), IsOk());
     ASSERT_THAT(Unmount(), IsOk());
     ASSERT_THAT(Works(), IsOk());
-    ASSERT_THAT(Mount(kExt4, ""), IsOk());
+    ASSERT_THAT(Mount(source.fstype, source.options), IsOk());
     ASSERT_THAT(world->StartDaemon(), IsOk());
-    std::string through = ModeOf(world->Mount(name));
-    LOG(INFO) << "PIN H4 wipe=" << wipe << " through dcfs " << through;
-    modes[wipe] = {ModeOf(world->Source(name)), through};
+    std::string through = LookAt(world->Mount(name));
+    EXPECT_EQ(LookAt(world->Source(name)), source.on_disk);
+    EXPECT_EQ(through, wipe ? source.shown : source.on_disk) << "through dcfs";
     ASSERT_THAT(world->Stop(StopHow::kInOrder), IsOk());
     ASSERT_THAT(Unmount(), IsOk());
   }
-  EXPECT_EQ(modes[false],
-            std::make_pair(std::string("600"), std::string("600")))
-      << "the control";
-  EXPECT_EQ(modes[true], std::make_pair(std::string("600"), std::string("640")))
-      << "the cache deleted";
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Sources, NewCachePowerLossTest,
+    testing::Values(
+        bedrock::NamedInput<LossySource>{"Ext4WithoutAJournal",
+                                         {.disk = "sda",
+                                          .fstype = "ext4",
+                                          .options = "",
+                                          .lost = Lost::kMode,
+                                          .shown = "640, 0 bytes",
+                                          .on_disk = "600, 0 bytes"}},
+        bedrock::NamedInput<LossySource>{"Xfs",
+                                         {.disk = "sdb",
+                                          .fstype = "xfs",
+                                          .options = "",
+                                          .lost = Lost::kSize,
+                                          .shown = "600, 4096 bytes",
+                                          .on_disk = "600, 2048 bytes"}},
+        bedrock::NamedInput<LossySource>{"Btrfs",
+                                         {.disk = "sdc",
+                                          .fstype = "btrfs",
+                                          .options = "commit=3600",
+                                          .lost = Lost::kSize,
+                                          .shown = "600, 4096 bytes",
+                                          .on_disk = "600, 2048 bytes"}},
+        bedrock::NamedInput<LossySource>{"Ext4WhoseJournalAborted",
+                                         {.disk = "sdd",
+                                          .fstype = "ext4",
+                                          .options = "",
+                                          .lost = Lost::kDirectory,
+                                          .shown = "a directory",
+                                          .on_disk = "ENOENT"}}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

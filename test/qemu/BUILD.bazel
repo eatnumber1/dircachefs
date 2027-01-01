@@ -6192,8 +6192,8 @@ qemu_cc_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
-# What a deleted cache loses of an fsync that failed (guest/wipe_fault_test.cc),
-# on an ext4 without a journal, which dcfs syncs object by object.
+# What a deleted cache loses of a write that failed (guest/wipe_fault_test.cc):
+# vdb is the cache's, and the others are a source's, each in its turn.
 qemu_cc_test(
     name = "wipe_fault_test",
     size = "small",
@@ -6204,10 +6204,14 @@ qemu_cc_test(
     disks = [
         ("vdb", "ext4", "64M"),
         fs_disk(
-            ("vdc", "ext4", "64M"),
+            ("sda", "ext4", "64M"),
             False,
         ),
+        ("sdb", "xfs", "320M"),
+        ("sdc", "btrfs", "320M"),
+        ("sdd", "ext4", "64M"),
     ],
+    mem = MEM_BIG_MODULES,
     modules = ["dm_flakey"],
     deps = [
         ":forget_harness",
@@ -6224,6 +6228,7 @@ qemu_cc_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
