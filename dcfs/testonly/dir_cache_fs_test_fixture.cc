@@ -144,7 +144,7 @@ absl::Status SyncDirty(Context &ctx) {
 }
 
 absl::Status SyncWhole(Context &ctx) {
-  Request request;
+  OwnRequest request;
   RETURN_IF_ERROR(SyncBacking(ctx, request));
   return SyncDirty(ctx);
 }

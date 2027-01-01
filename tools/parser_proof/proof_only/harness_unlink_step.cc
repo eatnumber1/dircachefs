@@ -40,6 +40,7 @@
 #include "bedrock/credentials.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "tools/kernel_proof/name_calls.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/removal_ghost.h"
@@ -109,6 +110,7 @@ void SetUp(const NameTree &tree) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   NameTree before = AnyTree();
   SetUp(before);

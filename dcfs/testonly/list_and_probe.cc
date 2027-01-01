@@ -11,11 +11,12 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/own_request.h"
 
 namespace dcfs {
 
 absl::Status ListAndProbe(Context &ctx, InodeId dir) {
-  Request request;
+  OwnRequest request;
   Populated populated = {.waits = true};
   while (populated.waits) {
     ASSIGN_OR_RETURN(populated, PopulateDirectory(ctx, request, dir));

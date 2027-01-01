@@ -27,6 +27,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_holds.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
@@ -215,6 +216,7 @@ class Kernel final : public KernelCache {
 
 // One that is open, from the stub that opens the file.
 inline FileDescriptor NewDescriptor(Context &ctx, int flags = O_RDONLY) {
+  AssertMayWaitForDisk();
   Request state;
   g_open.all_succeed = true;
   absl::StatusOr<FileDescriptor> made = OpenNodeToServe(ctx, state, kId, flags);

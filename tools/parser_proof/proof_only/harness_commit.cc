@@ -38,6 +38,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "tools/parser_proof/durable_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 
@@ -59,6 +60,7 @@ union Storage {
 
 // The answer to the run's question.
 absl::Status Ask(Context &ctx) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   DurableGhost &g = g_durable;

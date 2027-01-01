@@ -175,6 +175,7 @@ cc_library(
     hdrs = ["backing_fixture.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":own_request",
         ":seeded_bitgen",
         "//dcfs:backing",
         "//dcfs:context",
@@ -293,6 +294,7 @@ cc_library(
         "//test/qemu:__pkg__",
     ],
     deps = [
+        ":own_request",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -1738,7 +1740,10 @@ cc_test(
 cc_library(
     name = "own_request",
     hdrs = ["own_request.h"],
-    visibility = ["//dcfs:__pkg__"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     deps = [
         "//dcfs:context",
         "//dcfs:disk_wait",
