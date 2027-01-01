@@ -256,10 +256,10 @@ void CallOnSuspicion(HiddenFiles &files, ChangeClock &answers, int64_t id,
     for (size_t i = 0; i < kTwo; ++i) {
       Check(mark.Names(kFiles[i]) == suspected.has[i], "not-marked");
     }
-    absl::btree_set<int64_t> ended = files.EndSuspicion(mark, id);
+    std::vector<int64_t> ended = files.EndSuspicion(mark, id);
     size_t count = 0;
     for (size_t i = 0; i < kTwo; ++i) {
-      Check(ended.contains(kFiles[i]) == suspected.has[i], "ended");
+      Check(Has(ended, kFiles[i]) == suspected.has[i], "ended");
       if (suspected.has[i]) ++count;
     }
     Check(ended.size() == count, "ended");

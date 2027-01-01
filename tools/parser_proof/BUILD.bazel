@@ -3541,6 +3541,8 @@ NFS_REMOVAL_STUBS = NFS_REMOVAL_MEMBERS + [
     "_ZN4dcfs13ServerHasNameERNS_7ContextERNS_7RequestElNSt3__117basic_string_viewIcNS4_" +
     "11char_traitsIcEEEE",
     "_ZN4dcfs13SettleNamesInERNS_7ContextERNS_7RequestEl",
+    "_ZN4dcfs15BeginGuardsOnlyERNS_7ContextENSt3__14spanIKlLm1844" +
+    "6744073709551615EEE",
     "_ZN4dcfs15HiddenNameNotes6ForgetERKNS_10FileHandleE",
     "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
@@ -3701,9 +3703,15 @@ NFS_REMOVE_DIR_PLANTS = [
     (
         "still_suspect",
         "still-suspect",
-        "  hidden_files.EndSuspicion(\n" +
+        " = hidden_files.EndSuspicion(\n" +
         "      hidden_files.MarkSuspected(ctx_.answers, directory->id), " +
         "directory->id);\n",
+        ";\n",
+    ),
+    (
+        "fills_from_before_let_in",
+        "old-links-filled",
+        "  BeginGuardsOnly(ctx_, files).End();\n",
         "",
     ),
     (
@@ -29496,6 +29504,8 @@ NFS_RENAME_STUBS = NFS_RENAME_MEMBERS + [
     "_ZN4dcfs11HiddenFiles7SuspectERKNS_10AnswerMarkElNSt3__14spanIKlLm1844" +
     "6744073709551615EEE",
     "_ZN4dcfs12SillyRenames14MayHaveMadeOneEv",
+    "_ZN4dcfs15BeginGuardsOnlyERNS_7ContextENSt3__14spanIKlLm1844" +
+    "6744073709551615EEE",
     "_ZN4dcfs15HiddenNameNotes6ForgetERKNS_10FileHandleE",
     "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
@@ -31651,9 +31661,11 @@ HIDDEN_MEMORY = {
             (
                 "no_file_told",
                 "ended",
-                "  absl::btree_set<int64_t> files = " +
-                "std::move(suspected->second.files);\n",
-                "  absl::btree_set<int64_t> files;\n",
+                "  std::vector<int64_t> files(" +
+                "suspected->second.files.begin(),\n" +
+                "                             " +
+                "suspected->second.files.end());\n",
+                "  std::vector<int64_t> files;\n",
             ),
             (
                 "files_not_marked",

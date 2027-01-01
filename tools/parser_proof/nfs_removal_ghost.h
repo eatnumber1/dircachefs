@@ -51,6 +51,8 @@ struct NfsRemovalGhost {
   bool note_forgotten = false;
   bool note_unread = false;
   bool suspicion_ended = false;
+  // Whether fills that read its files before that are refused.
+  bool fills_refused = false;
 };
 extern NfsRemovalGhost g_nfs __asm__("proof_nfs_removal_ghost");
 

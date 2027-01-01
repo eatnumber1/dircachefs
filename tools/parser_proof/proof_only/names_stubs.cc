@@ -776,7 +776,12 @@ Mutation::~Mutation() {
   if (ctx_ != nullptr) End();
 }
 void Mutation::End() {
-  g_names.in_flight = false;
+  if (g_names.guards_only) {
+    g_names.guards_only = false;
+    ctx_ = nullptr;  // The destructor ends it no second time.
+  } else {
+    g_names.in_flight = false;
+  }
   ids_.clear();
 }
 bool Mutation::Owns(InodeId id) const {
