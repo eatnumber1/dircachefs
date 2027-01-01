@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/passthrough_registrar.h"
 
+#include <atomic>
 #include <cerrno>
 #include <optional>
 #include <utility>
@@ -27,18 +28,17 @@ absl::Status PassthroughRegistrar::CheckDevice() const {
 std::optional<BackingId> PassthroughRegistrar::Register(
     const FileDescriptor &fd) {
   // device_ is set: each caller's CheckDevice.
-  if (off_) return std::nullopt;
+  if (off_.load(std::memory_order_relaxed)) return std::nullopt;
   absl::StatusOr<BackingId> id = BackingId::Register(*device_, fd);
   if (id.ok()) return *std::move(id);
   // Not libfuse's fuse_passthrough_open, which logs every refusal at ERR:
   // EPERM is the connection's (passthrough off), the rest the file's.
   int err = CarriedErrno(id.status());
   if (err == EPERM) {
-    off_ = true;
+    off_.store(true, std::memory_order_relaxed);
     LOG(INFO) << "the kernel left FUSE passthrough off for this connection ("
               << id.status() << "); dcfs serves every file's I/O itself";
-  } else if (!told_file_refused_) {
-    told_file_refused_ = true;
+  } else if (!told_file_refused_.exchange(true, std::memory_order_relaxed)) {
     LOG(INFO) << "the kernel refused passthrough for a backing file"
               << (err == ELOOP ? " stacked too deep" : "") << " ("
               << id.status()
