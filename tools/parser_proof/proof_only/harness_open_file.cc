@@ -42,7 +42,10 @@
 //   the error is not compared);
 // - the cache's invariant (cache_invariant.h) holds after it, if it did before,
 //   for any rows of the file, of the database and of what a power cut leaves of
-//   it, and also at each commit what the next start relies on;
+//   it, and also at each commit what the next start relies on. So the
+//   attributes that an open reads are not taken for current if a reader of a
+//   dead mount may still move the access time (Context::files_unseen), or, on
+//   NFS, if the server may still change the file (HiddenFiles::IsSuspect);
 // - a failed one is told the errno of what ended it: of the server's answer to
 //   the caller, of the read of the file's attributes, of the open of the file
 //   or that for writing, of phase 1, or, of one for reading, of the first step
@@ -71,8 +74,6 @@
 // Not covered:
 // - Create, Tmpfile and their undo;
 // - a commit that fails but is durable;
-// - a file of which more may change unseen on a server (Context::files_unseen,
-//   a suspect file: MayStoreUnseen);
 // - a dcfs without a mark (Context::mark is null), as a unit test has;
 // - which writer's descriptor is kept (O_APPEND, access mode 3);
 // - what else an open remembers: before_writes, source_read_only_at_start, and
@@ -101,6 +102,7 @@
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
+#include "tools/parser_proof/nfs_file_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 
@@ -320,10 +322,18 @@ void ProveRefusedOnTheBoundary() {
 }
 #endif
 
+// Or not: the server, or a reader that a dead mount left.
+[[maybe_unused]] void OthersMayChangeTheFile(Context &ctx) {
+  if (Either("on-nfs")) PutHiddenFiles(ctx);
+  g_open.files_unseen = Either("files-unseen");
+  ctx.files_unseen = g_open.files_unseen;
+}
+
 [[maybe_unused]] void Prove() {
   Request state;
   World world;
   DirCacheFS &fs = world.fs();
+  OthersMayChangeTheFile(world.ctx());
   // (An open that joins others also mends what a hold of theirs lacks.)
   Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS,
                           /*without=*/"open-without-a-hold");
