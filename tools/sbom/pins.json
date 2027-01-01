@@ -65,7 +65,6 @@
     "tla_community_modules": {"purl": "pkg:github/tlaplus/CommunityModules", "kind": "tool", "version": "url:/download/([^/]+)/"},
     "act": {"purl": "pkg:github/nektos/act", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "pandoc": {"purl": "pkg:github/jgm/pandoc", "kind": "tool", "version": "url:/download/([^/]+)/"},
-    "fuse_table_of_the_loop": {"purl": "pkg:github/eatnumber1/fusewire", "kind": "tool", "version": "url:/fusewire/([0-9a-f]+)/"},
     "dcfs_v0_3_0": {"purl": "pkg:github/eatnumber1/dircachefs", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "dcfs_v0_4_0": {"purl": "pkg:github/eatnumber1/dircachefs", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "buildozer": {"purl": "pkg:github/bazelbuild/buildtools", "kind": "tool", "version": "url:/download/v([^/]+)/"},

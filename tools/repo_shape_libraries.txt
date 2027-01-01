@@ -107,7 +107,6 @@ module:yq.bzl | - | outside | build rules that no C++ product links
 repository:act | - | outside | a host tool that runs CI jobs
 repository:buildozer | - | outside | a host tool (BUILD file editor)
 repository:dcfs_v0_3_0 | - | outside | dcfs as it was released, a program that a guest runs to fill a cache for the test of an update
-repository:fuse_table_of_the_loop | - | outside | data: the rules that reply_answers.txt answers, of the last fusewire with the session loop
 repository:dcfs_v0_4_0 | - | outside | dcfs as it was released, a program that a guest runs to fill a cache for the test of an update
 repository:debian_cloud_image | - | outside | a guest image
 repository:glibc_copying_lib | - | outside | glibc's LGPL-2.1 text for the release notices: a text file, no library (tools/release)
