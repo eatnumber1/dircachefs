@@ -5512,8 +5512,11 @@ absl::StatusOr<std::vector<UnknownRow>> DirCacheFS::UnknownToList(
   if (!state.first_unknown.has_value() || known.full) {
     return std::vector<UnknownRow>();
   }
+  // (A round probes no more, whatever room the reply has: NamesToProbe.)
   return UnknownFrom(dir, *state.first_unknown - 1,
-                     RowsToRead(known.room, entry_size), resolved);
+                     std::min<int64_t>(RowsToRead(known.room, entry_size),
+                                       kProbesOfOneRequest),
+                     resolved);
 }
 
 absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
