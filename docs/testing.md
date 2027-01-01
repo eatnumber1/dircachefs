@@ -988,8 +988,8 @@ runs) `//test/qemu:guest_main_static_sanitized_unstripped`
 (`guest_image_symbols_test` and `guest_image_symbols_sanitized_test`).
 ThreadSanitizer (`--config=tsan`) finds a data race between threads and locks
 taken in opposite orders. A report ends the process, so the test fails
-(`//dcfs:tsan_runtime_test` plants a race). No job runs it yet: the daemon has
-one thread, and has to have more before a run can find anything in it.
+(`//dcfs:tsan_runtime_test` plants a race). CI runs every tier under it weekly
+(`sanitizers-weekly`), no oftener while the daemon has one thread.
 
 - A forked child would have a second thread, ThreadSanitizer's own, with which
   it can enter no user namespace; `bedrock/tsan_fork.cc` ends that thread.

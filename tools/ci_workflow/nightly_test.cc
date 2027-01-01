@@ -226,6 +226,20 @@ TEST(SibylfsTest, TheJobIsWeeklyShardedByTagAndSavesNothing) {
   EXPECT_THAT(named, ElementsAre("sibylfs-weekly"));
 }
 
+// No proof, and none was tried: it is a fact about the text of a workflow
+// file, which no prover reads.
+TEST(ThreadSanitizerTest, TheWholeSuiteRunsWeeklyInThreeShards) {
+  ExpectHolds(ThreadSanitizerProblems, "sanitizers-weekly",
+              {
+                  {.old_text = "part: tsan-0, run: --shard=0/3",
+                   .new_text = "part: tsan-0, run: --weekly"},
+                  {.old_text = "          - {config: tsan, part: tsan-2, run: "
+                               "--shard=2/3}\n",
+                   .new_text = ""},
+                  {.old_text = "${{ matrix.run }}", .new_text = "--weekly"},
+              });
+}
+
 TEST(OtherKernelsTest, TheJobIsNightlyLiteralInItsTagsAndSavesNothing) {
   ExpectHolds(
       OtherKernelsProblems, "kernels-nightly",

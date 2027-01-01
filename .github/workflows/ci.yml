@@ -2579,16 +2579,25 @@ jobs:
     # bench_full_test deferred from per-push CI (//tools:ci_test_driver --weekly).
     # In 28 CI runs these sanitizer runs never caught a bug and cost about 150
     # busy minutes per run.
+    # Row F4011: every tier under ThreadSanitizer too, in three shards. Only
+    # weekly while the daemon has one thread: a run can find little.
     if: ${{ github.event.schedule == '17 5 * * 1' || (github.event_name == 'workflow_dispatch' && inputs.weekly) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        config: [asan, ubsan]
-    timeout-minutes: 180
+        include:
+          - {config: asan, part: asan, run: --weekly}
+          - {config: ubsan, part: ubsan, run: --weekly}
+          - {config: tsan, part: tsan-0, run: --shard=0/3}
+          - {config: tsan, part: tsan-1, run: --shard=1/3}
+          - {config: tsan, part: tsan-2, run: --shard=2/3}
+    # An estimate, until a run has measured a tsan cell: the `asan` job's
+    # estimate of a shard with a cold build, 116 to 159 minutes, and its limit.
+    timeout-minutes: 240
     env:
-      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/sanitizers-weekly-${{ matrix.config }}.json.gz
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/sanitizers-weekly-${{ matrix.part }}.json.gz
     permissions:
       contents: read
       actions: read
@@ -2643,22 +2652,22 @@ jobs:
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
-      - name: Test (${{ matrix.config }})
+      - name: Test (${{ matrix.part }})
         run: |
-          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --config=${{ matrix.config }} --weekly
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --config=${{ matrix.config }} ${{ matrix.run }}
           exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bazel-profile-sanitizers-weekly-${{ matrix.config }}
+          name: bazel-profile-sanitizers-weekly-${{ matrix.part }}
           path: ci-profile
           if-no-files-found: ignore
       - name: Upload test logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-logs-sanitizers-weekly-${{ matrix.config }}
+          name: test-logs-sanitizers-weekly-${{ matrix.part }}
           path: ci-test-logs
           if-no-files-found: ignore
 
