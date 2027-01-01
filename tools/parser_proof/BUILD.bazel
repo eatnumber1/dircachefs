@@ -13200,6 +13200,27 @@ LISTING_PLANTS = {
             "  if (",
         ),
     ],
+    "list_one_keeps_gone_unknown": [
+        (
+            "gone_name_ends_the_listing",
+            "an-error-as-the-end",
+            "  state.first_unknown = std::nullopt;\n" +
+            "  if (!unknown.empty())",
+            "  if (!unknown.empty())",
+        ),
+    ],
+    "list_two_read_anew_meanwhile": [
+        (
+            "name_unknown_again_passed_over",
+            "a-name-missed",
+            "  ASSIGN_OR_RETURN(ListingState state, StateFrom(dir, cursor, resolved));\n" +
+            "  if (state.complete) return state;\n" +
+            "  if (resolved.waiting_since",
+            "  ASSIGN_OR_RETURN(ListingState state, StateFrom(dir, 99, resolved));\n" +
+            "  if (state.complete) return state;\n" +
+            "  if (resolved.waiting_since",
+        ),
+    ],
     "list_two_none": [
         (
             "offset_of_the_name_itself",
@@ -13414,6 +13435,11 @@ LISTING_PLANTS = {
             "ONE_NAME",
             "CHANGE=changes_meanwhile",
         ],
+        "list_one_keeps_gone_unknown": [
+            "ONE_NAME",
+            "CHANGE=keeps_gone_unknown",
+            "NEVER_REFUSED",
+        ],
         "list_one_waits": [
             "ONE_NAME",
             "CHANGE=waits",
@@ -13579,6 +13605,10 @@ LISTING_PLANTS = {
         ],
         "list_two_changes_meanwhile": [
             "CHANGE=changes_meanwhile",
+        ],
+        "list_two_read_anew_meanwhile": [
+            "CHANGE=read_anew_meanwhile",
+            "NEVER_REFUSED",
         ],
         "list_two_cache_from_0": [
             "FAILURE=kCache",

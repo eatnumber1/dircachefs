@@ -908,6 +908,15 @@ TEST_F(ListingPartsTest, AnUnrecordedAbsenceIsLeftOutToo) {
   observers_->Remove(&asked);
   EXPECT_EQ(asked.count, 1);
   EXPECT_EQ(Cached(d_, Name(1)).first, LookupResult::Kind::kUnknown);
+  // A look for the unknown rows that fails is an error, the one behind it too.
+  int looks = 0;
+  for (bool failed = true; failed; ++looks) {
+    FailsAStatement failure(db_, looks + 1, {kSqlUnknownRows});
+    absl::Status listed = List(d_, false).status();
+    failed = failure.failed();
+    EXPECT_EQ(listed.ok(), !failed) << looks;
+  }
+  EXPECT_GT(looks, 2);
 }
 
 // But not if the directory changed since: the name may be there now.
@@ -2682,6 +2691,98 @@ TEST_F(ReadingInPartsTest, AWholeListingEndsTheReadingOfAnother) {
   EXPECT_TRUE(ctx_.interrupted_readings.empty());
   EXPECT_THAT(ListWhole(),
               IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+}
+
+// While a listing probes names of a directory that was found changed, another
+// begins to read it, which makes the names unknown that the first has probed:
+// the first gives them all the same (formal/listing_two.tla). The listing code
+// is proved for such a reading (tools/parser_proof,
+// list_two_read_anew_meanwhile). No proof, and none tried, that a reading does
+// this: it takes SQLite's rows after two requests.
+TEST_F(ReadingInPartsTest, AReadingBegunMeanwhileHidesNoNameFromAListing) {
+  Build();
+  ASSERT_OK_AND_ASSIGN(ListingPart before, ListPart(d_, true, 0));
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(ListingPart first, ListPart(d_, true, 0));
+  ASSERT_OK_AND_ASSIGN(ListingPart second, ListPart(d_, true, first.next));
+  // The first program lists from the start again; the second goes on.
+  AtBackingCall probing("ProbeChild", [&](int probe) {
+    if (probe != 1) return;
+    ctx_.interrupted_readings.Drop(d_);  // as past the bound of their memory
+    EXPECT_THAT(ListPart(d_, true, second.next), IsOk());
+  });
+  std::vector<std::string> names;
+  ListingPart part;
+  observers_->Add(&probing);
+  ASSERT_OK_AND_ASSIGN(part, ListPart(d_, true, 0));
+  observers_->Remove(&probing);
+  ASSERT_GT(probing.count(), 0);
+  while (!part.names.empty()) {
+    absl::c_copy(part.names, std::back_inserter(names));
+    ASSERT_OK_AND_ASSIGN(part, ListPart(d_, true, part.next));
+  }
+  EXPECT_THAT(names, ::testing::UnorderedElementsAreArray(Held()));
+}
+
+// LOOKUPs and listings at once only add to what the cache knows: none spoils
+// what another that it overlaps records. Two LOOKUPs of one name, of two names
+// of one object and of an absent name, LOOKUPs while a listing reads the names,
+// and a whole listing while a LOOKUP probes. No proof, and none tried: it takes
+// SQLite's rows after two requests.
+TEST_F(ReadingInPartsTest, LookupsAndListingsAtOnceSpoilNothing) {
+  WriteFile(Path("a"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("a"), DirFd::Cwd(), Path("b"), 0),
+      IsOk());
+  Build();
+  auto ask = [&](const std::string &name) {
+    auto [reply, entry] = Lookup(kRootInode, name);
+    return std::tuple(reply.error, entry.nodeid, entry.generation,
+                      entry.attr.nlink);
+  };
+  for (const auto &[outer, inner] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"a", "a"}, {"a", "b"}, {"no", "no"}}) {
+    SCOPED_TRACE(absl::StrCat(outer, " ", inner));
+    auto alone = ask(outer);
+    auto cached = Cached(kRootInode, outer);
+    ASSERT_THAT(ForgetPositiveDentries(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+    AtBackingCall probing("ProbeChild", [&](int probe) {
+      if (probe == 1) EXPECT_EQ(ask(inner), alone);
+    });
+    observers_->Add(&probing);
+    EXPECT_EQ(ask(outer), alone);
+    observers_->Remove(&probing);
+    EXPECT_EQ(probing.count(), 2);
+    EXPECT_EQ(Cached(kRootInode, outer), cached);
+    EXPECT_EQ(Cached(kRootInode, inner), cached);
+  }
+
+  std::vector<std::string> held = Held();
+  AtBackingCall reading("getdents64", [&](int read) {
+    if (read != 1) return;
+    EXPECT_NE(Lookup(d_, held.back()).second.nodeid, 0U);
+    EXPECT_EQ(Lookup(d_, "none").second.nodeid, 0U);
+  });
+  observers_->Add(&reading);
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(held)));
+  observers_->Remove(&reading);
+  EXPECT_EQ(Cached(d_, "none").first, LookupResult::Kind::kNegative);
+
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ASSERT_THAT(ForgetPositiveDentries(ctx_, d_), IsOk());
+  AtBackingCall probing("ProbeChild", [&](int probe) {
+    if (probe == 1) {
+      EXPECT_THAT(ListWhole(),
+                  IsOkAndHolds(::testing::UnorderedElementsAreArray(held)));
+    }
+  });
+  observers_->Add(&probing);
+  EXPECT_NE(Lookup(d_, held.back()).second.nodeid, 0U);
+  observers_->Remove(&probing);
+  EXPECT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
 }
 
 // One changed behind dcfs is read again from its start. No proof, and none

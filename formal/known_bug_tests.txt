@@ -173,6 +173,7 @@ unmapped: linkcreate_failed_phase3_eexist
 interrupted_listing_goes_on | //dcfs:dir_cache_fs_listing_test ReadingInPartsTest.EachRequestGoesOnWithIt
 listed_for_known | //dcfs:dir_cache_fs_listing_test PlainListingTest.IsOfWhatTheDirectorySays
 listing_alone_gives_known | //dcfs:dir_cache_fs_listing_test ListingPartsTest.AGoneNameIsNotListedAfterAFailure
+listing_asked_is_known | //dcfs:dir_cache_fs_listing_test ReadingInPartsTest.AReadingBegunMeanwhileHidesNoNameFromAListing
 listing_cut_is_end | //dcfs:dir_cache_fs_listing_test ListingPartsTest.TheNamesBeforeAnErrorAreGivenAndThenTheError
 listing_drops_all | //dcfs:dir_cache_fs_listing_test ProbesOfARequestTest.KeepsWhatItProbed
 listing_ends_at_once | //dcfs:dir_cache_fs_listing_test ListingPartsTest.AListingInterruptedAtEachRequestGivesEveryNameOnce

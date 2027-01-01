@@ -104,6 +104,11 @@ struct ListingGhost {
   bool changed_behind = false;
   // Another request changes the directory during each look at its names.
   bool changes_meanwhile = false;
+  // Another request begins to read its names while the first ones are looked
+  // at, which makes each that has a row unknown (RecordParts).
+  bool read_anew_meanwhile = false;
+  // The cache cannot record that a name is gone: its row stays unknown.
+  bool keeps_gone_unknown = false;
   InodeId directory = kListedDirectory;
   // The cache knows its parent.
   bool has_parent = true;
