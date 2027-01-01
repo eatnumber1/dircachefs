@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -40,6 +41,19 @@ constexpr std::string_view kWritesOwnMistakesRc =
 constexpr std::string_view kBuildsOwnMistakes =
     R"re(tools/bazel run --config=remote --script_path="$HOME/own_mistakes" @bedrock//tools/own_mistakes -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/own_mistakes.bazelrc")re";
 constexpr std::string_view kRunsOwnMistakes = R"('"$HOME/own_mistakes"')";
+// The way into the queue without own_mistakes' own check, for the pull
+// requests from before its action: their branches never report it, and their
+// //:presubmit ran own_mistakes itself.
+constexpr std::string_view kQueueConditions =
+    ":\n      - base = main\n      - -draft\n"
+    "      - -from-fork\n"
+    "      - check-success = //:presubmit\n"
+    "      - or:\n"
+    "          - check-success = //:own_mistakes\n"
+    "          - and:\n"
+    "              - number <= 800\n"
+    "              - -check-pending = //:own_mistakes\n"
+    "              - -check-failure = //:own_mistakes\n";
 // The step that needs the key, and the one place that names it. `:?` fails
 // without one.
 constexpr std::string_view kWritesTheKey =
@@ -62,6 +76,22 @@ Problems PrintingProblems(std::string_view text) {
   return problems;
 }
 
+constexpr std::string_view kPresubmit = "//:presubmit";
+constexpr std::string_view kOwnMistakes = "//:own_mistakes";
+
+// The action `name` of a buildbuddy.yaml, or an empty one.
+BuildBuddyAction ActionNamed(std::string_view buildbuddy,
+                             std::string_view name) {
+  for (BuildBuddyAction &action : ParseBuildBuddyActions(buildbuddy)) {
+    if (action.name == name) return std::move(action);
+  }
+  return {};
+}
+
+std::vector<WorkflowStep> PresubmitSteps(std::string_view buildbuddy) {
+  return ActionNamed(buildbuddy, kPresubmit).steps;
+}
+
 // Where the step whose whole script is `script` stands, or the number of steps.
 size_t PlaceOf(const std::vector<WorkflowStep> &steps,
                std::string_view script) {
@@ -76,16 +106,21 @@ size_t PlaceOf(const std::vector<WorkflowStep> &steps,
 Problems PresubmitProblems(std::string_view buildbuddy) {
   std::string code = CodeLines(buildbuddy);
   Problems problems;
-  std::vector<std::string_view> actions = absl::StrSplit(code, "\n  - ");
-  Require(actions.size() == 2 &&
-              absl::StartsWith(actions.back(), "name: //:presubmit\n"),
-          "there is not one action, named //:presubmit", problems);
-  Require(absl::StrContains(code, kEachPullRequest),
-          "the action does not run on every pull request to main, as it was "
+  std::vector<BuildBuddyAction> actions = ParseBuildBuddyActions(buildbuddy);
+  Require(actions.size() == 2 && actions[0].name == kPresubmit &&
+              actions[1].name == kOwnMistakes,
+          "the actions are not //:presubmit and //:own_mistakes", problems);
+  BuildBuddyAction presubmit = ActionNamed(buildbuddy, kPresubmit);
+  BuildBuddyAction own = ActionNamed(buildbuddy, kOwnMistakes);
+  Require(absl::StrContains(CodeLines(presubmit.text), kEachPullRequest) &&
+              (own.name.empty() ||
+               absl::StrContains(CodeLines(own.text), kEachPullRequest)),
+          "an action does not run on every pull request to main, as it was "
           "pushed",
           problems);
-  std::vector<WorkflowStep> steps = ParseBuildBuddySteps(buildbuddy);
-  Require(PlaceOf(steps, kWritesTheKey) == 0,
+  const std::vector<WorkflowStep> &steps = presubmit.steps;
+  Require(PlaceOf(steps, kWritesTheKey) == 0 &&
+              PlaceOf(own.steps, kWritesTheKey) == 0,
           "the first step does not fail for a pull request from a fork",
           problems);
   size_t base = PlaceOf(steps, kChecksOutTheBase);
@@ -108,27 +143,33 @@ Problems PresubmitProblems(std::string_view buildbuddy) {
 
 Problems MachineProblems(std::string_view buildbuddy) {
   Problems problems;
-  Require(absl::StrContains(CodeLines(buildbuddy),
-                            "\n      allow-universal-snapshot: \"false\"\n"),
-          "a check may start from the machine of another branch", problems);
+  for (const BuildBuddyAction &action : ParseBuildBuddyActions(buildbuddy)) {
+    Require(absl::StrContains(CodeLines(action.text),
+                              "\n      allow-universal-snapshot: \"false\"\n"),
+            absl::StrCat("the check ", action.name,
+                         " may start from the machine of another branch"),
+            problems);
+  }
   return problems;
 }
 
 Problems ScheduleProblems(std::string_view buildbuddy) {
   Problems problems;
-  Require(absl::StrContains(CodeLines(buildbuddy), kDailySchedule),
-          "the scheduled run is not once a day at 08:00 UTC", problems);
-  std::vector<WorkflowStep> steps = ParseBuildBuddySteps(buildbuddy);
-  Require(PlaceOf(steps, kChecksTheRebase) < PlaceOf(steps, kChecksOutTheBase),
-          "the rebase check is missing or fails when GIT_COMMIT is empty",
-          problems);
+  for (const BuildBuddyAction &action : ParseBuildBuddyActions(buildbuddy)) {
+    Require(absl::StrContains(CodeLines(action.text), kDailySchedule),
+            "the scheduled run is not once a day at 08:00 UTC", problems);
+    Require(PlaceOf(action.steps, kChecksTheRebase) <
+                PlaceOf(action.steps, kChecksOutTheBase),
+            "the rebase check is missing or fails when GIT_COMMIT is empty",
+            problems);
+  }
   return problems;
 }
 
 Problems UnpacksTwice(std::string_view buildbuddy) {
   Problems problems;
   bool contents = false;
-  for (const WorkflowStep &step : ParseBuildBuddySteps(buildbuddy)) {
+  for (const WorkflowStep &step : PresubmitSteps(buildbuddy)) {
     if (absl::StrContains(step.script, "bazel ")) break;
     contents = contents ||
                (absl::StrContains(step.script, "\"common --") &&
@@ -143,7 +184,7 @@ Problems UnpacksTwice(std::string_view buildbuddy) {
 }
 
 Problems DependentProblems(std::string_view buildbuddy) {
-  std::vector<WorkflowStep> steps = ParseBuildBuddySteps(buildbuddy);
+  std::vector<WorkflowStep> steps = PresubmitSteps(buildbuddy);
   size_t run = PlaceOf(steps, kRunsThePresubmit);
   for (size_t at = PlaceOf(steps, kChecksOutTheTip); at < run; ++at) {
     std::string_view script = steps[at].script;
@@ -160,31 +201,49 @@ Problems DependentProblems(std::string_view buildbuddy) {
 }
 
 Problems OwnMistakesProblems(std::string_view buildbuddy) {
-  std::vector<WorkflowStep> steps = ParseBuildBuddySteps(buildbuddy);
-  size_t base = PlaceOf(steps, kChecksOutTheBase);
-  size_t rc = PlaceOf(steps, kWritesOwnMistakesRc);
-  size_t built = PlaceOf(steps, kBuildsOwnMistakes);
-  size_t tip = PlaceOf(steps, kChecksOutTheTip);
-  size_t own = PlaceOf(steps, kRunsOwnMistakes);
-  size_t run = PlaceOf(steps, kRunsThePresubmit);
+  std::vector<WorkflowStep> steps = PresubmitSteps(buildbuddy);
   Problems problems;
-  Require(base < built && built < tip && rc < built,
-          "own_mistakes is not built at the base with its remote rc file",
+  Require(absl::c_none_of(steps,
+                          [](const WorkflowStep &step) {
+                            return absl::StrContains(step.script,
+                                                     "own_mistakes");
+                          }),
+          "//:presubmit runs own_mistakes too: one run's hour does not hold "
+          "both",
           problems);
-  Require(tip < own && own < run,
-          "own_mistakes does not run at the tip before the presubmit",
+  // Its own action: the presubmit's steps up to the checkout of the base, so it
+  // judges the same commits, then own_mistakes and nothing else.
+  std::vector<std::string_view> expected;
+  size_t base = PlaceOf(steps, kChecksOutTheBase);
+  for (size_t at = 0; at <= base && at < steps.size(); ++at) {
+    expected.push_back(steps[at].script);
+  }
+  for (std::string_view step : {kWritesOwnMistakesRc, kBuildsOwnMistakes,
+                                kChecksOutTheTip, kRunsOwnMistakes}) {
+    expected.push_back(step);
+  }
+  std::vector<WorkflowStep> alone = ActionNamed(buildbuddy, kOwnMistakes).steps;
+  Require(absl::c_equal(alone, expected,
+                        [](const WorkflowStep &step, std::string_view want) {
+                          return absl::StripAsciiWhitespace(step.script) ==
+                                 absl::StripAsciiWhitespace(want);
+                        }),
+          "the action //:own_mistakes does not run own_mistakes alone on the "
+          "commits the presubmit judges",
           problems);
   return problems;
 }
 
 Problems BuildBuddyKeyProblems(std::string_view buildbuddy) {
   Problems problems = PrintingProblems(buildbuddy);
-  for (const WorkflowStep &step : ParseBuildBuddySteps(buildbuddy)) {
-    std::string_view script = absl::StripAsciiWhitespace(step.script);
-    Require(
-        !absl::StrContains(script, "API_KEY") || script == kWritesTheKey,
-        absl::StrCat("the BuildBuddy key is used outside its step: ", script),
-        problems);
+  for (const BuildBuddyAction &action : ParseBuildBuddyActions(buildbuddy)) {
+    for (const WorkflowStep &step : action.steps) {
+      std::string_view script = absl::StripAsciiWhitespace(step.script);
+      Require(
+          !absl::StrContains(script, "API_KEY") || script == kWritesTheKey,
+          absl::StrCat("the BuildBuddy key is used outside its step: ", script),
+          problems);
+    }
   }
   return problems;
 }
@@ -255,13 +314,12 @@ Problems QueueProblems(std::string_view mergify) {
     // would run on a branch here, with our secrets.
     for (std::string_view list : {"queue_conditions", "merge_conditions"}) {
       Require(
-          absl::StrContains(
-              text, absl::StrCat("\n    ", list,
-                                 ":\n      - base = main\n      - -draft\n"
-                                 "      - -from-fork\n"
-                                 "      - check-success = //:presubmit\n")),
+          absl::StrContains(text,
+                            absl::StrCat("\n    ", list, kQueueConditions)),
           absl::StrCat("the queue ", name,
-                       " does not ask for //:presubmit and no fork in ", list),
+                       " does not ask for //:presubmit, //:own_mistakes and no "
+                       "fork in ",
+                       list),
           problems);
     }
   }

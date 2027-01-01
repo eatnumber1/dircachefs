@@ -95,10 +95,12 @@ TEST(StepsOfSeveralStatementsTest, AreTheKnownOnes) {
       found.push_back(step);
     }
   }
-  for (const std::string &step :
-       StepsOfSeveralStatements(RequiredVariable("BUILDBUDDY"),
-                                ParseBuildBuddySteps(FileOf("BUILDBUDDY")))) {
-    found.push_back(step);
+  for (const BuildBuddyAction &action :
+       ParseBuildBuddyActions(FileOf("BUILDBUDDY"))) {
+    for (const std::string &step : StepsOfSeveralStatements(
+             RequiredVariable("BUILDBUDDY"), action.steps)) {
+      found.push_back(step);
+    }
   }
   std::vector<std::string> known;
   for (std::string_view line :
