@@ -83,7 +83,7 @@ TEST(StepsOfSeveralStatementsTest, AProgramBuiltAndThenRunIsNone) {
 TEST(StepsOfSeveralStatementsTest, AreTheKnownOnes) {
   std::vector<std::string> found;
   for (std::string_view variable :
-       {kCi, kRotation, kBackfill, kRedundantTests}) {
+       {kCi, kRotation, kBackfill, kRedundantTests, kRun}) {
     for (const std::string &step : StepsOfSeveralStatements(
              RequiredVariable(variable), WorkflowOf(variable).steps)) {
       found.push_back(step);
