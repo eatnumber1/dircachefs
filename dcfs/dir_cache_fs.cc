@@ -1698,7 +1698,8 @@ absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
     return absl::OkStatus();
   }
   if (*now == ctx_.overflow_ids) return absl::OkStatus();
-  RETURN_IF_ERROR(ChangeOverflowIds(ctx_, *now))
+  AllAnswerMark mark(ctx_.answers);
+  RETURN_IF_ERROR(ChangeOverflowIds(ctx_, mark, *now))
       << "forgetting the owners read before kernel.overflowuid or "
          "kernel.overflowgid changed";
   for (InodeId id : SortedKeys(placeholders_)) {

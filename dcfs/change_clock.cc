@@ -32,8 +32,18 @@ void ChangeClock::End(int64_t id) {
   Move(id);
 }
 
+void ChangeClock::BeginAll() {
+  ++all_inflight;
+  ++seq;
+}
+
+void ChangeClock::EndAll() {
+  --all_inflight;
+  floor = ++seq;
+}
+
 bool ChangeClock::UnchangedSince(int64_t id, uint64_t since) const {
-  if (since < floor) return false;
+  if (since < floor || all_inflight != 0) return false;
   if (inflight.contains(id)) return false;
   auto it = touched.find(id);
   return it == touched.end() || it->second <= since;

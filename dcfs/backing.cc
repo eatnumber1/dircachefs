@@ -6353,7 +6353,7 @@ absl::Status EndUnseenReads(Context &ctx, Request &request) {
   if (!ctx.files_unseen) return absl::OkStatus();
   RETURN_IF_ERROR(SyncEveryBacking(ctx, request))
       << "the sync after the last read through a dead mount";
-  ctx.files_unseen = false;
+  ctx.ClearFilesUnseen(AllAnswerMark(ctx.answers));
   return absl::OkStatus();
 }
 
@@ -6972,6 +6972,7 @@ void LogLateObjects(Context &ctx, Request &request,
 // until this is durable (DirCacheFS::RemakeMark), so a start that ends early
 // leaves it all to the next.
 absl::Status ForgetUnrecordedReads(Context &ctx, bool dead_open) {
+  // Startup runs before any request can take an answer snapshot.
   ctx.files_unseen = false;
   if (ctx.mark == nullptr) return absl::OkStatus();
   ASSIGN_OR_RETURN(bool there, ctx.mark->IsThere());
@@ -7096,6 +7097,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
     // hold's included: a mapping that outlived the last run may be what
     // keeps the connection alive (row F3014).
     std::vector<InodeId> ids = IdsOf(held);
+    // Startup runs before any request can take an answer snapshot.
     ctx.dead_held.insert(ids.begin(), ids.end());
     // Their rows drive no sync point (row F3020).
     RETURN_IF_ERROR(RecountDirty(ctx));
@@ -7161,7 +7163,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
   return rows;
 }
 
-absl::Status ChangeOverflowIds(Context &ctx, const OverflowIds &now) {
+absl::Status ChangeOverflowIds(Context &ctx, const AllAnswerMark &,
+                               const OverflowIds &now) {
   LOG(INFO) << "kernel.overflowuid and kernel.overflowgid are now " << now.uid
             << " and " << now.gid
             << ": owners, groups and xattrs are read again when used";

@@ -20,6 +20,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -39,6 +40,16 @@ void ForgetHeldMount(sqlite3::Connection &db, uint32_t number) {
     LOG(WARNING) << "could not forget FUSE connection " << number
                  << " (the next start looks at it again): " << removed;
   }
+}
+
+void DropDeadHold(Context &ctx, const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  ctx.dead_held.erase(id);
+}
+
+void RestoreDeadHold(Context &ctx, const AnswerMark &mark, InodeId id) {
+  mark.ExpectNames(id);
+  ctx.dead_held.insert(id);
 }
 
 }  // namespace
@@ -121,7 +132,8 @@ void DeadConnections::LetGo(Request &request,
   // whose DeadEnd steps may all come after this check
   // (DeadConnectionTest.NothingIsClosedUntilTheLastConnectionGoes).
   for (InodeId id : SortedKeys(ctx_.dead_held)) {
-    ctx_.dead_held.erase(id);
+    AnswerMark mark(ctx_.answers, id);
+    DropDeadHold(ctx_, mark, id);
     // Its row, a mutation's, is one a sync point can clear now, and so one
     // that drives it (row F3020).
     NoteMutationRow(ctx_);
@@ -138,11 +150,14 @@ void DeadConnections::LetGo(Request &request,
     // hold's, which the kernel's last FORGET ends (formal/dcfs_steps.tla,
     // DeadGone).
     if (holds(id)) continue;
+    // A remaining row is a mutation's (RecoverDirty, SyncBacking), so
+    // LateClose ends its hold without a backing read. If the row is gone,
+    // there are no cached attributes to answer with across a source call.
     if (absl::Status closed = LateClose(ctx_, request, id, /*rebooted=*/false);
         !closed.ok()) {
       // Kept, so the late close is tried again at the next end check and
       // the file stays unknown meanwhile; said once.
-      ctx_.dead_held.insert(id);
+      RestoreDeadHold(ctx_, mark, id);
       LOG_IF(WARNING, late_close_warned_.insert(id).second)
           << "the late close of inode " << id
           << ", kept for a dead connection, failed (tried again at each "
