@@ -2267,8 +2267,14 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &request,
   // Model: a getattr's first step (GAFrom), refreshed.
   Scope scope(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
               &ProtocolEvents::GetattrEnd, id, false);
+  absl::StatusOr<ReplyAttr> read =
+      co_await ReadAttrOfSource(request, id, current);
+  // One that was removed meanwhile has no row, and dcfs has a descriptor of it.
+  if (auto it = removed_.Find(id); !read.ok() && it != removed_.end()) {
+    read = co_await ReadRemovedAttr(request, id, it->second);
+  }
   // The frame's result is its End's status.
-  co_return scope.Finish(co_await ReadAttrOfSource(request, id, current));
+  co_return scope.Finish(std::move(read));
 }
 
 co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
@@ -3372,9 +3378,21 @@ void DirCacheFS::ForgetMulti(Request &request, FuseRequest &req,
 
 co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(Request &request,
                                                            InodeId id) {
-  if (auto it = removed_.Find(id); it != removed_.end()) {
-    co_return co_await ReadSymlinkFd(ctx_, request, it->second.fd);
+  if (!removed_.Contains(id)) {
+    absl::StatusOr<std::string> read = co_await ReadTargetByRow(request, id);
+    // One that was removed meanwhile, with its row, is read as one that was
+    // before, whatever the handle gave. That moves its access time too.
+    if (!removed_.Contains(id)) {
+      // That read of the source moved no access time (AskSymlink).
+      if (read.ok()) StampAtime(request, id);
+      co_return read;
+    }
   }
+  co_return co_await ReadSymlinkFd(ctx_, request, removed_.Find(id)->second.fd);
+}
+
+co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTargetByRow(
+    Request &request, InodeId id) {
   // Confirm this really is a symlink (rather than, say, a caller racing a
   // stale nodeid) before reading the backing filesystem.
   CO_ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
@@ -3396,8 +3414,6 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(Request &request,
   CO_ASSIGN_OR_RETURN(std::string target, std::move(read));
   AnswerUnrecorded(ctx_, id, "symlink target",
                    FillSymlink(ctx_, snapshot, id, target).status());
-  // That read of the source moved no access time (AskSymlink).
-  StampAtime(request, id);
   co_return target;
 }
 

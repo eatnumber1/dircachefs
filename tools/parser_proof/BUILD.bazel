@@ -14529,11 +14529,9 @@ call_proof(
         (
             "a_removed_one_in_the_cache",
             "asked-of-another",
-            "    co_return co_await ReadSymlinkFd(ctx_, request, " +
-            "it->second.fd);\n",
-            """    static_cast<void>(it);
-    co_return CachedReadlink(ctx_, id);
-""",
+            "  co_return co_await ReadSymlinkFd(ctx_, request, " +
+            "removed_.Find(id)->second.fd);\n",
+            "  co_return CachedReadlink(ctx_, id);\n",
         ),
         (
             "any_type_read",
@@ -34955,6 +34953,36 @@ READLINK_STUBS = [
     ":small_table_stub",
 ]
 
+# In which wait, from 0, another request removes the object, and in which the
+# request is cancelled (harness_readlink.cc), by what the proof's name ends in:
+# of a read of attributes, and what a READLINK, which waits once more, has too.
+# The proofs without an end have neither.
+ATTRIBUTES_WAIT_CASES = {
+    "_cancelled_in_0": ["CANCELLED_IN=0"],
+    "_removed_in_0": ["REMOVED_IN=0"],
+    "_removed_in_0_cancelled_in_0": [
+        "CANCELLED_IN=0",
+        "REMOVED_IN=0",
+    ],
+    "_removed_in_0_cancelled_in_1": [
+        "CANCELLED_IN=1",
+        "REMOVED_IN=0",
+    ],
+}
+
+READLINK_WAIT_CASES = ATTRIBUTES_WAIT_CASES | {
+    "_cancelled_in_1": ["CANCELLED_IN=1"],
+    "_removed_in_1": ["REMOVED_IN=1"],
+    "_removed_in_1_cancelled_in_1": [
+        "CANCELLED_IN=1",
+        "REMOVED_IN=1",
+    ],
+    "_removed_in_1_cancelled_in_2": [
+        "CANCELLED_IN=2",
+        "REMOVED_IN=1",
+    ],
+}
+
 # The part of a READLINK that waits, a coroutine, while other requests change
 # the link (dcfs/dir_cache_fs.cc: ReadTarget). It is suspended and resumed,
 # which always-merge cannot follow.
@@ -34981,10 +35009,8 @@ call_proof(
         (
             "not_stamped",
             "stamps",
-            """(AskSymlink).
-  StampAtime(request, id);
-""",
-            "(AskSymlink).\n",
+            "      if (read.ok()) StampAtime(request, id);\n",
+            "",
         ),
         (
             "not_recorded",
@@ -34995,23 +35021,19 @@ call_proof(
         (
             "another_text",
             "answer",
-            """  StampAtime(request, id);
-  co_return target;
-""",
-            """  StampAtime(request, id);
-  co_return std::string();
-""",
+            "  co_return target;\n",
+            "  co_return std::string();\n",
         ),
         (
             "a_removed_one_stamped",
             "stamps",
-            "    co_return co_await ReadSymlinkFd(ctx_, request, " +
-            "it->second.fd);\n",
-            """    absl::StatusOr<std::string> target =
-        co_await ReadSymlinkFd(ctx_, request, it->second.fd);
-    CO_RETURN_IF_ERROR(target.status());
-    StampAtime(request, id);
-    co_return target;
+            "  co_return co_await ReadSymlinkFd(ctx_, request, " +
+            "removed_.Find(id)->second.fd);\n",
+            """  absl::StatusOr<std::string> target =
+      co_await ReadSymlinkFd(ctx_, request, removed_.Find(id)->second.fd);
+  CO_RETURN_IF_ERROR(target.status());
+  StampAtime(request, id);
+  co_return target;
 """,
         ),
         (
@@ -35032,7 +35054,38 @@ call_proof(
     deps = READLINK_DEPS,
 )
 
+[
+    call_proof(
+        name = "readlink" + case,
+        src = "dir_cache_fs.cc",
+        defines = defines,
+        not_inlined = READLINK_NOT_INLINED + [READ_ATTR],
+        plants = [
+            (
+                "one_removed_meanwhile_refused",
+                "refused",
+                "    if (!removed_.Contains(id)) {\n      // That",
+                "    if (!read.ok() || !removed_.Contains(id)) {\n      // That",
+            ),
+        ] if case == "_removed_in_0" else [],
+        replaced = READLINK_REPLACED + [READ_ATTR],
+        source = "proof_only/harness_readlink.cc",
+        stop_at_first = True,
+        strategy = "split-dfs",
+        stubs = READLINK_STUBS + [":readlink_attrs_stub"],
+        deps = READLINK_DEPS,
+    )
+    for case, defines in READLINK_WAIT_CASES.items()
+]
+
 # The same of a read of attributes (ReadAttr).
+GETATTR_WAIT_REPLACED = READLINK_REPLACED + READ_ATTRS_STUBS + [
+    FILL_ATTRS_FROM_STATX,
+    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
+    "_ZN4dcfs8CoStatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
+    "_ZNK4dcfs12WrittenFiles6HeldOfEl",
+]
+
 call_proof(
     name = "getattr_wait",
     src = "dir_cache_fs.cc",
@@ -35087,11 +35140,7 @@ call_proof(
             "  NoteHeldAttrsRead(ctx_, id, stx);\n",
         ),
     ],
-    replaced = READLINK_REPLACED + READ_ATTRS_STUBS + [
-        FILL_ATTRS_FROM_STATX,
-        "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
-        "_ZNK4dcfs12WrittenFiles6HeldOfEl",
-    ],
+    replaced = GETATTR_WAIT_REPLACED,
     source = "proof_only/harness_readlink.cc",
     stop_at_first = True,
     strategy = "split-dfs",
@@ -35099,7 +35148,36 @@ call_proof(
     deps = READLINK_DEPS,
 )
 
+[
+    call_proof(
+        name = "getattr_wait" + case,
+        src = "dir_cache_fs.cc",
+        defines = ["ATTRIBUTES"] + defines,
+        not_inlined = READLINK_NOT_INLINED,
+        plants = [
+            (
+                "one_removed_meanwhile_refused",
+                "refused",
+                "!read.ok() && it != removed_.end()",
+                "read.ok() && it != removed_.end()",
+            ),
+        ] if case == "_removed_in_0" else [],
+        replaced = GETATTR_WAIT_REPLACED,
+        source = "proof_only/harness_readlink.cc",
+        stop_at_first = True,
+        strategy = "split-dfs",
+        stubs = READLINK_STUBS + [":attrs_wait_stubs"],
+        deps = READLINK_DEPS,
+    )
+    for case, defines in ATTRIBUTES_WAIT_CASES.items()
+]
+
 # The same of a STATFS (dcfs/backing.cc: StatFilesystem).
+STATFS_WAIT_REPLACED = READLINK_REPLACED + [
+    "_ZN7bedrock8syscalls8fstatvfsERKNS_14FileDescriptorE",
+    "_ZNK4dcfs8MountFds3GetEv",
+]
+
 call_proof(
     name = "statfs_wait",
     src = "backing.cc",
@@ -35155,10 +35233,24 @@ call_proof(
 """,
         ),
     ],
-    replaced = READLINK_REPLACED + [
-        "_ZN7bedrock8syscalls8fstatvfsERKNS_14FileDescriptorE",
-        "_ZNK4dcfs8MountFds3GetEv",
+    replaced = STATFS_WAIT_REPLACED,
+    source = "proof_only/harness_readlink.cc",
+    stop_at_first = True,
+    strategy = "split-dfs",
+    stubs = READLINK_STUBS + [":statfs_wait_stubs"],
+    deps = READLINK_DEPS,
+)
+
+call_proof(
+    name = "statfs_wait_cancelled_in_0",
+    src = "backing.cc",
+    defines = [
+        "CANCELLED_IN=0",
+        "FILESYSTEM",
     ],
+    not_inlined = READLINK_NOT_INLINED,
+    plants = [],
+    replaced = STATFS_WAIT_REPLACED,
     source = "proof_only/harness_readlink.cc",
     stop_at_first = True,
     strategy = "split-dfs",

@@ -31,6 +31,16 @@ bool IsHeld(const FileDescriptor *absl_nullable fd) {
   return fd != nullptr && *reinterpret_cast<const int *>(fd) == kLinkFd;
 }
 
+// What was read.
+struct statx Attrs() {
+  struct statx stx = {};
+  stx.stx_mask = STATX_BASIC_STATS;
+  stx.stx_mode = S_IFREG;
+  stx.stx_nlink = 1;
+  stx.stx_size = static_cast<uint64_t>(g_link.answer);
+  return stx;
+}
+
 }  // namespace
 
 absl::StatusOr<AttrsQuestion> BeginReadAttrs(
@@ -55,10 +65,7 @@ co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &,
       co_await co::Blocking([] { return LinkIsRead("ask-attrs"); });
   if (!read.ok()) co_return read.status();
   ReachedObject reached;
-  reached.stx.stx_mask = STATX_BASIC_STATS;
-  reached.stx.stx_mode = S_IFREG;
-  reached.stx.stx_nlink = 1;
-  reached.stx.stx_size = static_cast<uint64_t>(g_link.answer);
+  reached.stx = Attrs();
   co_return reached;
 }
 
@@ -82,11 +89,26 @@ void NoteHeldAttrsRead(Context &, InodeId id, const struct statx &) {
 absl::Status FillAttrsFromStatx(Context &, InodeId id, CacheFill snapshot,
                                 const struct statx &stx) {
   Check(id == kLink, "other-inode");
-  Check(!g_link.held && !g_link.unseen, "recorded-though-unseen");
+  Check(!g_link.held && !g_link.unseen_when_asked, "recorded-though-unseen");
   return FillLink(snapshot, static_cast<char>(stx.stx_size)).status();
 }
 
-bool MayStoreUnseen(const Context &, InodeId, mode_t) { return g_link.unseen; }
+bool MayStoreUnseen(const Context &, InodeId, mode_t) {
+  g_link.unseen_when_asked = g_link.unseen;
+  return g_link.unseen;
+}
+
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &, Request &request,
+                                              const FileDescriptor &fd) {
+  Check(IsHeld(&fd), "other-descriptor");
+  ++request.backing_calls;
+  // What failed before is nothing to the answer.
+  g_link.failed = false;
+  absl::StatusOr<int> read =
+      co_await co::Blocking([] { return LinkIsRead("stat-fd"); });
+  if (!read.ok()) co_return read.status();
+  co_return Attrs();
+}
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): it is dcfs's.
 absl::optional_ref<const FileDescriptor> WrittenFiles::HeldOf(

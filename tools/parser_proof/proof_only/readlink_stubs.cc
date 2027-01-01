@@ -32,6 +32,8 @@ ReadlinkGhost g_link;
 void CheckTheRowIsTrue() {
   Check(!g_link.recorded | (g_link.row == g_link.target), "row-of-another");
   Check(!g_link.recorded | !g_link.changing, "known-while-it-changes");
+  Check(!g_link.recorded | g_link.exists, "known-without-a-row");
+  Check(!g_link.recorded | !g_link.unseen, "known-though-unseen");
 }
 // NOLINTEND(readability-implicit-bool-conversion)
 
@@ -69,6 +71,9 @@ void Others(Context &ctx) {
   g_link.recorded = Either("recorded-by-others");
   g_link.changing = Either("changed-by-others");
   g_link.touched = Any64("touched");
+  // Opened, so that the kernel may change it unseen, or no longer.
+  g_link.unseen = Either("unseen-by-others");
+  Assume(!g_link.unseen | before.unseen | before.may_be_opened);
   // Each phase 1 and each end of a change moves the guard's clock. The change's
   // system call, between the two, does not, nor does a fill of another READLINK
   // or a row that goes.
@@ -76,12 +81,22 @@ void Others(Context &ctx) {
   Assume(untouched |
          ((g_link.touched > clock) & (g_link.touched <= ctx.fills.seq)));
   Assume(!untouched | ((g_link.changing == before.changing) &
+                       (g_link.unseen == before.unseen) &
                        (before.changing | (g_link.target == before.target))));
   // What this proof shows of this request holds for every other.
-  Assume(!g_link.recorded | ((g_link.row == g_link.target) & !g_link.changing));
+  Assume(!g_link.recorded | ((g_link.row == g_link.target) & !g_link.changing &
+                             g_link.exists & !g_link.unseen));
   g_link.overlapped = before.overlapped | !untouched;
 }
 // NOLINTEND(readability-implicit-bool-conversion)
+
+void RemovedByOthers(Context &ctx) {
+  g_link.removed_meanwhile = true;
+  g_link.exists = false;
+  g_link.recorded = false;
+  g_link.touched = ++ctx.fills.seq;
+  g_link.overlapped = true;
+}
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
@@ -98,6 +113,7 @@ absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &, Request &request,
                                                  InodeId id) {
   Check(id == kLink && g_link.is_link, "other-inode");
   Check(request.unique == kUnique, "state-of-another");
+  if (!g_link.exists) return absl::Status(absl::StatusCode::kNotFound, "");
   if (LinkFails("begin-read-symlink")) return AnyDatabaseError();
   return SymlinkQuestion{.id = id, .snapshot = {}, .row = {}};
 }
@@ -127,6 +143,8 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &, Request &request,
                                                   const FileDescriptor &fd) {
   Check(*reinterpret_cast<const int *>(&fd) == kLinkFd, "other-descriptor");
   ++request.backing_calls;
+  // What failed before is nothing to the answer.
+  g_link.failed = false;
   absl::StatusOr<int> read =
       co_await co::Blocking([] { return LinkIsRead("read-symlink-fd"); });
   if (!read.ok()) co_return read.status();
@@ -143,8 +161,13 @@ absl::StatusOr<bool> FillLink(CacheFill snapshot, char read) {
   bool refused = Either("cannot-fill");
   // NOLINTBEGIN(readability-implicit-bool-conversion): bools as bits, see
   // above.
+  // And there is nothing to record it in without a row.
+  refused |= !g_link.exists;
   g_link.not_recorded |= refused;
   refused |= g_link.changing | (snapshot.seq < g_link.touched);
+  // What it writes of an object that the kernel may change unseen it marks as
+  // unknown (dcfs/backing.cc: WriteAttrs; harness_refresh_attrs.cc).
+  refused |= g_link.unseen;
   // NOLINTEND(readability-implicit-bool-conversion)
   if (refused) return false;
   g_link.recorded = true;
@@ -164,6 +187,7 @@ bool Stamp(void *absl_nonnull, Request &, InodeId, int) __asm__(
     "11SourceReadsE");
 bool Stamp(void *absl_nonnull, Request &, InodeId id, int) {
   Check(id == kLink, "other-inode");
+  Check(g_link.exists, "stamped-without-a-row");
   ++g_link.stamps;
   return true;
 }

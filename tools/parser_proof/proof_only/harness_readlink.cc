@@ -89,23 +89,22 @@ union Storage {
 // that part takes the row of an object that is gone. With ATTRIBUTES, also:
 // what is answered is what was read, by the descriptor that dcfs holds of the
 // object if it does; and nothing is recorded where the kernel may change it
-// unseen. With FILESYSTEM: the system call is made in the wait and nowhere
-// else, and what it said is answered, though the size changes meanwhile, or its
-// errno, or that of the look for the mount. Not covered:
+// unseen. One that is removed during a wait is answered from the descriptor
+// that dcfs holds of it, also where its handle or its row gave an error, and a
+// cancellation in any wait leaves the same. With FILESYSTEM: the system call is
+// made in the wait and nowhere else, and what it said is answered, though the
+// size changes meanwhile, or its errno, or that of the look for the mount. Not
+// covered:
 // - its other members, which are kept with these, as one value
 // - without FILESYSTEM: which errno is told (harness_read_request.cc), and an
 //   EndReadSymlink that fails otherwise than a statement does
 // - that others do no more than Others says
-// - a link that is removed during the wait: its row goes, EndReadSymlink fails
-//   though dcfs has a descriptor of it, and StampAtime meets no row
 // - a table of removed objects that changes during the wait: a reference into
 //   it is kept, which holds while one request is served at a time
-// - with ATTRIBUTES: an object that is opened, or whose held descriptor is
-//   closed, during the wait; times, and the other attributes than the size
+// - with ATTRIBUTES: an object whose held descriptor is closed during the
+//   wait; times, and the other attributes than the size
 // - others during the system call itself, and not before or after it
 // - a change of the source that no request made
-// - a cancellation later than the first wait, or in the wait for a link's
-//   attributes that are not known (readlink_attrs_stub.cc)
 
 // Leaves the one operation of a request waiting.
 class OneWaits final : public co::Io {
@@ -119,7 +118,8 @@ class OneWaits final : public co::Io {
   co::Inbox &inbox() override { __builtin_trap(); }
 
   bool waits() const { return waiting_ != nullptr; }
-  // The request's backing calls, when it began to wait. It makes none after.
+  // The request's backing calls, when it last began to wait. It makes none
+  // after.
   uint64_t calls() const { return calls_; }
   // The operation is carried out while others run.
   void Finish(Context &ctx, const Request &state) {
@@ -139,15 +139,55 @@ class OneWaits final : public co::Io {
   uint64_t calls_ = 0;
 };
 
-// Serves `request`, which waits once at most and whose own state is `state`.
+// Another request removes the link, of which dcfs holds a descriptor then.
+void Remove(Context &ctx, DirCacheFS &fs) {
+  if (!g_link.exists || !g_link.is_link || Removed(fs).Contains(kLink)) return;
+  RemovedByOthers(ctx);
+  Removed(fs).Keep(AnswerMark(ctx.answers, kLink), kLink,
+                   {.row = {}, .fd = Numbered(kLinkFd)});
+}
+
+// In which wait of a request, from 0, another removes the link, and in which
+// the request is cancelled: a run of its own for each (BUILD.bazel,
+// READLINK_WAIT_CASES), as crux would take all of them as paths of one. In none
+// without.
+#ifdef REMOVED_IN
+constexpr int kRemovedIn = REMOVED_IN;
+#else
+constexpr int kRemovedIn = -1;
+#endif
+#ifdef CANCELLED_IN
+constexpr int kCancelledIn = CANCELLED_IN;
+#else
+constexpr int kCancelledIn = -1;
+#endif
+
+// How often a request waits at most.
+#ifdef FILESYSTEM
+constexpr int kMostWaits = 1;
+#elif defined(ATTRIBUTES)
+constexpr int kMostWaits = 2;
+#else
+// For its attributes, for its target, and for what a descriptor gives of a link
+// that was removed meanwhile (dcfs/dir_cache_fs.cc: ReadTarget).
+constexpr int kMostWaits = 3;
+#endif
+
+// Serves `request`, whose own state is `state`.
 template <typename Answer>
-void Finish(Context &ctx, const Request &state, OneWaits &io,
+void Finish(Context &ctx, DirCacheFS &fs, const Request &state, OneWaits &io,
             co::Request<Answer> &request) {
   request.Start();
-  if (Either("cancelled")) request.Cancel();
-  if (io.waits()) {
+  for (int wait = 0; wait < kMostWaits && io.waits(); ++wait) {
+    if (wait == kCancelledIn) {
+      g_link.cancelled = true;
+      request.Cancel();
+    }
+    if (wait == kRemovedIn) Remove(ctx, fs);
     io.Finish(ctx, state);
-    Check(state.backing_calls == io.calls(), "noted-after-the-wait");
+    // (A cancelled one notes a call that it does not come to.)
+    Check(io.waits() || g_link.cancelled || state.backing_calls == io.calls(),
+          "noted-after-the-wait");
   }
   Check(!io.waits(), "waits-again");
   Check(request.result().has_value(), "no-end");
@@ -160,7 +200,7 @@ void Serve(Context &ctx, DirCacheFS &fs, bool) {
   OneWaits io;
   co::Request<absl::StatusOr<ReplyAttr>> request(
       io, (fs.*MemberOf(ReadAttrTag()))(state, kLink, {}));
-  Finish(ctx, state, io, request);
+  Finish(ctx, fs, state, io, request);
   const std::optional<absl::StatusOr<ReplyAttr>> &result = request.result();
   if (!result.has_value()) return;
   const absl::StatusOr<ReplyAttr> &answer = *result;
@@ -169,9 +209,11 @@ void Serve(Context &ctx, DirCacheFS &fs, bool) {
   if (answer.ok()) {
     Check(g_link.told && answer->attr.st.st_size == g_link.answer, "answer");
   } else {
-    Check(g_link.failed || !g_link.exists, "refused");
+    Check(g_link.failed || g_link.cancelled ||
+              (!g_link.exists && !g_link.removed_meanwhile),
+          "refused");
   }
-  Check(g_link.reads <= 1, "reads");
+  Check(g_link.reads <= (g_link.removed_meanwhile ? 2 : 1), "reads");
   // What could be recorded was.
   Check(!answer.ok() || g_link.held || g_link.unseen || g_link.recorded ||
             g_link.overlapped || g_link.not_recorded,
@@ -184,12 +226,12 @@ void Serve(Context &ctx, DirCacheFS &fs, bool) {
 #endif
 }
 #elif defined(FILESYSTEM)
-void Serve(Context &ctx, DirCacheFS &, bool) {
+void Serve(Context &ctx, DirCacheFS &fs, bool) {
   Request state{.unique = kUnique};
   OneWaits io;
   co::Request<absl::StatusOr<struct statvfs>> request(
       io, StatFilesystem(ctx, state));
-  Finish(ctx, state, io, request);
+  Finish(ctx, fs, state, io, request);
   const std::optional<absl::StatusOr<struct statvfs>> &result =
       request.result();
   if (!result.has_value()) return;
@@ -200,10 +242,11 @@ void Serve(Context &ctx, DirCacheFS &, bool) {
               answer->f_blocks == static_cast<unsigned char>(g_link.answer),
           "answer");
   } else {
-    Check(g_link.failed, "refused");
-    Check(StatusToErrno(answer.status()) == g_link.error, "another-errno");
+    Check(g_link.failed || g_link.cancelled, "refused");
+    Check(g_link.cancelled || StatusToErrno(answer.status()) == g_link.error,
+          "another-errno");
   }
-  Check(g_link.reads <= 1, "reads");
+  Check(g_link.reads <= (g_link.removed_meanwhile ? 2 : 1), "reads");
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && g_link.overlapped) Check(false, "vacuity-accept");
 #endif
@@ -218,7 +261,7 @@ void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
   OneWaits io;
   co::Request<absl::StatusOr<std::string>> request(io,
                                                    fs.ReadTarget(state, kLink));
-  Finish(ctx, state, io, request);
+  Finish(ctx, fs, state, io, request);
   const std::optional<absl::StatusOr<std::string>> &result = request.result();
   if (!result.has_value()) return;
   const absl::StatusOr<std::string> &answer = *result;
@@ -228,10 +271,13 @@ void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
     Check(g_link.told && answer->size() == 1 && (*answer)[0] == g_link.answer,
           "answer");
   } else {
-    Check(g_link.failed || !g_link.exists || !g_link.is_link, "refused");
+    Check(g_link.failed || g_link.cancelled || !g_link.is_link ||
+              (!g_link.exists && !g_link.removed_meanwhile),
+          "refused");
   }
+  removed |= g_link.removed_meanwhile;
   Check(g_link.stamps == (answer.ok() && !removed ? 1 : 0), "stamps");
-  Check(g_link.reads <= 1, "reads");
+  Check(g_link.reads <= (g_link.removed_meanwhile ? 2 : 1), "reads");
   // What could be recorded was.
   Check(removed || !answer.ok() || g_link.recorded || g_link.overlapped ||
             g_link.not_recorded,
@@ -279,6 +325,8 @@ void Prove() {
   constexpr bool removed = false;
   g_link.held = Either("held");
   g_link.unseen = Either("unseen");
+  g_link.may_be_opened = true;
+  Assume(!g_link.unseen || !g_link.recorded);
 #elif defined(FILESYSTEM)
   constexpr bool removed = false;
 #else
