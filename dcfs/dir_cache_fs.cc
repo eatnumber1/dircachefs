@@ -959,8 +959,11 @@ absl::Status DirCacheFS::RemoveDirectory(
     removed = remove();
   }
   if (!removed.ok()) return removed;
-  hidden_files.EndSuspicion(
+  std::vector<InodeId> files = hidden_files.EndSuspicion(
       hidden_files.MarkSuspected(ctx_.answers, directory->id), directory->id);
+  // What a fill read while they were suspect may have had the client's name.
+  // (The directory has the mutation that removed it.)
+  BeginGuardsOnly(ctx_, files).End();
   // Else each run would leave a note of every directory that it removed.
   absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx_, directory->id);
   LogIfFailed(

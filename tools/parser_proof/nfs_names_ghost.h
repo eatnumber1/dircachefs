@@ -82,6 +82,8 @@ struct NfsNamesGhost {
   bool note_forgotten = false;
   bool note_unread = false;
   bool suspicion_ended = false;
+  // Whether fills that read its files before that are refused.
+  bool fills_refused = false;
   // Whether dcfs asked, after its last call on the server, if the client made a
   // name of its own; whether it may have; and whether then both objects are
   // suspect, the listing is to be read again, and a reading that was
