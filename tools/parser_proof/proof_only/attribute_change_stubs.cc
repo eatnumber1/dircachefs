@@ -24,7 +24,6 @@
 #include <string_view>
 #include <utility>
 
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
@@ -34,6 +33,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/disk_wait.h"
 #include "tools/kernel_proof/attribute_calls.h"
 #include "tools/parser_proof/attribute_change_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -104,8 +104,7 @@ AttributeCaller TheDaemon() {
 }
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root,
-                         absl::FunctionRef<void()> body) {
+                         RootCapabilities root, DiskRef<void()> body) {
   AttributeWorld &world = g_attributes;
   Check(!world.as_caller, "switch-in-a-switch");
   CapabilitySet effective = Effective(caller, required, root);

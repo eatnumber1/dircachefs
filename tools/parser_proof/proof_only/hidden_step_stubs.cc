@@ -39,6 +39,7 @@
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_names.h"
@@ -221,7 +222,7 @@ absl::StatusOr<FileDescriptor> FileHandle::OpenQuietly(const MountFds &,
 }
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities, absl::FunctionRef<void()> body) {
+                         RootCapabilities, DiskRef<void()> body) {
   Check(&caller == g_hidden.caller, "as-another");
   Check(required.ToKernel() == 0, "capabilities");
   if (Either("switch")) {

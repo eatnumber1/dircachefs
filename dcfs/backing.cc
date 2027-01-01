@@ -451,7 +451,8 @@ namespace {
 absl::Status RefuseIfNamesCannotBeKept(const BackingFilesystem &filesystem,
                                        const FileDescriptor &fd,
                                        const struct statx &stx,
-                                       std::string_view what) {
+                                       std::string_view what)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(std::optional<std::string_view> why,
                    WhyNamesCannotBeKept(filesystem, fd, stx));
   if (!why.has_value()) return absl::OkStatus();
@@ -897,7 +898,8 @@ absl::StatusOr<bool> HoldsTargetOf(Context &ctx, const ChildRecord &record) {
 // created object, which cannot be a boundary).
 absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
                                         std::string_view name,
-                                        const struct statx &stx) {
+                                        const struct statx &stx)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   RETURN_IF_ERROR(
       RefuseReservedIno(ctx.filesystem, stx,
                         absl::StrCat("the object named ", EscapeBytes(name))));
@@ -1468,7 +1470,8 @@ absl::StatusOr<FileDescriptor> OpenedByHandle(
 // is compared with that.
 absl::StatusOr<ReachedObject> AskOpened(const BackingFilesystem &filesystem,
                                         absl::StatusOr<FileDescriptor> fd,
-                                        const AttrAndHandle &row) {
+                                        const AttrAndHandle &row)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ReachedObject reached;
   ASSIGN_OR_RETURN(reached.fd, std::move(fd));
   ASSIGN_OR_RETURN(reached.stx,
@@ -1495,7 +1498,8 @@ enum class OpenBy { kHandle, kName, kHandleQuietly };
 // Read, not pinned: nothing rests on it.
 absl::StatusOr<ReachedObject> AskByHandle(Context &ctx,
                                           const AttrAndHandle &row, int flags,
-                                          OpenBy by) {
+                                          OpenBy by)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::StatusOr<FileDescriptor> fd =
       by == OpenBy::kHandleQuietly
           ? row.handle.OpenQuietly(ctx.mounts, flags)
@@ -3018,7 +3022,7 @@ absl::StatusOr<std::optional<std::string>> ValueOrNone(
 // does not exist.
 absl::StatusOr<std::optional<std::string>> XattrOf(
     const BackingFilesystem &filesystem, const FileDescriptor &fd,
-    std::string_view name) {
+    std::string_view name) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (filesystem.nfs4_acls && name == kAclAccessXattr) {
     // Empty if the server has none: known, where no row is not.
     return ReadAclFd(fd);
@@ -3216,7 +3220,8 @@ namespace {
 // GetXattrOPath as `caller`, for co::Blocking: its answer is in `read`.
 int GetXattrAs(const Credentials &caller, const FileDescriptor &fd,
                std::string_view name, size_t size,
-               absl::StatusOr<XattrBytes> &read) {
+               absl::StatusOr<XattrBytes> &read)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   read = AsCaller(caller, [&] { return GetXattrOPath(fd, name, size); });
   return 0;
 }
@@ -3235,7 +3240,10 @@ co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(
   // No call of co::syscalls: credentials belong to a thread, so the switch to
   // the caller, the call and the switch back are one step on one thread.
   absl::StatusOr<int> made = co_await co::Blocking(
-      [&] { return GetXattrAs(caller, *fd, name, size, read); });
+      // NOLINTNEXTLINE(bedrock-unseen-lock-call): awaited by a marked coroutine
+      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+        return GetXattrAs(caller, *fd, name, size, read);
+      });
   CO_RETURN_IF_ERROR(made.status());
   co_return read;
 }
@@ -3284,10 +3292,10 @@ co::Co<absl::StatusOr<XattrBytes>> ListXattrsSized(Context &ctx,
 namespace {
 
 // Shared by SetXattr/RemoveXattr: an O_PATH fd on `id`, its type, and
-// whichever real fd `apply` should use -- `open_fd` if given, else a fresh
-// /proc reopen for a regular file/directory (freed automatically at the end
-// of the calling statement). Special files use `opath_fd` itself via the
-// *OPath helpers instead of ever calling `apply`.
+// whichever real fd `call.OnFile` should use -- `open_fd` if given, else a
+// fresh /proc reopen for a regular file/directory (freed automatically at the
+// end of the calling statement). Special files use `opath_fd` itself via the
+// *OPath helpers (`call.OnPath`) instead.
 //
 // If `read_back` is given, it is set, once the op has succeeded, to what
 // the object now stores under `name` (XattrOf, through `opath_fd`, the fd
@@ -3295,25 +3303,26 @@ namespace {
 //
 // ApplyXattrOpOn is the same on an object already reached: `opath_fd` is
 // any descriptor on it (O_PATH or not; a removed object's held one).
-template <typename ApplyReal, typename ApplyOpath>
-absl::Status ApplyXattrOpOn(const FileDescriptor &opath_fd,
+template <typename Call>
+absl::Status ApplyXattrOpOn(const Mutation &mutation,
+                            const FileDescriptor &opath_fd,
                             absl::optional_ref<const FileDescriptor> open_fd,
-                            std::string_view name, ApplyReal apply_real,
-                            ApplyOpath apply_opath,
-                            XattrReadBack *read_back = nullptr) {
+                            std::string_view name, const Call &call,
+                            XattrReadBack *read_back = nullptr)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(opath_fd, "", AT_EMPTY_PATH, STATX_MODE));
   mode_t type = stx.stx_mode & S_IFMT;
   if (S_ISREG(type) || S_ISDIR(type)) {
     if (open_fd.has_value()) {
-      RETURN_IF_ERROR(apply_real(*open_fd));
+      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));
     } else {
       ASSIGN_OR_RETURN(FileDescriptor fd,
                        ReopenFd(opath_fd, O_RDONLY | O_CLOEXEC));
-      RETURN_IF_ERROR(apply_real(fd));
+      RETURN_IF_ERROR(call.OnFile(mutation, fd));
     }
   } else {
-    RETURN_IF_ERROR(apply_opath(opath_fd));
+    RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));
   }
   // A backing's own, never the ACL that dcfs makes on NFS, which no
   // set there can name.
@@ -3321,18 +3330,17 @@ absl::Status ApplyXattrOpOn(const FileDescriptor &opath_fd,
   return absl::OkStatus();
 }
 
-template <typename ApplyReal, typename ApplyOpath>
-absl::Status ApplyXattrOp(Context &ctx, Request &request, InodeId id,
+template <typename Call>
+absl::Status ApplyXattrOp(Context &ctx, Request &request,
+                          const Mutation &mutation, InodeId id,
                           absl::optional_ref<const FileDescriptor> open_fd,
-                          std::string_view name, ApplyReal apply_real,
-                          ApplyOpath apply_opath,
+                          std::string_view name, const Call &call,
                           XattrReadBack *read_back = nullptr)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(FileDescriptor opath_fd,
                    OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, request, "ApplyXattrOpOn");
-  return ApplyXattrOpOn(opath_fd, open_fd, name, apply_real, apply_opath,
-                        read_back);
+  return ApplyXattrOpOn(mutation, opath_fd, open_fd, name, call, read_back);
 }
 
 // `op` as `caller`: for the access ACL with CAP_FSETID exactly where the
@@ -3341,41 +3349,49 @@ absl::Status ApplyXattrOp(Context &ctx, Request &request, InodeId id,
 // AsCaller, which keeps the daemon's for root as every uid-0 call does.
 template <typename Op>
 absl::Status SetXattrAsCaller(const Credentials &caller, std::string_view name,
-                              Op &&op) {
+                              Op &&op)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (name == kAclAccessXattr) {
     return AsCallerWithCapFsetidOf(caller, std::forward<Op>(op));
   }
   return AsCaller(caller, std::forward<Op>(op));
 }
 
-// The setxattr and removexattr calls themselves, as the caller.
-auto SetXattrOps(const Mutation &mutation, const Credentials &caller,
-                 std::string_view name, std::span<const uint8_t> value,
-                 int flags) {
-  return std::make_pair(
-      [&caller, name, value, flags](const FileDescriptor &fd) {
-        return SetXattrAsCaller(caller, name, [&] {
-          return BackingFsetxattr(fd, name, value, flags);
-        });
-      },
-      [&mutation, &caller, name, value, flags](const FileDescriptor &fd) {
-        return SetXattrAsCaller(caller, name, [&] {
-          return SetXattrOPath(mutation, fd, name, value, flags);
-        });
-      });
-}
+// The setxattr call itself, as the caller.
+struct SetXattrCall {
+  const Credentials &caller;
+  std::string_view name;
+  std::span<const uint8_t> value;
+  int flags;
 
-auto RemoveXattrOps(const Mutation &mutation, const Credentials &caller,
-                    std::string_view name) {
-  return std::make_pair(
-      [&caller, name](const FileDescriptor &fd) {
-        return AsCaller(caller, [&] { return BackingFremovexattr(fd, name); });
-      },
-      [&mutation, &caller, name](const FileDescriptor &fd) {
-        return AsCaller(caller,
-                        [&] { return RemoveXattrOPath(mutation, fd, name); });
-      });
-}
+  absl::Status OnFile(const Mutation &, const FileDescriptor &fd) const
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return SetXattrAsCaller(
+        caller, name, [&] { return BackingFsetxattr(fd, name, value, flags); });
+  }
+  absl::Status OnPath(const Mutation &mutation, const FileDescriptor &fd) const
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return SetXattrAsCaller(caller, name, [&] {
+      return SetXattrOPath(mutation, fd, name, value, flags);
+    });
+  }
+};
+
+// The removexattr call itself, as the caller.
+struct RemoveXattrCall {
+  const Credentials &caller;
+  std::string_view name;
+
+  absl::Status OnFile(const Mutation &, const FileDescriptor &fd) const
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return AsCaller(caller, [&] { return BackingFremovexattr(fd, name); });
+  }
+  absl::Status OnPath(const Mutation &mutation, const FileDescriptor &fd) const
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return AsCaller(caller,
+                    [&] { return RemoveXattrOPath(mutation, fd, name); });
+  }
+};
 
 }  // namespace
 
@@ -3418,10 +3434,10 @@ absl::StatusOr<XattrReadBack> SetXattr(
     std::string_view value, int flags,
     absl::optional_ref<const FileDescriptor> open_fd) {
   XattrReadBack read_back = std::nullopt;
-  auto [apply_real, apply_opath] =
-      SetXattrOps(mutation, caller, name, BlobOf(value), flags);
-  RETURN_IF_ERROR(ApplyXattrOp(ctx, request, id, open_fd, name, apply_real,
-                               apply_opath, &read_back));
+  SetXattrCall call = {
+      .caller = caller, .name = name, .value = BlobOf(value), .flags = flags};
+  RETURN_IF_ERROR(ApplyXattrOp(ctx, request, mutation, id, open_fd, name, call,
+                               &read_back));
   if (ctx.filesystem.nfs4_acls && name == kNfs4Acl) {
     LogIfFailed(AskForModeAfterAcl(ctx, request, mutation, id),
                 "the mode that a new ACL gave a file may be shown later");
@@ -3432,23 +3448,23 @@ absl::StatusOr<XattrReadBack> SetXattr(
 absl::Status SetXattrFd(const Mutation &mutation, const Credentials &caller,
                         const FileDescriptor &fd, std::string_view name,
                         std::string_view value, int flags) {
-  auto [apply_real, apply_opath] =
-      SetXattrOps(mutation, caller, name, BlobOf(value), flags);
-  return ApplyXattrOpOn(fd, std::nullopt, name, apply_real, apply_opath);
+  SetXattrCall call = {
+      .caller = caller, .name = name, .value = BlobOf(value), .flags = flags};
+  return ApplyXattrOpOn(mutation, fd, std::nullopt, name, call);
 }
 
 absl::Status RemoveXattr(Context &ctx, Request &request,
                          const Mutation &mutation, const Credentials &caller,
                          InodeId id, std::string_view name,
                          absl::optional_ref<const FileDescriptor> open_fd) {
-  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, name);
-  return ApplyXattrOp(ctx, request, id, open_fd, name, apply_real, apply_opath);
+  RemoveXattrCall call = {.caller = caller, .name = name};
+  return ApplyXattrOp(ctx, request, mutation, id, open_fd, name, call);
 }
 
 absl::Status RemoveXattrFd(const Mutation &mutation, const Credentials &caller,
                            const FileDescriptor &fd, std::string_view name) {
-  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, name);
-  return ApplyXattrOpOn(fd, std::nullopt, name, apply_real, apply_opath);
+  RemoveXattrCall call = {.caller = caller, .name = name};
+  return ApplyXattrOpOn(mutation, fd, std::nullopt, name, call);
 }
 
 co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx,
@@ -5014,26 +5030,33 @@ absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx, Request &request,
                                           const Mutation &,
                                           const Credentials &caller,
                                           const FileDescriptor &parent_fd,
-                                          std::string_view name, int flags) {
+                                          std::string_view name, int flags)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   BackingCall(ctx, request, "openat, statx");
-  return AsCaller(caller, [&]() -> absl::StatusOr<FileDescriptor> {
-    ASSIGN_OR_RETURN(FileDescriptor there,
-                     BackingOpenat(parent_fd, name, O_PATH | O_NOFOLLOW));
-    ASSIGN_OR_RETURN(struct statx stx, BackingStatx(there, "", AT_EMPTY_PATH,
-                                                    STATX_TYPE | STATX_UID));
-    if (!S_ISREG(stx.stx_mode)) {
-      return ErrnoToStatus(EEXIST, "The name to create is not a regular file");
-    }
-    if ((flags & O_TRUNC) != 0 && stx.stx_uid != caller.uid) {
-      ASSIGN_OR_RETURN(
-          struct statx parent,
-          BackingStatx(parent_fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_UID));
-      if ((parent.stx_mode & S_ISVTX) != 0 && stx.stx_uid != parent.stx_uid) {
-        return ErrnoToStatus(EEXIST, "The name to create may be protected");
-      }
-    }
-    return ReopenFd(there, flags & ~(O_CREAT | O_NOFOLLOW));
-  });
+  return AsCaller(
+      caller,
+      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+          kMayWaitForDisk) -> absl::StatusOr<FileDescriptor> {
+        ASSIGN_OR_RETURN(FileDescriptor there,
+                         BackingOpenat(parent_fd, name, O_PATH | O_NOFOLLOW));
+        ASSIGN_OR_RETURN(
+            struct statx stx,
+            BackingStatx(there, "", AT_EMPTY_PATH, STATX_TYPE | STATX_UID));
+        if (!S_ISREG(stx.stx_mode)) {
+          return ErrnoToStatus(EEXIST,
+                               "The name to create is not a regular file");
+        }
+        if ((flags & O_TRUNC) != 0 && stx.stx_uid != caller.uid) {
+          ASSIGN_OR_RETURN(struct statx parent,
+                           BackingStatx(parent_fd, "", AT_EMPTY_PATH,
+                                        STATX_MODE | STATX_UID));
+          if ((parent.stx_mode & S_ISVTX) != 0 &&
+              stx.stx_uid != parent.stx_uid) {
+            return ErrnoToStatus(EEXIST, "The name to create may be protected");
+          }
+        }
+        return ReopenFd(there, flags & ~(O_CREAT | O_NOFOLLOW));
+      });
 }
 
 absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx, Request &request,
@@ -6256,8 +6279,11 @@ namespace {
 
 // ListXattrsFdSized as `caller`, for co::Blocking: its answer is in `read`.
 int ListXattrsAs(const Credentials &caller, const FileDescriptor &fd,
-                 size_t size, absl::StatusOr<XattrBytes> &read) {
-  read = AsCaller(caller, [&] { return ListXattrsFdSized(fd, size); });
+                 size_t size, absl::StatusOr<XattrBytes> &read)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  read = AsCaller(caller, [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+    return ListXattrsFdSized(fd, size);
+  });
   return 0;
 }
 
@@ -6272,7 +6298,10 @@ co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &ctx,
   absl::StatusOr<XattrBytes> read = XattrBytes();
   // One step on one thread, as ReadDerivedXattr's.
   absl::StatusOr<int> made = co_await co::Blocking(
-      [&] { return ListXattrsAs(caller, fd, size, read); });
+      // NOLINTNEXTLINE(bedrock-unseen-lock-call): awaited by a marked coroutine
+      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+        return ListXattrsAs(caller, fd, size, read);
+      });
   CO_RETURN_IF_ERROR(made.status());
   co_return read;
 }
@@ -7937,7 +7966,8 @@ namespace {
 absl::Status ChmodAsCaller(const Mutation &mutation, const Credentials &caller,
                            const FileDescriptor &fd, const struct statx &stx,
                            mode_t mode,
-                           NamespacedCapabilitiesOver in_own_namespace) {
+                           NamespacedCapabilitiesOver in_own_namespace)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   CapabilitySet more = in_own_namespace(stx.stx_uid, stx.stx_gid);
   Credentials as = caller;
   as.capabilities =
@@ -8009,7 +8039,8 @@ bool TruncateClearsSuidgid(const AttrUpdate &update) {
 absl::Status ChangeMode(const Mutation &mutation, const Credentials &caller,
                         const FileDescriptor &fd, const struct statx &stx,
                         const AttrUpdate &update,
-                        NamespacedCapabilitiesOver in_own_namespace) {
+                        NamespacedCapabilitiesOver in_own_namespace)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (update.request.changes.mode) {
     mode_t asked = static_cast<mode_t>(update.request.mode);
     // (A server of NFS hears of the caller's uid alone: what more it is given
@@ -8033,7 +8064,8 @@ absl::Status ChangeMode(const Mutation &mutation, const Credentials &caller,
 // setgid (`clears`).
 absl::Status TruncateAsCaller(const Credentials &caller, bool clears, gid_t gid,
                               CapabilitySet required,
-                              absl::FunctionRef<absl::Status()> truncate) {
+                              absl::FunctionRef<absl::Status()> truncate)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (!clears) {
     required.Add(CAP_FSETID);  // As AsCallerKeepingCapFsetid.
     return AsCallerRaising(caller, required, RootCapabilities::kTheDaemons,
@@ -8056,7 +8088,8 @@ absl::Status TruncateAsCaller(const Credentials &caller, bool clears, gid_t gid,
 // filesystem from asking again, but where it decides by itself.
 absl::Status TruncateByPath(const Mutation &, const Credentials &caller,
                             const FileDescriptor &fd, const AttrUpdate &update,
-                            gid_t gid) {
+                            gid_t gid)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   auto truncate = [&] {
     return BackingTruncate(ProcFdPath(fd),
                            static_cast<off_t>(update.request.size));
@@ -8073,7 +8106,8 @@ absl::Status TruncateByPath(const Mutation &, const Credentials &caller,
 // anything else before a filesystem ever sees it).
 absl::Status ApplySize(const Mutation &mutation, const Credentials &caller,
                        const FileDescriptor &opath_fd, const struct statx &stx,
-                       const AttrUpdate &update) {
+                       const AttrUpdate &update)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   mode_t type = stx.stx_mode & S_IFMT;
   if (S_ISDIR(type)) {
     return ErrnoToStatus(EISDIR, "truncate on a directory");
@@ -8085,7 +8119,8 @@ absl::Status ApplySize(const Mutation &mutation, const Credentials &caller,
   if (update.truncates_by_path) {
     return TruncateByPath(mutation, caller, opath_fd, update, stx.stx_gid);
   }
-  auto truncate = [&](const FileDescriptor &fd) {
+  auto truncate = [&](const FileDescriptor &fd) ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                      kMayWaitForDisk) {
     bool clears = TruncateClearsSuidgid(update);
     return TruncateAsCaller(caller, clears, stx.stx_gid, CapabilitySet(), [&] {
       return BackingFtruncate(fd, static_cast<off_t>(update.request.size));
@@ -8121,7 +8156,8 @@ absl::Status ClearPrivilegeOfAppendOnly(const Mutation &,
                                         const Credentials &caller,
                                         const FileDescriptor &fd,
                                         const struct statx &stx,
-                                        const AttrUpdate &update) {
+                                        const AttrUpdate &update)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(FileDescriptor writer,
                    ReopenFd(fd, O_WRONLY | O_APPEND | O_CLOEXEC));
   absl::StatusOr<off_t> data = BackingLseek(writer, 0, kSeekData);
@@ -8149,7 +8185,8 @@ struct timespec TimespecOf(uint64_t seconds, uint32_t nanoseconds) {
 // given time by.
 // Pinned: NfsFactsTest.AWriterWhoIsNotTheOwnerTruncatesAndSetsTheMtimeToNow
 absl::Status ChangeTimes(const Mutation &mutation, const Credentials &caller,
-                         const FileDescriptor &fd, const AttrUpdate &update) {
+                         const FileDescriptor &fd, const AttrUpdate &update)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   const SetattrRequest &attr = update.request;
   const AttrChanges &set = attr.changes;
   struct timespec times[2] = {

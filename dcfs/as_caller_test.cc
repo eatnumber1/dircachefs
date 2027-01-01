@@ -27,6 +27,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/exit_status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -69,6 +70,7 @@ CapabilitySet EffectiveOf(const Credentials &caller, CapabilitySet required,
 }
 
 PROVED_TEST(RunAsCallerTest, TheBodyRunsAsTheCallerOrNotAtAllAndRootIsBack) {
+  AssertMayWaitForDisk();
   CredentialThread daemon = {.fsuid = 0,
                              .fsgid = 0,
                              .group = Any32UpTo("daemon's group", kNoId - 1),
@@ -95,16 +97,17 @@ PROVED_TEST(RunAsCallerTest, TheBodyRunsAsTheCallerOrNotAtAllAndRootIsBack) {
   struct {
     int runs = 0;
   } bodies;
-  absl::Status answer = RunAsCaller(caller, required, root, [&] {
-    ++bodies.runs;
-    CredentialThread body = ThreadNow();
-    EXPECT_EQ(body.fsuid, caller.uid);
-    EXPECT_EQ(body.fsgid, caller.gid);
-    EXPECT_EQ(body.group, group);
-    EXPECT_EQ(body.umask, caller.umask);
-    EXPECT_EQ(body.effective, effective);
-    EXPECT_EQ(body.permitted, kAll);
-  });
+  absl::Status answer =
+      RunAsCaller(caller, required, root, DiskRef<void()>([&] {
+                    ++bodies.runs;
+                    CredentialThread body = ThreadNow();
+                    EXPECT_EQ(body.fsuid, caller.uid);
+                    EXPECT_EQ(body.fsgid, caller.gid);
+                    EXPECT_EQ(body.group, group);
+                    EXPECT_EQ(body.umask, caller.umask);
+                    EXPECT_EQ(body.effective, effective);
+                    EXPECT_EQ(body.permitted, kAll);
+                  }));
 
   // It fails only for an id that is none, or as the first call that the kernel
   // refused.
@@ -151,9 +154,11 @@ void Lose(int capability, bool for_good) {
 
 // Runs a body that loses CAP_SETGID, which a step back then needs.
 void LoseSetgid(uid_t uid, bool for_good) {
+  AssertMayWaitForDisk();
   LOG(ERROR) << "came back: "
-             << RunAsCaller(CallerOf(uid), {}, RootCapabilities::kTheDaemons,
-                            [&] { Lose(CAP_SETGID, for_good); });
+             << RunAsCaller(
+                    CallerOf(uid), {}, RootCapabilities::kTheDaemons,
+                    DiskRef<void()>([&] { Lose(CAP_SETGID, for_good); }));
 }
 
 TEST(RunAsCallerDeathTest, AStepBackThatTheKernelRefusesEndsTheProcess) {
@@ -170,10 +175,11 @@ TEST(RunAsCallerDeathTest, AStepBackThatTheKernelRefusesEndsTheProcess) {
 
 // The answer of a RunAsCaller that has to fail and leave the thread as it is.
 absl::Status Refused() {
+  AssertMayWaitForDisk();
   CredentialThread before = ThreadNow();
   absl::Status answer =
       RunAsCaller(CallerOf(kCallersUid), {}, RootCapabilities::kTheDaemons,
-                  [] { ADD_FAILURE() << "the body ran"; });
+                  DiskRef<void()>([] { ADD_FAILURE() << "the body ran"; }));
   CredentialThread after = ThreadNow();
   EXPECT_EQ(after.fsuid, before.fsuid);
   EXPECT_EQ(after.fsgid, before.fsgid);
@@ -187,6 +193,7 @@ absl::Status Refused() {
 // The tests that change the thread for good have one of their own.
 TEST(RunAsCallerTest, AStepThatTheKernelRefusesIsTheAnswer) {
   std::thread([] {
+    AssertMayWaitForDisk();
     Lose(CAP_SETUID, /*for_good=*/false);
     EXPECT_EQ(StatusToErrno(Refused()), EPERM);
     EXPECT_EQ(StatusToErrno(AsCaller(CallerOf(kCallersUid),
@@ -208,6 +215,7 @@ TEST(RunAsCallerTest, AThreadThatIsNotRootsSwitchesNothing) {
 
 TEST(RunAsCallerTest, EveryGroupIsTakenAndGivenBack) {
   std::thread([] {
+    AssertMayWaitForDisk();
     constexpr std::array<gid_t, 2> kDaemons = {4, 5};
     ASSERT_THAT(syscalls::setgroups(kDaemons), IsOk());
     Credentials caller = CallerOf(kCallersUid);
@@ -220,6 +228,7 @@ TEST(RunAsCallerTest, EveryGroupIsTakenAndGivenBack) {
 
 TEST(RunAsCallerTest, AnInheritableCapabilityStays) {
   std::thread([] {
+    AssertMayWaitForDisk();
     ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets sets, syscalls::capget());
     sets.inheritable.Add(CAP_KILL);
     ASSERT_THAT(syscalls::capset(sets), IsOk());
@@ -233,6 +242,7 @@ TEST(RunAsCallerTest, AnInheritableCapabilityStays) {
 }
 
 TEST(AsCallerTest, TheAnswerIsTheCallsOwn) {
+  AssertMayWaitForDisk();
   Credentials caller = CallerOf(kCallersUid);
   EXPECT_THAT(AsCaller(caller, [] { return absl::StatusOr<int>(3); }),
               IsOkAndHolds(3));
@@ -247,6 +257,7 @@ absl::StatusOr<bool> HasFsetid() {
 }
 
 TEST(AsCallerTest, CapFsetidIsThereWhereItIsKeptOrHeldOverTheInode) {
+  AssertMayWaitForDisk();
   for (uid_t uid : {uid_t{0}, kCallersUid}) {
     Credentials caller = CallerOf(uid);
     EXPECT_THAT(AsCallerKeepingCapFsetid(caller, HasFsetid),

@@ -76,6 +76,7 @@
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/inline_io.h"
@@ -685,6 +686,7 @@ TEST_F(BackingFaultTest, TheCapabilityCheckNamesOneMissingFromTheEffectiveSet) {
 // goes on (fail closed: the call is not made with a capability the caller may
 // lack).
 TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
+  AssertMayWaitForDisk();
   // chosen: any id but 0.
   constexpr uid_t kNonRoot = 1000;
   GetFaultState().capget_errno = EACCES;
@@ -700,6 +702,7 @@ TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
 
 // The object's owner and mode are read first: nothing is set without them.
 TEST_F(BackingFaultTest, ASetattrOfNoDescriptorIsAnError) {
+  AssertMayWaitForDisk();
   EXPECT_EQ(
       StatusToErrno(SetAttrFd(
           none_.mutation,
@@ -712,6 +715,7 @@ TEST_F(BackingFaultTest, ASetattrOfNoDescriptorIsAnError) {
 // the switch of its fsuid took it away, which reads the capabilities first:
 // where capget(2) fails, the chown fails with its errno.
 TEST_F(BackingFaultTest, ANonRootChownWithCapFsetidFailsWhereCapgetFails) {
+  AssertMayWaitForDisk();
   // chosen: any id but 0.
   constexpr uid_t kNonRoot = 1000;
   GetFaultState().capget_errno = EACCES;
@@ -748,6 +752,7 @@ absl::Status MakeSetgidOutsideRootsGroups(const FileDescriptor &fd) {
 // set, which it reads first: where capget(2) fails, the chown fails with its
 // errno, makes no backing syscall, and the process goes on.
 TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
   GetFaultState().capget_errno = EACCES;
   absl::Status chowned = SetAttrFd(
@@ -767,6 +772,7 @@ TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
 // else between the chown and that raise (a failure after the chown runs as
 // the wrong credentials until the process exits). The thread holds it again.
 TEST_F(BackingFaultTest, ARootChownRaisesCapFsetidFromTheSetsReadBefore) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets before, syscalls::capget());
   ASSERT_TRUE(before.effective.Has(CAP_FSETID));
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
@@ -900,6 +906,7 @@ void ExpectsAnExitAtOnce(const FileDescriptor &dir,
 TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainExits) {
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
   ExpectsAnExitAtOnce(tmpdir_fd_, [&] {
+    AssertMayWaitForDisk();
     GetFaultState().capset_errno = EPERM;
     // The lowering's capset.
     GetFaultState().capset_calls_before_errno = 1;
@@ -937,6 +944,7 @@ constexpr uid_t kNonRootCaller = 1000;
 // one capget(2), one capset that lowers them, one that puts them back: the
 // cost docs/design.md ("Caller credentials") states.
 TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   Credentials caller{.uid = kNonRootCaller,
                      .gid = kNonRootCaller,
@@ -967,6 +975,7 @@ TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
 // for it: Credentials::capabilities) keeps it over the call, and still goes
 // without the daemon's CAP_SYS_ADMIN, which it lacks.
 TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   Credentials caller{.uid = kNonRootCaller,
                      .gid = kNonRootCaller,
@@ -989,6 +998,7 @@ TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
 // CAP_FSETID. The fixture's file system may lack the flags (ENOTTY): the
 // sets are lowered and put back either way.
 TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   absl::StatusOr<std::string> flags =
       IoctlFd(none_.mutation,
@@ -1011,6 +1021,7 @@ TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
 // send SIGIO, which ends the daemon: without the signal in its place it
 // fails.
 TEST_F(BackingFaultTest, NoLeaseWithoutItsSignal) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
   ASSERT_THAT(file_fd_.Close(), IsOk());
@@ -1026,6 +1037,7 @@ TEST_F(BackingFaultTest, NoLeaseWithoutItsSignal) {
 // Read, not pinned: ENOMEM takes a kernel that has no memory left, and no test
 // can make that for this one allocation.
 TEST_F(BackingFaultTest, ALeaseThatFailsIsNoAnswer) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
   ASSERT_THAT(file_fd_.Close(), IsOk());
@@ -1039,6 +1051,7 @@ TEST_F(BackingFaultTest, ALeaseThatFailsIsNoAnswer) {
 // capability: a setxattr (AsCaller) makes no capset(2), even where
 // capget(2) would fail.
 TEST_F(BackingFaultTest, ARootCallerKeepsItsCapabilities) {
+  AssertMayWaitForDisk();
   if (absl::Status set = SetXattr("user.probe", "v"); !set.ok()) {
     GTEST_SKIP() << "user xattrs unsupported here: " << set;
   }
@@ -1064,6 +1077,7 @@ TEST_F(BackingFaultTest, ARootCallerKeepsItsCapabilities) {
 // dcfs without CAP_SETFCAP: the kernel checks the caller's on the FUSE side.
 TEST_F(BackingFaultTest,
        ACallerWithoutCapSetfcapCanHaveAFileCapabilityRemoved) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   vfs_cap_data capability{};
   capability.magic_etc = VFS_CAP_REVISION_2;
@@ -1097,6 +1111,7 @@ TEST_F(BackingFaultTest,
 TEST_F(BackingFaultTest, CapabilitiesThatCannotBePutBackExit) {
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   ExpectsAnExitAtOnce(tmpdir_fd_, [&] {
+    AssertMayWaitForDisk();
     FaultState &st = GetFaultState();
     st.capset_errno = EPERM;
     // The lowering.

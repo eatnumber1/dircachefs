@@ -15,7 +15,6 @@
 #include <span>
 
 #include "absl/base/nullability.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
@@ -25,6 +24,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/disk_wait.h"
 #include "tools/kernel_proof/io_calls.h"
 #include "tools/parser_proof/io_change_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -58,8 +58,7 @@ void CheckMayWrite(const FileDescriptor &fd, const void *absl_nonnull from,
 }  // namespace
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root,
-                         absl::FunctionRef<void()> body) {
+                         RootCapabilities root, DiskRef<void()> body) {
   Check(!g_io_world.as_caller, "switch-in-a-switch");
   Check(caller.uid == g_io_world.caller, "another-caller");
   // The kernel's FUSE side had the privileges removed that a write removes

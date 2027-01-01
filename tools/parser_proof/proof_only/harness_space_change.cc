@@ -58,6 +58,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/disk_wait.h"
 #include "tools/kernel_proof/space_calls.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/space_change_ghost.h"
@@ -125,6 +126,7 @@ int64_t AnswerOf(const absl::Status &status) {
 }
 
 int64_t ProveFallocate(const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   SpaceWorld &world = g_space_world;
   SpaceFile native = AnyFile();
   auto mode = static_cast<int32_t>(Any32("mode"));
@@ -173,6 +175,7 @@ void CheckCopied(const CopyDone &through, const CopyDone &native) {
 }
 
 int64_t ProveCopy(const FileDescriptor &from, const FileDescriptor &to) {
+  AssertMayWaitForDisk();
   // fs/fuse/file.c:__fuse_copy_file_range, whole pages below 4 GiB.
   constexpr uint64_t kMostSent = 0xfffff000;
   SpaceWorld &world = g_space_world;
