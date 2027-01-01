@@ -28,6 +28,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_request.h"
@@ -62,6 +63,7 @@ void CheckNothingChanged(DirCacheFS &fs, const Before &before,
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   World world;
   DirCacheFS &fs = world.fs();

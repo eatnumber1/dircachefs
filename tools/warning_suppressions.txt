@@ -50,3 +50,5 @@ tools/release_build.bzl | -Wno-profile-instr-unprofiled | the binaries built as 
 dcfs/testonly/io_counts_vfs.cc | #pragma clang diagnostic push | one declaration | the SQLite shim is installed before main, which is the shipped one
 dcfs/testonly/io_counts_vfs.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the SQLite shim is installed before main, which is the shipped one
 dcfs/testonly/io_counts_vfs.cc | #pragma clang diagnostic pop | one declaration | the SQLite shim is installed before main, which is the shipped one
+dcfs/disk_wait_refused.cc | #pragma clang diagnostic warning "-Wthread-safety" | all of the file | the test is that clang gives these warnings; as errors they would leave no object file for Bazel
+dcfs/disk_wait_refused.cc | #pragma clang diagnostic ignored "-Wunused-function" | all of the file | nobody calls the examples: compiling them is the test

@@ -68,6 +68,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/kernel_cache.h"
@@ -300,6 +301,7 @@ void AnyStart() {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   AnyStart();
   Storage<sqlite3::Connection> db;

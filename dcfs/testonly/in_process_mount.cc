@@ -43,6 +43,7 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "fusewire/fuse_mount.h"
 #include "fusewire/interrupts.h"
@@ -101,7 +102,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
-  Request request;
+  OwnRequest request;
   ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
   ASSIGN_OR_RETURN(ctx.overflow_ids, proc.ReadOverflowIds());
   ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, request, root));
@@ -176,7 +177,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   loop.AddOnReadable(fs.DeadConnectionEvents(),
                      [&fs] { fs.OnDeadConnectionEvents(); });
   loop.SetEndCheck([&fs] {
-    Request check;  // As main.cc has it.
+    OwnRequest check;  // As main.cc has it.
     fs.CheckDeadConnections(check);
     return fs.CacheFailure();
   });

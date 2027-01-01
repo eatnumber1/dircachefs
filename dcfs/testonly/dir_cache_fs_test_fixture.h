@@ -135,6 +135,7 @@
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/mount_stats_text.h"
 #include "dcfs/testonly/observers.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/interrupts.h"
@@ -1604,7 +1605,7 @@ class DirCacheFSTest : public ::testing::Test {
   absl::BitGen bitgen_{std::seed_seq{kSeed}};
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   // What a test passes to the functions that it calls itself.
-  Request request_;
+  OwnRequest request_;
   // What Start() makes the DirCacheFS with (a test may change it first).
   // Held descriptors (written_) up to a fixed cap, not the default derived
   // from the test process's descriptor limit (0 at the usual 1024).
