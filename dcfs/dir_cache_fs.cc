@@ -5426,17 +5426,43 @@ absl::Status DirCacheFS::ResolveForListing(
                              " was resolved for a listing of it"));
     return absl::OkStatus();
   }
-  if (!found.results.empty()) {
-    resolved.asked = unknown[found.results.size() - 1].cursor;
+  for (size_t i = 0; i < found.results.size(); ++i) {
+    if (found.results[i].kind != LookupResult::Kind::kNegative) continue;
+    resolved.gone.insert(absl::c_upper_bound(resolved.gone, unknown[i].name),
+                         unknown[i].name);
   }
   resolved.stopped = std::move(found.stopped);
   return absl::OkStatus();
 }
 
+absl::StatusOr<std::vector<UnknownRow>> DirCacheFS::UnknownFrom(
+    InodeId dir, int64_t cursor, int64_t limit, const Resolved &resolved) {
+  ASSIGN_OR_RETURN(
+      std::vector<UnknownRow> unknown,
+      ListUnknownRows(ctx_, dir, cursor, limit + std::ssize(resolved.gone),
+                      resolved.of));
+  std::erase_if(unknown, [&](const UnknownRow &row) {
+    return absl::c_binary_search(resolved.gone, row.name);
+  });
+  return unknown;
+}
+
+absl::StatusOr<ListingState> DirCacheFS::StateFrom(InodeId dir, int64_t cursor,
+                                                   const Resolved &resolved) {
+  ASSIGN_OR_RETURN(ListingState state,
+                   GetListingState(ctx_, dir, cursor, resolved.of));
+  if (!state.first_unknown.has_value() || resolved.gone.empty()) return state;
+  ASSIGN_OR_RETURN(
+      std::vector<UnknownRow> unknown,
+      UnknownFrom(dir, *state.first_unknown - 1, /*limit=*/1, resolved));
+  state.first_unknown = std::nullopt;
+  if (!unknown.empty()) state.first_unknown = unknown.front().cursor;
+  return state;
+}
+
 absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(
     Request &request, InodeId dir, int64_t cursor, Resolved &resolved) {
-  ASSIGN_OR_RETURN(ListingState state,
-                   GetListingState(ctx_, dir, resolved.asked, resolved.of));
+  ASSIGN_OR_RETURN(ListingState state, StateFrom(dir, cursor, resolved));
   if (state.complete) return state;
   if (resolved.waiting_since.has_value()) {
     ASSIGN_OR_RETURN(int64_t epoch, DirEpoch(ctx_, dir));
@@ -5444,11 +5470,11 @@ absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(
   }
   // `dir` was found changed, or gone: not every name has a row now, and any
   // that has may be unknown again.
-  resolved.asked = cursor;
+  resolved.gone.clear();
   // Whatever stopped the listing is asked again, of what `dir` holds now.
   resolved.stopped = ReadOn(request, dir, resolved);
   if (IsReadFailure(resolved.stopped)) return resolved.stopped;
-  return GetListingState(ctx_, dir, resolved.asked, resolved.of);
+  return StateFrom(dir, cursor, resolved);
 }
 
 absl::StatusOr<ListingState> DirCacheFS::FirstListingState(Request &request,
@@ -5468,7 +5494,7 @@ absl::StatusOr<ListingState> DirCacheFS::StateAfterReading(Request &request,
                                                            int64_t cursor,
                                                            Resolved &resolved) {
   RETURN_IF_ERROR(ReadOn(request, dir, resolved));
-  return GetListingState(ctx_, dir, cursor, resolved.of);
+  return StateFrom(dir, cursor, resolved);
 }
 
 absl::Status DirCacheFS::ReadOn(Request &request, InodeId dir,
@@ -5489,8 +5515,8 @@ absl::StatusOr<std::vector<UnknownRow>> DirCacheFS::UnknownToList(
   if (!state.first_unknown.has_value() || known.full) {
     return std::vector<UnknownRow>();
   }
-  return ListUnknownRows(ctx_, dir, resolved.asked,
-                         RowsToRead(known.room, entry_size), resolved.of);
+  return UnknownFrom(dir, *state.first_unknown - 1,
+                     RowsToRead(known.room, entry_size), resolved);
 }
 
 absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
@@ -5510,15 +5536,16 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // reported (EAGAIN), not populated again.
   // TODO(coroutines): wait for what kept it from being recorded instead.
   RETURN_IF_ERROR(AskAgainForNamesOfClient(ctx_, dir));
-  Resolved resolved = {.of = of, .asked = cursor};
+  Resolved resolved = {.of = of};
   ASSIGN_OR_RETURN(ListingState state,
                    FirstListingState(request, dir, cursor, resolved));
 
   // Now every name there has a row, or every one that the reading has come to,
   // but some may be unknown, as a listed one is to a listing of kObjects
   // (docs/design.md, "Readdir"). A round takes the known names before the first
-  // unknown one that it has not `asked` for; if the reply has room for that
-  // too, the round resolves it and those after it for the next. Each round
+  // unknown one that it has not found gone; if the reply has room for that too,
+  // the round resolves it and those after it for the next. (It looks from
+  // `cursor` each time: formal/listing_two.tla, "asked_is_known".) Each round
   // resolves a name or is the last. So is the one after kProbesOfOneRequest
   // probes, if the reply has a name: a short one, which the next request
   // continues. Invariants (formal/listing.tla): no name is given from behind an
@@ -5546,8 +5573,8 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
          .unknown_fits = !unknown.empty() &&
                          entry_size(unknown.front().name) <= known.room});
     if (step == ListingStep::kReadOn) {
-      ASSIGN_OR_RETURN(
-          state, StateAfterReading(request, dir, resolved.asked, resolved));
+      ASSIGN_OR_RETURN(state,
+                       StateAfterReading(request, dir, cursor, resolved));
       continue;
     }
     if (step == ListingStep::kReply) {
