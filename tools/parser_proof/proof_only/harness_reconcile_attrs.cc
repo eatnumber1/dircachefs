@@ -23,11 +23,9 @@
 // - an error leaves everything as it was, and tells nothing.
 //
 // Not covered: a file on NFS whose last name became one of the client's own
-// (Context::hidden_files); the warning; a held file that only WrittenFiles or
-// RemovedIdentities knows (harness_refresh_attrs.cc says why); a time whose
-// seconds do not fit 32 bits; a caller's own transaction (RecordChild), whose
-// rollback may follow after the change was told; that each stub is what its
-// function does.
+// (Context::hidden_files); the warning; a time whose seconds do not fit 32
+// bits; a caller's own transaction (RecordChild), whose rollback may follow
+// after the change was told; that each stub is what its function does.
 
 #include <linux/stat.h>
 #include <sys/stat.h>
@@ -42,10 +40,12 @@
 #include "absl/time/time.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/lifetime.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/written_files.h"
 #include "tools/parser_proof/cache_ghost.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -191,11 +191,17 @@ void Prove() {
   auto any_id = [] { return static_cast<int64_t>(Any64("held")); };
   Storage<absl::flat_hash_set<int64_t>> writable;
   Storage<absl::flat_hash_set<int64_t>> open;
+  Storage<WrittenFiles> written;
+  Storage<RemovedIdentities> removed;
   std::construct_at(&writable.value);
   std::construct_at(&open.value);
+  std::construct_at(&written.value);
+  std::construct_at(&removed.value);
   int64_t writable_id = any_id();
   int64_t open_id = any_id();
   int64_t dead_id = any_id();
+  int64_t written_id = any_id();
+  int64_t reinstated_id = any_id();
   int64_t covered_id = any_id();
   writable.value.insert(writable_id);
   open.value.insert(open_id);
@@ -205,11 +211,19 @@ void Prove() {
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.open_for_write = &writable.value;
   ctx.value.open_files = &open.value;
+  ctx.value.written = &written.value;
+  ctx.value.removed = &removed.value;
+  written.value.Add(AnswerMark(ctx.value.answers, written_id), written_id);
+  removed.value.NoteReinstated(AnswerMark(ctx.value.answers, reinstated_id),
+                               reinstated_id);
   ctx.value.events = &events;
   ctx.value.dead_held.insert(dead_id);
+  ctx.value.files_unseen = Either("files-unseen");
   ctx.value.mountpoints.ids.emplace(covered_id, "");
   g_cache.unseen = writable_id == g_cache.id || open_id == g_cache.id ||
-                   dead_id == g_cache.id;
+                   dead_id == g_cache.id || written_id == g_cache.id ||
+                   reinstated_id == g_cache.id ||
+                   (ctx.value.files_unseen && S_ISREG(g_cache.stx.stx_mode));
   bool covered = covered_id == g_cache.id;
 
   CachedAttr cached;

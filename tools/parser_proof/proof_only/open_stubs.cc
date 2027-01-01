@@ -90,17 +90,10 @@ void DropRows() {
   EndTheHold();
 }
 
-bool IsUnseen() {
-  const Context &ctx = *g_open.ctx;
-  return Any(
-      g_open.suspect, ctx.open_files->contains(g_open.id),
-      ctx.open_for_write->contains(g_open.id), ctx.written->Contains(g_open.id),
-      ctx.removed->Reinstated(g_open.id), ctx.dead_held.contains(g_open.id));
-}
-
 void MayRecordAttrs() {
   if (!g_open.exists || !Either("recorded")) return;
-  g_open.known = All(!IsUnseen(), g_open.links_there != 0);
+  bool unseen = MayStoreUnseen(*g_open.ctx, g_open.id, S_IFREG);
+  g_open.known = All(!unseen, g_open.links_there != 0);
   g_open.current = true;
   g_open.links = g_open.links_there;
 }

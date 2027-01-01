@@ -21,10 +21,8 @@
 // - the caller gets the statx's answer whenever there is one, though recording
 //   it fail; and the protocol's event says what was recorded.
 //
-// Not covered: a held file that only WrittenFiles or RemovedIdentities knows
-// (their maps are dear for crux; MayStoreUnseen asks them as the other three);
-// that each stub is what its function does (cache_stubs.cc says what tests
-// that); the fields of the statx that the stubs do not compare.
+// Not covered: that each stub is what its function does (cache_stubs.cc says
+// what tests that); the fields of the statx that the stubs do not compare.
 
 #include <linux/stat.h>
 #include <sys/stat.h>
@@ -39,10 +37,12 @@
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
+#include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/lifetime.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/written_files.h"
 #include "tools/parser_proof/cache_ghost.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -109,11 +109,17 @@ void Prove() {
   auto any_id = [] { return static_cast<int64_t>(Any64("held")); };
   Storage<absl::flat_hash_set<int64_t>> writable;
   Storage<absl::flat_hash_set<int64_t>> open;
+  Storage<WrittenFiles> written;
+  Storage<RemovedIdentities> removed;
   std::construct_at(&writable.value);
   std::construct_at(&open.value);
+  std::construct_at(&written.value);
+  std::construct_at(&removed.value);
   int64_t writable_id = any_id();
   int64_t open_id = any_id();
   int64_t dead_id = any_id();
+  int64_t written_id = any_id();
+  int64_t reinstated_id = any_id();
   writable.value.insert(writable_id);
   open.value.insert(open_id);
   Storage<Context> ctx;
@@ -122,6 +128,11 @@ void Prove() {
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.open_for_write = &writable.value;
   ctx.value.open_files = &open.value;
+  ctx.value.written = &written.value;
+  ctx.value.removed = &removed.value;
+  written.value.Add(AnswerMark(ctx.value.answers, written_id), written_id);
+  removed.value.NoteReinstated(AnswerMark(ctx.value.answers, reinstated_id),
+                               reinstated_id);
   ctx.value.dead_held.insert(dead_id);
   ctx.value.events = &events;
   ctx.value.files_unseen = Either("files-unseen");
@@ -133,7 +144,8 @@ void Prove() {
   hidden_files.GiveTo(ctx.value);
 #endif
   g_cache.unseen = writable_id == g_cache.id || open_id == g_cache.id ||
-                   dead_id == g_cache.id || g_suspect.is ||
+                   dead_id == g_cache.id || written_id == g_cache.id ||
+                   reinstated_id == g_cache.id || g_suspect.is ||
                    (ctx.value.files_unseen && S_ISREG(g_cache.stx.stx_mode));
 
   FileDescriptor fd;
