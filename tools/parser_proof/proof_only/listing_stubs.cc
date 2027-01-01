@@ -216,10 +216,19 @@ void EndsBeforeDots(DirectoryReading &reading, absl::Status end) {
   reading.end = std::move(end);
 }
 
+// Once, as each reading has one beginning.
+void IsReadAnewMeanwhile() {
+  if (!g_listing.read_anew_meanwhile) return;
+  g_listing.read_anew_meanwhile = false;
+  for (NameRow &row : g_listing.db.rows) {
+    if (row != NameRow::kNone) row = NameRow::kUnknown;
+  }
+}
+
 LookupResult LookAt(size_t name, bool records) {
   LookupResult found;
   bool there = g_listing.there[name];
-  if (records) {
+  if (records && (there || !g_listing.keeps_gone_unknown)) {
     g_listing.db.rows[name] = there ? NameRow::kKnown : NameRow::kNone;
   }
   found.kind =
@@ -335,6 +344,7 @@ absl::StatusOr<ResolvedNames> ResolveNames(Context &, Request &, InodeId parent,
   if (!unopened.ok()) return unopened;
   ResolvedNames resolved;
   resolved.changed = FindsTheDirectoryChanged();
+  IsReadAnewMeanwhile();
   for (const std::string &wanted : names) {
     // (An interruption point, or an EINTR of the backing's own.)
     resolved.stopped =

@@ -6787,6 +6787,12 @@ The rules:
    Two requests at once have a reading each, and both are told of each change
    (`listing_two.tla`, which claims the invariants and not that the reader comes
    to its end). (`ReadingInPartsTest.AWholeListingEndsTheReadingOfAnother`.)
+9. **A request looks for unknown rows from its offset each time**, and goes past
+   those alone whose names it found gone itself. A reading that another request
+   begins after the directory was found changed makes each known row unknown,
+   also one that this request has just probed (`TwoStart`).
+   (`ReadingInPartsTest.AReadingBegunMeanwhileHidesNoNameFromAListing`; the
+   proof `list_two_read_anew_meanwhile` of tools/parser_proof.)
 
 What it claims:
 
@@ -6825,10 +6831,12 @@ Distinct states and TLC's time on a remote executor (2026-12-28):
 | `MC_listing_reads_fail.cfg` | `MC_listing.cfg`'s with reads that fail, one change, and one forgetting, recovery or name lost | 5,441,745 | 977 s |
 | `MC_listing_reopen.cfg` | the invariants with reads that fail and a reader that opens the directory again; three names, one forgetting, recovery or name lost | 1,973,739 | 85 s |
 | `MC_listing_reopen_change.cfg` | the same with two names and one change | 314,560 | 10 s |
-| `MC_listing_two.cfg` | the invariants with two requests that list at once; two names, two changes, one forgetting or recovery (2027-01-01) | 202,328 | 7 s |
+| `MC_listing_two.cfg` | the invariants with two requests that list at once; two names, two changes, one forgetting or recovery (2027-01-01) | 500,684 | 16 s |
 
-The witnesses, `MC_listing_reach_*.cfg` (and `MC_listing_two_reach_both.cfg`:
-two requests, each amid the names): a reader amid a directory whose
+The witnesses, `MC_listing_reach_*.cfg` (and of `listing_two.tla`
+`MC_listing_two_reach_both.cfg`: two requests, each amid the names, and
+`MC_listing_two_reach_past.cfg`: a name from behind one that was found gone and
+could not be recorded): a reader amid a directory whose
 population ended early (`fill_ended`), one that is given a name no probe has
 reached after a read that failed (`unprobed_given`), and one that gets a renamed
 file under both its names (`renamed_twice`).
@@ -6841,6 +6849,7 @@ file under both its names (`renamed_twice`).
 | `recover_deletes` | `GivenOnce` | the code before F3123: a start after a crash deletes the rows of a changed directory, and an NFS client's reader gets a name again under its new number (rule 3) |
 | `prunes_unlisted` | `RowsTrue` | the row of a name made since the names were read is deleted with the listing complete |
 | `in_use_misses` | `RowsTrue` | the code before F4161: a name is made while a request goes on with a reading, which is not told of it, and the next request deletes its row with the listing complete (rule 4) |
+| `asked_is_known` | `GivenByTheEnd` | the code before, in `listing_two.tla`: another request's reading makes a name unknown that this one has probed, and this one, which looks only behind its last probe, gives the next name (rule 9) |
 | `others_go_on` | `RowsTrue` | in `listing_two.tla`: a name is read and removed, another request's whole listing deletes its absent row, and the first request records the name as listed (rule 8) |
 | `renumbers` | `GivenOnce` | a row written again gets a new number, as `INSERT OR REPLACE` gives one, and the reader gets its name again (rule 3) |
 | `gives_unknown` | `NoneThatNeverWas` | a name removed before the reader's start is given, its row unknown (rule 1) |
