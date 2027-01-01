@@ -28,6 +28,7 @@
 #include <linux/fs.h>
 #include <linux/magic.h>
 #include <linux/mman.h>
+#include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/uio.h>
 
@@ -37,6 +38,7 @@
 #include <cstdint>
 #include <ctime>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,6 +51,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/capability_set.h"
 #include "bedrock/fd.h"
@@ -577,26 +580,33 @@ absl::StatusOr<std::vector<std::string>> FlagsSetSinceTheOpen(
   return steps;
 }
 
-// What `write` answers without CAP_FSETID, as which any write takes a file's
-// setuid bit away.
-absl::StatusOr<std::string> WithoutCapFsetid(
-    absl::FunctionRef<std::string()> write) {
+// What `write` answers without `lacking`.
+absl::StatusOr<std::string> Without(std::span<const int> lacking,
+                                    absl::FunctionRef<std::string()> write) {
   ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
   syscalls::CapabilitySets without = sets;
-  without.effective.Remove(CAP_FSETID);
+  for (int capability : lacking) without.effective.Remove(capability);
   RETURN_IF_ERROR(syscalls::capset(without));
   std::string answer = write();
   RETURN_IF_ERROR(syscalls::capset(sets));
   return answer;
 }
 
-// A new file of two pages, setuid or with a file capability if asked.
+// What `write` answers without CAP_FSETID, as which any write takes a file's
+// setuid bit away.
+absl::StatusOr<std::string> WithoutCapFsetid(
+    absl::FunctionRef<std::string()> write) {
+  return Without(std::array{CAP_FSETID}, write);
+}
+
+// A new file, setuid or with a file capability if asked.
 absl::StatusOr<std::string> PrivilegedFile(const Where &where, bool setuid,
-                                           bool capability) {
+                                           bool capability,
+                                           size_t size = 2 * kPage) {
   std::string path = Path(
       where.dir,
       absl::StrCat("privileged_", setuid ? "s" : "", capability ? "c" : ""));
-  RETURN_IF_ERROR(WriteFile(path, std::string(2 * kPage, 'a')));
+  RETURN_IF_ERROR(WriteFile(path, std::string(size, 'a')));
   if (setuid) {
     constexpr mode_t kSetuid = 04666;
     RETURN_IF_ERROR(syscalls::chmod(path, kSetuid));
@@ -638,6 +648,72 @@ absl::StatusOr<std::vector<std::string>> ImmutableSinceTheOpen(
                                   : Outcome(BackingFtruncate(writer, kPage));
                      }));
     steps.push_back(absl::StrCat(c.name, ": ", answer));
+  }
+  return steps;
+}
+
+// What takes privilege away from a file that is append-only: a write at its
+// end, one inside by a descriptor opened before it was, and an fallocate. Of
+// each its answer, and the mode, whether the capability is there, the size and
+// the blocks. By one without CAP_SETFCAP: of a holder dcfs takes the kernel's
+// removal for a removexattr(2), which is refused (docs/limitations.md).
+absl::StatusOr<std::vector<std::string>> WritesToAnAppendOnlyFile(
+    const Where &where) {
+  struct Case {
+    std::string_view name;
+    bool setuid;
+    bool capability;
+    size_t size = 2 * kPage;
+  };
+  constexpr Case kCases[] = {
+      {.name = "setuid", .setuid = true, .capability = false},
+      {.name = "capable", .setuid = false, .capability = true},
+      {.name = "both", .setuid = true, .capability = true},
+      {.name = "empty", .setuid = false, .capability = true, .size = 0},
+  };
+  using Write = std::pair<std::string_view,
+                          absl::FunctionRef<std::string(
+                              const std::string &, const FileDescriptor &)>>;
+  Write writes[] = {
+      {"append",
+       [](const std::string &path, const FileDescriptor &) {
+         absl::StatusOr<FileDescriptor> end =
+             syscalls::open(path, O_WRONLY | O_APPEND);
+         return end.ok() ? Outcome(BackingWrite(*end, "b", 1))
+                         : Outcome(end.status());
+       }},
+      {"inside",
+       [](const std::string &, const FileDescriptor &old) {
+         return Outcome(BackingPwrite(old, "b", 1, 0));
+       }},
+      {"fallocate", [](const std::string &, const FileDescriptor &old) {
+         return Outcome(BackingFallocate(old, FALLOC_FL_KEEP_SIZE, 0, 1));
+       }}};
+  std::vector<std::string> steps;
+  for (const Case &c : kCases) {
+    for (const auto &[what, write] : writes) {
+      ASSIGN_OR_RETURN(std::string path,
+                       PrivilegedFile(where, c.setuid, c.capability, c.size));
+      ASSIGN_OR_RETURN(FileDescriptor old, syscalls::open(path, O_RDWR));
+      int flags = 0;
+      RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(old, &flags).status());
+      int with = flags | FS_APPEND_FL;
+      RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(old, &with).status());
+      absl::Cleanup clear = [&] {
+        EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(old, &flags), IsOk());
+        EXPECT_THAT(syscalls::unlink(path), IsOk());
+      };
+      ASSIGN_OR_RETURN(std::string answer,
+                       Without(std::array{CAP_FSETID, CAP_SETFCAP},
+                               [&] { return write(path, old); }));
+      bool capable =
+          BackingGetxattr(path, "security.capability", nullptr, 0).ok();
+      RETURN_IF_ERROR(BackingFsync(old));
+      ASSIGN_OR_RETURN(struct stat st, syscalls::stat(path));
+      steps.push_back(absl::StrFormat(
+          "%s %s: %s %o%s %d %d", c.name, what, answer, st.st_mode & ALLPERMS,
+          capable ? " capable" : "", st.st_size, st.st_blocks));
+    }
   }
   return steps;
 }
@@ -966,6 +1042,34 @@ class PerOpenFlagsTest : public ::testing::Test {
     return fs.ok() && fs->f_type == EXT4_SUPER_MAGIC;
   }
 
+  static void ExpectPrivilegeLostOfAppendOnly(IoPath path) {
+    ASSERT_OK_AND_ASSIGN(
+        std::vector<std::string> native,
+        Differential(path, "append_only", WritesToAnAppendOnlyFile));
+    // ext4 keeps the setuid bit, but not from an overlayfs, which asks it as
+    // its mounter.
+    bool stays = OnExt4() && path == IoPath::kPassthrough;
+    auto setuid = [stays](std::string_view what, std::string_view left) {
+      return absl::StrCat("setuid ", what, ": ",
+                          stays ? "-1 EPERM 4666 8192 16" : left);
+    };
+    auto both = [stays](std::string_view what, std::string_view left) {
+      return absl::StrCat("both ", what, ": ",
+                          stays ? "-1 EPERM 4666 capable 8192 16" : left);
+    };
+    EXPECT_THAT(
+        native,
+        ElementsAre(
+            setuid("append", "1 666 8193 24"),
+            setuid("inside", "1 666 8192 16"),
+            setuid("fallocate", "0 666 8192 16"),
+            "capable append: 1 644 8193 24", "capable inside: 1 644 8192 16",
+            "capable fallocate: 0 644 8192 16", both("append", "1 666 8193 24"),
+            both("inside", "1 666 8192 16"), both("fallocate", "0 666 8192 16"),
+            "empty append: 1 644 1 8", "empty inside: 1 644 1 8",
+            "empty fallocate: 0 644 0 8"));
+  }
+
   static void ExpectSizesSetAgain(IoPath path) {
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
                          Differential(path, "sizes", SizesSetAgain));
@@ -1180,6 +1284,15 @@ TEST_P(PerOpenFlagsPathTest, ASizeSetAgainMovesTheTimesAsNatively) {
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(PerOpenFlagsPathTest, FallocateAndWriteMoveTheTimesAsNatively) {
   ExpectFallocateAndWriteTimestamps(GetParam().input);
+}
+
+// ext4 refuses itself what would take the setuid bit from an append-only file.
+// No proof: tried tools/parser_proof/proof_only/harness_attribute_change.cc,
+// which proves that dcfs asks the filesystem as a write does; what each refuses
+// is code that no proof here runs.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, AnAppendOnlyFileLosesItsPrivilege) {
+  ExpectPrivilegeLostOfAppendOnly(GetParam().input);
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
