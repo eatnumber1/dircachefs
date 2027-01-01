@@ -605,7 +605,19 @@ T_CreateProbe ==
 OwnedOK == E.owned = Owns(ps[P])
 T_CreatePhase3 ==
     /\ Ev("end") /\ (ps[P].rdObj # NoObj => OwnedOK)
+    /\ ~Has(E, "unrecorded")
     /\ CreatePhase3(P) /\ Matches(E, {})
+\* A linkcreate of a removed object that could not record it (row F3291):
+\* CreatePhase3Failed's effect (dcfs.tla, CRecFailed), also before D's statx,
+\* as the object's own, which the model lacks, comes first and may fail. Only
+\* if the line says that the object got no row back ("unrecorded").
+T_LinkcreateUnrecorded ==
+    /\ Ev("end") /\ Has(E, "unrecorded") /\ ps[P].kind = "linkcreate"
+    /\ At(P, "C_dstat") \/ At(P, "C_rec")
+    /\ EndMutation(TRUE)
+    /\ Reply(P, ps[P], Rep(CRecFailedReply(ps[P]), {}))
+    /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>> /\ F
+    /\ Matches(E, {})
 T_UnlinkPhase3 ==
     /\ Ev("end") /\ OwnedOK /\ UnlinkPhase3(P) /\ Matches(E, {})
 T_RenamePhase3 ==
@@ -817,7 +829,8 @@ TraceNext ==
     \/ T_CreateSyscall \/ T_UnlinkSyscall \/ T_RenameSyscall
     \/ T_AttrChangeSyscall
     \/ T_CreateProbe
-    \/ T_CreatePhase3 \/ T_UnlinkPhase3 \/ T_RenamePhase3
+    \/ T_CreatePhase3 \/ T_LinkcreateUnrecorded
+    \/ T_UnlinkPhase3 \/ T_RenamePhase3
     \/ T_AttrChangePhase3
     \/ T_CreateFailed \/ T_UnlinkFailed \/ T_RenameFailed
     \/ T_RenameFailed2 \/ T_Reresolve
