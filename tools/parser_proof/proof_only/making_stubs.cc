@@ -49,7 +49,9 @@ Row &MadeRow() { return g_names.db.rows[kDestination]; }
 
 // It may do all that the kernel's mkdirat, mknodat and symlinkat do
 // (harness_name_steps.cc).
-absl::Status MakeObject(const Credentials &caller, std::string_view name) {
+absl::Status MakeObject(const Mutation &mutation, const Credentials &caller,
+                        std::string_view name) {
+  CheckIsUnder(mutation, {kIds[g_names.directory[0]]});
   Check(caller.uid == g_names.caller, "make-caller");
   Check(name == "a", "make-name");
   Check(g_names.transactions == 0 && g_names.in_flight, "make-early");
@@ -91,26 +93,26 @@ absl::Status OfTheMade(InodeId id, const void *absl_nonnull name) {
 
 }  // namespace
 
-absl::Status MkdirAt(Context &, Request &, const Credentials &caller,
-                     const FileDescriptor &, std::string_view name,
-                     mode_t mode) {
+absl::Status MkdirAt(Context &, Request &, const Mutation &mutation,
+                     const Credentials &caller, const FileDescriptor &,
+                     std::string_view name, mode_t mode) {
   Check(Made().is_dir, "make-kind");
   Check(mode == g_names.mode, "make-mode");
-  return MakeObject(caller, name);
+  return MakeObject(mutation, caller, name);
 }
-absl::Status MknodAt(Context &, Request &, const Credentials &caller,
-                     const FileDescriptor &, std::string_view name, mode_t mode,
-                     dev_t rdev) {
+absl::Status MknodAt(Context &, Request &, const Mutation &mutation,
+                     const Credentials &caller, const FileDescriptor &,
+                     std::string_view name, mode_t mode, dev_t rdev) {
   Check(!Made().is_dir && !Made().is_symlink, "make-kind");
   Check(mode == (S_IFREG | g_names.mode), "make-mode");
   Check(rdev == g_names.device, "make-device");
-  return MakeObject(caller, name);
+  return MakeObject(mutation, caller, name);
 }
-absl::Status SymlinkAt(Context &, Request &, const Credentials &caller,
-                       const FileDescriptor &, std::string_view name,
-                       std::string_view target) {
+absl::Status SymlinkAt(Context &, Request &, const Mutation &mutation,
+                       const Credentials &caller, const FileDescriptor &,
+                       std::string_view name, std::string_view target) {
   Check(Made().is_symlink && target == "t", "make-kind");
-  return MakeObject(caller, name);
+  return MakeObject(mutation, caller, name);
 }
 
 }  // namespace dcfs

@@ -1022,8 +1022,8 @@ TEST_F(GoneRowsTest, ACutLinkOfAnUnnamedFileLeavesNoRowOfAGoneOne) {
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
-  ASSERT_THAT(LinkAt(ctx_, request_, root, linked.id, kRootInode,
-                     absl::StrCat("n", linked.id)),
+  ASSERT_THAT(LinkAt(ctx_, request_, BeginGuardsOnly(ctx_, {}), root, linked.id,
+                     kRootInode, absl::StrCat("n", linked.id)),
               IsOk());
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   // The dead daemon's descriptors are this process's, so that the handle of

@@ -19,6 +19,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
@@ -48,6 +49,7 @@
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
@@ -848,14 +850,22 @@ void ExchangeOrMove(unsigned flags) {
 
 }  // namespace
 
+void CheckIsUnder(const Mutation &mutation,
+                  std::initializer_list<InodeId> ids) {
+  if (!g_names.begun) return;
+  for (InodeId id : ids) CheckNames(mutation, id);
+}
+
 // Phase 2. What the database says now is what a power cut leaves beside
 // whatever the syscall did. That these two may do all that the kernel's linkat
 // and renameat2 do is proved (harness_name_steps.cc).
-absl::Status LinkAt(Context &, Request &, const Credentials &, InodeId src,
-                    InodeId newparent, std::string_view newname) {
+absl::Status LinkAt(Context &, Request &, const Mutation &mutation,
+                    const Credentials &, InodeId src, InodeId newparent,
+                    std::string_view newname) {
   Object &linked = g_names.objects[kDestination];
   Check(NameOf(newparent, newname) == 0 && src == kIds[kDestination],
         "link-names");
+  CheckIsUnder(mutation, {src, newparent});
   Check(g_names.transactions == 0 && g_names.in_flight, "link-early");
   Check(!g_names.asked, "a-second-link");
   g_names.asked = true;
@@ -878,11 +888,13 @@ absl::Status LinkAt(Context &, Request &, const Credentials &, InodeId src,
   if (!g_names.done) return RefusedSyscall();
   return absl::OkStatus();
 }
-absl::Status RenameAt(Context &, Request &, const Credentials &, InodeId parent,
+absl::Status RenameAt(Context &, Request &, const Mutation &mutation,
+                      const Credentials &, InodeId parent,
                       std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags) {
   Check(NameOf(parent, name) == 0 && NameOf(newparent, newname) == 1,
         "rename-names");
+  CheckIsUnder(mutation, {parent, newparent});
   Check(flags == g_names.flags, "rename-flags");
   Check(g_names.transactions == 0 && g_names.in_flight, "rename-early");
   Check(!g_names.asked, "a-second-rename");

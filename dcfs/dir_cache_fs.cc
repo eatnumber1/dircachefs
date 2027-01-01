@@ -918,8 +918,9 @@ absl::Status DirCacheFS::RemoveName(
     absl::optional_ref<const FileLosingName> file,
     std::optional<FileDescriptor> &held) {
   auto unlink = [&](int flags) {
-    return UnlessDone(ctx_, request, parent, name,
-                      UnlinkAt(ctx_, request, caller, parent, name, flags));
+    return UnlessDone(
+        ctx_, request, parent, name,
+        UnlinkAt(ctx_, request, mutation, caller, parent, name, flags));
   };
   if (is_dir) {
     return RemoveDirectory(request, parent, file,
@@ -1016,9 +1017,10 @@ absl::Status DirCacheFS::RenameName(
     absl::optional_ref<const FileLosingName> dst,
     std::optional<FileDescriptor> &held_dst) {
   auto rename = [&] {
-    return UnlessDone(ctx_, request, names.parent, names.name,
-                      RenameAt(ctx_, request, caller, names.parent, names.name,
-                               names.newparent, names.newname, flags));
+    return UnlessDone(
+        ctx_, request, names.parent, names.name,
+        RenameAt(ctx_, request, mutation, caller, names.parent, names.name,
+                 names.newparent, names.newname, flags));
   };
   // NFS refuses each flag.
   if (!ctx_.hidden_files.has_value() || !dst.has_value() || flags != 0 ||
@@ -2625,7 +2627,9 @@ std::optional<absl::Status> DirCacheFS::TakeFailedMake(
 
 absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     Request &request, InodeId parent, std::string_view name,
-    absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
+    absl::FunctionRef<absl::Status(const Mutation &mutation,
+                                   const FileDescriptor &parent_fd)>
+        do_create,
     const FuseRequest *absl_nullable asked_again, bool open_for_write) {
   RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));
 
@@ -2645,7 +2649,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    OpenNode(ctx_, request, parent, O_RDONLY | O_DIRECTORY));
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status created = do_create(parent_fd);
+  absl::Status created = do_create(mutation, parent_fd);
   // Model: CreateSyscall.
   MutationReturned(mutation, created, /*journaled=*/true);
   if (!created.ok()) {
@@ -3452,14 +3456,15 @@ absl::Status DirCacheFS::Mknod(Request &request, FuseRequest &req,
   // bind(2) of a Unix socket does not make its call again.
   // Pinned: FuseAbsentNameFactsTest.AFailedBindIsNotRepeatedAndLeavesTheNameAbsent
   bool repeats = !S_ISSOCK(mode);
-  ASSIGN_OR_RETURN(NewChild child, CreateChild(
-                                       request, parent, name,
-                                       [&](const FileDescriptor &parent_fd) {
-                                         return MknodAt(ctx_, request, caller,
-                                                        parent_fd, name, mode,
-                                                        rdev);
-                                       },
-                                       repeats ? &req : nullptr));
+  ASSIGN_OR_RETURN(
+      NewChild child,
+      CreateChild(
+          request, parent, name,
+          [&](const Mutation &mutation, const FileDescriptor &parent_fd) {
+            return MknodAt(ctx_, request, mutation, caller, parent_fd, name,
+                           mode, rdev);
+          },
+          repeats ? &req : nullptr));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -3476,13 +3481,15 @@ absl::Status DirCacheFS::Mkdir(Request &request, FuseRequest &req,
                                mode_t mode) {
   if (IsStub(parent)) return RefuseStub(req, parent, "mkdir");
   ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
-  ASSIGN_OR_RETURN(NewChild child, CreateChild(
-                                       request, parent, name,
-                                       [&](const FileDescriptor &parent_fd) {
-                                         return MkdirAt(ctx_, request, caller,
-                                                        parent_fd, name, mode);
-                                       },
-                                       &req));
+  ASSIGN_OR_RETURN(
+      NewChild child,
+      CreateChild(
+          request, parent, name,
+          [&](const Mutation &mutation, const FileDescriptor &parent_fd) {
+            return MkdirAt(ctx_, request, mutation, caller, parent_fd, name,
+                           mode);
+          },
+          &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -3617,14 +3624,15 @@ absl::Status DirCacheFS::Symlink(Request &request, FuseRequest &req,
                                  std::string_view name) {
   if (IsStub(parent)) return RefuseStub(req, parent, "symlink");
   ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
-  ASSIGN_OR_RETURN(NewChild child, CreateChild(
-                                       request, parent, name,
-                                       [&](const FileDescriptor &parent_fd) {
-                                         return SymlinkAt(ctx_, request, caller,
-                                                          parent_fd, name,
-                                                          link);
-                                       },
-                                       &req));
+  ASSIGN_OR_RETURN(
+      NewChild child,
+      CreateChild(
+          request, parent, name,
+          [&](const Mutation &mutation, const FileDescriptor &parent_fd) {
+            return SymlinkAt(ctx_, request, mutation, caller, parent_fd, name,
+                             link);
+          },
+          &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -4223,7 +4231,8 @@ absl::Status DirCacheFS::LinkRemoved(Request &request, FuseRequest &req,
   // kernel still held it, which RetireRemoved made a removed object: that
   // link succeeds), and refuses a directory (EPERM).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status linked = LinkFd(ctx_, request, caller, fd, newparent, newname);
+  absl::Status linked =
+      LinkFd(ctx_, request, mutation, caller, fd, newparent, newname);
   guards_of_src.End();
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
@@ -4340,7 +4349,8 @@ absl::Status DirCacheFS::Link(Request &request, FuseRequest &req, InodeId src,
   // (newparent, newname) is re-resolved from the backing filesystem, as
   // CreateChild does, before the error is replied (AnswerToFailedMake).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status linked = LinkAt(ctx_, request, caller, src, newparent, newname);
+  absl::Status linked =
+      LinkAt(ctx_, request, mutation, caller, src, newparent, newname);
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
@@ -6795,16 +6805,18 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
   ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   absl::StatusOr<NewChild> made = CreateChild(
       state, parent, name,
-      [&](const FileDescriptor &parent_fd) -> absl::Status {
-        absl::Status status = CreateAt(ctx_, state, caller, parent_fd, name,
-                                       open_flags, request.mode)
+      [&](const Mutation &mutation,
+          const FileDescriptor &parent_fd) -> absl::Status {
+        absl::Status status = CreateAt(ctx_, state, mutation, caller, parent_fd,
+                                       name, open_flags, request.mode)
                                   .status();
         bool may_be_there = (open_flags & O_EXCL) == 0;
         if (!may_be_there || StatusToErrno(status) != EEXIST) return status;
         if (req.CallerIsShownAProgram(opts_.proc_dir)) {
           return ErrnoToStatus(ELOOP, "The name to create is there");
         }
-        return OpenFileAt(ctx_, state, caller, parent_fd, name, open_flags)
+        return OpenFileAt(ctx_, state, mutation, caller, parent_fd, name,
+                          open_flags)
             .status();
       },
       &req, writable);

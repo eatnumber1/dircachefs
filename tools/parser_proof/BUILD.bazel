@@ -2975,6 +2975,7 @@ cc_library(
     deps = [
         ":cache_invariant",
         ":io_ghost",
+        ":mutation_names",
         ":raw_answer",
         ":removal_ghost",
         "//dcfs:backing",
@@ -3233,8 +3234,8 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
     "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
-    "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basi" +
-    "c_string_viewIcNS8_11char_traitsIcEEEEi",
+    "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock" +
+    "11CredentialsElNSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEi",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZNK7bedrock7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
@@ -3325,6 +3326,12 @@ call_proof(
             "  NoteRemoved(request, child.id, was_held);\n",
         ),
         (
+            "ended_before_the_syscall",
+            "under-no-mutation",
+            "  absl::Status unlinked = RemoveName(",
+            "  mutation.End();\n  absl::Status unlinked = RemoveName(",
+        ),
+        (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
             "  // Phase 2: the backing unlinkat (RemoveName). On failure " +
@@ -3388,8 +3395,9 @@ call_proof(
         (
             "removed_as_root",
             "unlink-caller",
-            "UnlinkAt(ctx_, request, caller, parent, name, flags));",
-            "UnlinkAt(ctx_, request, Credentials{}, parent, name, flags));",
+            "UnlinkAt(ctx_, request, mutation, caller, parent, name, flags));",
+            "UnlinkAt(ctx_, request, mutation, Credentials{}, parent, name, " +
+            "flags));",
         ),
         (
             "dropped_after_the_reply",
@@ -3527,7 +3535,6 @@ cc_library(
     deps = [
         ":cache_invariant",
         ":io_ghost",
-        ":mutation_names",
         ":nfs_removal_ghost",
         ":raw_answer",
         ":removal_ghost",
@@ -19262,7 +19269,7 @@ cc_library(
 MAKE_STUBS = [
     "_ZN4dcfs10DirCacheFS11CreateChildERNS_7RequestElNSt3__117basic_string_v" +
     "iewIcNS3_11char_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS9_6Sta" +
-    "tusERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
+    "tusERKNS_8MutationERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
     "_ZN4dcfs10DirCacheFS11RequireAttrEl",
     "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ERNS_7RequestElRK5statxN4absl12lt" +
     "s_2026081712optional_refIS4_EE",
@@ -28208,6 +28215,7 @@ cc_library(
     deps = [
         ":cache_invariant",
         ":io_ghost",
+        ":mutation_names",
         ":names_ghost",
         ":raw_answer",
         "//dcfs:backing",
@@ -28362,8 +28370,8 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptor" +
     "EP5statx",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
-    "_ZN4dcfs6LinkAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsEllNSt3__117basic" +
-    "_string_viewIcNS8_11char_traitsIcEEEE",
+    "_ZN4dcfs6LinkAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock11" +
+    "CredentialsEllNSt3__117basic_string_viewIcNSB_11char_traitsIcEEEE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
     "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
@@ -28373,8 +28381,9 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
     "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
-    "_ZN4dcfs8RenameAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basi" +
-    "c_string_viewIcNS8_11char_traitsIcEEEElSC_j",
+    "_ZN4dcfs8RenameAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock" +
+    "11CredentialsElNSt3__117basic_string_viewIcNSB_11char_traitsIcEEEElSF_" +
+    "j",
     "_ZN4dcfs9BeginLinkERNS_7ContextEllNSt3__117basic_string_viewIcNS2_11ch" +
     "ar_traitsIcEEEENS2_4spanIKlLm18446744073709551615EEE",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
@@ -28481,6 +28490,12 @@ RENAME_PLANTS = {
             "    DropKernelAttrs(plan->changed.Span(), \"Rename\");\n" +
             "    RecordRename(request, call, *plan, std::move(held_dst), " +
             "mutation);\n",
+        ),
+        (
+            "ended_before_the_syscall",
+            "under-no-mutation",
+            "  absl::Status renamed = RenameName(",
+            "  mutation.End();\n  absl::Status renamed = RenameName(",
         ),
         (
             "recorded_before_the_syscall",
@@ -28632,8 +28647,13 @@ RENAME_PLANTS = {
             "      ctx_, parent, name, newparent, newname, *plan, " +
             "crossing);\n" +
             "  if (!begun.ok()) {\n" +
-            "    RenameAt(ctx_, request, caller, parent, name, " +
-            "newparent, " +
+            "    union NotBegun {\n" +
+            "      NotBegun() {}\n" +
+            "      ~NotBegun() {}\n" +
+            "      Mutation mutation;\n" +
+            "    } none;\n" +
+            "    RenameAt(ctx_, request, none.mutation, caller, parent, " +
+            "name, newparent, " +
             "newname, flags)\n" +
             "        .IgnoreError();\n" +
             "    return begun.status();\n" +
@@ -29244,6 +29264,12 @@ ENTRY_NOT_INLINED = [
 LINK_PLANTS = {
     "link_file": [
         (
+            "ended_before_the_syscall",
+            "under-no-mutation",
+            "  absl::Status linked =\n      LinkAt(",
+            "  mutation.End();\n  absl::Status linked =\n      LinkAt(",
+        ),
+        (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
             "  // Phase 2: the backing linkat. On failure " +
@@ -29562,7 +29588,6 @@ cc_library(
     deps = [
         ":cache_invariant",
         ":io_ghost",
-        ":mutation_names",
         ":names_ghost",
         ":nfs_names_ghost",
         ":raw_answer",
@@ -29756,14 +29781,17 @@ MAKING_STUBS = [
     "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
     "usE",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_9CacheFillEl",
-    "_ZN4dcfs7MkdirAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileDes" +
-    "criptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEj",
-    "_ZN4dcfs7MknodAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileDes" +
-    "criptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEjm",
+    "_ZN4dcfs7MkdirAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock1" +
+    "1CredentialsERKNS7_14FileDescriptorENSt3__117basic_string_viewIcNSE_11" +
+    "char_traitsIcEEEEj",
+    "_ZN4dcfs7MknodAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock1" +
+    "1CredentialsERKNS7_14FileDescriptorENSt3__117basic_string_viewIcNSE_11" +
+    "char_traitsIcEEEEjm",
     "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615E" +
     "EENS_10DirtyNeedsE",
-    "_ZN4dcfs9SymlinkAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
-    "escriptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEESF_",
+    "_ZN4dcfs9SymlinkAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedroc" +
+    "k11CredentialsERKNS7_14FileDescriptorENSt3__117basic_string_viewIcNSE_" +
+    "11char_traitsIcEEEESI_",
     "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
 ]
 
@@ -29776,12 +29804,14 @@ OPENING_STUBS = [
     "_ZN4dcfs9FileHolds14HoldForReadingERKNS_10AnswerMarkElb",
     "_ZN4dcfs10DirCacheFS16CountCreatedOpenERNS_7RequestElib",
     "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenERKNS_10AnswerMarkElbbNS0_7HoldRowE",
-    "_ZN4dcfs10OpenFileAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
-    "escriptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEi",
+    "_ZN4dcfs10OpenFileAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedr" +
+    "ock11CredentialsERKNS7_14FileDescriptorENSt3__117basic_string_viewIcNS" +
+    "E_11char_traitsIcEEEEi",
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
-    "_ZN4dcfs8CreateAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileDe" +
-    "scriptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEij",
+    "_ZN4dcfs8CreateAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock" +
+    "11CredentialsERKNS7_14FileDescriptorENSt3__117basic_string_viewIcNSE_1" +
+    "1char_traitsIcEEEEij",
 ]
 
 # What a proof of a request that makes an object has beside.
@@ -29898,30 +29928,27 @@ MAKE_PLANTS = {
         (
             "made_as_another",
             "make-caller",
-            "return MknodAt(ctx_, request, caller,\n" +
-            "                                                        parent_f" +
-            "d,",
-            "return MknodAt(ctx_, request,\n" +
-            "                                                        Credenti" +
-            "als{}, parent_fd,",
+            "return MknodAt(ctx_, request, mutation, caller, parent_fd,",
+            "return MknodAt(ctx_, request, mutation, Credentials{}, parent_fd,",
+        ),
+        (
+            "ended_before_the_make",
+            "under-no-mutation",
+            "  absl::Status created = do_create(mutation, parent_fd);\n",
+            "  mutation.End();\n" +
+            "  absl::Status created = do_create(mutation, parent_fd);\n",
         ),
         (
             "made_with_another_mode",
             "make-mode",
-            "name, mode,\n" +
-            "                                                        rdev);",
-            "name,\n" +
-            "                                                        S_IFREG," +
-            " rdev);",
+            "                           mode, rdev);",
+            "                           S_IFREG, rdev);",
         ),
         (
             "made_with_another_device",
             "make-device",
-            "name, mode,\n" +
-            "                                                        rdev);",
-            "name,\n" +
-            "                                                        mode, " +
-            "rdev + 1);",
+            "                           mode, rdev);",
+            "                           mode, rdev + 1);",
         ),
         (
             "object_not_recorded",
@@ -30148,11 +30175,13 @@ MAKE_PLANTS = {
         (
             "the_open_of_what_is_there_not_told",
             "another-errno",
-            "        return OpenFileAt(ctx_, state, caller, parent_fd, name, " +
-            "open_flags)\n" +
+            "        return OpenFileAt(ctx_, state, mutation, caller, " +
+            "parent_fd, name,\n" +
+            "                          open_flags)\n" +
             "            .status();\n",
-            "        OpenFileAt(ctx_, state, caller, parent_fd, name, " +
-            "open_flags)\n" +
+            "        OpenFileAt(ctx_, state, mutation, caller, parent_fd, " +
+            "name,\n" +
+            "                   open_flags)\n" +
             "            .IgnoreError();\n" +
             "        return status;\n",
         ),
@@ -30846,6 +30875,7 @@ UNLINK_STEP_STUBS = [
 ]
 
 UNLINK_STEP_DEPS = REMOVAL_DEPS + [
+    ":xattr_context",
     "//tools/kernel_proof:name_calls",
 ]
 
@@ -31391,6 +31421,7 @@ NAME_CALLS = {
             ":name_call_ghost",
             ":xattr_context",
             "//dcfs:context",
+            "//dcfs:metadata_cache",
             "@bedrock//bedrock:status",
         ],
     )

@@ -1150,13 +1150,13 @@ absl::StatusOr<NewChild> RecordNewChild(
 // unmasked (FUSE_CAP_DONT_MASK) and the syscall runs with caller.umask, so
 // the backing filesystem applies the umask, or a parent's default ACL
 // instead, as it would for a local create.
-absl::Status MkdirAt(Context &ctx, Request &request, const Credentials &caller,
-                     const FileDescriptor &parent_fd, std::string_view name,
-                     mode_t mode);
-absl::Status MknodAt(Context &ctx, Request &request, const Credentials &caller,
-                     const FileDescriptor &parent_fd, std::string_view name,
-                     mode_t mode, dev_t rdev);
-absl::Status SymlinkAt(Context &ctx, Request &request,
+absl::Status MkdirAt(Context &ctx, Request &request, const Mutation &mutation,
+                     const Credentials &caller, const FileDescriptor &parent_fd,
+                     std::string_view name, mode_t mode);
+absl::Status MknodAt(Context &ctx, Request &request, const Mutation &mutation,
+                     const Credentials &caller, const FileDescriptor &parent_fd,
+                     std::string_view name, mode_t mode, dev_t rdev);
+absl::Status SymlinkAt(Context &ctx, Request &request, const Mutation &mutation,
                        const Credentials &caller,
                        const FileDescriptor &parent_fd, std::string_view name,
                        std::string_view target);
@@ -1170,6 +1170,7 @@ absl::Status SymlinkAt(Context &ctx, Request &request,
 // its times moved later, and O_APPEND, which it refuses beside that, is left
 // out unless `flags` has both. So the fd is to be closed, not written through.
 absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, Request &request,
+                                        const Mutation &mutation,
                                         const Credentials &caller,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name, int flags,
@@ -1185,6 +1186,7 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, Request &request,
 // judges that after dcfs's reply, when the file would be empty already.
 // Read, not pinned: a rule that refuses more files would empty those first.
 absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx, Request &request,
+                                          const Mutation &mutation,
                                           const Credentials &caller,
                                           const FileDescriptor &parent_fd,
                                           std::string_view name, int flags);
@@ -1204,16 +1206,17 @@ absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx, Request &request,
 // quota. An error of linkat(2) is returned unchanged.
 // Pinned: RelinkFactsTest.AUserLinksWhatRootOpenedByItsProcLinkAlone
 // Pinned: PassthroughRightsFactsTest.ALinkMadePastTheChecksKeepsToTheQuota
-absl::Status LinkAt(Context &ctx, Request &request, const Credentials &caller,
-                    InodeId src, InodeId newparent, std::string_view newname);
+absl::Status LinkAt(Context &ctx, Request &request, const Mutation &mutation,
+                    const Credentials &caller, InodeId src, InodeId newparent,
+                    std::string_view newname);
 
 // Step 23.9: as LinkAt, for an object that has no row (a removed object:
 // DirCacheFS::removed_), through the descriptor `fd` its record holds. The
 // answer is the backing filesystem's own (ENOENT for a file with no link left,
 // EPERM for a directory).
-absl::Status LinkFd(Context &ctx, Request &request, const Credentials &caller,
-                    const FileDescriptor &fd, InodeId newparent,
-                    std::string_view newname);
+absl::Status LinkFd(Context &ctx, Request &request, const Mutation &mutation,
+                    const Credentials &caller, const FileDescriptor &fd,
+                    InodeId newparent, std::string_view newname);
 
 // Step 23.9, phase 3 of a LinkFd that succeeded: the removed object (its
 // record's descriptor `fd`) has a name again. Its row comes back with its
@@ -1266,8 +1269,9 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx, Request &request,
 // sticky-directory rule, are the caller's). `flags` is 0 or AT_REMOVEDIR.
 // Whatever unlinkat(2) returns is returned unchanged (ENOTEMPTY, EBUSY for
 // a mount point, ...).
-absl::Status UnlinkAt(Context &ctx, Request &request, const Credentials &caller,
-                      InodeId parent, std::string_view name, int flags);
+absl::Status UnlinkAt(Context &ctx, Request &request, const Mutation &mutation,
+                      const Credentials &caller, InodeId parent,
+                      std::string_view name, int flags);
 
 // Whether the server has `name` in `dir` now, whatever its client remembers.
 absl::StatusOr<bool> ServerHasName(Context &ctx, Request &request, InodeId dir,
@@ -1379,8 +1383,9 @@ absl::Status ReplaceAt(Context &ctx, Request &request, const Mutation &mutation,
 // RENAME_EXCHANGE, RENAME_WHITEOUT and RENAME_WHITEOUT | RENAME_NOREPLACE).
 // Whatever renameat2(2) returns is returned unchanged, including EXDEV when the
 // two parents are on different filesystems.
-absl::Status RenameAt(Context &ctx, Request &request, const Credentials &caller,
-                      InodeId parent, std::string_view name, InodeId newparent,
+absl::Status RenameAt(Context &ctx, Request &request, const Mutation &mutation,
+                      const Credentials &caller, InodeId parent,
+                      std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags);
 
 // For the start's probe of a recovered row: the backing link count of `id`, or
@@ -1517,6 +1522,8 @@ absl::Status SetXattrFd(const Mutation &mutation, const Credentials &caller,
 absl::Status RemoveXattrFd(const Mutation &mutation, const Credentials &caller,
                            const FileDescriptor &fd, std::string_view name);
 absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync);
+// Only OpenFileAt may give O_TRUNC, which changes the object: it has a
+// Mutation.
 absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
 
 // Whether no open file, and so no mapping, of the regular file `path_fd` (an

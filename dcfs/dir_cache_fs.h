@@ -1426,7 +1426,8 @@ class DirCacheFS : private Bookkeeping {
   // writable access mode).
   absl::StatusOr<NewChild> CreateChild(
       Request &request, InodeId parent, std::string_view name,
-      absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)>
+      absl::FunctionRef<absl::Status(const Mutation &mutation,
+                                     const FileDescriptor &parent_fd)>
           do_create,
       const FuseRequest *absl_nullable asked_again,
       bool open_for_write = false);
