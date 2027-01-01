@@ -7,9 +7,11 @@
 #include <string>
 #include <string_view>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
+#include "dcfs/disk_wait.h"
 
 namespace dcfs {
 
@@ -64,7 +66,8 @@ absl::Status RefuseMountWithIdsByName(
 // itself answers EACCES for credentials that it knows may not write, whatever
 // the reason (an export or a directory that is read-only).
 // Pinned: NfsFactsTest.ARemovalOfAnXattrTellsASquashedRoot
-absl::Status RemoveNobodysXattr(const FileDescriptor &directory);
+absl::Status RemoveNobodysXattr(const FileDescriptor &directory)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Refuses a server that takes this machine's root for somebody else
 // (root_squash, the default of exports(5), or all_squash). `removal` is what

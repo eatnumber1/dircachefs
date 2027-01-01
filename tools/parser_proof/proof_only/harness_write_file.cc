@@ -35,6 +35,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/disk_wait.h"
 #include "fusewire/init_choice.h"
 #include "tools/parser_proof/io_ghost.h"
 
@@ -70,6 +71,7 @@ constexpr int kMostWrites = 1;
 #endif
 
 void ProveWriteOf(std::span<const char> data) {
+  AssertMayWaitForDisk();
   // chosen: far above any file's size, so that no sum with a length overflows.
   constexpr off_t kFar = off_t{1} << 62;
   size_t size = data.size();

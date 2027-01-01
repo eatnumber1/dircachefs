@@ -49,6 +49,7 @@ MAIN_DEPS = [
     ":kernel_cache",
     ":session_loop",
     "@bedrock//bedrock:termination_signals",
+    "@absl//absl/base:core_headers",
     ":context",
     ":dir_cache_fs",
     ":file_handle",
@@ -814,6 +815,7 @@ BACKING_FAULT_DEPS = [
     "@bedrock//bedrock/testonly:wrapper_calls",
     ":backing",
     "@bedrock//bedrock:capability_set",
+    ":disk_wait",
     ":context",
     "@bedrock//bedrock:credentials",
     ":exit_status",
@@ -2819,6 +2821,7 @@ cc_library(
 # filesystem hands out. A target of its own, so the wraps affect nothing
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
+    ":disk_wait",
     "//dcfs/testonly:own_request",
     "//dcfs/testonly:atime_fixture",
     "//dcfs/testonly:dir_cache_fs_test_fixture",
@@ -4037,8 +4040,10 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
     deps = [
         ":as_caller",
+        ":disk_wait",
         ":nfs_mount_stats",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -4451,8 +4456,10 @@ cc_library(
         ":backing",
         ":backing_filesystem",
         ":context",
+        ":disk_wait",
         ":file_handle",
         ":mount_dcfs",
+        "@absl//absl/base:core_headers",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4576,10 +4583,11 @@ cc_library(
     hdrs = ["as_caller.h"],
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
+        ":disk_wait",
         ":exit_status",
+        "@absl//absl/base:core_headers",
         "@absl//absl/cleanup",
         "@absl//absl/container:fixed_array",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/log",
         "@absl//absl/log:log_sink_registry",
         "@absl//absl/status",
@@ -4684,6 +4692,7 @@ qemu_cc_test(
     srcs = ["as_caller_test.cc"],
     deps = [
         ":as_caller",
+        ":disk_wait",
         ":exit_status",
         "//tools/kernel_proof:credential_calls",
         "//tools/parser_proof:real_thread",
