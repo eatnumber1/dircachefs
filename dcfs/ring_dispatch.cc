@@ -4,6 +4,7 @@
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <linux/fuse.h>
+#include <sys/poll.h>
 #include <sys/types.h>
 
 #include <algorithm>
@@ -17,20 +18,24 @@
 #include <utility>
 
 #include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "bedrock/blocking.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/ring_slot.h"
 #include "ringwork/co.h"
 #include "ringwork/event.h"
 #include "ringwork/status_macros.h"
+#include "ringwork/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -119,14 +124,33 @@ co::Co<absl::Status> RingDispatch::TakeTurn(absl::FunctionRef<void()> call,
 
 co::Co<absl::Status> RingDispatch::Work() {
   state_ = State::kTurns;
+  auto [served, watched, waited] =
+      co_await co::WhenAll(RunTurns(), FollowUntilOver(), WaitForStop());
+  // The connection has ended, and with it every request.
+  if (co_await co::IsCancelled()) {
+    co_return ErrnoToStatus(ECANCELED, "The work beside the requests");
+  }
+  CO_RETURN_IF_ERROR(co_await LetRepliesOut());
+  // That of the turns comes of the others' failure, if they have one.
+  CO_RETURN_IF_ERROR(watched);
+  CO_RETURN_IF_ERROR(waited);
+  CO_RETURN_IF_ERROR(served);
+  // Without an error only a stop ends the turns.
+  co_return bedrock::BlockOnPurpose(
+      "it waits only for a reader of an eventfd(2) that is full",
+      [&] { return syscalls::eventfd_write(work_.stopped, 1); });
+}
+
+co::Co<absl::Status> RingDispatch::RunTurns() {
   absl::Status ended = co_await MakeTurns();
   state_ = State::kOver;
   for (Turn *turn : std::exchange(turns_, {})) turn->over->Set();
+  watching_.Cancel();
   co_return ended;
 }
 
 co::Co<absl::Status> RingDispatch::MakeTurns() {
-  while (true) {
+  while (!stopping_) {
     if (turns_.empty() && !work_left_) {
       turn_came_.emplace();
       absl::Status waited = co_await turn_came_->Wait();
@@ -142,18 +166,27 @@ co::Co<absl::Status> RingDispatch::MakeTurns() {
       turns_.pop_front();
       over = turn->over;
     }
-    auto make = [&] {
-      Make(turn);
-      return 0;
-    };
-    absl::StatusOr<int> made = co_await co::Blocking(make);
-    // It is cancelled, and no thread had begun with the call.
-    if (!made.ok() && over != nullptr) over->Set();
-    CO_RETURN_IF_ERROR(made.status());
+    bool begun = false;
+    absl::Status made = absl::OkStatus();
+    auto make = [&] { return MakeForPool(turn, begun, made); };
+    absl::StatusOr<int> called = co_await co::Blocking(make);
+    // No thread had begun with the call, or it was not to be made.
+    if (!begun && over != nullptr) over->Set();
+    CO_RETURN_IF_ERROR(called.status());
+    CO_RETURN_IF_ERROR(made);
   }
+  co_return absl::OkStatus();
 }
 
-void RingDispatch::Make(Turn *absl_nullable turn) {
+int RingDispatch::MakeForPool(Turn *absl_nullable turn, bool &begun,
+                              absl::Status &ended) {
+  ended = Make(turn, begun);
+  return 0;
+}
+
+absl::Status RingDispatch::Make(Turn *absl_nullable turn, bool &begun) {
+  RETURN_IF_ERROR(work_.end_check());
+  begun = true;
   if (turn != nullptr) {
     turn->call();
     turn->made = true;
@@ -162,11 +195,72 @@ void RingDispatch::Make(Turn *absl_nullable turn) {
     Over over = turn->over;
     over->Set();
   }
-  work_left_ = handler_.AfterRequest();
+  work_left_ = !stopping_ && handler_.AfterRequest();
+  return work_.end_check();
+}
+
+co::Co<absl::Status> RingDispatch::Follow(RingWork::Watch &watch) {
+  if (watch.fd == nullptr) co_return absl::OkStatus();
+  // Nobody interrupts it.
+  std::atomic<bool> interrupted = false;
+  auto handle = [&] { watch.on_readable(); };
+  while (true) {
+    CO_RETURN_IF_ERROR(
+        (co_await co::syscalls::poll_add(*watch.fd, POLLIN)).status());
+    // None is given when the turns are over, and then so is this.
+    if (!(co_await TakeTurn(handle, interrupted)).ok()) {
+      co_return absl::OkStatus();
+    }
+  }
+}
+
+co::Co<absl::Status> RingDispatch::FollowAll() {
+  auto &[first, second, third] = work_.watches;
+  auto [one, two, three] =
+      co_await co::WhenAll(Follow(first), Follow(second), Follow(third));
+  one.Update(two);
+  one.Update(three);
+  co_return one;
+}
+
+co::Co<absl::Status> RingDispatch::FollowUntilOver() {
+  absl::Status followed = co_await co::Cancellable(watching_, FollowAll());
+  // That is the cancel of RunTurns, or of Work, which looks for it itself.
+  co_return OkIfErrno(followed, ECANCELED);
+}
+
+co::Co<absl::Status> RingDispatch::WaitForStop() {
+  absl::StatusOr<int16_t> waited =
+      co_await co::syscalls::poll_add(work_.stop, POLLIN);
+  // A cancel is RunTurns's or Work's, as in FollowUntilOver.
+  if (!waited.ok()) co_return OkIfErrno(waited.status(), ECANCELED);
+  stopping_ = true;
+  if (turn_came_.has_value()) turn_came_->Set();
+  co_return absl::OkStatus();
+}
+
+co::Co<absl::Status> RingDispatch::LetRepliesOut() {
+  if (answering_ > 0) {
+    all_answered_.emplace();
+    CO_RETURN_IF_ERROR(co_await all_answered_->Wait());
+  }
+  // The thread of the ring gives the kernel all that was started, also what had
+  // no room, before it looks at what the kernel has done (co::Ring::RunOnce).
+  // fusewire starts each reply before that. So once the kernel has done one
+  // more thing for this, it has the replies. An eventfd(2) can be written to at
+  // once.
+  //
+  // That holds for one thread: of several, another one's ring may send a reply.
+  co_return (co_await co::syscalls::poll_add(work_.stopped, POLLOUT)).status();
 }
 
 co::Co<absl::StatusOr<size_t>> RingDispatch::Answer(
     const DecodedRequest &request, std::span<char> out) {
+  ++answering_;
+  absl::Cleanup answered = [this] {
+    --answering_;
+    if (answering_ == 0 && all_answered_.has_value()) all_answered_->Set();
+  };
   KeptReply reply;
   std::atomic<bool> interrupted = false;
   auto serve = [&] {

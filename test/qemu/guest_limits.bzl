@@ -38,6 +38,7 @@ retried. A test in neither is refused at load (guest_limit_refusal).
 GUEST_LIMITS = {
     "//test/qemu:fuse_request_channel_test": ("short", 131, 3.6, 9.8, "2026-12-19", "plain"),
     "//test/qemu:fuse_request_test": ("short", 132, 3.95, 10.8, "2026-12-19", "plain"),
+    "//test/qemu:ring_dispatch_stop_test": ("short", 30, 1.1, 2.8, "2027-01-01", "plain"),
     "//test/qemu:session_loop_test": ("short", 102, 4.0, 14.1, "2026-12-19", "plain"),
     "//dcfs/testonly:cost_counter_test": ("moderate", 97, 4.7, 24.4, "2026-12-19", "plain"),
     "//dcfs/testonly:lifetime_walk_test": ("moderate", 5, 15.0, 35.5, "2026-12-21", "plain"),
