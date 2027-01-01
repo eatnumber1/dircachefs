@@ -2398,6 +2398,30 @@ TEST_F(SyncTimerTest, ItComesOnceAfterTheKernelsWriteback) {
   EXPECT_THAT(TakeSet(), IsEmpty());
 }
 
+// One that comes while the time cannot be read syncs nothing and is not set
+// again; the first request once it can syncs what was due.
+// No proof: it is an order of the timer and requests. Tried:
+// formal/writeback.tla has the timer, but no clock that fails.
+TEST_F(SyncTimerTest, OneThatComesWithoutAClockIsNotSetAgain) {
+  StartWithTimer();
+  MadeDir("d");
+  ASSERT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+  decltype(ctx_.now) works =
+      std::exchange(ctx_.now, [] { return ClockReading::Failed(EPERM); });
+  Idle(kDays);
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  EXPECT_THAT(TakeSet(), IsEmpty());
+  EXPECT_THAT(Dirty(), Contains(kRootInode));
+
+  ctx_.now = std::move(works);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  EndSyncPoint();
+  EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode));
+  EXPECT_THAT(Dirty(), IsEmpty());
+  MadeDir("e");
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+}
+
 // A row that was too young when it came has its own time.
 TEST_F(SyncTimerTest, ItIsSetAgainForAYoungerRow) {
   StartWithTimer();
