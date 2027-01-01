@@ -51,6 +51,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
   return {
       {.name = "agents_md_rules_say_when",
        .refusals = AgentsMdRulesSayWhen(tree)},
+      {.name = "believed_locks", .refusals = BelievedLocks(tree)},
       {.name = "blocking_steps", .refusals = BlockingSteps(tree)},
       {.name = "carried_copies", .refusals = CarriedCopies(tree)},
       {.name = "disabled_checks_listed",

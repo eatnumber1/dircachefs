@@ -44,7 +44,7 @@
 #include "absl/status/status.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
-#include "dcfs/disk_wait.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_read_ghost.h"
 #include "tools/parser_proof/xattr_read_request.h"

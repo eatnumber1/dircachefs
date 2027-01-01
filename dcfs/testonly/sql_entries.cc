@@ -64,6 +64,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/subvolume.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/sql_exhaustive.h"
 #include "gtest/gtest.h"
 

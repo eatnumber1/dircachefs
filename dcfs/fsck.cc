@@ -1005,7 +1005,8 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
 }
 
 int FsckMain(std::span<const std::string> words) {
-  AssertMayWaitForDisk();  // The program runs for this, and holds no lock.
+  // The program runs for this, and holds no lock.
+  NoLockHeld().AssertMayWaitForDisk();
   absl::StatusOr<FsckArgs> args = ParseFsckArgs(words);
   if (!args.ok()) {
     LOG(ERROR) << args.status() << "; " << kUsage;
