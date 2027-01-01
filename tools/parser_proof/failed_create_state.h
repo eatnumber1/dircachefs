@@ -21,9 +21,9 @@ struct MaybeWrittenTag {};
 constexpr auto MemberOf(MaybeWrittenTag);
 template struct Expose<MaybeWrittenTag, DirCacheFS::HoldRow::kMaybeWritten>;
 // The undo, as a create calls it.
-inline void GiveBackACreates(DirCacheFS &fs, const AnswerMark &mark,
-                             bool writable, bool held_here) {
-  (fs.*MemberOf(GiveBackTag()))(mark, kId, writable, held_here,
+inline void GiveBackACreates(DirCacheFS &fs, Request &request,
+                             const AnswerMark &mark, bool writable) {
+  (fs.*MemberOf(GiveBackTag()))(request, mark, kId, writable,
                                 MemberOf(MaybeWrittenTag()));
 }
 
@@ -41,6 +41,8 @@ inline void EachClauseOfAFailedCreate(DirCacheFS &fs, bool writable,
        "undone-with-another-open");
   says(OpenFilesHeld(fs).contains(kId), "undone-with-no-hold");
   says(Opens(fs).empty(), "undone-with-a-handle");
+  says(!BackingFiles(fs).find(kId)->second->was_closed,
+       "undone-after-another-open");
   says(
       All(!RemovedObjects(fs).Contains(kId), !RefusedDeletes(fs).contains(kId)),
       "undone-of-a-removed-object");

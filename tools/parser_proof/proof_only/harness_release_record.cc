@@ -31,6 +31,8 @@
 //   the log at WARNING, once, with the inode and the error, but that the first
 //   and the last of these are said once a minute at most; nothing else is
 //   logged at that level;
+// - if the file has another open by the time its hold may end (`end_hold`,
+//   which is asked once, after the last read), every row stays as it was;
 // - the caller gets the statx's answer whenever there is one, and the
 //   protocol's event says what was recorded.
 //
@@ -41,7 +43,7 @@
 // Not covered: that each stub is what its function does, SameAttrs with them;
 // the fields of the statx that the stubs do not compare; the callers
 // (DirCacheFS::EndLastOpen), which give `written` and take the inode out of
-// Context::open_files before.
+// Context::open_files when they are asked to.
 
 #include <linux/stat.h>
 #include <sys/stat.h>
@@ -251,9 +253,17 @@ void Prove() {
   FileDescriptor fd;
   g_release.fd = &fd;
   struct statx fetched = {};
+  bool ends = Either("still-the-last");
+  int asked_to_end = 0;
+  auto end_hold = [&] {
+    Check(g_release.asked && g_release.transactions == 0, "ended-too-early");
+    g_release.hold_ends = true;
+    ++asked_to_end;
+    return ends;
+  };
   absl::Status answer =
       FillReleasedAttrs(ctx.value, state, g_release.id, fd, g_release.written,
-                        Either("wants-xattrs"), &fetched);
+                        Either("wants-xattrs"), end_hold, &fetched);
 
   CheckLog(warned);
   Check(g_release.transactions == 0, "transaction-left-open");
@@ -261,7 +271,8 @@ void Prove() {
   if (g_release.answered) Check(IsTheReleasedStatx(fetched), "fetched");
   if (answer.ok()) {
     Check(events.filled == 1, "answer-event");
-    if (g_release.exists) {
+    Check(asked_to_end == 1, "hold-not-ended");
+    if (g_release.exists && ends) {
       CheckRecord(before);
     } else {
       CheckNothingChanged(before);

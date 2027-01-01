@@ -496,10 +496,12 @@ void NoteHeldAttrsRead(Context &ctx, InodeId id, const struct statx &stx);
 // when the statx failed or found no link) and recorded in the same
 // transaction (FillXattrs, a savepoint in it, under the same snapshot:
 // formal/dcfs_atime.tla, HeldFill's "in the same record"); a record of
-// them that fails fails the transaction, as any part of it does.
+// them that fails fails the transaction, as any part of it does. `end_hold`
+// takes `id` out of Context::open_files, once the backing has been read: false
+// if the file has another open by then, and then nothing is recorded.
 absl::Status FillReleasedAttrs(Context &ctx, Request &request, InodeId id,
                                const FileDescriptor &fd, bool written,
-                               bool xattrs,
+                               bool xattrs, absl::FunctionRef<bool()> end_hold,
                                struct statx *absl_nullable fetched = nullptr);
 
 // How ReadFile and WriteFile move the bytes (docs/design.md, "A count short of

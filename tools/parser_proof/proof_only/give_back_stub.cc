@@ -15,12 +15,12 @@
 
 namespace dcfs {
 
-void DirCacheFS::GiveBackFailedOpen(const AnswerMark &, InodeId id,
-                                    bool writable, bool held_here,
-                                    HoldRow row) {
+void DirCacheFS::GiveBackFailedOpen(Request &, const AnswerMark &, InodeId id,
+                                    bool writable, HoldRow row) {
   Check(id == kId && !g_make.given_back, "given-back-twice");
   Check(row == HoldRow::kMaybeWritten, "hold-row-of-nothing");
-  Check(held_here == !g_make.held_on, "others-hold-ended");
+  Check(BackingFiles(*this).find(kId)->second->held_before == g_make.held_on,
+        "others-hold-ended");
   Check(writable == !g_make.only_reads, "undone-as-another");
   EachClauseOfAFailedCreate(
       *this, writable, g_make.reads_move_nothing,

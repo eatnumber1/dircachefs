@@ -1007,10 +1007,26 @@ class DirCacheFS : private Bookkeeping {
   // through `fd` (FillReleasedAttrs; design.md, "Access times"), its xattrs
   // too if `xattrs`. `released` is what a writer's release read of the file,
   // and gets what is read here. What fails is logged, and leaves `id` in
-  // holds_. `mark` names `id` (as HoldUntilForget's).
+  // holds_. So does another open that came meanwhile: `still_last`, asked after
+  // the last wait, says whether none did. `mark` names `id` (as
+  // HoldUntilForget's).
   void EndLastOpen(Request &request, const AnswerMark &mark, InodeId id,
                    const FileDescriptor &fd, bool writes, bool xattrs,
+                   absl::FunctionRef<bool()> still_last,
                    struct statx &released);
+  // Ends `file`, `id`'s, whose last open has just ended: its hold (EndLastOpen,
+  // whose `writes` and `released` these are), its row if its last name is gone,
+  // and its place in open_files_. An open that comes during a wait of this
+  // keeps the file, for its own end. `attr` is the row, if it was read already.
+  // Returns the descriptor that the removed object's record is to have
+  // (RetireClosed), or none.
+  HeldFd EndFile(Request &request, const AnswerMark &mark, InodeId id,
+                 Held<BackingFile> file, bool writes, struct statx released,
+                 std::optional<absl::StatusOr<CachedAttr>> attr);
+  // Whether an open of `id` may write.
+  bool HasWriter(InodeId id) const;
+  // Retires `id`, of which EndFile gave `held`; nothing if it gave none.
+  void RetireClosed(Request &request, InodeId id, HeldFd held);
   // Gives written file `id`, whose shared descriptor `fd` is about to be
   // closed, the O_PATH one that written_ holds until its last FORGET.
   void HoldUntilForget(Request &request, const AnswerMark &mark, InodeId id,
@@ -1777,16 +1793,15 @@ class DirCacheFS : private Bookkeeping {
   // A CREATE of `id` with `flags`, after RecordNewChild: a new shared
   // backing file for it (MakeBackingFile), or, if `joins`, the one other
   // opens hold (a name a hard link made behind dcfs's back; row F3013),
-  // given a write descriptor if one is kept (ReopenToWrite); then its reference
-  // counted: the passthrough backing id the reply carries, and whether
-  // this create put `id` in holds_ (GiveBackFailedOpen's
-  // `held_here`).
-  struct CountedOpen {
-    std::optional<int32_t> backing_id;
-    bool held_here = false;
-  };
-  absl::StatusOr<CountedOpen> CountCreatedOpen(Request &request, InodeId id,
-                                               int flags, bool joins);
+  // given a write descriptor if one is kept (ReopenToWrite), with its reference
+  // counted. The passthrough backing id that the reply carries.
+  absl::StatusOr<std::optional<int32_t>> CountCreatedOpen(Request &request,
+                                                          InodeId id, int flags,
+                                                          bool joins);
+
+  // Counts an open of `id`, whose file is `file`, and holds `id` for it: in one
+  // step, so that whoever ends the last open meanwhile finds both or neither.
+  void CountOpen(const AnswerMark &mark, InodeId id, BackingFile &file);
 
   // The hold of that create's open: phase 1 of a writable one's writes
   // (BeginWriting), or a read-only one's hold, new (HoldInode) or joined.
@@ -1803,11 +1818,12 @@ class DirCacheFS : private Bookkeeping {
   // An OPEN or CREATE of `id` (`writable` or not) failing after it counted
   // its reference in open_files_: no Release will ever come for it, so
   // the reference goes back, and only the last one takes the entry and its
-  // passthrough registration, and the hold if this open put it there
-  // (`held_here`; a hold a failed record kept goes on), with its
+  // passthrough registration. If an open of the file ended before it
+  // (BackingFile::was_closed), this is the last close (EndFile). If not, the
+  // hold goes too, unless it is older than the opens (held_before), with its
   // held_inodes row if `row` says it may exist.
-  void GiveBackFailedOpen(const AnswerMark &mark, InodeId id, bool writable,
-                          bool held_here, HoldRow row);
+  void GiveBackFailedOpen(Request &request, const AnswerMark &mark, InodeId id,
+                          bool writable, HoldRow row);
 
   Context &ctx_;
   Options opts_;

@@ -54,7 +54,9 @@ void Prove() {
   Assume(clauses.hold());
 
   bool held_here = Either("held-here");
-  GiveBackACreates(fs, AnswerMark(ctx.answers, kId), writes, held_here);
+  BackingFiles(fs).find(kId)->second->held_before = !held_here;
+  Request state;
+  GiveBackACreates(fs, state, AnswerMark(ctx.answers, kId), writes);
 
   SharedFd now = SharedFdOf(fs, kId);
   Check(!now.held && now.refs == 0 && now.writable_refs == 0,

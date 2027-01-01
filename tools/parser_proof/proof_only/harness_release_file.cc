@@ -74,7 +74,8 @@
 // object (HiddenFiles::IsLate), whose links the last request of a killed run
 // may still take away.
 //
-// Not covered: a commit that fails but is durable; a dead mount's reads
+// Not covered: an open that comes while the release waits (end_last_open, and
+// JoinedCloseTest); a commit that fails but is durable; a dead mount's reads
 // (Context::files_unseen); Context::unmarked_holds after the release; other
 // files' opens in the same tables (of the written ones that have a descriptor
 // only the count is there); the opens that a dead connection leaves

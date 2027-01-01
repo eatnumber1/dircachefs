@@ -584,6 +584,169 @@ TEST_F(DirCacheFSTest, AnOpenIsCountedBeforeItWaits) {
   EXPECT_FALSE(fs_->HasOpenFiles(f));
 }
 
+struct JoinedClose {
+  std::string_view name;
+  // Of the first open and of the second.
+  int flags = O_RDONLY;
+  int joins_with = O_RDONLY;
+  // The call of the release that the second open comes at.
+  std::string_view call;
+  // Whether the first stores something.
+  bool stores = false;
+  // Whether the second is closed before the release goes on.
+  bool leaves = false;
+};
+
+class JoinedCloseTest : public DirCacheFSTest,
+                        public testing::WithParamInterface<JoinedClose> {};
+
+INSTANTIATE_TEST_SUITE_P(
+    All, JoinedCloseTest,
+    testing::Values(JoinedClose{.name = "ReaderRead", .call = "statx"},
+                    JoinedClose{.name = "WriterRead",
+                                .flags = O_RDWR,
+                                .joins_with = O_RDWR,
+                                .call = "statx",
+                                .stores = true},
+                    JoinedClose{.name = "WriterHeld",
+                                .flags = O_RDWR,
+                                .joins_with = O_RDWR,
+                                .call = "ReopenFd",
+                                .stores = true},
+                    JoinedClose{.name = "WriterThatStoredNothing",
+                                .flags = O_RDWR,
+                                .joins_with = O_RDWR,
+                                .call = "statx"},
+                    JoinedClose{.name = "WriterJoinedByAReader",
+                                .flags = O_RDWR,
+                                .call = "statx",
+                                .stores = true},
+                    JoinedClose{.name = "WriterJoinedByOneThatLeaves",
+                                .flags = O_RDWR,
+                                .call = "statx",
+                                .stores = true,
+                                .leaves = true}),
+    [](const auto &tested) { return std::string(tested.param.name); });
+
+// While the release of a file's last open waits for the backing, another open
+// of it is granted. The file is that one's then: it keeps its descriptor and
+// its hold, until its own close, and what the first stored is still owed to a
+// sync point. No proof: none was tried of all of it, as the proof of a release
+// (release_file, tools/parser_proof) has one request. That nothing is recorded,
+// and the hold is left, if another came is proved (end_last_open).
+TEST_P(JoinedCloseTest, TheFileIsTheOtherOpens) {
+  const JoinedClose &c = GetParam();
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [first, first_fh] = Open(f, c.flags);
+  ASSERT_EQ(first.error, 0);
+  if (c.stores) EXPECT_EQ(Write(f, first_fh, "x", 0).error, 0);
+  uint64_t second_fh = 0;
+  AtBackingCall amid(c.call, [&](int call) {
+    if (call != 1) return;
+    auto [second, fh] = Open(f, c.joins_with);
+    EXPECT_EQ(second.error, 0);
+    second_fh = fh;
+    if (c.leaves) EXPECT_EQ(Release(f, fh).error, 0);
+  });
+  observers_->Add(&amid);
+  EXPECT_EQ(Release(f, first_fh).error, 0);
+  observers_->Remove(&amid);
+  ASSERT_GE(amid.count(), 1);
+  if (!c.leaves) {
+    EXPECT_THAT(Book()->SharedFileOf(f),
+                SharedFileCounting(1, c.joins_with == O_RDWR ? 1 : 0));
+    EXPECT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
+    EXPECT_EQ(Release(f, second_fh).error, 0);
+  }
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_EQ(ctx_.dirty.any, c.stores);
+  // (A written file's stays until its last FORGET.)
+  ASSERT_OK_AND_ASSIGN(auto row, HeldRow(f));
+  EXPECT_EQ(row.has_value(), c.flags == O_RDWR);
+}
+
+// An open for writing whose mark the cache cannot record is refused, and
+// leaves nothing of itself. No proof: none was tried that SQLite's
+// refusal comes back as the open's error, as the proof of an open (open_first,
+// tools/parser_proof), which shows what is given back, has a stand-in for the
+// cache.
+TEST_F(DirCacheFSTest, AnOpenWhoseMarkFailsLeavesNothing) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse BEFORE UPDATE ON inodes "
+                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+              IsOk());
+  EXPECT_NE(Open(f, O_RDWR).first.error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse"), IsOk());
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// Mends the cache once a release is made, before its end is checked.
+class MendAtRelease final : public ProtocolEvents {
+ public:
+  void FileReleased(Context &ctx, Ino /*id*/, bool /*writable*/,
+                    const SharedFd & /*after*/) override {
+    EXPECT_THAT(ctx.db.Exec("ALTER TABLE inodes RENAME COLUMN taken TO size"),
+                IsOk());
+  }
+};
+
+// A last close whose file's row cannot be read ends the file and keeps the
+// row. No proof: none was tried that SQLite's failure is one, as the proof of
+// a release (release_file, tools/parser_proof), which shows the rest, has a
+// stand-in for the cache.
+TEST_F(DirCacheFSTest, ALastCloseThatCannotReadTheRowKeepsIt) {
+  WriteFile(Path("f"), "abc");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(db_.Exec("ALTER TABLE inodes RENAME COLUMN size TO taken"),
+              IsOk());
+  MendAtRelease mend;
+  observers_->Add(&mend);
+  {
+    WarningCapture capture;
+    EXPECT_EQ(Release(f, fh).error, 0);
+    EXPECT_THAT(capture.lines, Contains(HasSubstr("keeping its row")));
+  }
+  observers_->Remove(&mend);
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
+}
+
+// While an open for writing waits for the backing, which then refuses it, the
+// file's only other open is closed. The refused one is the last then, and ends
+// the file's hold as a last close does. No proof: none was tried. The open's
+// (open_beside_others, tools/parser_proof) has one request, and nothing else
+// changes its tables while it waits.
+TEST_F(DirCacheFSTest, ARefusedOpenThatIsTheLastEndsTheHold) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [reader, reader_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+  AtBackingCall amid("ReopenFd", [&, fh = reader_fh](int call) {
+    if (call == 1) EXPECT_EQ(Release(f, fh).error, 0);
+  });
+  observers_->Add(&amid);
+  WriteReopenFailure() = EIO;
+  Reply writer = Open(f, O_WRONLY).first;
+  WriteReopenFailure() = 0;
+  observers_->Remove(&amid);
+  ASSERT_GE(amid.count(), 1);
+  EXPECT_EQ(writer.error, -EIO);
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
 // While a GETXATTR waits for the backing, the last open of its file, which has
 // no name any more, is closed. The request goes on through the descriptor that
 // it holds, which the removed object's record has from then on too. No proof:

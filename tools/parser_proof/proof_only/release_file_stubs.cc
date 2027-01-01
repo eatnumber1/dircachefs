@@ -142,6 +142,7 @@ RawRow RowRead(Context &ctx, InodeId id) {
 // What harness_release_record.cc proves of it.
 absl::Status FillReleasedAttrs(Context &ctx, Request &, InodeId id,
                                const FileDescriptor &, bool written, bool,
+                               absl::FunctionRef<bool()> end_hold,
                                struct statx *absl_nullable fetched) {
   Check(id == g_open.id, "record-inode");
   Check(!MayBeWritten(ctx), "record-while-open-for-writing");
@@ -150,7 +151,7 @@ absl::Status FillReleasedAttrs(Context &ctx, Request &, InodeId id,
   if (!OpenFails("statx-of-record") && fetched != nullptr) {
     *fetched = ReadToRelease();
   }
-  if (!g_open.exists) return absl::OkStatus();
+  if (!end_hold() || !g_open.exists) return absl::OkStatus();
   if (OpenFails("record")) return Told(AnyErrno(), g_counts.unrecorded);
   // The attributes are unknown if they are not recorded; and a written file's
   // are to be read again, as those of one that was read may be.
