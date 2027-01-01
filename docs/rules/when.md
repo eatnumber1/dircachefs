@@ -63,6 +63,9 @@ the rules that say when they apply are here.
 - You handle a key, a cookie or any other credential, or output that may hold
   one: [Keys stay on this
   machine](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
+- You make code faster, and the faster code is harder to read: [LLVM passes
+  instead of complicated
+  code](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/llvm-passes.md)
 - You need a script that changes the repository, or want to change tools/agents:
   [Repository
   tools](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/repository-tools.md)

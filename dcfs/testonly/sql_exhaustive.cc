@@ -2147,10 +2147,18 @@ absl::StatusOr<std::vector<Mutant>> MutantsOf(const SqlEntry &entry,
   return out;
 }
 
+// The look at the journal mode that a connection opened only to look makes
+// (bedrock/sqlite.cc): a PRAGMA, read through its table.
+constexpr std::string_view kLookAtJournalMode =
+    "SELECT journal_mode FROM pragma_journal_mode";
+
+// The statements of a transaction and of the connection, which no entry
+// declares.
 bool Infrastructure(const std::string &text) {
   return absl::c_any_of(
       std::initializer_list<std::string_view>{"SAVEPOINT", "RELEASE", "BEGIN",
-                                              "COMMIT", "ROLLBACK", "PRAGMA"},
+                                              "COMMIT", "ROLLBACK", "PRAGMA",
+                                              kLookAtJournalMode},
       [&](std::string_view prefix) { return absl::StartsWith(text, prefix); });
 }
 
