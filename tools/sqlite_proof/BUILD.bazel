@@ -2248,6 +2248,67 @@ _FORGETS_CHANGED = (
 _MARKS_WRITTEN = """RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
         return MarkWrittenHeld(ctx, id);"""
 
+_GUARDS_LINKS = "Mutation links_of_before = BeginGuardsOnly(ctx, ids);"
+
+_MARKS_FILES = "for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));"
+
+_MARKS_FILE_AND_DIRECTORY = _MARKS_FILES + """
+    ids.push_back(directory);
+    return MarkDirty(ctx, ids);"""
+
+snapshot_proof(
+    name = "hidden_name_found",
+    memory_mb = 15000,
+    plants = [
+        (plant, what, "//dcfs:metadata_cache.cc", old, new)
+        for plant, what, old, new in [
+            (
+                "a_fill_from_before",
+                "its-links-at-the-commit",
+                _GUARDS_LINKS,
+                "",
+            ),
+            (
+                "a_fill_of_the_directory",
+                "no-fill-of-the-directory",
+                _GUARDS_LINKS,
+                "ids.push_back(directory);\n" + _GUARDS_LINKS +
+                "\nids.pop_back();",
+            ),
+            (
+                "its_attributes_kept",
+                "its-row",
+                _MARKS_FILE_AND_DIRECTORY,
+                _MARKS_FILE_AND_DIRECTORY.replace(_MARKS_FILES, ""),
+            ),
+            (
+                "the_directory_clean",
+                "the-dirty-rows",
+                _MARKS_FILE_AND_DIRECTORY,
+                _MARKS_FILE_AND_DIRECTORY.replace(
+                    "ids.push_back(directory);",
+                    "ids.push_back(directory);\nids.pop_back();",
+                ),
+            ),
+            (
+                "the_rows_not_noted",
+                "no-sync-point-is-due",
+                _MARKS_FILE_AND_DIRECTORY,
+                _MARKS_FILE_AND_DIRECTORY.replace(
+                    "MarkDirty(ctx, ids)",
+                    "InsertDirty(ctx, ids, DirtyNeeds::kChanged)",
+                ),
+            ),
+        ]
+    ],
+    source = "proof_only/harness_hidden_name_found.cc",
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
+    deps = ["@sqlite//:sqlite3"],
+)
+
 _NEEDS_WRITTEN = """return MarkWrittenHeld(ctx, id);
       },
       DirtyNeeds::kWritten);"""
