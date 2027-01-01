@@ -8386,6 +8386,22 @@ _POSTSUBMIT_TAGS = [
     "postsubmit",
 ]
 
+# The size of TEST_DIR's disk where a shard needs more than xfstests_test
+# gives. generic/247 holds a file of 500 MiB on TEST_DIR and rewrites it with
+# direct I/O and through a mapping at once. btrfs copies on write, and keeps
+# each old extent until its transaction commits: on 1G a fault of the mapping
+# can find no space, which is SIGBUS, natively as through dcfs (row F4168).
+# 2G holds the file and both rewrites at once.
+_XFSTESTS_TEST_DISK = {
+    (
+        xfstests_shard_of(
+            "generic/247",
+            len(XFSTESTS_SHARDS),
+        ),
+        "btrfs",
+    ): "2G",
+}
+
 # xfstests.bzl: every xfstests target is made by xfstests_test, which gives it
 # the tags `xfstests` and `xfstests-<fstype>` (the `xfstests` job of the
 # workflow runs them, `ci_test_driver --tag=xfstests-<fstype>`; it leaves them
@@ -8410,6 +8426,10 @@ _POSTSUBMIT_TAGS = [
             "@bedrock//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
             "//conditions:default": [],
         }) if shard == 5 and fstype != "xfs" else [],
+        test_disk = _XFSTESTS_TEST_DISK.get(
+            (shard, fstype),
+            "1G",
+        ),
         uml = shard == 1 and fstype == "ext4",
     )
     for shard in XFSTESTS_SHARDS
@@ -8556,6 +8576,10 @@ _XFSTESTS_NATIVE_MEM = {
     )[0],
     no_dcfs = True,
     tags = ["manual"],
+    test_disk = _XFSTESTS_TEST_DISK.get(
+        (shard, fstype),
+        "1G",
+    ),
 ) for shard in XFSTESTS_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
 
 # The shards and the heavy tests' guests of a file system, but the postsubmit
