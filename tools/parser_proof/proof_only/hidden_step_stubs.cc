@@ -304,6 +304,15 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx, std::span<const InodeId>,
   return Mutation(&ctx);
 }
 
+// Nothing that is served could tell of the directory at the start.
+Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids) {
+  Check(!g_hidden.gives_back_in_a_request, "guards-alone-in-a-request");
+  Check(ids.size() == 1 && ids.front() == kDirectory, "mutation-of-another");
+  Check(!g_hidden.mutation_held, "two-changes-at-once");
+  g_hidden.mutation_held = true;
+  return Mutation(&ctx);
+}
+
 absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
                                          const SideEffectXattrs &) {
   Check(id == kDirectory, "mutation-of-another");
@@ -518,8 +527,7 @@ absl::Status BackingRenameat2(DirFd olddirfd, std::string_view oldpath,
   } else {
     Check(to == &g_hidden.at_name, "rename-of-another");
     if (gives_back) dcfs::CheckMayGiveBack();
-    Check(!gives_back || !g_hidden.gives_back_in_a_request ||
-              g_hidden.mutation_held,
+    Check(!gives_back || !g_hidden.settles || g_hidden.mutation_held,
           "renamed-without-a-mutation");
   }
   bool done = dcfs::IsDone() && *from != Holds::kNothing;

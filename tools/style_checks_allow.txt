@@ -84,7 +84,6 @@ dcfs/backing.cc|FillAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillAttrs|const_local_value|1
 dcfs/backing.cc|FillAttrs|pointer_without_nullability|1
 dcfs/backing.cc|For|bedrock-unstable-element|1
-dcfs/backing.cc|FutimensOPath|change_without_mutation|1
 dcfs/backing.cc|GenerationOrNone|const_local_value|1
 dcfs/backing.cc|GenerationOrNone|pointer_without_nullability|1
 dcfs/backing.cc|GetInodeGeneration|change_without_mutation|1
@@ -93,14 +92,12 @@ dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|IoctlFd|change_without_mutation|1
 dcfs/backing.cc|LearnAtimeFlag|change_without_mutation|1
 dcfs/backing.cc|LinkFd|change_without_mutation|1
-dcfs/backing.cc|LinkToHidden|change_without_mutation|1
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
 dcfs/backing.cc|LogXattrNotCached|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|MkdirAt|change_without_mutation|1
 dcfs/backing.cc|MknodAt|change_without_mutation|1
-dcfs/backing.cc|MoveHiddenTo|change_without_mutation|1
 dcfs/backing.cc|OpenRoot|change_without_mutation|1
 dcfs/backing.cc|OpenToResolve|pointer_without_nullability|1
 dcfs/backing.cc|ParentOf|const_local_value|2
@@ -122,10 +119,8 @@ dcfs/backing.cc|RefreshAttrsFromFd|const_local_value|1
 dcfs/backing.cc|RefreshXattrs|const_local_value|2
 dcfs/backing.cc|RefreshXattrs|pointer_without_nullability|1
 dcfs/backing.cc|RenameAt|change_without_mutation|1
-dcfs/backing.cc|RenameToHidden|change_without_mutation|1
 dcfs/backing.cc|ReopenFd|change_without_mutation|1
 dcfs/backing.cc|ResolveName|pointer_without_nullability|1
-dcfs/backing.cc|ReturnName|change_without_mutation|1
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|StopFilesystemFd|change_without_mutation|1
 dcfs/backing.cc|SymlinkAt|change_without_mutation|1
@@ -133,7 +128,6 @@ dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
 dcfs/backing.cc|TmpfileAt|change_without_mutation|1
 dcfs/backing.cc|UnlinkAt|change_without_mutation|1
-dcfs/backing.cc|UnlinkHiddenName|change_without_mutation|1
 dcfs/backing.cc|WriteAt|change_without_mutation|2
 dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|12

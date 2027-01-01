@@ -896,10 +896,11 @@ absl::Status DirCacheFS::GiveWay(Request &request, HiddenFiles &hidden_files,
                           .name = std::string(name.name)};
   for (const HiddenFiles::HiddenName &hidden : hidden_files.Names()) {
     if (hidden.name == made) {
-      return ChangeHiddenName(request, hidden_files, hidden, [&] {
-        return MoveHiddenTo(ctx_, request, hidden_files, hidden,
-                            name.directory);
-      });
+      return ChangeHiddenName(
+          request, hidden_files, hidden, [&](const Mutation &mutation) {
+            return MoveHiddenTo(ctx_, request, mutation, hidden_files, hidden,
+                                name.directory);
+          });
     }
   }
   return absl::OkStatus();
@@ -911,8 +912,8 @@ void DirCacheFS::NamesChanged(std::initializer_list<InodeId> directories) {
 }
 
 absl::Status DirCacheFS::RemoveName(
-    Request &request, const Credentials &caller, InodeId parent,
-    std::string_view name, InodeId child, bool is_dir,
+    Request &request, const Mutation &mutation, const Credentials &caller,
+    InodeId parent, std::string_view name, InodeId child, bool is_dir,
     absl::optional_ref<const FileLosingName> file,
     std::optional<FileDescriptor> &held) {
   auto unlink = [&](int flags) {
@@ -932,8 +933,8 @@ absl::Status DirCacheFS::RemoveName(
   }
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
-  ASSIGN_OR_RETURN(bool hidden, HideAt(ctx_, request, hidden_files, caller,
-                                       parent, name, *file));
+  ASSIGN_OR_RETURN(bool hidden, HideAt(ctx_, request, mutation, hidden_files,
+                                       caller, parent, name, *file));
   if (!hidden) return unlink(0);
   HoldByHiddenName(request, hidden_files, *file, held);
   return absl::OkStatus();
@@ -998,9 +999,10 @@ absl::StatusOr<bool> DirCacheFS::EmptyOfHiddenNames(
     DropKernelAttrs(mutation.Ids(), "the move of a hidden name");
     absl::Status changed =
         absl::c_linear_search(waiting, hidden)
-            ? RemoveHiddenAt(ctx_, request, hidden_files, hidden.ino,
+            ? RemoveHiddenAt(ctx_, request, mutation, hidden_files, hidden.ino,
                              hidden.name)
-            : MoveHiddenTo(ctx_, request, hidden_files, hidden, parent);
+            : MoveHiddenTo(ctx_, request, mutation, hidden_files, hidden,
+                           parent);
     AskForNameOfClient(directory.id, mutation.Ids());
     RETURN_IF_ERROR(changed);
   }
@@ -1008,8 +1010,8 @@ absl::StatusOr<bool> DirCacheFS::EmptyOfHiddenNames(
 }
 
 absl::Status DirCacheFS::RenameName(
-    Request &request, const Credentials &caller, const RenamedNames &names,
-    unsigned int flags, const RenamePlan &plan,
+    Request &request, const Mutation &mutation, const Credentials &caller,
+    const RenamedNames &names, unsigned int flags, const RenamePlan &plan,
     absl::optional_ref<const FileLosingName> dst,
     std::optional<FileDescriptor> &held_dst) {
   auto rename = [&] {
@@ -1031,7 +1033,8 @@ absl::Status DirCacheFS::RenameName(
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
-  RETURN_IF_ERROR(ReplaceAt(ctx_, request, hidden_files, caller, names, *dst));
+  RETURN_IF_ERROR(
+      ReplaceAt(ctx_, request, mutation, hidden_files, caller, names, *dst));
   HoldByHiddenName(request, hidden_files, *dst, held_dst);
   return absl::OkStatus();
 }
@@ -1083,15 +1086,17 @@ void DirCacheFS::RemoveHiddenName(Request &request, HiddenFiles &hidden_files,
 absl::Status DirCacheFS::TryRemoveHiddenName(
     Request &request, HiddenFiles &hidden_files,
     const HiddenFiles::HiddenName &hidden) {
-  return ChangeHiddenName(request, hidden_files, hidden, [&] {
-    return RemoveHiddenAt(ctx_, request, hidden_files, hidden.ino, hidden.name);
-  });
+  return ChangeHiddenName(
+      request, hidden_files, hidden, [&](const Mutation &mutation) {
+        return RemoveHiddenAt(ctx_, request, mutation, hidden_files, hidden.ino,
+                              hidden.name);
+      });
 }
 
 absl::Status DirCacheFS::ChangeHiddenName(
     Request &request, HiddenFiles &hidden_files,
     const HiddenFiles::HiddenName &hidden,
-    absl::FunctionRef<absl::Status()> change) {
+    absl::FunctionRef<absl::Status(const Mutation &)> change) {
   // It may be the only name of a file that is to have its own back.
   RETURN_IF_ERROR(SettleTakenName(ctx_, request, hidden_files));
   InodeId directory = hidden.name.directory;
@@ -1109,7 +1114,7 @@ absl::Status DirCacheFS::ChangeHiddenName(
   DropKernelAttrs(mutation.Ids(), "the change of a hidden name");
   RETURN_IF_ERROR(KeepTimeOf(ctx_, request, hidden_files, directory, before));
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status changed = change();
+  absl::Status changed = change(mutation);
   AskForNameOfClient(directory, mutation.Ids());
   MutationReturned(mutation, changed, /*journaled=*/true);
   return changed;
@@ -3554,8 +3559,8 @@ absl::Status DirCacheFS::RemoveChild(Request &request, FuseRequest &req,
   // ...) the error is returned as is, after a best-effort re-resolve (see
   // ReresolveAfterFailure).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status unlinked =
-      RemoveName(request, caller, parent, name, child.id, is_dir, before, held);
+  absl::Status unlinked = RemoveName(request, mutation, caller, parent, name,
+                                     child.id, is_dir, before, held);
   AskForNameOfClient(parent, std::to_array({child.id}));
   // Model: UnlinkSyscall.
   MutationReturned(mutation, unlinked, /*journaled=*/true);
@@ -3922,7 +3927,7 @@ absl::Status DirCacheFS::Rename(Request &request, FuseRequest &req,
   // for RENAME_NOREPLACE, ...) the error is returned unchanged, after a
   // best-effort re-resolve (see ReresolveAfterFailure).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status renamed = RenameName(request, caller,
+  absl::Status renamed = RenameName(request, mutation, caller,
                                     {.parent = parent,
                                      .name = name,
                                      .newparent = newparent,

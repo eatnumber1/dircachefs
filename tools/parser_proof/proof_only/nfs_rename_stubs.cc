@@ -31,6 +31,7 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 #include "tools/parser_proof/nfs_names_ghost.h"
+#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
@@ -71,10 +72,13 @@ void MayMoveTimes() {
 // that it was not made, or that this could not be asked. After one the file may
 // be without the name that dcfs took from it, which is noted. Even if it is
 // not, the times may have moved.
-absl::Status ReplaceAt(Context &ctx, Request &request,
+absl::Status ReplaceAt(Context &ctx, Request &request, const Mutation &mutation,
                        HiddenFiles &hidden_files, const Credentials &caller,
                        const RenamedNames &names, const FileLosingName &file) {
   Object &replaced = g_names.objects[kDestination];
+  for (InodeId id : {names.parent, names.newparent, file.id}) {
+    CheckNames(mutation, id);
+  }
   Check(hidden_files.Changing(), "hidden-unannounced");
   CheckIsReplaced(file.id);
   Check(!replaced.is_dir && file.is_open == replaced.open, "hides-another");
