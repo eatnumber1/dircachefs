@@ -101,7 +101,8 @@ absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
   world.as = TheDaemon();
   world.as.fsuid = caller.uid;
   world.as.fsgid = caller.gid;
-  world.as.other_group = caller.groups[0];
+  // (A caller of no other group: its own stands for one.)
+  world.as.other_group = caller.groups.empty() ? caller.gid : caller.groups[0];
   world.as.cap_chown = effective.Has(CAP_CHOWN);
   world.as.cap_fowner = effective.Has(CAP_FOWNER);
   world.as.cap_fsetid = effective.Has(CAP_FSETID);

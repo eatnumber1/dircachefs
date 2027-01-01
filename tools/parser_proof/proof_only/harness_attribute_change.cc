@@ -20,6 +20,10 @@
 // (That the native call then does as for one of the object's group is read, not
 // proved: fs/inode.c:in_group_or_capable.)
 //
+// A chown and a set of the times are proved too for a caller whose groups dcfs
+// does not know (GROUPS_UNKNOWN), whatever the one is that it has beside its
+// own.
+//
 // dcfs makes one change, as the kernel does, so that none is left half done.
 //
 // An ftruncate goes through the write descriptor that dcfs holds, or else a new
@@ -46,6 +50,10 @@
 // - the truncate of such a server (fs/nfsd/vfs.c:__nfsd_setattr) asks
 //   notify_change for what an ftruncate(2) asks for, and comes as a size with
 //   the modification time of now;
+// - a chown by the owner gives the object to a group that the caller is in, or
+//   leaves it its own;
+// - a utimensat of both times to now by another than the owner is of an object
+//   that the permission bits let the caller write to;
 // - a root that lacks another capability was judged there (setattr_prepare),
 //   which also took setgid from the mode of its chmod.
 //
@@ -67,7 +75,12 @@
 //   immutable (refused, where the native write is not: docs/limitations.md), or
 //   that a filesystem refuses;
 // - a chown or a set of the times by a caller in a user namespace of its own;
-//   one whose groups are not known, or with more than one group beside its own;
+// or
+//   one with more than one group beside its own;
+// - a caller whose groups are not known and that has a capability, which dcfs
+//   does not know either, or whose chown is of a setgid file that its group may
+//   not run, and that is of the group that dcfs does not know, or is given to
+//   it by root (the bit goes, where natively it stays: docs/limitations.md);
 // - a limit of a file's size (RLIMIT_FSIZE), which the FUSE side looks at;
 // - that the statx, the reopen or the switch fails, or a call after the first
 //   of an ftruncate; that the clock moves between two calls;
@@ -118,6 +131,13 @@ constexpr bool kByDescriptor = kCall == Call::kFtruncate ||
                                kCall == Call::kFtruncateHeld ||
                                kCall == Call::kTruncateOfServer;
 constexpr bool kResizes = kByDescriptor || kCall == Call::kTruncate;
+
+// Whether dcfs does not know the groups of the caller.
+#ifdef GROUPS_UNKNOWN
+constexpr bool kGroupsUnknown = true;
+#else
+constexpr bool kGroupsUnknown = false;
+#endif
 
 // chown(2): this id stays as it is.
 constexpr uint32_t kNoId = ~uint32_t{0};
@@ -175,10 +195,11 @@ AttributeObject AnyObject() {
   return any;
 }
 
-// Who asks: as dcfs learns of it, and what it holds in a user namespace of its
-// own over the object.
+// Who asks: as dcfs learns of it, the group that it has beside its own, and
+// what it holds in a user namespace of its own over the object.
 struct Asker {
   Credentials credentials;
+  gid_t other_group;
   CapabilitySet in_its_own;
 };
 
@@ -190,17 +211,22 @@ void AddAny(CapabilitySet &set, int capability, const void *absl_nonnull name) {
 Asker AnyAsker() {
   Asker any = {.credentials = {.uid = AnyId("fsuid"),
                                .gid = AnyId("fsgid"),
-                               .groups = {AnyId("other-group")},
+                               .groups = {},
                                .capabilities = {}},
+               .other_group = AnyId("other-group"),
                .in_its_own = {}};
   Credentials &caller = any.credentials;
+  caller.groups_unknown = kGroupsUnknown;
+  if (!kGroupsUnknown) caller.groups = {any.other_group};
   if (kCall == Call::kChmod) {
     AddAny(any.in_its_own, CAP_FOWNER, "namespaced-fowner");
     AddAny(any.in_its_own, CAP_FSETID, "namespaced-fsetid");
   }
-  AddAny(caller.capabilities, CAP_CHOWN, "chown");
-  AddAny(caller.capabilities, CAP_FOWNER, "fowner");
-  AddAny(caller.capabilities, CAP_FSETID, "fsetid");
+  if (!kGroupsUnknown) {
+    AddAny(caller.capabilities, CAP_CHOWN, "chown");
+    AddAny(caller.capabilities, CAP_FOWNER, "fowner");
+    AddAny(caller.capabilities, CAP_FSETID, "fsetid");
+  }
   if (kResizes || kCall == Call::kWrite) {
     caller.cap_fsetid_over_inode = Either("namespaced-fsetid");
   }
@@ -224,7 +250,7 @@ AttributeCaller ToTheKernel(const Asker &asker) {
   AttributeCaller native = TheDaemon();
   native.fsuid = caller.uid;
   native.fsgid = caller.gid;
-  native.other_group = caller.groups[0];
+  native.other_group = asker.other_group;
   native.cap_chown = root || holds.Has(CAP_CHOWN);
   native.cap_fowner = root ? !caller.lacks_cap_fowner : holds.Has(CAP_FOWNER);
   native.cap_fsetid = root || holds.Has(CAP_FSETID);
@@ -238,10 +264,11 @@ AttributeCaller ToTheKernel(const Asker &asker) {
       native.other_group = g_attributes.object.group;
     }
   }
-  // (A truncate(2) that the bits refuse is not sent.)
-  native.write_refusal =
-      WriteRefusal(g_attributes.object,
-                   kCall == Call::kTruncate ? 0 : g_attributes.write_refusal);
+  // (A truncate(2) that the bits refuse is not sent, nor a utimensat(2) of both
+  // times to now. Of an unknown group dcfs's refusal is another than its own.)
+  bool judged = kCall == Call::kTruncate || kGroupsUnknown;
+  native.write_refusal = WriteRefusal(g_attributes.object,
+                                      judged ? 0 : g_attributes.write_refusal);
   return native;
 }
 
@@ -283,6 +310,30 @@ bool SetsOneToNow(const Request &request) {
   int64_t mtime = request.times[1].nanoseconds;
   return (atime == UTIME_NOW && mtime == UTIME_OMIT) ||
          (atime == UTIME_OMIT && mtime == UTIME_NOW);
+}
+
+// Whether `object` is a setgid file that its group may not run, and is of the
+// one group of `caller` that dcfs does not know, or root's `request` gives it
+// to that one.
+bool KeepsSetgidByAnUnknownGroup(const AttributeObject &object,
+                                 const AttributeCaller &caller,
+                                 const Request &request) {
+  uint32_t unknown = caller.other_group;
+  return !S_ISDIR(object.mode) &&
+         (object.mode & (S_ISGID | S_IXGRP)) == S_ISGID &&
+         unknown != caller.fsgid &&
+         (object.group == unknown ||
+          (caller.fsuid == 0 && request.group == unknown));
+}
+
+// Whether `request` has the owner of `object` give it to a group that the owner
+// is not in, which the kernel does not send (setattr_prepare).
+bool GivesToAnothersGroup(const AttributeObject &object,
+                          const AttributeCaller &caller,
+                          const Request &request) {
+  return caller.fsuid == object.owner && !caller.cap_chown &&
+         request.group != kNoId && request.group != object.group &&
+         request.group != caller.fsgid && request.group != caller.other_group;
 }
 
 int64_t Native(AttributeObject &object, AttributeCaller &caller,
@@ -406,6 +457,11 @@ void Prove() {
   AttributeCaller caller = ToTheKernel(asker);
   // (A utimensat(2) by one who may not act as the owner is not sent.)
   if (kCall == Call::kTimes && SetsOneToNow(request)) caller.cap_fowner = true;
+  // (Of a caller whose groups dcfs knows neither needs an assumption.)
+  if (kCall == Call::kChown && kGroupsUnknown) {
+    Assume(!KeepsSetgidByAnUnknownGroup(world.object, caller, request));
+    Assume(!GivesToAnothersGroup(world.object, caller, request));
+  }
   AttributeObject native = world.object;
   [[maybe_unused]] uint32_t before = native.mode;
   int64_t answer = Native(native, caller, request);
