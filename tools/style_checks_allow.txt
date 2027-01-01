@@ -290,7 +290,6 @@ dcfs/metadata_cache.cc|CachedReadlink|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|RecoverDirty|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|SetRefused|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|TouchAtime|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|TouchAtime|readability-isolate-declaration|1
 dcfs/metadata_cache.cc|UpsertInode|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|UpsertInode|const_local_value|1
 dcfs/metadata_cache.cc|XattrsComplete|capturing_mutating_lambda|1

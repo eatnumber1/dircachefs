@@ -4596,6 +4596,42 @@ absl::StatusOr<std::vector<SqlCells>> RunTouchAtime(
   return std::vector<SqlCells>{{static_cast<int64_t>(touch)}};
 }
 
+// CachedReadlink: NotFound if there is no target; else the target, and the
+// seconds of the atime it keeps for TouchAtime, if the attributes are current
+// and the atime is after the mtime and the ctime.
+SqlOutcome TargetRead(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.code = absl::StatusCode::kNotFound, .after = db};
+  for (const SqlRow &link : SqlRowsOf(out.after, "symlinks")) {
+    if (link.Int("inode") != Number(args[0])) continue;
+    out.code = absl::StatusCode::kOk;
+    out.rows = {{link["target"], std::monostate{}}};
+  }
+  if (out.rows.empty()) return out;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") != Number(args[0]) || row.Int("attrs_valid") != 1) {
+      continue;
+    }
+    TimePair atime{row.Int("atime_s"), row.Int("atime_ns")};
+    TimePair mtime{row.Int("mtime_s"), row.Int("mtime_ns")};
+    TimePair ctime{row.Int("ctime_s"), row.Int("ctime_ns")};
+    if (!NotAfter(atime, mtime) && !NotAfter(atime, ctime)) {
+      out.rows[0][1] = atime.seconds;
+    }
+  }
+  return out;
+}
+
+absl::StatusOr<std::vector<SqlCells>> RunCachedReadlink(
+    Context &ctx, std::span<const SqlCell> args) {
+  ctx.atime_not_due = {};
+  ASSIGN_OR_RETURN(std::string target, CachedReadlink(ctx, Number(args[0])));
+  SqlCells row = {std::move(target), std::monostate{}};
+  if (ctx.atime_not_due.id == Number(args[0])) {
+    row[1] = ctx.atime_not_due.atime;
+  }
+  return std::vector<SqlCells>{std::move(row)};
+}
+
 // --- UpdateAttr ---
 
 // The row's times are the same in every tuple the entry has, and a statx's are
@@ -5482,6 +5518,18 @@ std::vector<SqlEntry> MakeInodeRowEntries() {
         return std::vector<SqlCells>{};
       },
       .spec = SymlinkSet});
+  entries.push_back(SqlEntry{.name = "CachedReadlink",
+                             .group = SqlGroup::kInodeRows,
+                             .tables = {"inodes", "symlinks"},
+                             .statements = {kSqlReadLink},
+                             .arguments = "i",
+                             .function = RunCachedReadlink,
+                             .spec = TargetRead,
+                             .tuples = TouchedTuples(),
+                             .precondition = CurrentRowsHaveTimes,
+                             // Without the join's condition the first inode's
+                             // times are read: the symlink is not always that.
+                             .every_argument = true});
   entries.push_back(
       SqlEntry{.name = "DropAtimeStamp",
                .group = SqlGroup::kInodeRows,
