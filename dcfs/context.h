@@ -472,8 +472,9 @@ struct Context {
   bool source_subvolume_read_only = false;
   // The last row whose access time was not due by the rule of relatime, how
   // many rows the cache had changed until then (so that any change ends this),
-  // and the seconds of that time: a listing's later parts read no row for it
-  // until it is a day old (TouchAtime).
+  // and the seconds of that time: a listing's later parts, and the reply to a
+  // READLINK (CachedReadlink), read no row for it until it is a day old
+  // (TouchAtime).
   struct AtimeNotDue {
     int64_t id = 0;
     int64_t changes = 0;
