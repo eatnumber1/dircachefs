@@ -229,8 +229,7 @@ TEST(CacheMarksTest, TwoFactsOfOneIdAreRefused) {
 }
 
 // The list of the facts, cache_facts.txt, is the marks' facts column by
-// column; the range check holds it to only shrinking (tools/grows_test.cc,
-// JudgeList, FactListRowsAreGrowthWhenTheyAreNewOrChange).
+// column; the range check (//tools:grows_tool) holds it to only shrinking.
 std::string FactList() {
   std::optional<std::string> text =
       ReadRepoFile("dcfs/testonly/cache_facts.txt");
