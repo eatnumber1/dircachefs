@@ -26,9 +26,9 @@ struct FinishGhost {
   FinishRows rows;
   int transactions = 0;
   // Whether the failures that were heard are in their rows, and whether the
-  // checkpoint was made, after that.
+  // log was synced, after that.
   bool failures_recorded = false;
-  bool checkpointed = false;
+  bool synced = false;
   // Whether any call failed.
   bool failed = false;
 };

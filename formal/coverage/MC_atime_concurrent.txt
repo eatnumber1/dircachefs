@@ -118,7 +118,6 @@ ResolveCommit 0
 ResolveProbe 0
 Restart 562
 StartRun 330
-StopCkpt 24430
 StopFlag 1630
 SyncClearDirty 1434760
 UnlinkDirStat 0

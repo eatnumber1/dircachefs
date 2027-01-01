@@ -6,14 +6,12 @@
 #include <linux/mount.h>
 #include <linux/stat.h>
 #include <sched.h>
-#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
-#include <unistd.h>
 
 #include <array>
 #include <cerrno>
@@ -32,6 +30,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
+#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
@@ -84,6 +83,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "ringwork/co.h"
+#include "sqlite3.h"
 
 // The f_namelen fstatfs(2) reports for every descriptor while set: a
 // filesystem with a small name limit, which no mkfs we have can make. And the
@@ -1389,6 +1389,21 @@ TEST_F(BackingTest, TheLifecycleIsLoggedAtInfo) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
 }
 
+// From now on each write of `db`'s to a file of its fails: to the database's
+// (SQLITE_FCNTL_FILE_POINTER) or to the log's (SQLITE_FCNTL_JOURNAL_POINTER).
+void FailWritesTo(sqlite3::Connection &db, int which_file) {
+  sqlite3_file *absl_nullable file = nullptr;
+  ASSERT_EQ(sqlite3_file_control(db.Get(), "main", which_file,
+                                 static_cast<void *>(&file)),
+            SQLITE_OK);
+  // The file uses it until the connection's close.
+  static sqlite3_io_methods failing;
+  failing = *file->pMethods;
+  failing.xWrite = [](sqlite3_file *absl_nonnull, const void *absl_nonnull, int,
+                      sqlite3_int64) { return SQLITE_IOERR_WRITE; };
+  file->pMethods = &failing;
+}
+
 TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(StartRun(ctx_, request_, "boot-1", kMountId), IsOk());
@@ -1419,6 +1434,11 @@ TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
     log.StartCapturingLogs();
     ASSERT_THAT(StartRun(ctx_, request_, "boot-1", kMountId), IsOk());
   }
+
+  // Nor is a stop clean whose flag cannot be written.
+  ASSERT_NO_FATAL_FAILURE(FailWritesTo(db_, SQLITE_FCNTL_JOURNAL_POINTER));
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
 // A run that died may have been told of a failed write and not have marked it,
@@ -1443,50 +1463,39 @@ TEST_F(BackingTest, AWrittenFileOfARunThatDiedNeedsWhatAFailedOneDoes) {
   }
 }
 
-// dcfs sets no busy timeout (step 15.6b, "no timers"): the TRUNCATE checkpoint
-// of FinishRun, with a reader (an administrator's sqlite3 session, `testutil
-// sql`) holding a snapshot, fails at once with Unavailable instead of waiting
-// for it. The run then does not end clean (the flag stays unset, the shutdown
-// says why), and the next start recovers with nothing dirty to re-read.
-TEST_F(BackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
-  ASSERT_THAT(StartRun(ctx_, request_, "boot-1", kMountId), IsOk());
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection reader,
-                       sqlite3::ConnectionFactory{.path = DbPath()}.Open());
-  ASSERT_THAT(reader.Exec("BEGIN"), IsOk());
-  ASSERT_THAT(reader.Exec("SELECT count(*) FROM sqlite_master"), IsOk());
-
-  EXPECT_THAT(FinishRun(ctx_), StatusIs(absl::StatusCode::kUnavailable));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
-
-  ASSERT_THAT(reader.Exec("ROLLBACK"), IsOk());
-  {
-    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
-    EXPECT_CALL(log, Log(_, _, _)).Times(AnyNumber());
-    EXPECT_CALL(log, Log(absl::LogSeverity::kWarning, _,
-                         HasSubstr("did not shut down cleanly (the daemon "
-                                   "died; same boot); recovered 0 dirty")))
-        .Times(1);
-    log.StartCapturingLogs();
+// The stop makes no checkpoint: the clean flag's commit puts every commit
+// before it on the disk, and the next start reads them in the log. So a stop is
+// clean too while an administrator's sqlite3 session reads the cache, and when
+// SQLite's own checkpoint, at the close of the last connection, fails.
+// No proof: none was tried, as the log is SQLite's, and so is what reads it.
+TEST_F(BackingTest, TheNextStartReadsTheLogThatAStopLeft) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  for (bool is_read : {true, false}) {
+    SCOPED_TRACE(is_read);
     ASSERT_THAT(StartRun(ctx_, request_, "boot-1", kMountId), IsOk());
+    ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
+    std::optional<sqlite3::Connection> reader;
+    if (is_read) {
+      ASSERT_OK_AND_ASSIGN(reader,
+                           sqlite3::ConnectionFactory{.path = DbPath()}.Open());
+      ASSERT_THAT(reader->Exec("BEGIN"), IsOk());
+      ASSERT_THAT(reader->Exec("SELECT count(*) FROM sqlite_master"), IsOk());
+    }
+    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    if (!is_read) {
+      ASSERT_NO_FATAL_FAILURE(FailWritesTo(db_, SQLITE_FCNTL_FILE_POINTER));
+    }
+    EXPECT_THAT(db_.Close(), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        struct stat log,
+        BackingFstatat(DirFd::kCwd, absl::StrCat(DbPath(), "-wal"), 0));
+    EXPECT_GT(log.st_size, 0);
+
+    ASSERT_OK_AND_ASSIGN(db_,
+                         sqlite3::ConnectionFactory{.path = DbPath()}.Open());
+    EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+    EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(file)));
   }
-  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
-  // SQLite's close-time checkpoint writes its read marks into WAL-index
-  // page zero and unlinks the -shm afterwards (sqlite.org/walformat.html
-  // #shm: the shm file holds no database content), so that page can still
-  // be dirty after FinishRun. Force it out here, rather than race
-  // writeback. The length is one VM page, not the filesystem's f_bsize:
-  // msync(2) works in pages (sysconf(_SC_PAGESIZE), sysconf(3)).
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor shm,
-      BackingOpenat(DirFd::kCwd, absl::StrCat(DbPath(), "-shm"), O_RDWR));
-  int64_t vm_page = sysconf(_SC_PAGESIZE);
-  ASSERT_NE(vm_page, -1);
-  size_t page = static_cast<size_t>(vm_page);
-  ASSERT_OK_AND_ASSIGN(void *mapping,
-                       syscalls::mmap(nullptr, page, PROT_READ | PROT_WRITE,
-                                      MAP_SHARED, shm, 0));
-  EXPECT_THAT(syscalls::msync(mapping, page, MS_SYNC), IsOk());
-  EXPECT_THAT(syscalls::munmap(mapping, page), IsOk());
 }
 
 // --- A backing ext4 that stopped on an error --------------------------------
