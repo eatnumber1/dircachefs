@@ -358,15 +358,18 @@ edit elsewhere moves no mutant to another night, and two mutants of one key
   Sunday 7) of the run's `created_at`, not of "now", so a run
   that starts hours late or is re-run keeps its day; a dispatch may name a
   group;
-- one matrix with `lang` (5 C++ and 23 TLA+ shards), `max-parallel: 6` over
-  both: C++ is about 342 mutants a night at about 2.6 machine-minutes each,
-  TLA+ about 1,121 at about 4.2 with `--tier small` (measured 2026-12-24);
-  for the largest group a C++ shard is 370 x 2.6 / 5 + 12 = 204 minutes and
-  a TLA+ shard 1,229 x 4.2 / 23 + 10 = 234, each under four hours (the
-  arithmetic is in the comment of `mutation.yml` and checked by
-  `tools/ci_workflow/rotation.cc`). The largest group's night is 6,414
-  machine-minutes over 6 runners, 17.8 hours (an average night 16.4); the
-  kernel cache is linked in first, so a C++ baseline is not 35 to 56 minutes;
+- one matrix with `lang` (5 C++ and 23 TLA+ shards), `max-parallel: 5` over
+  both, each shard under four hours. The largest night is 6,347
+  machine-minutes, 21.2 hours over 5 runners; the nights of the groups 2 to 4
+  took at most 19.8 (the arithmetic is in the comment of `mutation.yml` and
+  checked by `tools/ci_workflow/rotation.cc`). The kernel cache is linked in
+  first, so a C++ baseline is not 35 to 56 minutes;
+- the test that killed a mutant in the last run of its group runs first, alone
+  (`run --group=K/7 --groups_dir=DIR`), and its kill ends the mutant. This
+  order changes no verdict: a kill is confirmed as any other, and a mutant that
+  this test does not kill again, for whatever reason, gets all the tests, which
+  judge it as if it had not run. A mutant that several tests kill names the one
+  of the last run, where the usual run names the first that failed;
 - no time budget: the content of a run never depends on a clock. The
   350-minute limit only ends a hung or mis-sized shard. Each shard writes a
   manifest first (`run --manifest_out`), so the report names the mutants a cut

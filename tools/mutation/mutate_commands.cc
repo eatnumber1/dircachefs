@@ -506,6 +506,24 @@ class MutateCommand {
     return split;
   }
 
+  // Of the mutants that the last run of --group killed.
+  absl::StatusOr<absl::btree_map<MutantIdentity, std::string>> LastKillers()
+      const {
+    absl::btree_map<MutantIdentity, std::string> killers;
+    if (flags_.groups_dir.empty()) return killers;
+    ASSIGN_OR_RETURN(PartOf group, ParsePart(flags_.group),
+                     _.SetPrepend() << "--group ");
+    ASSIGN_OR_RETURN(GroupResults groups,
+                     ReadGroups(flags_.groups_dir, group.count));
+    for (const MutantResult &last : groups[group.part]) {
+      if (last.status != MutantStatus::kKilled || last.killer.empty()) continue;
+      killers.emplace(IdentityOf(last.planned), last.killer);
+    }
+    Log(absl::StrCat("the last run killed ", killers.size(),
+                     " mutants, whose killers run first"));
+    return killers;
+  }
+
   absl::StatusOr<int> RunThese(
       const std::vector<PlannedMutant> &whole, size_t over_budget,
       absl::StatusOr<std::optional<absl::Time>> deadline) {
@@ -518,6 +536,7 @@ class MutateCommand {
       RETURN_IF_ERROR(WriteStringToFile(
           flags_.manifest_out, ManifestJson(ManifestOf(covered, whole))));
     }
+    ASSIGN_OR_RETURN(auto last_killers, LastKillers());
     RunOptions options = {
         .bazel = {.argv = flags_.bazel, .jobs = flags_.jobs},
         .phases = ParsePhases(flags_.killers),
@@ -528,6 +547,7 @@ class MutateCommand {
         .outside_tests = flags_.outside_tests,
         .count_killers = flags_.count_killers,
         .batch_size = Bound(flags_.batch, 1).value_or(1),
+        .last_killers = std::move(last_killers),
         .trim_disk_cache = flags_.trim_disk_cache,
         .show_output = flags_.show_output};
     if (options.phases.empty()) {

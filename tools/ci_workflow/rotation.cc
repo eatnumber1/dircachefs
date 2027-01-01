@@ -25,8 +25,8 @@ namespace {
 
 constexpr std::string_view kCron = "23 3 * * *";
 
-// The largest group of the real scopes (2026-12-24), and the measured cost
-// of a mutant and of a baseline in machine-minutes.
+// The largest group, and the most that a mutant and the rest of a job took on
+// average in a night, in machine-minutes (2026-12-28 to 2027-01-01).
 struct LanguageCost {
   std::string_view language;
   int mutants;
@@ -35,19 +35,19 @@ struct LanguageCost {
 };
 constexpr auto kCosts = std::to_array<LanguageCost>({
     {.language = "cpp",
-     .mutants = 370,
-     .mutant_minutes = 2.6,
-     .baseline_minutes = 12},
+     .mutants = 550,
+     .mutant_minutes = 1.5,
+     .baseline_minutes = 13},
     {.language = "tla",
-     .mutants = 1229,
-     .mutant_minutes = 4.2,
-     .baseline_minutes = 10},
+     .mutants = 1221,
+     .mutant_minutes = 4.3,
+     .baseline_minutes = 9},
 });
 constexpr double kShardMinutes = 240;
-// The account runs 20 jobs at once: the rotation takes 6, and the night of
-// the largest group, over those runners, must fit in 20 hours.
-constexpr int kParallel = 6;
-constexpr double kNightHours = 20;
+// The account runs 20 jobs at once: the rotation takes 5, and the night of
+// the largest group, over those runners, must end before the next one.
+constexpr int kParallel = 5;
+constexpr double kNightHours = 22;
 constexpr double kMinutesOfAnHour = 60;
 
 // What nothing that the rotation runs may use.
@@ -203,6 +203,17 @@ Problems ShardStepProblems(const Workflow &rotation) {
           "the shards do not generate group $GROUP/7 of both languages",
           problems);
   auto languages = static_cast<int>(kCosts.size());
+  const WorkflowStep *killers = StepNamed(
+      rotation, "mutate", "Fetch the killers of the group's last run");
+  Require(
+      killers != nullptr &&
+          absl::StrContains(killers->script, "earlier-groups --group") &&
+          CountOf(OneLine(code), R"(--mutants=mutants.json --group="$GROUP/7" )"
+                                 "--groups_dir=groups ") == languages,
+      "the shards do not run the killers of the last run first", problems);
+  Require(killers == nullptr ||
+              absl::StrContains(killers->body, "continue-on-error: true"),
+          "a shard is lost when the last killers cannot be fetched", problems);
   Require(
       CountOf(code, R"(--trim_disk_cache="$HOME/.cache/bazel-disk-cache")") ==
           languages,
