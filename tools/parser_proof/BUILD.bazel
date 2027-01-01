@@ -53,6 +53,7 @@ cc_test(
     srcs = ["reply_answers_test.cc"],
     data = [
         "reply_answers.txt",
+        "reply_answers_test.cc",
         "//:README.md",
         "//:design_docs",
         "//dcfs:all_cxx_sources",
