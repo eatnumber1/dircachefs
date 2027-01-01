@@ -287,9 +287,11 @@ class Citations {
   Citations()
       : rules_(ReadRules()), sent_(Sent()), granted_(FlagsDcfsGrants()) {
     // Of this package.
-    proofs_.insert("reply_init");
-    proofs_.insert("request_lookup");
-    proofs_.insert("request_opendir");
+    proofs_ = {"call_copy_file_range", "change_copy", "change_copy_two_files",
+               "change_write",         "reply_init",  "request_lookup",
+               "request_opendir",      "write_back",  "write_buffered",
+               "write_direct",         "xattr_list",  "xattr_list_local",
+               "xattr_list_of_server"};
     for (const std::string &name : LinesOf("PROOFS")) proofs_.insert(name);
     for (const auto &[condition, whose] : rules_.conditions) {
       std::string_view function = condition;
@@ -312,6 +314,11 @@ class Citations {
     EXPECT_EQ(answer.why.empty(), absl::StartsWith(kind, "not-"))
         << "why, or what needs no why";
     if (kind == "meaning" && cited == 0) return;
+    if (kind == "proof") {
+      EXPECT_GT(cited, 0u);
+      for (size_t i = 1; i <= cited; ++i) CheckName(kind, answer.how[i]);
+      return;
+    }
     ASSERT_EQ(cited, kind == "test" ? 2u : 1u);
     if (kind == "test") {
       CheckTest(answer.how[1], answer.how[2]);
