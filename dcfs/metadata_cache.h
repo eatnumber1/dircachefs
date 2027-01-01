@@ -286,10 +286,7 @@ absl::StatusOr<SubvolumeRow> GetSubvolume(Context &ctx, InodeId id);
 // counts them), a point read.
 absl::StatusOr<int64_t> GetSubvolumeRowsDropped(Context &ctx);
 
-// NotFound if there is no row for `id`. No production caller reads the
-// generation on its own today (GetAttr's CachedAttr::fuse_gen covers every
-// current need); kept as the single-field counterpart to GetAttr, exercised
-// by its own test (FuseGenerations).
+// NotFound if there is no row for `id`.
 absl::StatusOr<uint32_t> GetGeneration(Context &ctx, InodeId id);
 
 // Callback for ListDir. `next_cursor` is the cursor to pass to ListDir to
