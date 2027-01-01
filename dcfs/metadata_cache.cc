@@ -817,11 +817,49 @@ absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir) {
   return state.complete && !state.first_unknown.has_value();
 }
 
+namespace {
+
+// The access, modify and change times of `row`, in its columns from `first` on.
+RawTimes TimesOf(Statement &row, int first) {
+  constexpr int kColumnsOfATime = 2;  // seconds and nanoseconds
+  auto time = [&](int column) {
+    return timespec{.tv_sec = row.Column<int64_t>(column),
+                    .tv_nsec = row.Column<int64_t>(column + 1)};
+  };
+  return {.atime = time(first),
+          .mtime = time(first + kColumnsOfATime),
+          .ctime = time(first + (2 * kColumnsOfATime))};
+}
+
+// Whether the access time is later than both changes, so that by relatime it is
+// not due until it is a day old.
+bool IsAfterTheChanges(const RawTimes &times) {
+  auto is_after = [&](const timespec &change) {
+    return std::pair(times.atime.tv_sec, times.atime.tv_nsec) >
+           std::pair(change.tv_sec, change.tv_nsec);
+  };
+  return is_after(times.mtime) && is_after(times.ctime);
+}
+
+// Keeps for TouchAtime what it would find of `id`, whose known times are
+// `times`, if that is that none is due.
+void NoteTimes(Context &ctx, InodeId id, const RawTimes &times) {
+  if (!IsAfterTheChanges(times)) return;
+  ctx.atime_not_due = {
+      .id = id, .changes = ctx.db.TotalChanges(), .atime = times.atime.tv_sec};
+}
+
+}  // namespace
+
 absl::StatusOr<std::string> CachedReadlink(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlReadLink, id));
   std::string target;
   ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
                      target = row.Column<std::string>(0);
+                     // A value that is no bool is for TouchAtime to refuse.
+                     if (row.Column<int64_t>(1) == 1) {
+                       NoteTimes(ctx, id, TimesOf(row, 2));
+                     }
                      return absl::OkStatus();
                    }));
   if (!found) {
@@ -1667,19 +1705,15 @@ absl::StatusOr<std::optional<struct timespec>> DueAtime(const Context &ctx,
                                                         const RawTimes &times,
                                                         struct timespec now) {
   const auto &[atime, mtime, ctime] = times;
-  auto not_after = [](const struct timespec &a, const struct timespec &b) {
-    return a.tv_sec < b.tv_sec ||
-           (a.tv_sec == b.tv_sec && a.tv_nsec <= b.tv_nsec);
-  };
-  if (!not_after(ctime, now)) {
+  if (std::pair(ctime.tv_sec, ctime.tv_nsec) >
+      std::pair(now.tv_sec, now.tv_nsec)) {
     ASSIGN_OR_RETURN(absl::Time fine, ctx.fine_now().ToStatusOr());
     now = absl::ToTimespec(fine);
   }
   // An atime not after mtime or ctime is updated, equal included
   // (fs/inode.c:relatime_need_update, Linux v6.18).
   // Pinned: FileClockFactsTest.AnAccessTimeEqualToAChangesIsDue
-  bool due = ctx.atime == AtimePolicy::kStrict || not_after(atime, mtime) ||
-             not_after(atime, ctime);
+  bool due = ctx.atime == AtimePolicy::kStrict || !IsAfterTheChanges(times);
   // And one 24 hours old or more (the same function).
   // Read, not pinned: of a directory unchanged for a day, a listing would show
   // an access time that is natively older, or newer.
@@ -1702,24 +1736,21 @@ absl::StatusOr<AtimeTouch> TouchAtime(
   ASSIGN_OR_RETURN(Statement * stmt,
                    Query(ctx, kSqlSelectTimesForTouchAtime, id));
   bool valid = false;
-  struct timespec atime{}, mtime{}, ctime{};
+  RawTimes times{};
   ASSIGN_OR_RETURN(bool found,
                    ReadOne(*stmt, [&](Statement &row) -> absl::Status {
                      ASSIGN_OR_RETURN(valid, row.ColumnInRange<bool>(0));
-                     atime = {row.Column<int64_t>(1), row.Column<int64_t>(2)};
-                     mtime = {row.Column<int64_t>(3), row.Column<int64_t>(4)};
-                     ctime = {row.Column<int64_t>(5), row.Column<int64_t>(6)};
+                     times = TimesOf(row, 1);
                      return absl::OkStatus();
                    }));
   if (!found) return NoInode(id);
   if (ctx.atime == AtimePolicy::kNever) return AtimeTouch::kNotDue;
   if (!valid) return AtimeTouch::kUnknownAttrs;
-  RawTimes times = {.atime = atime, .mtime = mtime, .ctime = ctime};
+  const struct timespec &atime = times.atime;
   ASSIGN_OR_RETURN(std::optional<struct timespec> due,
                    DueAtime(ctx, times, now));
   if (!due.has_value()) {
-    ctx.atime_not_due = {
-        .id = id, .changes = ctx.db.TotalChanges(), .atime = atime.tv_sec};
+    NoteTimes(ctx, id, times);
     return AtimeTouch::kNotDue;
   }
   now = *due;
