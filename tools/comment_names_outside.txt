@@ -34,7 +34,6 @@ SyscallsCredentialsTest	bedrock, test/bedrock/syscalls_test.cc
 SyscallsTest	bedrock, test/bedrock/syscalls_test.cc
 AppendEscapedBytes	bedrock, bedrock/escape.h
 AppendUnescapedBytes	bedrock, bedrock/escape.h
-ReplyOutcomeToStatus	fusewire, fusewire/fuse_request.cc
 AnAbortedConnectionTakesNoReplyAndReadsEnodev	fusewire, kernel/facts/kernel_facts_fusectl_test.cc
 AnAclIsKeptUnlessInvalidatedWhileItIsRead	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
 AnEntryWithNoNodeIdIsAskedForWhenUsed	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
@@ -58,7 +57,6 @@ FuseSyncOpenFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 FuseUnderNfsdFactsTest	fusewire, kernel/facts/kernel_facts_fuse_stacked_test.cc
 FuseUnderOverlayFactsTest	fusewire, kernel/facts/kernel_facts_fuse_stacked_test.cc
 FusectlFactsTest	fusewire, kernel/facts/kernel_facts_fusectl_test.cc
-IfError	fusewire, fusewire/fuse_request.h
 KernelFactsFuseRequestsTest	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
 NoOtherChangeIsSentBeforeTheReply	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 OnlyTheOpenOfAnExecSaysThatItIsOne	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
@@ -69,5 +67,12 @@ TheDeclaredStackDepthIsTheSuperblocks	fusewire, kernel/facts/kernel_facts_fuse_r
 TheGenerationInTheHandleIsTheLow32BitsOfTheReply	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
 TheRepeatedWalkSendsFourKindsOfRequest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 TheServersModeAndAclDecideWhoSearches	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
-SessionLoopEndCheckTest	fusewire, fusewire/guest/session_loop_test.cc
-TerminationSignalsTest	fusewire, fusewire/guest/session_loop_test.cc
+AfterTheReplyNoInterruptIsReadable	fusewire, kernel/facts/kernel_facts_fuse_interrupt_test.cc
+AnErrorOutOfRangeLeavesTheRequestWaiting	fusewire, kernel/facts/kernel_facts_fuse_replies_test.cc
+AnInodeNotHeldIsEnoent	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+AnIoctlsErrorComesWithItsBytes	fusewire, kernel/facts/kernel_facts_fuse_replies_test.cc
+InitIsDecodedAndNoDestroyIsSent	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
+KernelFactsFuseInterruptTest	fusewire, kernel/facts/kernel_facts_fuse_interrupt_test.cc
+TheInterruptComesAfterItsRequestIsRead	fusewire, kernel/facts/kernel_facts_fuse_interrupt_test.cc
+WhichSignalsQueueAnInterrupt	fusewire, kernel/facts/kernel_facts_fuse_interrupt_test.cc
+TerminationSignalsTest	bedrock, bedrock/termination_signals_test.cc

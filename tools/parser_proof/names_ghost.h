@@ -19,10 +19,10 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "dcfs/context.h"
+#include "dcfs/fuse_request.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
-#include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
-#include "fusewire/kernel_cache.h"
 #include "tools/parser_proof/cache_invariant.h"
 
 namespace dcfs {

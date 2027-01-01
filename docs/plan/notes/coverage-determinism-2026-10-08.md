@@ -67,12 +67,12 @@ appendix belongs to one of them).
    (`kill -STOP`) around `drop_caches` so that the whole drop is queued
    before it reads, or test both entry points in a unit test and exclude the
    guest tests' choice from the coverage claim.
-3. **Reading a request while serving one (`session_loop.cc:35-37, 42, 52,
-   64, 95-99`; `boundary_test_*`, `create_test_*`, `idle_short_test_ext4`,
+3. **Reading a request while serving one (`session_loop.cc`;
+   `boundary_test_*`, `create_test_*`, `idle_short_test_ext4`,
    `passthrough_test_*`, `lifecycle_test`, `rename_test_ext4`,
    `setattr_test_*`, `memory_test_ext4`, `enospc_backing_test_*`).** The
-   `queued_` path (a request read ahead at an interrupt checkpoint, lines
-   35-37) and the `-EINTR` retry (line 42, a signal during the read) depend
+   `queued_` path (a request read ahead at an interrupt checkpoint) and the
+   `-EINTR` retry (a signal during the read) depend
    on whether the client's next request is already in `/dev/fuse` when the
    daemon polls, and on whether the end-of-test SIGTERM lands in a read. This
    is the client and the daemon interleaving: two processes on one vCPU still

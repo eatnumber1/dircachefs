@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "fusewire/fuse_request.h"
+#include "dcfs/fuse_request.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
 namespace dcfs {

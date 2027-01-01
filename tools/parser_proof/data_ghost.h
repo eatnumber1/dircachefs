@@ -14,7 +14,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
-#include "fusewire/kernel_cache.h"
+#include "dcfs/kernel_cache.h"
 
 namespace dcfs {
 

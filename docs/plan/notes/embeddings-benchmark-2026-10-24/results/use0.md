@@ -173,7 +173,7 @@ dcfs/startup_channel.cc:38:ReadReport ~ dcfs/subprocess.cc:25:ReadAll (rank 468)
 | 9 | dcfs/testonly/trace_recorder.cc:772:TraceRecorder::LookupEnd ~ dcfs/testonly/trace_recorder.cc:840:TraceRecorder::RefreshEnd | 1.000 | dup |
 | 10 | dcfs/testonly/trace_recorder.cc:772:TraceRecorder::LookupEnd ~ dcfs/testonly/trace_recorder.cc:856:TraceRecorder::SyncEnd | 1.000 | dup |
 | 11 | dcfs/testonly/trace_recorder.cc:840:TraceRecorder::RefreshEnd ~ dcfs/testonly/trace_recorder.cc:856:TraceRecorder::SyncEnd | 1.000 | dup |
-| 12 | dcfs/fuse_request.cc:33:AppendDirEntries ~ dcfs/fuse_request.cc:51:AppendDirEntriesPlus | 1.000 | dup |
+| 12 | dcfs/fuse_request.cc:AppendDirEntries ~ dcfs/fuse_request.cc:AppendDirEntriesPlus | 1.000 | dup |
 | 13 | dcfs/metadata_cache.cc:1256:FillAttr ~ dcfs/metadata_cache.cc:1268:FillXattrs | 1.000 | dup |
 | 14 | dcfs/metadata_cache.cc:1256:FillAttr ~ dcfs/metadata_cache.cc:1298:FillSymlink | 1.000 | dup |
 | 15 | dcfs/metadata_cache.cc:1268:FillXattrs ~ dcfs/metadata_cache.cc:1298:FillSymlink | 1.000 | dup |
@@ -181,7 +181,7 @@ dcfs/startup_channel.cc:38:ReadReport ~ dcfs/subprocess.cc:25:ReadAll (rank 468)
 | 17 | dcfs/syscalls.cc:406:symlink ~ dcfs/syscalls.cc:436:rename | 1.000 | pattern |
 | 18 | dcfs/metadata_cache_test.cc:93:CountRows ~ dcfs/migrate_test.cc:55:CountRows | 1.000 | dup |
 | 19 | dcfs/syscalls.cc:80:setfsuid ~ dcfs/syscalls.cc:92:setfsgid | 1.000 | dup |
-| 20 | dcfs/fuse_request.cc:320:FuseRequest::ReplyDirs ~ dcfs/fuse_request.cc:328:FuseRequest::ReplyDirsPlus | 1.000 | dup |
+| 20 | dcfs/fuse_request.cc:FuseRequest::ReplyDirs ~ dcfs/fuse_request.cc:FuseRequest::ReplyDirsPlus | 1.000 | dup |
 
 ### call-jaccard: its top 20 pairs
 
