@@ -175,7 +175,7 @@ TEST(BuildArgumentsTest, AppliesTheAspectToTheTargets) {
   EXPECT_THAT(
       BuildArguments(plan),
       ElementsAre("build", "--remote_download_outputs=toplevel",
-                  "--aspects=//tools:style_checks.bzl%style_aspect",
+                  "--aspects=@bedrock//tools:style_checks.bzl%style_aspect",
                   "--aspects_parameters=tidy=yes",
                   "--output_groups=style_tu@dcfs/a.cc,style_tu@dcfs/b.cc",
                   "//dcfs:a"));
