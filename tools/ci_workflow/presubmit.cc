@@ -43,7 +43,7 @@ constexpr std::string_view kBuildsOwnMistakes =
 constexpr std::string_view kRunsOwnMistakes = R"('"$HOME/own_mistakes"')";
 // own_mistakes is being renamed to redundant_tests, so the queue takes its
 // check under either name. The way in without that check is for the pull
-// requests from before its action: their branches never report it, and their
+// requests from before it: their branches never report it, and their
 // //:presubmit ran own_mistakes itself.
 constexpr std::string_view kQueueConditions =
     ":\n      - base = main\n      - -draft\n"
@@ -62,6 +62,21 @@ constexpr std::string_view kQueueConditions =
 // without one.
 constexpr std::string_view kWritesTheKey =
     R"re(printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${BUILDBUDDY_API_KEY:?this is a fork; to submit it, push its commits to a branch of this repository}" "common:remote --bes_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >"$HOME/.bazelrc")re";
+// How //:own_mistakes starts, what its token may do, and its one job. Without a
+// condition, as GitHub counts a job that is skipped as passed.
+constexpr std::string_view kOwnMistakesStarts =
+    "\non:\n  pull_request:\n    branches: [main]\n\n";
+constexpr std::string_view kMayOnlyRead =
+    "\npermissions:\n  contents: read\n\n";
+constexpr std::string_view kOwnMistakesJob =
+    "    name: //:own_mistakes\n"
+    "    runs-on: ubuntu-24.04\n"
+    "    timeout-minutes: 360\n"
+    "    env:\n"
+    "      GIT_COMMIT: ${{ github.event.pull_request.head.sha }}\n"
+    "    steps:\n";
+constexpr std::string_view kItsOwnCommits =
+    "          ref: ${{ github.event.pull_request.head.sha }}\n";
 constexpr std::string_view kEachPullRequest =
     "\n    triggers:\n      pull_request:\n        branches: [\"main\"]\n"
     "        merge_with_base: false\n      schedule:\n";
@@ -81,7 +96,6 @@ Problems PrintingProblems(std::string_view text) {
 }
 
 constexpr std::string_view kPresubmit = "//:presubmit";
-constexpr std::string_view kOwnMistakes = "//:own_mistakes";
 
 // The action `name` of a buildbuddy.yaml, or an empty one.
 BuildBuddyAction ActionNamed(std::string_view buildbuddy,
@@ -111,20 +125,15 @@ Problems PresubmitProblems(std::string_view buildbuddy) {
   std::string code = CodeLines(buildbuddy);
   Problems problems;
   std::vector<BuildBuddyAction> actions = ParseBuildBuddyActions(buildbuddy);
-  Require(actions.size() == 2 && actions[0].name == kPresubmit &&
-              actions[1].name == kOwnMistakes,
-          "the actions are not //:presubmit and //:own_mistakes", problems);
+  Require(actions.size() == 1 && actions[0].name == kPresubmit,
+          "the one action is not //:presubmit", problems);
   BuildBuddyAction presubmit = ActionNamed(buildbuddy, kPresubmit);
-  BuildBuddyAction own = ActionNamed(buildbuddy, kOwnMistakes);
-  Require(absl::StrContains(CodeLines(presubmit.text), kEachPullRequest) &&
-              (own.name.empty() ||
-               absl::StrContains(CodeLines(own.text), kEachPullRequest)),
-          "an action does not run on every pull request to main, as it was "
+  Require(absl::StrContains(CodeLines(presubmit.text), kEachPullRequest),
+          "the action does not run on every pull request to main, as it was "
           "pushed",
           problems);
   const std::vector<WorkflowStep> &steps = presubmit.steps;
-  Require(PlaceOf(steps, kWritesTheKey) == 0 &&
-              PlaceOf(own.steps, kWritesTheKey) == 0,
+  Require(PlaceOf(steps, kWritesTheKey) == 0,
           "the first step does not fail for a pull request from a fork",
           problems);
   size_t base = PlaceOf(steps, kChecksOutTheBase);
@@ -204,7 +213,8 @@ Problems DependentProblems(std::string_view buildbuddy) {
       "whether or not the tests pass"};
 }
 
-Problems OwnMistakesProblems(std::string_view buildbuddy) {
+Problems OwnMistakesProblems(std::string_view buildbuddy,
+                             const Workflow &workflow) {
   std::vector<WorkflowStep> steps = PresubmitSteps(buildbuddy);
   Problems problems;
   Require(absl::c_none_of(steps,
@@ -215,25 +225,41 @@ Problems OwnMistakesProblems(std::string_view buildbuddy) {
           "//:presubmit runs own_mistakes too: one run's hour does not hold "
           "both",
           problems);
-  // Its own action: the presubmit's steps up to the checkout of the base, so it
-  // judges the same commits, then own_mistakes and nothing else.
-  std::vector<std::string_view> expected;
+  std::string code = CodeLines(workflow.text);
+  Require(absl::StrContains(code, kOwnMistakesStarts),
+          "//:own_mistakes does not run on every pull request to main",
+          problems);
+  Require(absl::StrContains(code, kMayOnlyRead) && !workflow.jobs.empty() &&
+              !absl::StrContains(workflow.jobs[0].block, "permissions:"),
+          "the token of //:own_mistakes may do more than read", problems);
+  Require(
+      workflow.jobs.size() == 1 &&
+          absl::StartsWith(CodeLines(workflow.jobs[0].block), kOwnMistakesJob),
+      "the one job is not //:own_mistakes, which always runs", problems);
+  // First the pull request's own commits and the key, which fails for a fork.
+  // Then the presubmit's steps after its key up to the checkout of the base, so
+  // it judges the same commits, and then own_mistakes and nothing else.
+  std::vector<std::string_view> expected = {"", ""};
   size_t base = PlaceOf(steps, kChecksOutTheBase);
-  for (size_t at = 0; at <= base && at < steps.size(); ++at) {
+  for (size_t at = 1; at <= base && at < steps.size(); ++at) {
     expected.push_back(steps[at].script);
   }
   for (std::string_view step : {kWritesOwnMistakesRc, kBuildsOwnMistakes,
                                 kChecksOutTheTip, kRunsOwnMistakes}) {
     expected.push_back(step);
   }
-  std::vector<WorkflowStep> alone = ActionNamed(buildbuddy, kOwnMistakes).steps;
-  Require(absl::c_equal(alone, expected,
+  const std::vector<WorkflowStep> &own = workflow.steps;
+  Require(absl::c_equal(own, expected,
                         [](const WorkflowStep &step, std::string_view want) {
                           return absl::StripAsciiWhitespace(step.script) ==
                                  absl::StripAsciiWhitespace(want);
-                        }),
-          "the action //:own_mistakes does not run own_mistakes alone on the "
-          "commits the presubmit judges",
+                        }) &&
+              absl::StartsWith(own[0].uses, "actions/checkout@") &&
+              absl::StrContains(own[0].body, kItsOwnCommits) &&
+              own[1].uses == kKeyAction && !absl::StrContains(code, " if: ") &&
+              !absl::StrContains(code, "continue-on-error"),
+          "//:own_mistakes does not run own_mistakes alone on the commits the "
+          "presubmit judges",
           problems);
   return problems;
 }
