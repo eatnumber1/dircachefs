@@ -1,0 +1,354 @@
+# What two requests of dcfs can both reach, and nothing guards that Clang knows
+# of: NAME|KIND|REASON. dcfs answers one request at a time, so none of it is a
+# mistake today; each is one to look at before requests overlap. The kinds are
+# in bedrock's tools/shared_state/README.md.
+# shrink-only: bars:2
+bedrock::(anonymous namespace)::Held@external/bedrock+/bedrock/sqlite_files_at.cc::access|written|set before or after all requests: it could be const
+bedrock::(anonymous namespace)::Held@external/bedrock+/bedrock/sqlite_files_at.cc::dir_path|written|set before or after all requests: it could be const
+bedrock::(anonymous namespace)::Held@external/bedrock+/bedrock/sqlite_files_at.cc::lstat|written|set before or after all requests: it could be const
+bedrock::(anonymous namespace)::Held@external/bedrock+/bedrock/sqlite_files_at.cc::open_directory|written|set before or after all requests: it could be const
+bedrock::(anonymous namespace)::Held@external/bedrock+/bedrock/sqlite_files_at.cc::open|written|set before or after all requests: it could be const
+bedrock::(anonymous namespace)::Held@external/bedrock+/bedrock/sqlite_files_at.cc::stat|written|set before or after all requests: it could be const
+bedrock::(anonymous namespace)::Held@external/bedrock+/bedrock/sqlite_files_at.cc::unlink|written|set before or after all requests: it could be const
+bedrock::(anonymous namespace)::g_held@external/bedrock+/bedrock/sqlite_files_at.cc|written|set before or after all requests: it could be const
+bedrock::DeadConnection::directory|written|holds for all requests: it needs a guard
+bedrock::DeadConnection::number|written|holds for all requests: it needs a guard
+bedrock::FileDescriptor::fd_|written|a local variable of this type is written
+bedrock::OverflowIds::gid|written|a local variable of this type is written
+bedrock::OverflowIds::uid|written|a local variable of this type is written
+bedrock::TerminationFlag::signals_|written|set before or after all requests: it could be const
+bedrock::sqlite3::Connection::db_|opaque|set before or after all requests: it could be const
+bedrock::sqlite3::Connection::db_|written|set before or after all requests: it could be const
+bedrock::sqlite3::Connection::durable_version_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Connection::savepoint_depth_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Connection::state_|written|set before or after all requests: it could be const
+bedrock::sqlite3::Connection::statement_cache_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Connection::sync_transaction_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Connection::undo_failed_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Connection::wal_|written|set before or after all requests: it could be const
+bedrock::sqlite3::ConnectionState::connection|written|set before or after all requests: it could be const
+bedrock::sqlite3::ConnectionState::observer|written|set before or after all requests: it could be const
+bedrock::sqlite3::Statement::has_secret_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Statement::state_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Statement::stmt_|opaque|holds for all requests: it needs a guard
+bedrock::sqlite3::Statement::stmt_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::WalState::autocheckpoint_frames|written|set before or after all requests: it could be const
+bedrock::sqlite3::WalState::failure|written|holds for all requests: it needs a guard
+bedrock::sqlite3::WalState::wrote_frames|written|holds for all requests: it needs a guard
+bedrock::syscalls::(anonymous namespace)::CStringArray|cast|for an interface of C that only reads it
+bedrock::syscalls::open_by_handle_at|cast|for an interface of C that only reads it
+bedrock::syscalls::sendmsg|cast|for an interface of C that only reads it
+dcfs::(anonymous namespace)::DeadlyInterrupts@dcfs/backing.cc::killed_|written|a local variable of this type is written
+dcfs::(anonymous namespace)::NamedCapability@dcfs/backing.cc::name|pointer|to a literal or a table that is never written
+dcfs::(anonymous namespace)::Part|cast|for an interface of C that only reads it
+dcfs::(anonymous namespace)::WriteAt|cast|for an interface of C that only reads it
+dcfs::(anonymous namespace)::WritebackFile@dcfs/backing.cc::name|pointer|to a literal or a table that is never written
+dcfs::AnswerMark::answers_|written|a local variable of this type is written
+dcfs::AnswerMark::ids_|written|a local variable of this type is written
+dcfs::BackingDirent::ino|written|a local variable of this type is written
+dcfs::BackingDirent::name|written|a local variable of this type is written
+dcfs::BackingDirent::next|written|a local variable of this type is written
+dcfs::BackingDirent::type|written|a local variable of this type is written
+dcfs::BackingFile::backing_id|written|holds for all requests: it needs a guard
+dcfs::BackingFile::before_writes|written|holds for all requests: it needs a guard
+dcfs::BackingFile::capability_removed|written|holds for all requests: it needs a guard
+dcfs::BackingFile::passthrough_ended|written|holds for all requests: it needs a guard
+dcfs::BackingFile::refs|written|holds for all requests: it needs a guard
+dcfs::BackingFile::writable_refs|written|holds for all requests: it needs a guard
+dcfs::BackingFile::write_fd_appends|written|holds for all requests: it needs a guard
+dcfs::BackingFile::write_fd|written|holds for all requests: it needs a guard
+dcfs::BackingFilesystem::derived_xattrs|pointer|to a literal or a table that is never written
+dcfs::BackingFilesystem::xattrs_of_flags|pointer|to a literal or a table that is never written
+dcfs::BackingId::moved_from_|written|a local variable of this type is written
+dcfs::BackingId::value_|written|a local variable of this type is written
+dcfs::CacheFill::seq|written|a local variable of this type is written
+dcfs::CacheMark::is_gone_|written|holds for all requests: it needs a guard
+dcfs::CacheMark::is_missing_|written|holds for all requests: it needs a guard
+dcfs::CachedAttr::backing_gen|written|a local variable of this type is written
+dcfs::CachedAttr::backing_ino|written|a local variable of this type is written
+dcfs::CachedAttr::btime|written|a local variable of this type is written
+dcfs::CachedAttr::fuse_gen|written|a local variable of this type is written
+dcfs::CachedAttr::times|written|a local variable of this type is written
+dcfs::CachedAttr::valid|written|a local variable of this type is written
+dcfs::ChangeClock::all_inflight|written|holds for all requests: it needs a guard
+dcfs::ChangeClock::floor|written|holds for all requests: it needs a guard
+dcfs::ChangeClock::inflight|written|holds for all requests: it needs a guard
+dcfs::ChangeClock::seq|written|holds for all requests: it needs a guard
+dcfs::ChangeClock::touched|written|holds for all requests: it needs a guard
+dcfs::Context::AtimeNotDue::atime|written|an answer that is kept for later requests
+dcfs::Context::AtimeNotDue::changes|written|an answer that is kept for later requests
+dcfs::Context::AtimeNotDue::id|written|an answer that is kept for later requests
+dcfs::Context::backing_calls|written|counted for people, and no answer depends on it
+dcfs::Context::dead_held|written|holds for all requests: it needs a guard
+dcfs::Context::derived_xattr_names|written|set before or after all requests: it could be const
+dcfs::Context::files_unseen|written|holds for all requests: it needs a guard
+dcfs::Context::fine_now|callable|set before or after all requests: it could be const
+dcfs::Context::held_generations|written|holds for all requests: it needs a guard
+dcfs::Context::keeps_atime|written|an answer that is kept, and no rule yet against a stale one
+dcfs::Context::last_uncached_warning|written|counted for people, and no answer depends on it
+dcfs::Context::last_unread_warning|written|counted for people, and no answer depends on it
+dcfs::Context::lookup_counts|pointer|set before or after all requests: it could be const
+dcfs::Context::lookup_counts|written|set before or after all requests: it could be const
+dcfs::Context::now|callable|set before or after all requests: it could be const
+dcfs::Context::open_files|pointer|set before or after all requests: it could be const
+dcfs::Context::open_files|written|set before or after all requests: it could be const
+dcfs::Context::open_for_write|pointer|set before or after all requests: it could be const
+dcfs::Context::open_for_write|written|set before or after all requests: it could be const
+dcfs::Context::owner_is_mapped|written|an answer that is kept, and no rule yet against a stale one
+dcfs::Context::removed|written|set before or after all requests: it could be const
+dcfs::Context::rng|opaque|holds for all requests: it needs a guard
+dcfs::Context::rng|written|holds for all requests: it needs a guard
+dcfs::Context::said_root_is_refused|written|counted for people, and no answer depends on it
+dcfs::Context::source_read_only_at_start|written|holds for all requests: it needs a guard
+dcfs::Context::unmarked_holds|pointer|set before or after all requests: it could be const
+dcfs::Context::unmarked_holds|written|set before or after all requests: it could be const
+dcfs::Context::unnamed_rows|written|holds for all requests: it needs a guard
+dcfs::Context::written|written|set before or after all requests: it could be const
+dcfs::DeadConnections::connections_dir_|written|holds for all requests: it needs a guard
+dcfs::DeadConnections::connections_|written|holds for all requests: it needs a guard
+dcfs::DeadConnections::late_close_warned_|written|counted for people, and no answer depends on it
+dcfs::DirCacheFS::FailedMake::error|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::FailedMake::name|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::FailedMake::opcode|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::FailedMake::parent|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::FailedMake::thread|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::Options::mount_options|written|set before or after all requests: it could be const
+dcfs::DirCacheFS::bad_time_warned_|written|counted for people, and no answer depends on it
+dcfs::DirCacheFS::failed_make_|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::held_cap_logged_|written|counted for people, and no answer depends on it
+dcfs::DirCacheFS::last_backing_access_|written|counted for people, and no answer depends on it
+dcfs::DirCacheFS::mountpoints_logged_|written|counted for people, and no answer depends on it
+dcfs::DirCacheFS::no_process_vm_readv_logged_|written|counted for people, and no answer depends on it
+dcfs::DirCacheFS::pins_|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::placeholders_|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::rows_dropped_at_sweep_|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::stubs_logged_|written|counted for people, and no answer depends on it
+dcfs::DirCacheFS::tmpfiles_|written|holds for all requests: it needs a guard
+dcfs::DirectoryNames::bytes_|written|a local variable of this type is written
+dcfs::DirectoryNames::changed_bytes_|written|holds for all requests: it needs a guard
+dcfs::DirectoryNames::changed_|written|holds for all requests: it needs a guard
+dcfs::DirectoryNames::epoch_|written|a local variable of this type is written
+dcfs::DirectoryNames::is_dropped_|written|holds for all requests: it needs a guard
+dcfs::DirectoryNames::parts_|written|a local variable of this type is written
+dcfs::DirectoryNames::recorded_|written|a local variable of this type is written
+dcfs::DirectoryReading::dot_dot|written|a local variable of this type is written
+dcfs::DirectoryReading::end|written|a local variable of this type is written
+dcfs::DirectoryReading::names|written|a local variable of this type is written
+dcfs::DirtyAges::Pair::at|written|holds for all requests: it needs a guard
+dcfs::DirtyAges::Pair::seq|written|holds for all requests: it needs a guard
+dcfs::DirtyAges::pairs_|written|holds for all requests: it needs a guard
+dcfs::DirtyBounds::atime|written|a local variable of this type is written
+dcfs::DirtyBounds::mutation|written|a local variable of this type is written
+dcfs::DirtyState::any_seq|written|holds for all requests: it needs a guard
+dcfs::DirtyState::any|written|holds for all requests: it needs a guard
+dcfs::DirtyState::atime_seq|written|holds for all requests: it needs a guard
+dcfs::DirtyState::atime|written|holds for all requests: it needs a guard
+dcfs::DirtyState::changes|written|holds for all requests: it needs a guard
+dcfs::DirtyState::durable|written|holds for all requests: it needs a guard
+dcfs::DirtyState::moved_at|written|holds for all requests: it needs a guard
+dcfs::DirtyState::moved_seq|written|holds for all requests: it needs a guard
+dcfs::DirtyState::proved_at|written|holds for all requests: it needs a guard
+dcfs::DirtyState::seq|written|holds for all requests: it needs a guard
+dcfs::DirtyState::some_left_out|written|holds for all requests: it needs a guard
+dcfs::DirtyState::unrecorded_failed_syncfs|written|holds for all requests: it needs a guard
+dcfs::DirtyState::unrecorded_failures|written|holds for all requests: it needs a guard
+dcfs::DirtyState::write_errors|written|holds for all requests: it needs a guard
+dcfs::DiskIos::completed|written|a local variable of this type is written
+dcfs::DiskIos::in_flight|written|a local variable of this type is written
+dcfs::FileHandle::bytes|written|a local variable of this type is written
+dcfs::FileHandle::handle_type|written|a local variable of this type is written
+dcfs::FileHolds::held_|written|holds for all requests: it needs a guard
+dcfs::FileHolds::to_reconcile_|written|holds for all requests: it needs a guard
+dcfs::FileHolds::unmarked_|written|holds for all requests: it needs a guard
+dcfs::FileHolds::writing_|written|holds for all requests: it needs a guard
+dcfs::FillGuards::guards_only|written|holds for all requests: it needs a guard
+dcfs::HandleWalks::children_|written|holds for all requests: it needs a guard
+dcfs::HandleWalks::open_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::File::id|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::File::names|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::HiddenName::ino|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::Opens::any|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::Opens::names|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::Suspected::files|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::Suspected::names|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::Time::directory|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::Time::modified|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::Unreturned::hidden_name|written|a local variable of this type is written
+dcfs::HiddenFiles::Unreturned::ino|written|a local variable of this type is written
+dcfs::HiddenFiles::changes_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::directories_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::doubted_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::files_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::inos_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::late_ids_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::late_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::opens_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::prior_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::suspects_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::times_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::unreturned_|written|holds for all requests: it needs a guard
+dcfs::HiddenFiles::waiting_|written|holds for all requests: it needs a guard
+dcfs::HiddenNameKey::bytes|written|a local variable of this type is written
+dcfs::InterruptedReadings::Used::dir|written|holds for all requests: it needs a guard
+dcfs::InterruptedReadings::Used::names|written|holds for all requests: it needs a guard
+dcfs::InterruptedReadings::Waiting::dir|written|holds for all requests: it needs a guard
+dcfs::InterruptedReadings::in_use_|written|holds for all requests: it needs a guard
+dcfs::InterruptedReadings::waiting_|written|holds for all requests: it needs a guard
+dcfs::InterruptionPoint::where_|pointer|to a literal or a table that is never written
+dcfs::LateObject::changed|written|a local variable of this type is written
+dcfs::LateObject::ino|written|a local variable of this type is written
+dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::Pending::hold_for|written|holds for all requests: it needs a guard
+dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::Pending::id|written|holds for all requests: it needs a guard
+dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::Record::named|written|holds for all requests: it needs a guard
+dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::held_|written|holds for all requests: it needs a guard
+dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::lookups_|written|holds for all requests: it needs a guard
+dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::pending_|written|holds for all requests: it needs a guard
+dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::records_|written|holds for all requests: it needs a guard
+dcfs::LifetimeTable<bedrock::FileDescriptor, dcfs::CachedAttr>::written_|written|holds for all requests: it needs a guard
+dcfs::MountFds::unmapped_|written|holds for all requests: it needs a guard
+dcfs::MountpointNames::below|written|an answer that is kept, and no rule yet against a stale one
+dcfs::MountpointNames::ids|written|holds for all requests: it needs a guard
+dcfs::MountpointNames::outside|written|an answer that is kept, and no rule yet against a stale one
+dcfs::MountpointNames::unsettled|written|of one request alone: it moves into the Request
+dcfs::NameInDirectory::directory|written|a local variable of this type is written
+dcfs::NameInDirectory::name|written|a local variable of this type is written
+dcfs::ObjectSnapshot::seq|written|a local variable of this type is written
+dcfs::OldestDirty::atime|written|a local variable of this type is written
+dcfs::OldestDirty::mutation|written|a local variable of this type is written
+dcfs::OpenDirectory::ino|written|holds for all requests: it needs a guard
+dcfs::OpenDirectory::read_failed|written|holds for all requests: it needs a guard
+dcfs::OpenDirectory::reading|written|holds for all requests: it needs a guard
+dcfs::OpenDirectory::stamp_failed|written|holds for all requests: it needs a guard
+dcfs::OpenDirectory::write_errors_seen|written|holds for all requests: it needs a guard
+dcfs::OpenFile::ino|written|holds for all requests: it needs a guard
+dcfs::OpenFile::own_fd_flags|written|holds for all requests: it needs a guard
+dcfs::OpenFile::own_fd|written|holds for all requests: it needs a guard
+dcfs::OpenFile::sync_flags|written|holds for all requests: it needs a guard
+dcfs::OpenFile::writable|written|holds for all requests: it needs a guard
+dcfs::OpenFile::write_errors_seen|written|holds for all requests: it needs a guard
+dcfs::OpenFiles::directories_|written|holds for all requests: it needs a guard
+dcfs::OpenFiles::files_|written|holds for all requests: it needs a guard
+dcfs::OpenFiles::next_handle_|written|holds for all requests: it needs a guard
+dcfs::OpenFiles::opens_|written|holds for all requests: it needs a guard
+dcfs::PassthroughRegistrar::off_|written|holds for all requests: it needs a guard
+dcfs::PassthroughRegistrar::told_file_refused_|written|counted for people, and no answer depends on it
+dcfs::PendingDeletes::Refused::fuse_gen|written|holds for all requests: it needs a guard
+dcfs::PendingDeletes::Refused::held|written|holds for all requests: it needs a guard
+dcfs::PendingDeletes::refused_|written|holds for all requests: it needs a guard
+dcfs::PendingDeletes::unread_|written|holds for all requests: it needs a guard
+dcfs::PeriodicSync::failed_at_seq_|written|holds for all requests: it needs a guard
+dcfs::PeriodicSync::last_good_sync_|written|counted for people, and no answer depends on it
+dcfs::PeriodicSync::last_sync_warning_errno_|written|counted for people, and no answer depends on it
+dcfs::PeriodicSync::last_sync_warning_|written|counted for people, and no answer depends on it
+dcfs::PeriodicSync::last_sync_|written|the session loop's own
+dcfs::PeriodicSync::point_began_at_seq_|written|the session loop's own
+dcfs::PeriodicSync::point_was_proved_|written|the session loop's own
+dcfs::PeriodicSync::said_may_be_gone_|written|counted for people, and no answer depends on it
+dcfs::PeriodicSync::set_timer_|callable|set before or after all requests: it could be const
+dcfs::PeriodicSync::set_timer_|written|set before or after all requests: it could be const
+dcfs::PeriodicSync::sync_point_|written|the session loop's own
+dcfs::PeriodicSync::timer_came_|written|the session loop's own
+dcfs::PeriodicSync::timer_due_|written|the session loop's own
+dcfs::PeriodicSync::unproved_|written|the session loop's own
+dcfs::RawTimes::atime|written|a local variable of this type is written
+dcfs::RawTimes::ctime|written|a local variable of this type is written
+dcfs::RawTimes::mtime|written|a local variable of this type is written
+dcfs::RemovedFile::named|written|holds for all requests: it needs a guard
+dcfs::RemovedFiles::table_|written|holds for all requests: it needs a guard
+dcfs::RemovedIdentities::holders_|written|holds for all requests: it needs a guard
+dcfs::RemovedIdentities::marks_|written|holds for all requests: it needs a guard
+dcfs::RemovedIdentities::reinstated_|written|holds for all requests: it needs a guard
+dcfs::ReplyAttr::raw_times|written|a local variable of this type is written
+dcfs::SchemaStep::sql|pointer|to a literal or a table that is never written
+dcfs::SessionLoop::Extra::on_readable|callable|the session loop's own
+dcfs::SessionLoop::Extra::on_readable|written|the session loop's own
+dcfs::SessionLoop::Served::caller|written|the session loop's own
+dcfs::SessionLoop::Served::unique|written|the session loop's own
+dcfs::SessionLoop::buffer_storage_|pointer|the session loop's own
+dcfs::SessionLoop::buffer_|pointer|the session loop's own
+dcfs::SessionLoop::destroyed_|written|the session loop's own
+dcfs::SessionLoop::device_gone_|written|the session loop's own
+dcfs::SessionLoop::drain_buffer_storage_|pointer|the session loop's own
+dcfs::SessionLoop::drain_buffer_|pointer|the session loop's own
+dcfs::SessionLoop::end_check_|callable|the session loop's own
+dcfs::SessionLoop::end_check_|written|the session loop's own
+dcfs::SessionLoop::header_refusal_logged_|written|counted for people, and no answer depends on it
+dcfs::SessionLoop::mask_before_run_|written|set before or after all requests: it could be const
+dcfs::SessionLoop::on_init_|callable|the session loop's own
+dcfs::SessionLoop::on_init_|written|the session loop's own
+dcfs::SessionLoop::queued_|written|the session loop's own
+dcfs::SessionLoop::refusals_logged_|written|counted for people, and no answer depends on it
+dcfs::SessionLoop::serving_|written|of one request alone: it moves into the Request
+dcfs::SessionLoop::state_|written|the session loop's own
+dcfs::SessionLoop::stray_interrupt_logged_|written|counted for people, and no answer depends on it
+dcfs::SessionLoop::unanswered_|written|holds for all requests: it needs a guard
+dcfs::SessionLoop::unique_out_|pointer|the session loop's own
+dcfs::SessionLoop::work_left_|written|the session loop's own
+dcfs::SillyRenames::count_|written|holds for all requests: it needs a guard
+dcfs::SpinupEstimate::Disks::asleep|written|counted for people, and no answer depends on it
+dcfs::SpinupEstimate::Disks::spinups|written|counted for people, and no answer depends on it
+dcfs::SpinupEstimate::History::last_use_|written|counted for people, and no answer depends on it
+dcfs::SpinupEstimate::left_out_|written|counted for people, and no answer depends on it
+dcfs::SpinupMonitor::asked_|written|counted for people, and no answer depends on it
+dcfs::SpinupMonitor::backing_calls_|written|counted for people, and no answer depends on it
+dcfs::SpinupMonitor::estimate_|written|counted for people, and no answer depends on it
+dcfs::SpinupMonitor::from_cache_|written|counted for people, and no answer depends on it
+dcfs::SpinupMonitor::last_look_|written|counted for people, and no answer depends on it
+dcfs::SpinupMonitor::let_go_|written|counted for people, and no answer depends on it
+dcfs::SpinupMonitor::metadata_requests_|written|counted for people, and no answer depends on it
+dcfs::SpinupMonitor::read_ios_|callable|set before or after all requests: it could be const
+dcfs::SpinupMonitor::read_ios_|written|set before or after all requests: it could be const
+dcfs::SqlRenumber::but|pointer|to a literal or a table that is never written
+dcfs::SqlRenumber::set|pointer|to a literal or a table that is never written
+dcfs::SqlRenumber::table|pointer|to a literal or a table that is never written
+dcfs::StatFields::st_blksize|written|a local variable of this type is written
+dcfs::StatFields::st_blocks|written|a local variable of this type is written
+dcfs::StatFields::st_gid|written|a local variable of this type is written
+dcfs::StatFields::st_ino|written|a local variable of this type is written
+dcfs::StatFields::st_mode|written|a local variable of this type is written
+dcfs::StatFields::st_nlink|written|a local variable of this type is written
+dcfs::StatFields::st_rdev|written|a local variable of this type is written
+dcfs::StatFields::st_size|written|a local variable of this type is written
+dcfs::StatFields::st_uid|written|a local variable of this type is written
+dcfs::StatxTimeSet::atime|written|a local variable of this type is written
+dcfs::StatxTimeSet::ctime|written|a local variable of this type is written
+dcfs::StatxTimeSet::mtime|written|a local variable of this type is written
+dcfs::SyncPoint::after_|written|the session loop's own
+dcfs::SyncPoint::asked_backing_|written|the session loop's own
+dcfs::SyncPoint::changes_|written|the session loop's own
+dcfs::SyncPoint::cleared_|written|the session loop's own
+dcfs::SyncPoint::covered_|written|the session loop's own
+dcfs::SyncPoint::directory_left_|written|the session loop's own
+dcfs::SyncPoint::due_|written|the session loop's own
+dcfs::SyncPoint::fsynced_|written|the session loop's own
+dcfs::SyncPoint::may_be_gone_|written|the session loop's own
+dcfs::SyncPoint::new_objects_|written|the session loop's own
+dcfs::SyncPoint::object_failure_|written|the session loop's own
+dcfs::SyncPoint::part_|written|the session loop's own
+dcfs::SyncPoint::times_held_back_|written|the session loop's own
+dcfs::SyncPoint::tried_|written|the session loop's own
+dcfs::SyncPoint::unproved_|written|the session loop's own
+dcfs::WriteError::count_|written|holds for all requests: it needs a guard
+dcfs::WriteError::error_|written|holds for all requests: it needs a guard
+dcfs::WriteError::told_|written|holds for all requests: it needs a guard
+dcfs::WritebackSettings::atime_expiry|written|the session loop's own
+dcfs::WritebackSettings::expiry|written|the session loop's own
+dcfs::WritebackSettings::holds_times_back|written|the session loop's own
+dcfs::WritebackSettings::period|written|the session loop's own
+dcfs::WrittenFiles::Entry::fd|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::Entry::released|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::StoreFields::atime|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::StoreFields::blocks|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::StoreFields::ctime|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::StoreFields::mode|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::StoreFields::mtime|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::StoreFields::size|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::entries_|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::held_|written|holds for all requests: it needs a guard
+dcfs::WrittenFiles::lost_a_name_|written|holds for all requests: it needs a guard
+dcfs::XattrNames::name|pointer|to a literal or a table that is never written
+dcfs::XattrNames::other|pointer|to a literal or a table that is never written
+environ|pointer|the C library's, which dcfs does not write
+stderr|pointer|the C library's, which dcfs does not write
+stdin|pointer|the C library's, which dcfs does not write
+stdout|pointer|the C library's, which dcfs does not write
