@@ -13,7 +13,6 @@
 #include <string_view>
 
 #include "absl/base/nullability.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -22,6 +21,7 @@
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/spinup_monitor.h"
@@ -296,9 +296,9 @@ absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
   if (g_dispatch.not_followed == 0) return absl::OkStatus();
   return ErrnoToStatus(g_dispatch.not_followed, "");
 }
-absl::Status DirCacheFS::ServeMountpoint(
-    Request &, FuseRequest &req, const ProtocolRequest &, std::string_view,
-    absl::FunctionRef<absl::Status()> handler) {
+absl::Status DirCacheFS::ServeMountpoint(Request &, FuseRequest &req,
+                                         const ProtocolRequest &,
+                                         std::string_view, DiskRef handler) {
   Check(g_dispatch.mountpoint, "served-as-a-mountpoint");
   ++g_dispatch.served_there;
   if (Either("as-any-other")) return handler();

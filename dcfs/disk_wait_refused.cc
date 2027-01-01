@@ -61,6 +61,11 @@ absl::Status WithARequestUnderTheLock(Request &request)
   return Ask(request);  // expected-warning {{requires holding}}
 }
 
+absl::Status PassesOn(DiskRef ask)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  return ask();
+}
+
 absl::Status AroundTheLock() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::Status before = Statx();
   {
@@ -79,6 +84,24 @@ absl::Status ByAnotherUnderTheLock()
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   WriteLock lock;
   return Marked();  // expected-warning {{requires holding}}
+}
+
+absl::Status PassedOnUnderTheLock(DiskRef ask)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  WriteLock lock;
+  return ask();  // expected-warning {{requires holding}}
+}
+
+absl::Status ByAMarkedLambda() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  return PassesOn(DiskRef(
+      []() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) { return Statx(); }));
+}
+
+absl::Status ByAnUnmarkedLambda()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  return PassesOn(DiskRef([] {
+    return Statx();  // expected-warning {{requires holding}}
+  }));
 }
 
 absl::Status WhatNobodyCallsUnderALock() {
