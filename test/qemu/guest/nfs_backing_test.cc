@@ -7,7 +7,6 @@
 #include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
-#include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (the mount's flags)
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -19,18 +18,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
-#include "absl/base/no_destructor.h"
-#include "absl/base/nullability.h"
-#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -45,25 +38,18 @@
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
+#include "test/qemu/guest/nfs_backing_fixture.h"
 #include "test/qemu/guest/nfs_server.h"
-#include "tools/base/nfs_stock_trace.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
-using ::testing::Contains;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
-
-constexpr std::string_view kDevice = "/dev/dcfs-scsi/sdb";
-constexpr std::string_view kExport = "/exp";
-constexpr std::string_view kMovedExport = "/exp2";
-constexpr std::string_view kOptions = "no_subtree_check,no_root_squash";
-constexpr std::string_view kText = "of the file a.txt";
 
 // The client's handle (fs/nfs/export.c:nfs_encode_fh, Linux v6.18): the
 // fileid's high and low words, the file type, then the server's own handle.
@@ -106,10 +92,6 @@ absl::StatusOr<std::string> Reopen(const std::string &mount,
   return absl::StrCat(st.st_ino, " ", st.st_size);
 }
 
-absl::Status MakeDirectoryIfAbsent(const std::string &path) {
-  return OkIfErrno(Mkdir(path), EEXIST);
-}
-
 absl::StatusOr<struct stat> Stat(const std::string &path) {
   return BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
 }
@@ -126,121 +108,10 @@ absl::StatusOr<std::string> SourceOf(std::string_view mount_point) {
   return NotFoundErrorBuilder() << "no mount at " << mount_point;
 }
 
-// The birth time as `stat -c %W` asks for it, without forcing the client to
-// ask the server.
-absl::StatusOr<struct statx> BirthTime(const std::string &path) {
-  return BackingStatx(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW, STATX_BTIME);
-}
-
-std::string DescribeBirthTime(const struct statx &sx) {
-  return absl::StrCat("mask ", (sx.stx_mask & STATX_BTIME) != 0 ? "with" : "no",
-                      " btime, ", sx.stx_btime.tv_sec, ".",
-                      sx.stx_btime.tv_nsec);
-}
-
-class NfsBackingTest : public testing::Test {
+class NfsBackingTest : public NfsBackingFixture {
  protected:
-  static void SetUpTestSuite() {
-    absl::StatusOr<std::unique_ptr<NfsStack>> stack = NfsStack::Start();
-    ASSERT_THAT(stack, IsOk());
-    Stack() = *std::move(stack);
-    EXPECT_EQ(RunNfsStockTrace("arm"), 0);
-  }
-  static void TearDownTestSuite() {
-    EXPECT_EQ(RunNfsStockTrace("disarm"), 0);
-    Stack().reset();
-  }
-
-  static std::unique_ptr<NfsStack> absl_nullable &Stack() {
-    static absl::NoDestructor<std::unique_ptr<NfsStack>> stack;
-    return *stack;
-  }
-
-  // The disk mounted at the first export's path in the image, with a file and a
-  // directory, exported with fsid=1, and a client's mount of it.
-  void SetUp() override {
-    ASSERT_NE(Stack(), nullptr);
-    ASSERT_THAT(MountDisk(kExport), IsOk());
-    ASSERT_THAT(WriteFile(OnServer("/a.txt"), kText), IsOk());
-    ASSERT_THAT(MakeDirectoryIfAbsent(OnServer("/d")), IsOk());
-    ASSERT_THAT(Export(kExport, ",fsid=1"), IsOk());
-    ASSERT_OK_AND_ASSIGN(nfs_, MountNfs(kExport));
-  }
-
-  void TearDown() override {
-    for (const std::string &mount : mounts_) {
-      EXPECT_THAT(InDebian({"/bin/umount", "-f", mount}), IsOk());
-    }
-    EXPECT_THAT(TakeDiskOut(), IsOk());
-    EXPECT_THAT(Stack()->StartNfsdThreads(), IsOk());
-  }
-
-  static absl::Status Export(std::string_view path, std::string_view extra) {
-    return InDebian({"/usr/sbin/exportfs", "-o",
-                     absl::StrCat("rw,sync,", kOptions, extra),
-                     absl::StrCat("127.0.0.1:", path)});
-  }
-
-  static absl::Status UnexportAll() {
-    return InDebian({"/usr/sbin/exportfs", "-ua"});
-  }
-
-  std::string OnServer(std::string_view name) const {
-    return absl::StrCat(Outside(at_), name);
-  }
-
-  absl::StatusOr<std::string> MountNfs(std::string_view path) {
-    std::string inside = absl::StrCat("/nfs/", mounts_.size());
-    RETURN_IF_ERROR(MakeDirectoryIfAbsent(Outside(inside)));
-    RETURN_IF_ERROR(InDebian(Command(
-        "/bin/mount",
-        NfsMountArgs(NfsClientVersion::kV42, absl::StrCat("127.0.0.1:", path),
-                     inside, "hard"))));
-    mounts_.push_back(inside);
-    return Outside(inside);
-  }
-
-  absl::Status MountDisk(std::string_view at) {
-    RETURN_IF_ERROR(MakeDirectoryIfAbsent(Outside(at)));
-    RETURN_IF_ERROR(BackingMount(std::string(kDevice).c_str(), Outside(at),
-                                 "ext4", 0, nullptr));
-    at_ = std::string(at);
-    return absl::OkStatus();
-  }
-
-  // Unexports everything, stops nfsd, which holds what it served, and unmounts
-  // the disk: the server then has nothing of it in memory.
-  absl::Status TakeDiskOut() {
-    RETURN_IF_ERROR(Stack()->StopNfsdThreads());
-    RETURN_IF_ERROR(UnexportAll());
-    return BackingUmount2(Outside(at_), 0);
-  }
-
-  std::string at_;   // the disk's mount point, in the image
-  std::string nfs_;  // the client's first mount
-  std::vector<std::string> mounts_;
+  NfsBackingTest() : NfsBackingFixture("/dev/vdb") {}
 };
-
-// The first test: the kernel's own NFS tracepoints record from before the
-// first operation of a client to the two queries (tools/base/nfs_stock_trace.h)
-// and tell, if these ever differ again, what the client was told.
-TEST_F(NfsBackingTest, ABirthTimeIsTheServers) {
-  absl::StatusOr<struct statx> client = BirthTime(absl::StrCat(nfs_, "/a.txt"));
-  absl::StatusOr<struct statx> server = BirthTime(OnServer("/a.txt"));
-  EXPECT_EQ(RunNfsStockTrace("freeze"), 0);
-  ASSERT_THAT(client, IsOk());
-  ASSERT_THAT(server, IsOk());
-  EXPECT_EQ(DescribeBirthTime(*client), DescribeBirthTime(*server));
-  EXPECT_NE(client->stx_mask & STATX_BTIME, 0u);
-  EXPECT_EQ(RunNfsStockTrace("verify"), 0);
-  // The timeouts of the mount's attribute cache are among its options.
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> block, MountBlock(nfs_));
-  EXPECT_THAT(block, Contains(HasSubstr("acregmin=")));
-  if (HasFailure()) {
-    EXPECT_EQ(RunNfsStockTrace("dump"), 0);
-    LOG(INFO) << absl::StrJoin(block, "\n");
-  }
-}
 
 TEST_F(NfsBackingTest, AMountHasNoIdentity) {
   ASSERT_OK_AND_ASSIGN(

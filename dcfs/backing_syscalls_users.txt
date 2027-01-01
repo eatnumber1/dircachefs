@@ -258,6 +258,7 @@ fsgauntlet+//test/qemu:cthon04_fixture
 //test/qemu:kernel_facts_nfs_cpus_lib
 //test/qemu:kernel_facts_nfs_lib
 //test/qemu:kernel_facts_nfs_parent_test_bin
+//test/qemu:kernel_facts_nfs_qemu_test_bin
 fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 # F3120: directories read with getdents64 while names change, on a disk that an NFS server serves too
 //test/qemu:kernel_facts_listing_lib
@@ -266,7 +267,10 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //test/qemu:listing_under_change
 //test/qemu:nfs_acl_test_bin
 //test/qemu:nfs_automount_test_bin
+//test/qemu:nfs_backing_fixture
+//test/qemu:nfs_backing_qemu_test_bin
 //test/qemu:nfs_backing_test_bin
+//test/qemu:nfs_facts_fixture
 //test/qemu:nfs_listing_test_bin
 //test/qemu:nfs_removal_test_bin
 //test/qemu:nfs_source_test_btrfs_bin

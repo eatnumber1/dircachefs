@@ -333,7 +333,7 @@ constexpr std::string_view kKernel73Shard0[] = {
     "//test/qemu:fault_ace_mixed_long_test_xfs_uml_latest",
     "//test/qemu:fault_ace_mixed_test_btrfs_latest",
     "//test/qemu:fault_power_kill_test_btrfs_latest",
-    "//test/qemu:nfs_backing_test_latest",
+    "//test/qemu:nfs_backing_test_uml_latest",
     "//test/qemu:pjdfstest_rename2_test_btrfs_latest",
     "//test/qemu:pjdfstest_rename2_test_xfs_latest",
     "//test/qemu:pjdfstest_rename_test_ext4_latest",
