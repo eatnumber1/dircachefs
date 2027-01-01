@@ -419,6 +419,28 @@ Problems SibylfsProblems(const Workflow &workflow) {
   return problems;
 }
 
+Problems ThreadSanitizerProblems(const Workflow &workflow) {
+  constexpr std::string_view kName = "sanitizers-weekly";
+  std::string_view block = JobBlock(workflow, kName);
+  if (block.empty()) return {"no job sanitizers-weekly"};
+  Problems problems;
+  for (std::string_view shard : {"0", "1", "2"}) {
+    Require(
+        absl::StrContains(
+            block, absl::StrCat("\n          - {config: tsan, part: tsan-",
+                                shard, ", run: --shard=", shard, "/3}\n")),
+        absl::StrCat("the job's matrix lacks shard ", shard, "/3 under tsan"),
+        problems);
+  }
+  for (const WorkflowStep *driver : DriverSteps(workflow, kName)) {
+    Require(
+        absl::StrContains(driver->script,
+                          "--config=${{ matrix.config }} ${{ matrix.run }}"),
+        "the driver step does not run what its matrix says", problems);
+  }
+  return problems;
+}
+
 Problems OtherKernelsProblems(const Workflow &workflow) {
   static const absl::NoDestructor<RE2> kKernels(
       R"((?m)^        kernel: \[(.*)\]\s*$)");

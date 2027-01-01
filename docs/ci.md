@@ -17,7 +17,7 @@ and the two sanitizer suites:
 | `ubsan` | `tools/bazel test --config=ubsan` over every tier, in 3 shards | `kernels` |
 | `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run, but a test whose runs print different verdicts fails the job (`test/qemu/README.md`, "A noisy run") | |
 | `osv` | the dependency scan ([OSV-Scanner](../tools/sbom/README.md#what-the-scan-covers)); also weekly | |
-| `sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): `idle_long_test`, pjdfstest and `bench_full_test` under ASan and UBSan, left out of the per-push sanitizer jobs | |
+| `sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): `idle_long_test`, pjdfstest and `bench_full_test` under ASan and UBSan, left out of the per-push sanitizer jobs; and every tier under TSan, in 3 shards (row F4011) | |
 | `xfstests-sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): the xfstests shards under ASan and UBSan on each backing file system | |
 | `reports` | a table of each job's Bazel profile in the summary, and the coverage badge's JSON | every job that uploads a profile, and `coverage` |
 | `badges` | main only: commits the JSON of the README's coverage badge to the `badges` branch | `reports` |
