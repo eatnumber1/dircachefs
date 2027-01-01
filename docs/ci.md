@@ -208,8 +208,9 @@ ahead of the long ones, by `needs:`, each whatever the one before it found:
 
 GitHub starts the nightly run hours after its time, beside the pushes of the
 morning. It holds at most 5 runners and the weekly run 5 (`max-parallel`), so
-the nightly one takes most of a day. `kernels`, `full`, `xfstests` and
-`presubmit` take turns on one of them, a shard at a time.
+the nightly one takes hours. `kernels`, `full`, `xfstests` and `presubmit` take
+turns on one of them, a shard at a time, and `kernels-sanitizers-nightly` and
+`formal-nightly` on another. `manual-nightly`, the longest, has two.
 
 `full`, `asan`, `ubsan` and `msan` leave out the tag `xfstests`, whose 23 shards
 per file system (`XFSTESTS_SHARDS`, `test/qemu/BUILD.bazel`) have the job

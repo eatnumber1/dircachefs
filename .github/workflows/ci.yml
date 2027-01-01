@@ -2342,7 +2342,9 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      max-parallel: 1
+      # Two of the runners of a night (kRunnersOfANight,
+      # tools/ci_workflow/push_jobs.h).
+      max-parallel: 2
       matrix:
         # The exact rows (guest/*.expected, the spin-up table) are judged in
         # plain alone, and unrun_exact_pins_test takes this job for their
@@ -2455,7 +2457,10 @@ jobs:
     # they took up to 1713 s on 19 cores, so over two hours on the 4 of a
     # runner, and no test may run longer than 3600 s. The job's limit ends one
     # that hangs. The others took 2 to 450 s there.
-    if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.manual) }}
+    # After `kernels-sanitizers-nightly`, whatever it found: they take turns on
+    # one runner, as `manual-nightly`, the longest of a night, takes two.
+    needs: kernels-sanitizers-nightly
+    if: ${{ !cancelled() && (github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.manual)) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
