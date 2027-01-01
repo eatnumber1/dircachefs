@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -47,7 +49,9 @@ using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::Each;
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 using ::testing::Ge;
+using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -89,6 +93,10 @@ ProgramOutcome RunTests(std::string_view text, std::string_view command) {
        .outcome = {.exit_code = kTestsFailed,
                    .output = "FAIL: //test:guest (log)\n"}},
       {.word = "KILL", .outcome = killed},
+      {.word = "OTHER",
+       .with = "//dcfs/...",
+       .outcome = {.exit_code = kTestsFailed,
+                   .output = "FAIL: //dcfs:y_test (log)\n"}},
       {.word = "FLAKY", .without = "--nocache_test_results", .outcome = killed},
       {.word = "NAMELESS",
        .outcome = {.exit_code = kTestsFailed, .output = "failed"}},
@@ -606,6 +614,117 @@ TEST_F(MutateRunTest, AKillWithoutATestIsNotRunAgain) {
   EXPECT_THAT(RunOn({"NAMELESS"}), IsOkAndHolds(0));
   EXPECT_THAT(Statuses(), ElementsAre("killed"));
   EXPECT_THAT(TestRuns(), SizeIs(2));
+}
+
+class LastKillerTest : public MutateRunTest {
+ protected:
+  void SetUp() override {
+    MutateRunTest::SetUp();
+    harness_->flags().killers = "//dcfs/...";
+    harness_->flags().group = "3/7";
+  }
+
+  // The last run of the group said this of the mutant.
+  void PutLastRun(const std::string &text, MutantStatus status,
+                  bool drop_branch = false,
+                  const std::string &killer = "//dcfs:x_test") {
+    MutantResult last = {.planned = MutantsWith({text}, drop_branch).front(),
+                         .status = status,
+                         .killer = killer};
+    std::vector<MutantResult> results = {last};
+    harness_->flags().groups_dir = harness_->PathOf("groups");
+    ASSERT_THAT(ScriptWriteFile(harness_->PathOf("groups/3/group.json"),
+                                ResultsJson(results)),
+                IsOk());
+  }
+
+  // What the runs of the tests on the one mutant with the text are given.
+  std::vector<std::string> RunsOn(const std::string &text,
+                                  bool drop_branch = false) {
+    size_t before = TestRuns().size();
+    EXPECT_THAT(RunOn({text}, drop_branch), IsOk());
+    std::vector<std::string> runs = TestRuns();
+    std::vector<std::string> given;
+    // Not the baseline's.
+    for (std::string_view run : std::span(runs).subspan(before + 1)) {
+      // Each run has another copy of the tree before it.
+      std::pair<std::string_view, std::string_view> parts =
+          absl::StrSplit(run, " --local_test_jobs=1 ");
+      given.emplace_back(parts.second);
+    }
+    return given;
+  }
+};
+
+// No proof: tried PROVED_TEST; runs the command on files and a fake Bazel,
+// which no proof can run.
+TEST_F(LastKillerTest, KillsAgainWithoutTheOtherTests) {
+  PutLastRun("KILL", MutantStatus::kKilled);
+  EXPECT_THAT(RunsOn("KILL"),
+              ElementsAre("--notest_keep_going //dcfs:x_test",
+                          "--nocache_test_results //dcfs:x_test"));
+  EXPECT_THAT(Statuses(), ElementsAre("killed"));
+  EXPECT_EQ(Results()[0].killer, "//dcfs:x_test");
+}
+
+// The order of the tests changes no verdict.
+// No proof: tried PROVED_TEST; runs the command on files and a fake Bazel,
+// which no proof can run.
+TEST_F(LastKillerTest, AMutantThatItDoesNotKillGetsAllTests) {
+  for (std::string_view word : {"OTHER", "ok", "FLAKY", "NAMELESS", "STRANGER",
+                                "INVALID", "ELSEWHERE", "SLOW", "BAD"}) {
+    std::string text(word);
+    harness_->flags().groups_dir = {};
+    std::vector<std::string> usual = RunsOn(text);
+    MutantResult without = Results()[0];
+    PutLastRun(text, MutantStatus::kKilled);
+    std::vector<std::string> runs = RunsOn(text);
+    EXPECT_EQ(runs.front(), "--notest_keep_going //dcfs:x_test") << text;
+    ASSERT_THAT(runs, SizeIs(Gt(usual.size()))) << text;
+    EXPECT_THAT(std::span(runs).last(usual.size()), ElementsAreArray(usual))
+        << text;
+    EXPECT_EQ(Results()[0].status, without.status) << text;
+    EXPECT_EQ(Results()[0].killer, without.killer) << text;
+  }
+}
+
+// No proof: tried PROVED_TEST; runs the command on files and a fake Bazel,
+// which no proof can run.
+TEST_F(LastKillerTest, IsOnlyThatOfAMutantThatWasKilled) {
+  std::vector<std::string> usual = RunsOn("KILL");
+  PutLastRun("KILL", MutantStatus::kFlaky);
+  EXPECT_EQ(RunsOn("KILL"), usual);
+  PutLastRun("KILL", MutantStatus::kKilled, /*drop_branch=*/false,
+             /*killer=*/"");
+  EXPECT_EQ(RunsOn("KILL"), usual);
+  PutLastRun("ok", MutantStatus::kKilled);
+  EXPECT_EQ(RunsOn("KILL"), usual);
+  harness_->flags().group = "4/7";
+  EXPECT_EQ(RunsOn("KILL"), usual);
+}
+
+// Its report says which kind of test notices, and so needs the usual order.
+// No proof: tried PROVED_TEST; runs the command on files and a fake Bazel,
+// which no proof can run.
+TEST_F(LastKillerTest, IsNotAskedAboutABranchThatIsDropped) {
+  std::vector<std::string> usual = RunsOn("KILL", /*drop_branch=*/true);
+  PutLastRun("KILL", MutantStatus::kKilled, /*drop_branch=*/true);
+  EXPECT_EQ(RunsOn("KILL", /*drop_branch=*/true), usual);
+}
+
+// No proof: tried PROVED_TEST; runs the command on files and a fake Bazel,
+// which no proof can run.
+TEST_F(LastKillerTest, ALastRunThatCannotBeReadIsAnError) {
+  PutLastRun("KILL", MutantStatus::kKilled);
+  ASSERT_THAT(harness_->PutMutants(MutantsWith({"KILL"})), IsOk());
+  harness_->ExpectEachFailedStepIsReported("run");
+  harness_->flags().group = {};
+  EXPECT_THAT(RunOn({"KILL"}), StatusIs(absl::StatusCode::kInvalidArgument,
+                                        HasSubstr("--group")));
+  harness_->flags().group = "3/7";
+  ASSERT_THAT(ScriptWriteFile(harness_->PathOf("groups/3/group.json"), "["),
+              IsOk());
+  EXPECT_THAT(RunOn({"KILL"}), Not(IsOk()));
 }
 
 TEST_F(MutateRunTest, LeavesOutTheBaselineIfAsked) {

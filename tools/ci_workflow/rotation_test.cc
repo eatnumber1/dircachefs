@@ -108,9 +108,9 @@ TEST_F(RotationTest, ABadWorkflowIsRejected) {
       {.edit = {.old_text = "--manifest_out=rotation-cpp",
                 .new_text = "--summary_out=rotation-cpp"},
        .problem = "manifest"},
-      {.edit = {.old_text = "max-parallel: 6", .new_text = "max-parallel: 8"},
+      {.edit = {.old_text = "max-parallel: 5", .new_text = "max-parallel: 8"},
        .problem = "max-parallel"},
-      {.edit = {.old_text = "max-parallel: 6", .new_text = "max-parallel: 5"},
+      {.edit = {.old_text = "max-parallel: 5", .new_text = "max-parallel: 4"},
        .problem = "hours"},
       {.edit = {.old_text = "timeout-minutes: 350",
                 .new_text = "timeout-minutes: 360"},
@@ -143,8 +143,26 @@ TEST_F(RotationTest, ABadWorkflowIsRejected) {
        .problem = "without KVM"},
       {.edit = {.old_text = "Disk left after the mutants", .new_text = "Disk"},
        .problem = "how much disk"},
-      {.edit = {.old_text = "earlier-groups --group", .new_text = "--group"},
+      {.edit = {.old_text = "earlier-groups --group=\"$GROUP\" "
+                            "--groups_dir=groups >>",
+                .new_text = "--group=\"$GROUP\" --groups_dir=groups >>"},
        .problem = "`workflow_steps earlier-groups`"},
+      {.edit = {.old_text = "earlier-groups --group=\"$GROUP\" "
+                            "--groups_dir=groups\n      - name: Run C++",
+                .new_text = "--group=\"$GROUP\" "
+                            "--groups_dir=groups\n      - name: Run C++"},
+       .problem = "the killers of the last run first"},
+      {.edit = {.old_text = "- name: Fetch the killers", .new_text = "- name:"},
+       .problem = "the killers of the last run first"},
+      {.edit = {.old_text = "run --tier=small --jobs=4 --mutants=mutants.json\n"
+                            "          --group=\"$GROUP/7\" ",
+                .new_text = "run --tier=small --jobs=4 "
+                            "--mutants=mutants.json\n          "},
+       .problem = "the killers of the last run first"},
+      {.edit = {.old_text = "costs minutes, no verdict.\n"
+                            "        continue-on-error: true\n",
+                .new_text = "costs minutes, no verdict.\n"},
+       .problem = "a shard is lost"},
       {.edit = {.old_text = "--groups_dir=groups >>\"$GITHUB_OUTPUT\"",
                 .new_text = "--groups_dir=groups >>\"$GITHUB_OUTPUT\" || true"},
        .problem = "swallows"},
@@ -176,14 +194,14 @@ TEST_F(RotationTest, ABadWorkflowIsRejected) {
 
 TEST_F(RotationTest, AShardThatWouldPassFourHoursIsRejected) {
   EXPECT_THAT(
-      ProblemsOf(absl::StrReplaceAll(text_, {{"shards: 5}", "shards: 4}"}})),
-      Contains(HasSubstr("cpp shards are not 1..N")));
-  std::string four = Edited(
-      text_, {.old_text = "          - {lang: cpp, shard: 5, shards: 5}\n",
+      ProblemsOf(absl::StrReplaceAll(text_, {{"shards: 23}", "shards: 22}"}})),
+      Contains(HasSubstr("tla shards are not 1..N")));
+  std::string fewer = Edited(
+      text_, {.old_text = "          - {lang: tla, shard: 23, shards: 23}\n",
               .new_text = ""});
   EXPECT_THAT(
-      ProblemsOf(absl::StrReplaceAll(four, {{"shards: 5}", "shards: 4}"}})),
-      Contains(HasSubstr("a cpp shard of 4 takes")));
+      ProblemsOf(absl::StrReplaceAll(fewer, {{"shards: 23}", "shards: 22}"}})),
+      Contains(HasSubstr("a tla shard of 22 takes")));
 }
 
 TEST_F(RotationTest, ALanguageWithNoShardIsRejected) {
