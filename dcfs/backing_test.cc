@@ -1396,21 +1396,12 @@ TEST_F(BackingTest, AWrittenFileOfARunThatDiedNeedsWhatAFailedOneDoes) {
   }
 }
 
-// The cache database as a file in WAL mode, for what an in-memory one cannot
-// show: another connection and the checkpoint.
-class FileDbBackingTest : public BackingTest {
- protected:
-  std::string DbPath() const override {
-    return absl::StrCat(::testing::TempDir(), "finish_run.sqlite");
-  }
-};
-
 // dcfs sets no busy timeout (step 15.6b, "no timers"): the TRUNCATE checkpoint
 // of FinishRun, with a reader (an administrator's sqlite3 session, `testutil
 // sql`) holding a snapshot, fails at once with Unavailable instead of waiting
 // for it. The run then does not end clean (the flag stays unset, the shutdown
 // says why), and the next start recovers with nothing dirty to re-read.
-TEST_F(FileDbBackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
+TEST_F(BackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
   ASSERT_THAT(StartRun(ctx_, request_, "boot-1", kMountId), IsOk());
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection reader,
                        sqlite3::ConnectionFactory{.path = DbPath()}.Open());

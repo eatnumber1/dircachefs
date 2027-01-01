@@ -40,6 +40,7 @@
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
@@ -374,8 +375,10 @@ absl::StatusOr<bool> Stamps() { return true; }
 class MetadataCacheTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(std::string dir,
+                         MakeTempDirectory(::testing::TempDir(), "cache_"));
     ASSERT_OK_AND_ASSIGN(db_,
-                         sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+                         OpenCacheDatabase(absl::StrCat(dir, "/cache.sqlite")));
     ASSERT_THAT(Migrate(db_, RootIdentity{.backing_ino = kRootIno,
                                           .backing_gen = 0,
                                           .btime = std::nullopt}),

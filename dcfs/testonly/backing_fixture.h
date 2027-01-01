@@ -92,6 +92,7 @@ class BackingTest : public ::testing::Test {
     std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
     if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
     ASSERT_OK_AND_ASSIGN(source_, MakeSource(SourceParent(*tmpdir)));
+    ASSERT_OK_AND_ASSIGN(cache_dir_, MakeTempDirectory(*tmpdir, "cache_"));
 
     // The source tree every test starts from.
     WriteFixtureFile(Path("file"), "hello");
@@ -150,9 +151,9 @@ class BackingTest : public ::testing::Test {
     return BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY);
   }
 
-  // The cache database: in memory, unless a test needs a file (a second
-  // connection, a WAL checkpoint).
-  virtual std::string DbPath() const { return ":memory:"; }
+  std::string DbPath() const {
+    return absl::StrCat(cache_dir_, "/cache.sqlite");
+  }
 
   // Removes all permissions from everything in the source tree (children
   // before their directories, the source itself last), so that any backing
@@ -200,6 +201,7 @@ class BackingTest : public ::testing::Test {
   }
 
   std::string source_;
+  std::string cache_dir_;
   // The source's mount fd, which mounts_ owns.
   const FileDescriptor &SourceFd() const { return **mounts_.Get(); }
 
