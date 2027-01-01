@@ -29,6 +29,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/disk_wait.h"
 #include "dcfs/exit_status.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/kernel_proof/credential_calls.h"

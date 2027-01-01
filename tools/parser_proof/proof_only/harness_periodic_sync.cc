@@ -84,6 +84,7 @@
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"

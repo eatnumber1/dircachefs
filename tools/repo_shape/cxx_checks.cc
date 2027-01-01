@@ -233,4 +233,24 @@ std::vector<Refusal> BlockingSteps(const SourceTree &tree) {
   return refusals;
 }
 
+std::vector<Refusal> BelievedLocks(const SourceTree &tree) {
+  static const absl::NoDestructor<RE2> kBelieved(
+      R"(\b(ABSL_ASSERT_(?:EXCLUSIVE|SHARED)_LOCK)"
+      R"(|ABSL_NO_THREAD_SAFETY_ANALYSIS)"
+      R"(|assert_(?:exclusive|shared)_lock|assert_(?:shared_)?capability)"
+      R"(|no_thread_safety_analysis)\b)");
+  return RefuseInCode(
+      FilesOf(tree,
+              [](std::string_view path) {
+                return IsCxxFile(path) && path.starts_with("dcfs/") &&
+                       !IsOfTests(path) && path != "dcfs/disk_wait.h";
+              }),
+      {.pattern = *kBelieved,
+       .what = "has clang believe that a lock is held",
+       .fix = "require the lock of the caller "
+              "(ABSL_EXCLUSIVE_LOCKS_REQUIRED); what begins with no lock is a "
+              "friend of NoLockHeld (dcfs/disk_wait.h)",
+       .rule = Rule("docs/rules/design/coroutine-ready-rules.md")});
+}
+
 }  // namespace dcfs

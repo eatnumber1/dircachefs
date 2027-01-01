@@ -20,12 +20,12 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/disk_wait.h"
 #include "dcfs/file_holds.h"
 #include "dcfs/held.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 
