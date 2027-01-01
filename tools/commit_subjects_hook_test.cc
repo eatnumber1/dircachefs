@@ -329,24 +329,30 @@ TEST_F(CommitSubjectsHookTest, AToolWhoseSourceContentChangedIsStale) {
   EXPECT_FALSE(runner_.Ran("/weakens_tool --workspace"));
 }
 
-// MODULE.bazel pins bedrock, which most of weakens_tool is made from.
+// MODULE.bazel pins bedrock, which grows_tool and most of weakens_tool are made
+// from.
 // No proof: none was tried, because FitOf reads manifest files and calls stat
 // on a real directory in TEST_TMPDIR, which crux-llvm cannot execute.
-TEST_F(CommitSubjectsHookTest, AWeakensToolWhosePinChangedIsStale) {
+TEST_F(CommitSubjectsHookTest, AToolWhosePinChangedIsStale) {
   std::string pin = absl::StrCat(work_, "/MODULE.bazel");
   ASSERT_THAT(ScriptWriteFile(pin, "."), IsOk());
-  WriteManifest("weakens_tool", absl::StrCat(kOldBlob, " MODULE.bazel\n"));
+  for (std::string_view tool : {"weakens_tool", "grows_tool"}) {
+    WriteManifest(tool, absl::StrCat(kOldBlob, " MODULE.bazel\n"));
+  }
   runner_.Say(
       "git ls-files --cached --others --exclude-standard -- tools/weakens_* "
       "MODULE.bazel",
       Exit(0, "MODULE.bazel\n"));
+  constexpr char kPinAlone[] =
+      "git ls-files --cached --others --exclude-standard -- MODULE.bazel";
+  runner_.Say(kPinAlone, Exit(0, "MODULE.bazel\n"));
   runner_.Say("git hash-object", Exit(0, absl::StrCat(kNewBlob, "\n")));
   BothAccept();
   CommitToolsVerdict verdict = CheckCommitTools(runner_, input_);
   ASSERT_THAT(verdict.warnings, SizeIs(1));
-  EXPECT_THAT(verdict.warnings.front(), HasSubstr("weakens_tool"));
-  EXPECT_THAT(verdict.warnings.front(), Not(HasSubstr("grows_tool")));
-  EXPECT_FALSE(runner_.Ran("/weakens_tool --workspace"));
+  EXPECT_THAT(verdict.warnings.front(), HasSubstr("weakens_tool, grows_tool"));
+  EXPECT_TRUE(runner_.Ran(kPinAlone));
+  EXPECT_FALSE(runner_.Ran("_tool --workspace"));
 }
 
 // Unchanged sources with newer mtimes are ready; a missing manifest is stale.

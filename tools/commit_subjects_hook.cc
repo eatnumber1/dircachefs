@@ -32,7 +32,7 @@ struct HookTool {
 };
 
 // The exit code of a tool that refuses (kWeakensRejected of bedrock and
-// tools/grows.h kGrowsRefused, which are the same); 2 is no verdict.
+// its kGrowsRefused, which are the same); 2 is no verdict.
 constexpr int kRefusedExit = 3;
 
 constexpr std::array<HookTool, 2> kTools = {{
