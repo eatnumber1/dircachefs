@@ -207,8 +207,7 @@ class HiddenFiles {
   // The mark for EndSuspicion, in `answers`: of `directory` and its files.
   AnswerMark MarkSuspected(ChangeClock &answers, int64_t directory) const;
   // It has none any more. Returns its files.
-  absl::btree_set<int64_t> EndSuspicion(const AnswerMark &mark,
-                                        int64_t directory);
+  std::vector<int64_t> EndSuspicion(const AnswerMark &mark, int64_t directory);
   // The names of the client's that were found in `directory`, which is suspect:
   // each is there until it is asked for again.
   void FoundClientsName(const AnswerMark &mark, int64_t directory,

@@ -510,7 +510,14 @@ Mutation::Mutation(Mutation &&other) noexcept
 Mutation::~Mutation() {
   if (ctx_ != nullptr) End();
 }
-void Mutation::End() { g_removal.in_flight = false; }
+void Mutation::End() {
+  if (g_removal.guards_only) {
+    g_removal.guards_only = false;
+    ctx_ = nullptr;  // The destructor ends it no second time.
+  } else {
+    g_removal.in_flight = false;
+  }
+}
 bool Mutation::Owns(InodeId id) const {
   if (!g_removal.in_flight) return false;
   return id == g_removal.parent ? g_removal.owns_parent : g_removal.owns_child;
