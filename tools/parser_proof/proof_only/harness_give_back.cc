@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The undo of a create's open, where nobody else has the file open
-// (dcfs/dir_cache_fs.cc: GiveBackFailedOpen, as it is, with EndFailedWriter,
-// FileHolds::Reconcile and dcfs/open_files.cc), for crux-llvm, over the stubs
-// of the descriptors, of the registration for passthrough and of the metadata
-// cache (open_stubs.cc). The create is proved over what is proved here
-// (harness_create.cc), as crux does not end on the two together.
+// (dcfs/dir_cache_fs_opens.cc: GiveBackFailedOpen, as it is, with
+// EndFailedWriter, FileHolds::Reconcile and dcfs/open_files.cc), for crux-llvm,
+// over the stubs of the descriptors, of the registration for passthrough and of
+// the metadata cache (open_stubs.cc). The create is proved over what is proved
+// here (harness_create.cc), as crux does not end on the two together.
 //
 // Proved, whatever fails, for an open to read or to write, whose phase 1 failed
 // or not, in each state that the create's stub allows

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole request: UNLINK and RMDIR (dcfs/dir_cache_fs.cc:RemoveChild, as it
-// is, with what it calls there and RecordPhase3Attrs), for crux-llvm, over the
-// stubs of the database, the backing filesystem and the reply
+// A whole request: UNLINK and RMDIR (dcfs/dir_cache_fs_names.cc:RemoveChild, as
+// it is, with what it calls there and RecordPhase3Attrs), for crux-llvm, over
+// the stubs of the database, the backing filesystem and the reply
 // (removal_stubs.cc).
 
 // Proved, from any state that has the cache's invariant (cache_invariant.h) and

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole request: RENAME and RENAME2 (dcfs/dir_cache_fs.cc:Rename, as it is,
-// with PlanRename and what it calls there), for crux-llvm, over the stubs of
-// the database, the backing filesystem and the reply (names_stubs.cc).
+// A whole request: RENAME and RENAME2 (dcfs/dir_cache_fs_names.cc:Rename, as it
+// is, with PlanRename and what it calls there), for crux-llvm, over the stubs
+// of the database, the backing filesystem and the reply (names_stubs.cc).
 
 // Proved, from any state that has the cache's invariant (cache_invariant.h),
 // for any flags and whatever fails:

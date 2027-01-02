@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The link of a removed object, which has no row (dcfs/dir_cache_fs.cc:
+// The link of a removed object, which has no row (dcfs/dir_cache_fs_names.cc:
 // LinkRemoved, as it is, with MutationReturned, DropKernelAttrs,
 // ReplyTimeoutFor and LinkNotCompleted there, and WithStatx and StatOf of
 // metadata_cache.cc), for crux-llvm, over the stubs of the record, the

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A close of one of a file's opens (dcfs/dir_cache_fs.cc: Flush, as it is, with
-// dcfs/open_files.cc), for crux-llvm, over the stubs of the server's answer, of
-// the untold write errors and of the reply (flush_stubs.cc, open_stubs.cc).
+// A close of one of a file's opens (dcfs/dir_cache_fs_data.cc: Flush, as it is,
+// with dcfs/open_files.cc), for crux-llvm, over the stubs of the server's
+// answer, of the untold write errors and of the reply (flush_stubs.cc,
+// open_stubs.cc).
 //
 // Proved, for a close of any one of any number of opens, of which any number
 // may write:

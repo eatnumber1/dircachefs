@@ -750,7 +750,7 @@ TEST(SetidFactsTest, AFallocateInAnAppendOnlyFileTakesPrivilegeAsAWrite) {
 // it away (dentry_needs_remove_privs's ATTR_KILL_PRIV,
 // security/commoncap.c:cap_inode_killpriv). dcfs keeps an absent record of
 // it across them,
-// with no forget and no read-back (dcfs/dir_cache_fs.cc, "Side-effect
+// with no forget and no read-back (dcfs/dir_cache_fs_internal.h, "Side-effect
 // xattrs"; formal/dcfs_atime.tla, "The capability xattr").
 TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
   ASSERT_THAT(MakeFile(Path(Native(), "src"), 0, 0, 0644), IsOk());
@@ -2200,8 +2200,8 @@ constexpr std::string_view kMissingName = "missing";
 // The timeout of every entry and attributes the server replies: dcfs's,
 // the longest libfuse sends, its reply for an infinite one
 // (lib/fuse_lowlevel.c:calc_timeout_sec and calc_timeout_nsec, libfuse
-// 3.18.2; dcfs/dir_cache_fs.cc:kKernelCacheTimeout), so the kernel asks again
-// for neither a name nor attributes.
+// 3.18.2; dcfs/dir_cache_fs_internal.h:kKernelCacheTimeout), so the kernel asks
+// again for neither a name nor attributes.
 constexpr uint64_t kLongestSeconds = std::numeric_limits<uint64_t>::max();
 constexpr uint32_t kLongestNanoseconds = 999'999'999;
 // chosen: the usual modes of a directory and of a file.
@@ -2235,8 +2235,8 @@ constexpr size_t kXattrBuffer = 64;
 
 // "READ O_DIRECT|O_NOATIME"-style text of a request `opcode_name` and those of
 // its `flags` that dcfs's declined path acts on
-// (dcfs/dir_cache_fs.cc:kOwnFdFlags, and the sync flags); the name alone when
-// it has none of them.
+// (dcfs/dir_cache_fs_data.cc:kOwnFdFlags, and the sync flags); the name alone
+// when it has none of them.
 std::string RequestRecord(std::string_view opcode_name, uint32_t flags) {
   std::vector<std::string_view> names;
   if ((flags & O_DIRECT) != 0) names.emplace_back("O_DIRECT");

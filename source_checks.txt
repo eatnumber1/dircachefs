@@ -35,12 +35,20 @@ dcfs/coverage_baseline.txt | the coverage gate takes each line for data | shrink
 dcfs/device_id_fault_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
 dcfs/device_id_test.cc | written before the check came | long_comment_blocks | 1
 dcfs/device_id_test.cc | written before the check came | step_numbers_in_comments | 1
-dcfs/dir_cache_fs.cc | older than the rule, whose count only shrinks | kernel_citation_form | 10
-dcfs/dir_cache_fs.cc | written before the check came | long_comment_blocks | 5
-dcfs/dir_cache_fs.cc | written before the check came | step_numbers_in_comments | 8
 dcfs/dir_cache_fs.h | written before the check came | long_comment_blocks | 4
 dcfs/dir_cache_fs.h | written before the check came | step_numbers_in_comments | 6
+dcfs/dir_cache_fs_attributes.cc | older than the rule, whose count only shrinks | kernel_citation_form | 2
+dcfs/dir_cache_fs_attributes.cc | written before the check came | step_numbers_in_comments | 3
+dcfs/dir_cache_fs_data.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/dir_cache_fs_internal.h | older than the rule, whose count only shrinks | kernel_citation_form | 5
+dcfs/dir_cache_fs_internal.h | written before the check came | long_comment_blocks | 2
+dcfs/dir_cache_fs_internal.h | written before the check came | step_numbers_in_comments | 1
 dcfs/dir_cache_fs_listing_test.cc | older than the check | shared_ownership_without_reason | 11
+dcfs/dir_cache_fs_lookup.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
+dcfs/dir_cache_fs_lookup.cc | written before the check came | long_comment_blocks | 2
+dcfs/dir_cache_fs_names.cc | older than the rule, whose count only shrinks | kernel_citation_form | 2
+dcfs/dir_cache_fs_opens.cc | written before the check came | long_comment_blocks | 1
+dcfs/dir_cache_fs_opens.cc | written before the check came | step_numbers_in_comments | 3
 dcfs/dir_cache_fs_privileges_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 6
 dcfs/dir_cache_fs_slope_test.cc | written before the check came | long_comment_blocks | 1
 dcfs/dir_cache_fs_test.cc | older than the check | shared_ownership_without_reason | 2

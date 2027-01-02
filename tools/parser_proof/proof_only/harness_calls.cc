@@ -164,7 +164,7 @@ void CheckOut(std::string_view out, size_t size) {
 }
 
 // The sizes of the input and of the output, as the requests of the allowlist
-// have them (dcfs/dir_cache_fs.cc: kForwardedIoctls).
+// have them (dcfs/forwarded_ioctls.h: kForwardedIoctls).
 struct Sizes {
   size_t in;
   size_t out;

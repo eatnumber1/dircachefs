@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The counts of a file's opens (dcfs/dir_cache_fs.cc: Open, as it is, with
-// OpenInode, MakeBackingFile, ReopenToWrite, CountWriter, BeginWriting,
+// The counts of a file's opens (dcfs/dir_cache_fs_opens.cc: Open, as it is,
+// with OpenInode, MakeBackingFile, ReopenToWrite, CountWriter, BeginWriting,
 // GiveBackFailedOpen, HoldForReading, FileHolds::Reconcile and
 // dcfs/open_files.cc), for crux-llvm, over the stubs of the descriptors, of the
 // registration for passthrough, of the metadata cache and of the reply

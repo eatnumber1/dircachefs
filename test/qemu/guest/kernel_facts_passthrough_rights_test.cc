@@ -1406,7 +1406,8 @@ TEST(PassthroughRightsFactsTest, WhatAJoinedOpenCostsOverAPureOne) {
 // descriptor passed to FUSE_DEV_IOC_BACKING_OPEN only names the object. A
 // backing file registered O_RDONLY still lets a client open the FUSE file
 // O_RDWR | O_DIRECT | O_SYNC and read and write it directly on the backing
-// (dcfs/dir_cache_fs.cc:MakeBackingFile registers an O_RDONLY descriptor).
+// (dcfs/dir_cache_fs_opens.cc:MakeBackingFile registers an O_RDONLY
+// descriptor).
 TEST(PassthroughRightsFactsTest, AClientOpensItsBackingWithItsFlags) {
   ASSERT_OK_AND_ASSIGN(std::string backing, NewBackingFile("own_flags"));
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,

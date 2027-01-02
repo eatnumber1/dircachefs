@@ -62,7 +62,7 @@
 //    ima_check_last_writer), which a munmap can be, and EVM's HMAC rewrites
 //    security.evm at a mode change (security/integrity/evm/evm_main.c:
 //    evm_inode_post_setattr), which MADV_REMOVE's removal is. The close of
-//    any passthrough open does the same: the gap dcfs/dir_cache_fs.cc
+//    any passthrough open does the same: the gap dcfs/dir_cache_fs_internal.h
 //    names. The test kernels build neither (tinyconfig and
 //    @bedrock//test/qemu:need_kernel_config.txt), so nothing here exercises it.
 

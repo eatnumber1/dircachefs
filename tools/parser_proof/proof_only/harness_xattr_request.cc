@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Whole requests: SETXATTR and REMOVEXATTR (dcfs/dir_cache_fs.cc: Setxattr and
-// Removexattr, as they are, with BeginChangeOfXattr, AttrChangePhase3 and what
-// they call there, and RecordPhase3Xattr and RecordPhase3Attrs), for crux-llvm,
-// over the stubs of the database, the backing filesystem and the reply
-// (xattr_request_stubs.cc).
+// Whole requests: SETXATTR and REMOVEXATTR (dcfs/dir_cache_fs_attributes.cc:
+// Setxattr and Removexattr, as they are, with BeginChangeOfXattr,
+// AttrChangePhase3 and what they call there, and RecordPhase3Xattr and
+// RecordPhase3Attrs), for crux-llvm, over the stubs of the database, the
+// backing filesystem and the reply (xattr_request_stubs.cc).
 //
 // Proved, for the access ACL, on a filesystem that shows it under one name or
 // two, the capability, an xattr that the server derives, and any other; for a

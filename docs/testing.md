@@ -1079,7 +1079,7 @@ for the model, 12.13). It is "a tool, not a test or a gate", so a surviving
 mutant is a finding about a missing test.
 
 **Scope.** C++: all of `dcfs/metadata_cache.cc` and `dcfs/backing.cc`; the
-functions of `dcfs/dir_cache_fs.cc` that call `Begin*`/`End*`/`Mark*` plus 13
+functions of `dcfs/dir_cache_fs*.cc` that call `Begin*`/`End*`/`Mark*` plus 13
 named ones; four request handlers of `dcfs/fuse_dispatch.cc`
 (`tools/mutation/scope.txt`). TLA+: `formal/dcfs.tla`, `ident`, `lifetime`,
 `reval` and the four trace modules (`tla_scope.txt`; `dcfs.tla` alone yields
