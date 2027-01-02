@@ -4939,8 +4939,9 @@ contents, so a row stands for none.
 
 **The filesystems.** `"generic"` is any Linux filesystem: `fsync(2)`
 makes a file's data and attributes durable and a directory's entries,
-`syncfs(2)` everything. One premise more: an entry made durable brings its
-object, no older than its create (`BornWithName`, which `ForceKinds` in
+`syncfs(2)` everything. An entry made durable does not bring its object, and
+on an ext4 without a journal it is lost (row F4234). On the others, and on
+NFS, it does, no older than its create (`BornWithName`, which `ForceKinds` in
 `dcfs_base.tla` takes too). Nothing else covers anything, in no order, and
 a failure shows only as an error returned (russ, 2026-12-23: a fourth,
 generic one, "even if we have to have a few more spinups in the generic
@@ -4962,7 +4963,8 @@ value covers the earlier): `created`, a new object not changed since;
 failed. Which step clears it, on generic and xfs:
 
 - its directory's `fsync` a `created` row (a rename or a link makes the row
-  `changed`: `NeedOf`), by the premise `BornWithName`;
+  `changed`: `NeedOf`), on xfs and NFS alone (`BornWithName`); on generic a
+  `created` row needs what a `changed` one does;
 - the object's own `fsync` any row but a `failed` one, if the names of it that
   the cache knows (`Holders`; if none, any directory's) are durable
   (`NameDurable`: an `fsync` of a file or a directory makes no name of it
@@ -4972,7 +4974,7 @@ failed. Which step clears it, on generic and xfs:
   (a directory says its own by `..`: `DotDot`), and one point clears all;
 - a symlink, a FIFO, a socket and a device node have no `fsync`
   (`~Openable`): the row of one changed after its create stays until a
-  program's sync on xfs, and on generic until another boot
+  program's sync on xfs, and that of any on generic until another boot
   (`limitations/writeback_unsyncable_row`), at the cost of a
   re-read after a crash. ext4's and btrfs's commits cover it.
 
@@ -5142,7 +5144,7 @@ one phase catches.
 | `dir_failed_forgotten` | generic: a directory's failed `fsync` leaves its row as it was | the next one returns 0 |
 | `dir_crash_forgets_failed` | generic: a start after a crash of the daemon trusts dirty directories | as `crash_forgets_failed` |
 | `syncfs_clears_dirs` | generic: a program's `syncfs` clears a directory's row | the failure was told to an earlier call |
-| `name_without_object` | without the premise `BornWithName` | a create and its directory's `fsync`: the name is durable, the object not |
+| `name_without_object` | generic: a new object's row goes with its directory's `fsync` (row F4234) | a create and its directory's `fsync`: the name is durable, the object not |
 | `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
 | `one_start_sync` | btrfs: one `START_SYNC` and `WAIT_SYNC` | the commit `START_SYNC` finds under way fails and is off the list before it looks: both return 0 |
 | `statvfs_signal` | btrfs: `statvfs` in place of the last `START_SYNC` | a shutdown in the same race; the filesystem stays writable |

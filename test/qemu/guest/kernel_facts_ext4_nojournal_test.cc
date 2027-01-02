@@ -13,6 +13,8 @@
 // device-mapper device.
 
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 #include <array>
 #include <cstddef>
@@ -90,6 +92,47 @@ std::string Found(const std::string &path) {
   return absl::StrCat("ok, ", data->size(), " bytes");
 }
 
+// Inodes to a block of the inode table, at most: 4 KiB blocks, 256-byte inodes.
+constexpr ino_t kInodesPerBlock = 16;
+constexpr size_t kLongTarget = 100;  // Not in the inode: 60 bytes are.
+
+ino_t TableBlock(const std::string &path) {
+  absl::StatusOr<struct stat> st = syscalls::stat(path);
+  EXPECT_THAT(st, IsOk());
+  return st.ok() ? (st->st_ino - 1) / kInodesPerBlock : 0;
+}
+
+// Makes in `dir` a directory, `in`, a symlink too long for its inode, `link`,
+// and empty files, the last of them, `far`, with an inode in another block of
+// the table than `dir`'s.
+void MakeObjectsIn(const std::string &dir) {
+  ASSERT_THAT(Mkdir(absl::StrCat(dir, "/in")), IsOk());
+  ASSERT_THAT(syscalls::symlink(std::string(kLongTarget, 't'),
+                                absl::StrCat(dir, "/link")),
+              IsOk());
+  for (ino_t i = 0; i < kInodesPerBlock; ++i) {
+    ASSERT_THAT(BackingMknodat(DirFd::kCwd, absl::StrCat(dir, "/near", i),
+                               S_IFREG | kFileMode, 0),
+                IsOk());
+  }
+  std::string far = absl::StrCat(dir, "/far");
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, far, S_IFREG | kFileMode, 0), IsOk());
+  ASSERT_NE(TableBlock(far), TableBlock(dir));
+}
+
+// What the disk holds of what MakeObjectsIn made.
+std::string FoundObjects(const std::string &dir) {
+  auto word = [](bool there) -> std::string_view {
+    return there ? "ok" : "lost";
+  };
+  absl::StatusOr<std::string> target =
+      syscalls::readlink(absl::StrCat(dir, "/link"));
+  return absl::StrCat(
+      "in ", word(ListDirectory(absl::StrCat(dir, "/in")).ok()), ", link ",
+      word(target.ok() && *target == std::string(kLongTarget, 't')), ", far ",
+      word(syscalls::stat(absl::StrCat(dir, "/far")).ok()));
+}
+
 TEST_F(Ext4NoJournalFactsTest, WhatFsyncOfAFileAndOfItsDirectoryKeepOverACut) {
   std::vector<std::string> found;
   ASSERT_THAT(Mount("ext4", ""), IsOk());
@@ -116,30 +159,44 @@ TEST_F(Ext4NoJournalFactsTest, WhatFsyncOfAFileAndOfItsDirectoryKeepOverACut) {
                          BackingOpenat(DirFd::kCwd, In("by_dir"), O_RDONLY));
     ASSERT_OK_AND_ASSIGN(FileDescriptor by_both_dir,
                          BackingOpenat(DirFd::kCwd, In("by_both"), O_RDONLY));
+    ASSERT_NO_FATAL_FAILURE(MakeObjectsIn(In("by_both")));
     ASSERT_EQ(Result(BackingFsync(kept[0])), "ok");
-    ASSERT_EQ(Result(BackingFsync(by_dir_dir)), "ok");
     ASSERT_EQ(Result(BackingFsync(kept[2])), "ok");
     ASSERT_EQ(Result(BackingFsync(by_both_dir)), "ok");
+    for (std::string_view own : {"by_both/in", "by_both/far"}) {
+      ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                           BackingOpenat(DirFd::kCwd, In(own), O_RDONLY));
+      ASSERT_EQ(Result(BackingFsync(fd)), "ok") << own;
+    }
+    // Last, and what it holds made after the others' fsyncs, which could have
+    // written a block of the inode table that it shares.
+    ASSERT_NO_FATAL_FAILURE(MakeObjectsIn(In("by_dir")));
+    ASSERT_EQ(Result(BackingFsync(by_dir_dir)), "ok");
     ASSERT_THAT(DropWrites(), IsOk());
   }
   ASSERT_THAT(Unmount(), IsOk());
   ASSERT_THAT(Works(), IsOk());
-  absl::Status mounted = Mount("ext4", "");
-  found.push_back(absl::StrCat("mount: ", Result(mounted)));
-  if (mounted.ok()) {
-    for (std::string_view dir : kDirectories) {
-      found.push_back(
-          absl::StrCat(dir, ": ", Found(In(absl::StrCat(dir, "/f")))));
-    }
-    ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(Mount("ext4", ""), IsOk());
+  found.reserve(kDirectories.size() + 2);
+  for (std::string_view dir : kDirectories) {
+    found.push_back(
+        absl::StrCat(dir, ": ", Found(In(absl::StrCat(dir, "/f")))));
   }
-  // The file's fsync made its name durable too (ext4_fsync_nojournal syncs
-  // the parent, fs/ext4/fsync.c:ext4_sync_parent), the
-  // directory's fsync the file's name and inode but not its data, and with
-  // neither the name is not on the disk.
-  EXPECT_THAT(found, ElementsAre("mount: ok", "by_file: ok, 4096 bytes",
-                                 "by_dir: ok, 0 bytes",
-                                 "by_both: ok, 4096 bytes", "by_none: ENOENT"));
+  for (std::string_view dir : {"by_dir", "by_both"}) {
+    found.push_back(absl::StrCat(dir, ": ", FoundObjects(In(dir))));
+  }
+  ASSERT_THAT(Unmount(), IsOk());
+  // The file's fsync made its name durable too (ext4_fsync_nojournal syncs the
+  // parent, fs/ext4/fsync.c:ext4_sync_parent), the directory's fsync the file's
+  // name, and its inode if that is in the block of the inode table with the
+  // directory's own, but not its data, and with neither the name is not on the
+  // disk. Of the other objects made in it the directory's fsync keeps the names
+  // alone; their own keep them. (A symlink has none.)
+  EXPECT_THAT(found,
+              ElementsAre("by_file: ok, 4096 bytes", "by_dir: ok, 0 bytes",
+                          "by_both: ok, 4096 bytes", "by_none: ENOENT",
+                          "by_dir: in lost, link lost, far lost",
+                          "by_both: in ok, link lost, far ok"));
 }
 
 // A write that fails is reported once to each open file description that

@@ -77,10 +77,10 @@
 (* The filesystem, FS. "generic" is any Linux filesystem: only what the    *)
 (* manual pages promise (fsync(2), syncfs(2)). An fsync of a file makes    *)
 (* its data and attributes durable, not its name; of a directory, its      *)
-(* entries; syncfs everything. One premise more, which every filesystem    *)
-(* that keeps names and inodes consistent across a crash keeps: an entry   *)
-(* made durable brings its object, no older than its creation              *)
-(* (BornWithName; known_bugs/writeback_name_without_object is without).    *)
+(* entries; syncfs everything. An entry made durable does not bring its    *)
+(* object: ext4 without a journal writes the directory's own blocks and    *)
+(* inode. The others log both together, and there the object comes with    *)
+(* it, no older than its creation (BornWithName).                          *)
 (* Anything else may become durable at any                                 *)
 (* moment or never, in any order, no object covers another, and a failure  *)
 (* shows only as an error returned (FailureTold: by every sync call after  *)
@@ -113,11 +113,12 @@
 (*     generic: an fsync of each object with a row (russ, 2026-12-23: "For *)
 (*     syncing, I think we can still do fsync"), one object at a time,     *)
 (*     requests served between two (`left`), and its row cleared at once.  *)
-(*     A directory's clears with it the rows of new objects it holds, not  *)
-(*     changed since (Needs); any other object needs its own, once no      *)
+(*     Where BornWithName holds (xfs, NFS), a directory's clears with it   *)
+(*     the rows of new objects it holds, not changed since (Needs); any    *)
+(*     other object needs its own, once no                                 *)
 (*     directory that holds it is dirty. One that cannot be fsynced        *)
-(*     (~Openable: a symlink, a FIFO, a socket, a device node) and has     *)
-(*     changed since its create keeps its row.                             *)
+(*     (~Openable: a symlink, a FIFO, a socket, a device node) keeps its   *)
+(*     row, where BornWithName holds only if changed since its create.     *)
 (*     ext4: written files' data waited for (sync_file_range), one fsync   *)
 (*     of the root, a full journal commit; it answers 0 over an aborted    *)
 (*     journal too, so the rows it covered are only `pend`, and go when a  *)
@@ -363,8 +364,10 @@ NoIO == UNCHANGED diskVars
 Gone == {"unheard", "lost"}
 Undone(set) == {i \in set : st[i] \notin {"clean"} \cup Gone}
 InTrans == {i \in Items : st[i] = "trans"}
-\* The premise: with F's name, F as its create left it.
-BornWithName == TRUE
+\* With F's name, F as its create left it: not what fsync(2) promises, and not
+\* so on ext4 without a journal (fs/ext4/fsync.c:ext4_fsync_nojournal, v6.18).
+\* MC_writeback_nfs_names.cfg turns it on.
+BornWithName == FS # "generic"
 With(set) == set \cup (IF BornWithName /\ born /\ "ND" \in set THEN {"M"}
                       ELSE {})
 Cleaned(set) ==
@@ -1121,9 +1124,13 @@ NameDurable ==
 \* a rename or a link would have made the row a changed one.
 \* known_bugs/writeback_holder_unknown overrides it.
 KnownToHold(d) == d \in names
+\* Whether dcfs takes a directory's fsync for that of the new objects it holds
+\* (BackingFilesystem::name_brings_object).
+\* known_bugs/writeback_name_without_object overrides it.
+NewGoesWithName == BornWithName
 \* No other object's step covers F's row but a commit of the whole
 \* transaction and, of a new F not changed since, the fsync of the directory
-\* that holds it now (BornWithName).
+\* that holds it now (NewGoesWithName).
 \* known_bugs/writeback_dir_covers_file overrides it.
 \* A syncfs may fail for one file's data and does not say whose, once; so a
 \* program's sync leaves a written file's row to that file's own fsync,
@@ -1135,7 +1142,7 @@ FileCovered ==
     \/ "syncfs" \in op.done /\ (~Written(db) \/ ~SyncfsLeavesWritten)
     \/ FsyncEach /\ "fsync F" \in op.done /\ NameDurable
     \/ CommitCovers /\ (~NeedsOwnStep \/ "F synced" \in pend)
-    \/ /\ FsyncEach /\ db.need = "created"
+    \/ /\ FsyncEach /\ NewGoesWithName /\ db.need = "created"
        /\ \/ "fsync D" \in op.done /\ KnownToHold("D")
           \/ "fsync E" \in op.done /\ KnownToHold("E")
 Covered ==
@@ -1199,7 +1206,8 @@ Durable ==
 \* The new objects whose directory has been fsynced since they were made go
 \* together, once the point has done the directories.
 SweepsCreated ==
-    /\ FsyncEach /\ at = "idle" /\ "F" \in Clearable /\ db.need = "created"
+    /\ FsyncEach /\ NewGoesWithName /\ at = "idle"
+    /\ "F" \in Clearable /\ db.need = "created"
     /\ \E d \in {"D", "E"} :
          KnownToHold(d) /\ (d \notin db.rows \/ Tag(d) \in pend)
     /\ Commit(Without(db, {"F"}), FALSE)
