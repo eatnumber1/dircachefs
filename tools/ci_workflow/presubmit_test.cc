@@ -92,6 +92,22 @@ TEST(PresubmitTest, ACoverageServerThatUnpacksAgainIsRejected) {
   }
 }
 
+// No proof: tried PROVED_TEST; reads buildbuddy.yaml from disk via FileOf and
+// checks absl string matching against workflow text.
+TEST(PresubmitTest, TheServersOfTheSavedMachineStay) {
+  EXPECT_THAT(ServerProblems(FileOf(kBuildBuddy)), IsEmpty());
+  for (const Edit &edit :
+       {Edit{.old_text = "--max_idle_secs=0", .new_text = "--max_idle_secs=9"},
+        Edit{.old_text = "    steps:\n",
+             .new_text = "    steps:\n      - run: tools/bazel info\n"},
+        Edit{.old_text = ">>\"$HOME/.bazelrc\"", .new_text = ">>other.bazelrc"},
+        Edit{.old_text = "    steps:\n", .new_text = "    no_steps:\n"}}) {
+    EXPECT_THAT(ServerProblems(BuildBuddyEdited(edit)),
+                ElementsAre(HasSubstr("servers of the saved machine end")))
+        << edit.new_text;
+  }
+}
+
 TEST(PresubmitTest, AnotherBranchsMachineIsRejected) {
   EXPECT_THAT(MachineProblems(FileOf(kBuildBuddy)), IsEmpty());
   EXPECT_THAT(MachineProblems(BuildBuddyEdited(

@@ -87,7 +87,9 @@ on a new one and 8 to 10 on GitHub's runners (2026-12-28). It starts from main's
 machine or from its own branch's, never from another branch's. Its coverage
 stages have a Bazel server and an output base of their own, so that they run
 beside the tests, and Bazel's repo contents cache lets the two share what one of
-them unpacked.
+them unpacked. The servers have no limit of idle time (`--max_idle_secs=0`):
+with Bazel's 3 hours they ended as the machine woke, and each presubmit began
+with an empty server.
 
 A merge queue tests pull requests together before it submits them. It may join
 them with merge commits, which the presubmit refuses, and then submit the
