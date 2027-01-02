@@ -141,6 +141,19 @@ absl::Status FailingDiskTest::FailRange(const DiskRange &range) {
         .params = absl::StrCat("/dev/", disk_, " ", end)}});
 }
 
+absl::Status FailingDiskTest::FailFlushes() {
+  constexpr uint64_t kPageSectors = 8;
+  ASSIGN_OR_RETURN(uint64_t disk, DiskSectors(disk_));
+  uint64_t rest = disk - kPageSectors;
+  // A flush goes to each target that takes one, as flakey does (drivers/md/
+  // dm.c:__send_empty_flush, Linux v6.12, v6.18, v7.3-rc7).
+  return dm_->Switch(
+      {{.sectors = rest, .type = "linear", .params = WholeDisk()},
+       {.sectors = kPageSectors,
+        .type = "flakey",
+        .params = absl::StrCat("/dev/", disk_, " ", rest, kFailsWrites)}});
+}
+
 absl::Status FailingDiskTest::DropWrites() {
   return dm_->Switch("flakey", absl::StrCat(WholeDisk(), kDropsWrites));
 }

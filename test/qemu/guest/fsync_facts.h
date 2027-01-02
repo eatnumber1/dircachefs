@@ -68,6 +68,10 @@ class FailingDiskTest : public ::testing::Test {
   // From now on I/O of that range alone fails: the filesystem's own writes, its
   // log's among them, reach the disk.
   absl::Status FailRange(const DiskRange &range);
+  // From now on a flush of the disk's write cache fails, and with it each write
+  // that asks for one, as does a write to the disk's last page. Every other
+  // write reaches the disk.
+  absl::Status FailFlushes();
   // From now on every write is acknowledged and dropped, and reads work: the
   // disk as a power cut leaves it (dm-flakey's drop_writes). What the
   // filesystem writes after this, an unmount included, is lost; Works, then a
