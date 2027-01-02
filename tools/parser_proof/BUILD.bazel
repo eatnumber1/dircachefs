@@ -13912,7 +13912,7 @@ LISTING_NOT_INLINED = [
     ("_ZN4dcfs10DirCacheFS12EntryForAttrERNS_7RequestElNS_10CachedAttrENSt3_" +
      "_18optionalINS_17InterruptionPointEEE"),
     "_ZN4dcfs10DirCacheFS12NoteLifetimeElNS_12LifetimeStepEm",
-    "_ZN4dcfs10DirCacheFS12StampListingERNS_7RequestElm",
+    "_ZN4dcfs10DirCacheFS12StampListingERNS_7RequestElmj",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17SettlePlaceholderEl",
     "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyERNS_7RequestEl",
@@ -14058,8 +14058,17 @@ LISTING_PLANTS = {
         (
             "stamp_forgotten",
             "access-time",
-            "  StampListing(request, dir, fh);\n" +
+            "  StampListing(request, dir, fh, flags);\n" +
             "  return req.ReplyDirs(entries, size);",
+            "  static_cast<void>(flags);\n" +
+            "  return req.ReplyDirs(entries, size);",
+        ),
+        (
+            "flags_not_handed_on",
+            "another-flags",
+            "  StampListing(request, dir, fh, flags);\n" +
+            "  return req.ReplyDirs(entries, size);",
+            "  StampListing(request, dir, fh, ~flags);\n" +
             "  return req.ReplyDirs(entries, size);",
         ),
     ],
@@ -15288,6 +15297,81 @@ LISTING_PLANTS = {
         ],
     }.items()
 ]
+
+cc_library(
+    name = "stamp_listing_ghost",
+    hdrs = ["stamp_listing_ghost.h"],
+    deps = [
+        "//dcfs:context",
+        "//dcfs:open_files",
+        "//dcfs:reply_attr",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "stamp_listing_stubs",
+    srcs = [
+        "proof_only/runtime_stubs.cc",
+        "proof_only/stamp_listing_stubs.cc",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":stamp_listing_ghost",
+        "//dcfs:context",
+        "//dcfs:open_files",
+        "//dcfs:reply_attr",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# Whether a listing moves its directory's access time.
+call_proof(
+    name = "stamp_listing",
+    src = "dir_cache_fs_lookup.cc",
+    plants = [
+        (
+            "a_quiet_listing_stamped",
+            "stamps",
+            "  if ((flags & O_NOATIME) != 0) return;\n",
+            "  static_cast<void>(flags);\n",
+        ),
+        (
+            "another_flag_taken_for_it",
+            "stamps",
+            "  if ((flags & O_NOATIME) != 0) return;\n",
+            "  if ((flags & O_DIRECTORY) != 0) return;\n",
+        ),
+        (
+            "read_again_after_a_failure",
+            "reads",
+            "  bool failed = open->read_failed || open->stamp_failed;\n",
+            "  bool failed = open->read_failed;\n",
+        ),
+        (
+            "a_failure_not_noted",
+            "failure-noted",
+            "    open->stamp_failed = true;\n",
+            "    open->stamp_failed = failed;\n",
+        ),
+    ],
+    replaced = [
+        "_ZN4dcfs10DirCacheFS10StampAtimeERNS_7RequestElNS0_11SourceReadsE",
+        "_ZN4dcfs9OpenFiles11DirectoryOfEm",
+    ],
+    source = "proof_only/harness_stamp_listing.cc",
+    stubs = [":stamp_listing_stubs"],
+    deps = [
+        ":cleared",
+        ":stamp_listing_ghost",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:open_files",
+        "//dcfs:reply_attr",
+        "//dcfs/testonly:assert_may_wait_for_disk",
+    ],
+)
 
 call_proof(
     name = "request_readlink",
@@ -36315,7 +36399,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_7RequestERNS_11FuseRequestENSt3__" +
     "14spanIKNS_9ForgetOneELm18446744073709551615EEE",
     "_ZN4dcfs10DirCacheFS11LookAtSidesERNS_7RequestERKNS_15ProtocolRequestE",
-    "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseRequestElmml",
+    "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseRequestElmmlj",
     "_ZN4dcfs10DirCacheFS11RemovexattrERNS_7RequestERNS_11FuseRequestElNSt3_" +
     "_117basic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS13CopyFileRangeERNS_7RequestERNS_11FuseRequestElRKN" +
@@ -36368,7 +36452,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS7GetattrERNS_7RequestERNS_11FuseRequestEl",
     "_ZN4dcfs10DirCacheFS7OpendirERNS_7RequestERNS_11FuseRequestElRKNS_14Ope" +
     "ndirRequestE",
-    "_ZN4dcfs10DirCacheFS7ReaddirERNS_7RequestERNS_11FuseRequestElmml",
+    "_ZN4dcfs10DirCacheFS7ReaddirERNS_7RequestERNS_11FuseRequestElmmlj",
     "_ZN4dcfs10DirCacheFS7ReleaseERNS_7RequestERNS_11FuseRequestElRKNS_14Rel" +
     "easeRequestE",
     "_ZN4dcfs10DirCacheFS7SetattrERNS_7RequestERNS_11FuseRequestElRKNS_14Set" +
@@ -36749,9 +36833,9 @@ DISPATCH_PLANTS = {
             "the_size_for_the_handle",
             "another-number",
             "fs.Readdir(state, fr, in.node(), r.fh, " +
-            "r.size, off)",
+            "r.size, off, r.flags)",
             "fs.Readdir(state, fr, in.node(), r.size, " +
-            "r.fh, off)",
+            "r.fh, off, r.flags)",
         ),
         (
             "changes_not_told",

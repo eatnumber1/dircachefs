@@ -28,8 +28,9 @@
 // - It has the number and the type of each object, fits the room that the
 //   kernel gave, and with PLUS says what object a name leads to only if that
 //   object's attributes were had for this reply.
-// - The access time is stamped once, and a lookup is counted for each entry
-//   that the kernel links, once the reply is sent.
+// - The access time is stamped once, by the open flags of the request, and a
+//   lookup is counted for each entry that the kernel links, once the reply is
+//   sent.
 //
 // A run is of directories with one name or none (ONE_NAME) or with two, and of
 // one kind of failure (FAILURE) at every call in turn, with what comes after it
@@ -159,6 +160,7 @@ absl::Status Answer(const Case &c) {
   DirCacheFS &fs = asked.fs();
   OpenDirectory open = {.ino = c.world.directory};
   g_listing = c.world;
+  g_listing.flags = Any32("flags");
   for (size_t name = 0; name < kListedNames; ++name) {
     g_listing.may_be_given[name] =
         c.world.there[name] || IsKnown(c.world.db.rows[name]);
@@ -178,9 +180,9 @@ absl::Status Answer(const Case &c) {
     g_listing.dots_unread = !open.reading->dot_dot.has_value();
   }
   return kPlus ? fs.Readdirplus(state, asked.request(), c.world.directory, 1,
-                                c.world.room, c.from)
+                                c.world.room, c.from, g_listing.flags)
                : fs.Readdir(state, asked.request(), c.world.directory, 1,
-                            c.world.room, c.from);
+                            c.world.room, c.from, g_listing.flags);
 }
 
 void CheckTold(const Case &c, const absl::Status &answer) {
