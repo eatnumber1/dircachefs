@@ -74,13 +74,16 @@ class Held {
     Box *box = std::exchange(box_, nullptr);
     if (box == nullptr) return;
     // What the others did to the object comes before its end.
-    if (box->holders.fetch_sub(1, std::memory_order_acq_rel) == 1) delete box;
+    if (box->holders.fetch_sub(1, std::memory_order_acq_rel) == 1) End(box);
   }
 
  private:
   template <typename U>
   friend class Held;
   using Box = HeldBox<std::remove_const_t<T>>;
+
+  // Apart, so that the callers of LetGo have no more than the count.
+  ABSL_ATTRIBUTE_NOINLINE static void End(Box *absl_nonnull box) { delete box; }
 
   void Count() {
     if (box_ != nullptr) box_->holders.fetch_add(1, std::memory_order_relaxed);
