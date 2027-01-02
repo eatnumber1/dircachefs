@@ -30,6 +30,7 @@ bedrock::sqlite3::Connection::sync_transaction_|written|holds for all requests: 
 bedrock::sqlite3::Connection::undo_failed_|written|holds for all requests: it needs a guard
 bedrock::sqlite3::Connection::wal_|written|set before or after all requests: it could be const
 bedrock::sqlite3::ConnectionState::connection|written|set before or after all requests: it could be const
+bedrock::sqlite3::ConnectionState::ended_in_body|written|of the connection's ConnectionState, which holds for all requests: it needs a guard
 bedrock::sqlite3::ConnectionState::observer|written|set before or after all requests: it could be const
 bedrock::sqlite3::Statement::has_secret_|written|holds for all requests: it needs a guard
 bedrock::sqlite3::Statement::state_|written|holds for all requests: it needs a guard
@@ -37,6 +38,8 @@ bedrock::sqlite3::Statement::stmt_|opaque|holds for all requests: it needs a gua
 bedrock::sqlite3::Statement::stmt_|written|holds for all requests: it needs a guard
 bedrock::sqlite3::WalState::autocheckpoint_frames|written|set before or after all requests: it could be const
 bedrock::sqlite3::WalState::failure|written|holds for all requests: it needs a guard
+bedrock::sqlite3::WalState::is_due|written|of the WalState of the connection's log, which holds for all requests: it needs a guard
+bedrock::sqlite3::WalState::is_left|written|of the WalState of the connection's log, which holds for all requests: it needs a guard
 bedrock::sqlite3::WalState::only_reads|written|set before or after all requests: it could be const
 bedrock::sqlite3::WalState::wrote_frames|written|holds for all requests: it needs a guard
 bedrock::syscalls::(anonymous namespace)::CStringArray|cast|for an interface of C that only reads it
