@@ -2154,6 +2154,90 @@ REVAL_LIMITATIONS = {
     for limitation, violation in REVAL_LIMITATIONS.items()
 ]
 
+# An exec through dcfs beside programs that write the file (reval_exec.tla;
+# README.md, "An exec beside a writer"). Each test takes seconds.
+REVAL_EXEC = [
+    "MCreval_exec.tla",
+    "reval.tla",
+    "reval_exec.tla",
+]
+
+[
+    tlc_test(
+        name = "%s_test" % name,
+        size = "small",
+        timeout = "short",
+        srcs = [
+            "reval.tla",
+            "reval_exec.tla",
+        ],
+        config = "MC_%s.cfg" % name,
+        resources = "small",
+        spec = "MCreval_exec.tla",
+    )
+    for name in [
+        "reval_exec",
+        "reval_exec_nfs",
+    ]
+]
+
+# Its bugs (known_bugs/reval_exec_bugs.tla).
+REVAL_EXEC_KNOWN_BUGS = {
+    "reval_exec_asked_only_with_passthrough": "NoStartBesideAWriter",
+    "reval_exec_blind_beside_own_fd": "NoStartBesideAWriter",
+    "reval_exec_not_asked": "NoStartBesideAWriter",
+    "reval_exec_not_counted": "NoOpenMeetsTheQuestion",
+    "reval_exec_own_fd_answers": "NoRefusalWithoutAWriter",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % name,
+        size = "small",
+        timeout = "short",
+        srcs = REVAL_EXEC,
+        config = "known_bugs/%s.cfg" % name,
+        expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
+        spec = "known_bugs/reval_exec_bugs.tla",
+    )
+    for name, invariant in REVAL_EXEC_KNOWN_BUGS.items()
+]
+
+# What an exec through dcfs does not have (limitations/reval_exec_limits.tla).
+REVAL_EXEC_LIMITATIONS = {
+    "reval_exec_late_writer": "NobodyWritesWhatRuns",
+    "reval_exec_passthrough_lost": "NoStartWithoutException",
+}
+
+[
+    tlc_test(
+        name = "limitation_%s_test" % name,
+        size = "small",
+        timeout = "short",
+        srcs = REVAL_EXEC,
+        config = "limitations/%s.cfg" % name,
+        expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
+        spec = "limitations/reval_exec_limits.tla",
+    )
+    for name, invariant in REVAL_EXEC_LIMITATIONS.items()
+]
+
+# What several threads or the io_uring ring have to mend before they come. It
+# is also what the rule would do on a local file system with the kernel's own
+# max_background, which the code has to raise first.
+tlc_test(
+    name = "reval_exec_release_overtaken_test",
+    size = "small",
+    timeout = "short",
+    srcs = REVAL_EXEC,
+    config = "limitations/reval_exec_release_overtaken.cfg",
+    expect_violation = "Invariant NoRefusalWithoutAWriter is violated",
+    resources = "small",
+    spec = "limitations/reval_exec_limits.tla",
+)
+
 # The durability model (durability.tla; README.md, "The durability model",
 # step 25.28b): how old a cache commit a power loss can take away. A few
 # hundred states; each test takes seconds.
