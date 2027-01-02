@@ -1405,6 +1405,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_cachefs_wal_ext4.cfg`, `MC_cachefs_wal_xfs.cfg`, `MC_cachefs_wal_btrfs.cfg`, `MC_cachefs_wal_btrfs_nocow.cfg` | `cachefs_wal_ext4_test` and the others by name (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal): 2 database pages, 3 frame slots, 3 commits, 2 power losses, repeated commits, the start's checkpoint | 58,103, 58,103, 38,398, 58,103 | 4-5 s (remote, 2026-12-17) |
 | `limitations/cachefs_wal_ext4_writeback.cfg`, `limitations/cachefs_wal_ext4_nojournal.cfg` | `limitation_cachefs_wal_ext4_writeback_test`, `limitation_cachefs_wal_ext4_nojournal_test` (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal), regimes the contract does not name: 1 database page, 2 frame slots, 3 commits, 1 power loss; `CrashSound` expected violated | see the tests | seconds |
 | `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 1,142,506 | 58 s (remote, 2026-12-17) |
+| `MC_cachefs_wal_ext4_sync_fails.cfg`, `MC_cachefs_wal_btrfs_sync_fails.cfg` | `cachefs_wal_ext4_sync_fails_test`, `cachefs_wal_btrfs_sync_fails_test` (medium) | row F3273: the first bounds where an fsync may fail and dcfs may end with no record of it (`SyncFails`, `Kills`; [A sync that fails](#the-cache-filesystems-wal)) | 3,341,208, 1,839,941 | 129 s, 91 s (remote, 2027-01-01) |
 | `MC_instance*.cfg` | `instance_test`, `instance_kill_test`, `instance_hand_test`, `instance_start_test` (small) | step 12.30: [The instance model](#the-instance-model) | see there | see there |
 
 `small_test` (large) and `nolock_small_test` (medium,
@@ -5402,6 +5403,8 @@ is the default 4096 (`SQLITE_DEFAULT_PAGE_SIZE`).
 | `CkptSyncWal`, `CkptBackfill`, `CkptSyncDb` | A checkpoint: fsync the WAL, copy each page's last frame into the database file, fsync it and mark the WAL copied (nBackfill = mxFrame) | `walCheckpoint` |
 | `OpenRestart` | The start's TRUNCATE checkpoint over a WAL recovery left no frame in: the header restarted in memory, so the next commit restarts the WAL (with frames to copy the start's checkpoint is the three steps above); with `CheckpointMode = "RESTART"` it is `OpenNoop`, which does nothing (below) | `walCheckpoint`, `walRestartHdr`; `Migrate` |
 | `Crash` | A power loss, then the next process's recovery | `walIndexRecover`, `walDecodeFrame` |
+| `WalSyncFails`, `DbSyncFails`, `CommitStep`'s `fails` | With `SyncFails`: an fsync of the WAL or of the database file fails ("A sync that fails", below) | `Connection::StorageFailure`; `walFrames`, `walCheckpoint` |
+| `Killed` | With `Kills`: dcfs ends after such a failure with no record of it, and the next start on the same boot reads the files | `walIndexRecover` |
 
 **The file layout.** A frame is a 24-byte header and a page, after a
 32-byte file header (`WAL_FRAME_HDRSIZE`, `WAL_HDRSIZE`). The model gives
@@ -5495,13 +5498,39 @@ from mxFrame + 1 with frames that chain from the kept ones, so a
 rolled-back frame is kept only before a commit frame that chains from it,
 which none does unless it repeats the rolled-back bytes: `Repeats` again.
 
+**A sync that fails** (`SyncFails`, row F3273). After an I/O error the disk
+may have any of the pages. Linux tells one fsync of it and leaves the pages
+clean (`stuck`), so a later fsync writes only those written again, and returns
+0. A kSync commit whose fsync fails is taken back (`sqlite3WalUndo`), but its
+frames stay in the file, so a crash may leave it: `opts` then has it beside the
+database that dcfs reads. The model shows that it is there whole or not at
+all, and that no later commit is there with it, since a later one is written
+over its frames. dcfs makes no kSync commit, no durable point and no
+checkpoint after the failure, but NORMAL commits of the same request or of the
+stop may follow.
+
+No start on the same boot takes such a cache, if dcfs could record the failure
+(`dcfs/cache_failure.h`). It cannot if it is killed before, and nobody hears
+of it if the fsync was that of SQLite's own checkpoint at the close, which
+drops the error (`sqlite3WalClose`). The next start is then told nothing
+(`lib/errseq.c`: `errseq_sample`; an error that was seen is not told again).
+`Killed` is that start. It reads of each page that no fsync wrote what the
+kernel has, or the disk's if the kernel dropped the page. `CrashSound` holds
+if it writes the WAL's own bytes over the WAL before SQLite opens it, so that
+the next fsync writes every page. dcfs does not do that yet (row F4192):
+`limitations/cachefs_wal_killed_after_failure.cfg` shows what that may cost.
+The database file needs no such write: after a failed fsync of it
+`walCheckpoint` leaves nBackfill as it was, and recovery sets it to 0, so the
+next checkpoint writes each of those pages again.
+
 **Properties.**
 
 - `CrashSound`: every database a crash may leave is in `opts`, so never a
   torn or partial commit, and never one older than the last synced.
 - `CrashExact`: outside a checkpoint, every database in `opts` is one a
   crash may leave, so the axiom is no looser than SQLite. Inside one the
-  WAL is already synced before the checkpoint's end says so.
+  WAL is already synced before the checkpoint's end says so. Not after a
+  failed fsync: no durable point empties `opts` then.
 - `SimulatesAxiom` (a temporal property): every step changes
   `(cur, opts, crashes)` as `AxiomNext` allows, that is as a commit
   (`dcfs_base.tla`'s `Commit`), a durable point or a power loss
@@ -5582,8 +5611,8 @@ losses, finds nothing the three slots miss.
   fsync (the header's) also fsyncs the directory (`os_unix.c`: `unixOpen`'s
   `isNewJrnl` sets `UNIXFILE_DIRSYNC`, `unixSync`), before any commit can
   be synced.
-- A failed fsync of the WAL (`durability.tla`'s `failed`): it ends the run
-  and the next start makes a fresh cache (step 25.28d).
+- A page that the kernel drops after a failed fsync while dcfs still runs:
+  the failure ends the run (`durability.tla`'s `poisoned`).
 - The WAL's deletion when the connection closes (`sqlite3WalClose`: a
   PASSIVE checkpoint, then `sqlite3OsDelete` unless
   `SQLITE_FCNTL_PERSIST_WAL`, which dcfs does not set). On `StaleBlocks`
@@ -5775,6 +5804,7 @@ constants; small tests that expect `CrashSound` violated):
 | `cachefs_wal_header_not_synced` | a restart's header is fsynced before the frames that overwrite the old WAL (`walFrames`' `syncHeader`; SQLite's ticket ff5be73dee, an overwritten WAL page persisted out of order); on btrfs | two commits of page 1, a checkpoint, a restart's commit of both pages: its frames reach the disk, its header does not, and recovery replays the old commit 1 over a database that holds commit 2 |
 | `cachefs_wal_ckpt_no_wal_sync` | a checkpoint fsyncs the WAL before it copies (`walCheckpoint`) | a commit; the checkpoint's copy of its page is torn by a crash that also loses the frame, so nothing covers the torn page |
 | `cachefs_wal_ckpt_no_db_sync` | a complete checkpoint fsyncs the database file (`walCheckpoint`) | a commit, a checkpoint, the restart's commit; a crash keeps the new header and loses the copied page |
+| `cachefs_wal_ckpt_after_failure` | no checkpoint runs after an fsync of the WAL has failed (bedrock's `CheckpointAfterCommit` and `Connection::Checkpoint`) | a commit; a kSync commit whose fsync fails; a checkpoint, whose own fsync of the WAL returns 0, tears a page of the database file; a crash finds no frame on the disk to mend it |
 | `cachefs_wal_no_ckpt_at_open` | the start checkpoints before its first commit (`Migrate`) | commits 1, 2 and 3 in slots 1 to 3; a crash loses slot 2; a commit repeats commit 2's bytes; a crash recovers commit 3 (above) |
 | `cachefs_wal_restart_keeps_salt` | a restart writes a new header, salt-1 plus one (`walRestartHdr`), so its frames never chain from the old one | two commits of page 1, a checkpoint, a restart's commit of both pages under the same header; a crash keeps the old frame in slot 1, which still chains from the header, and loses the new frame in slot 2: recovery replays commit 1 over a database that holds commit 2 |
 
@@ -5782,6 +5812,10 @@ constants; small tests that expect `CrashSound` violated):
 tools/bazel test //formal:cachefs_wal_ext4_test //formal:cachefs_wal_xfs_test \
            //formal:cachefs_wal_btrfs_test \
            //formal:cachefs_wal_ext4_larger_test \
+           //formal:cachefs_wal_ext4_sync_fails_test \
+           //formal:cachefs_wal_btrfs_sync_fails_test \
+           //formal:limitation_cachefs_wal_killed_after_failure_test \
+           //formal:known_bug_cachefs_wal_ckpt_after_failure_test \
            //formal:known_bug_cachefs_wal_no_wal_sync_test \
            //formal:known_bug_cachefs_wal_no_chain_test \
            //formal:known_bug_cachefs_wal_header_not_synced_test \
