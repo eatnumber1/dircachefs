@@ -199,6 +199,7 @@ struct Case {
   RowThen row_then = RowThen::kThere;
   Refresh refresh = Refresh::kWorks;
   bool stat_then_fails = false;
+  bool changed_first = false;
   // The row's attributes are unknown, though nobody has it open; or known, of a
   // file that is open for reading with no record of that
   // (FileHolds::HoldForReading).
@@ -366,6 +367,7 @@ void AnObject(const Case &c) {
   g_setattr.row_then = c.row_then;
   g_setattr.refresh = c.refresh;
   g_setattr.stat_then_fails = c.stat_then_fails;
+  g_setattr.changed_first = c.changed_first;
   WhatMustBeTold(c);
   if (kTellsOfRows && c.object != Object::kStub) {
     AnyRowsOf(TheObjectOf(c));
@@ -689,6 +691,18 @@ void ProveTheReply(Object object) {
   ProveRequest({.object = object, .stat_then_fails = true});
 }
 
+// A set of the access time beside something else, which was changed.
+void ProveTheEarlierSteps() {
+  for (Object object : {Object::kClosed, Object::kRemoved}) {
+    for (Step step : {Step::kSyscall, Step::kSyscallThatChanged}) {
+      ProveRequest({.object = object,
+                    .failing = step,
+                    .directory = true,
+                    .changed_first = true});
+    }
+  }
+}
+
 void ProveTheFailures() {
   for (uint64_t step = 1; step <= static_cast<uint64_t>(kLastStep); ++step) {
     // (Below, where the attributes are not known: no other one takes it.)
@@ -716,6 +730,7 @@ void Prove() {
          {Object::kClosed, Object::kOpen, kOfAnother, Object::kRemoved}) {
       ProveTheReply(object);
     }
+    if (kWhat == What::kAtime) ProveTheEarlierSteps();
     return;
   }
   if (kWhat == What::kSize) {

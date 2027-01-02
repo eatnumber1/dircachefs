@@ -11006,11 +11006,11 @@ SETATTR_REPLACED = [
     "_ZN4dcfs17RestoreAtimeStampERNS_7ContextElN4absl12lts_202608174TimeE",
     ("_ZN4dcfs7SetAttrERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock1" +
      "1CredentialsElRKNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS7" +
-     "_13CapabilitySetEjjEEE"),
+     "_13CapabilitySetEjjEEEPNSt3__18optionalINS_12StatxTimeSetEEE"),
     "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl",
     ("_ZN4dcfs9SetAttrFdERKNS_8MutationERKN7bedrock11CredentialsERKNS3_14Fil" +
      "eDescriptorERKNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS3_1" +
-     "3CapabilitySetEjjEEE"),
+     "3CapabilitySetEjjEEEPNSt3__18optionalINS_12StatxTimeSetEEE"),
     "_ZNK8fusewire6Caller14IsShownWithoutERKN4dcfs7ProcDirEijj",
     "_ZNK8fusewire6Caller20ModeCapabilitiesOverERKN4dcfs7ProcDirEjj",
 ]
@@ -11050,6 +11050,7 @@ SETATTR_DEPS = [
 SETATTR_SHOWN_IN = {
     "atime": {"a_removed_ones_stamp_lost": 2},
     "atime_reply": {
+        "an_earlier_step_of_a_removed_one_taken_for_the_time": 2,
         "another_stamp_back": 3,
         "the_stamp_back_though_taken": 1,
     },
@@ -11111,46 +11112,52 @@ SETATTR_SHOWN_IN = {
                 (
                     "ended_before_the_syscall",
                     "changed-not-dirty",
-                    "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "mutation, caller, id, update,\n" +
-                    "                                    InItsOwnNamespace(re" +
-                    "q, opts_.proc_dir));\n",
+                    "  absl::Status set_status =\n" +
+                    "      SetAttr(ctx_, state, mutation, caller, id, " +
+                    "update,\n" +
+                    "              InItsOwnNamespace(req, " +
+                    "opts_.proc_dir), &times_before);\n",
                     "  mutation.End();\n" +
-                    "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "mutation, caller, id, update,\n" +
-                    "                                    InItsOwnNamespace(re" +
-                    "q, opts_.proc_dir));\n",
+                    "  absl::Status set_status =\n" +
+                    "      SetAttr(ctx_, state, mutation, caller, id, " +
+                    "update,\n" +
+                    "              InItsOwnNamespace(req, " +
+                    "opts_.proc_dir), &times_before);\n",
                 ),
                 (
                     "as_root",
                     "changed-as-another",
-                    "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "mutation, caller, id, update,\n" +
-                    "                                    InItsOwnNamespace(re" +
-                    "q, opts_.proc_dir));\n",
+                    "  absl::Status set_status =\n" +
+                    "      SetAttr(ctx_, state, mutation, caller, id, " +
+                    "update,\n" +
+                    "              InItsOwnNamespace(req, " +
+                    "opts_.proc_dir), &times_before);\n",
                     "  caller.uid = 0;\n" +
-                    "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "mutation, caller, id, update,\n" +
-                    "                                    InItsOwnNamespace(re" +
-                    "q, opts_.proc_dir));\n",
+                    "  absl::Status set_status =\n" +
+                    "      SetAttr(ctx_, state, mutation, caller, id, " +
+                    "update,\n" +
+                    "              InItsOwnNamespace(req, " +
+                    "opts_.proc_dir), &times_before);\n",
                 ),
                 (
                     "asked_again",
                     "a-second-change",
-                    "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "mutation, caller, id, update,\n" +
-                    "                                    InItsOwnNamespace(re" +
-                    "q, opts_.proc_dir));\n",
-                    "  absl::Status set_status = SetAttr(ctx_, state, " +
-                    "mutation, caller, id, update,\n" +
-                    "                                    InItsOwnNamespace(re" +
-                    "q, opts_.proc_dir));\n" +
+                    "  absl::Status set_status =\n" +
+                    "      SetAttr(ctx_, state, mutation, caller, id, " +
+                    "update,\n" +
+                    "              InItsOwnNamespace(req, " +
+                    "opts_.proc_dir), &times_before);\n",
+                    "  absl::Status set_status =\n" +
+                    "      SetAttr(ctx_, state, mutation, caller, id, " +
+                    "update,\n" +
+                    "              InItsOwnNamespace(req, " +
+                    "opts_.proc_dir), &times_before);\n" +
                     "  if (!set_status.ok()) {\n" +
                     "    set_status = SetAttr(ctx_, state, mutation, " +
                     "caller, id, " +
                     "update,\n" +
                     "                         InItsOwnNamespace(req, " +
-                    "opts_.proc_dir));\n" +
+                    "opts_.proc_dir), &times_before);\n" +
                     "  }\n",
                 ),
                 (
@@ -11188,7 +11195,7 @@ SETATTR_SHOWN_IN = {
                     "refresh-early",
                     "    mutation.End();\n" +
                     "    RestoreStampUnlessTaken(state, id, update, " +
-                    "current);\n" +
+                    "current, times_before);\n" +
                     "    return AfterFailedSet(state, id, " +
                     "std::move(set_status));\n",
                     "    return AfterFailedSet(state, id, " +
@@ -11625,7 +11632,7 @@ SETATTR_SHOWN_IN = {
                     "stamp-lost",
                     "    mutation.End();\n" +
                     "    RestoreStampUnlessTaken(state, id, update, " +
-                    "current);\n",
+                    "current, times_before);\n",
                     "    mutation.End();\n",
                 ),
                 (
@@ -11656,8 +11663,24 @@ SETATTR_SHOWN_IN = {
                     "the_stamp_back_though_taken",
                     "stamp-kept",
                     "  if (stx.ok() && SameCtime(StatxTimes(*stx), " +
-                    "before.times)) {\n",
+                    "times_before)) {\n",
+                    "  static_cast<void>(times_before);\n" +
                     "  if (stx.ok()) {\n",
+                ),
+                (
+                    "an_earlier_step_taken_for_the_time",
+                    "stamp-lost",
+                    "  if (stx.ok() && SameCtime(StatxTimes(*stx), " +
+                    "times_before)) {\n",
+                    "  static_cast<void>(times_before);\n" +
+                    "  if (stx.ok() && SameCtime(StatxTimes(*stx), " +
+                    "before.times)) {\n",
+                ),
+                (
+                    "an_earlier_step_of_a_removed_one_taken_for_the_time",
+                    "stamp-lost",
+                    "ReplyAttr{}).attr.times, times_before)",
+                    "ReplyAttr{}).attr.times, before.attr.times)",
                 ),
                 (
                     "the_stamp_told",

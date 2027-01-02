@@ -20,6 +20,8 @@ namespace dcfs {
 // The times, in seconds. The stamp that dcfs keeps for a directory is later
 // than any access time of the backing filesystem's.
 inline constexpr int64_t kChangedBefore = 100;
+// Any time between the two: what the steps before the last leave.
+inline constexpr int64_t kChangedFirst = 150;
 inline constexpr int64_t kChangedAfter = 200;
 inline constexpr int64_t kReadAt = 50;
 inline constexpr int64_t kStamp = 90;
@@ -75,6 +77,9 @@ struct SetattrGhost {
   // The read of the attributes after a syscall that failed, or, of a removed
   // object, after any, fails.
   bool stat_then_fails = false;
+  // The access time was to be set beside something else, which was changed
+  // before it: the ctime was then another before that step.
+  bool changed_first = false;
 
   // What happened.
   // On NFS: the directory has the time that a program gave it, and is not to

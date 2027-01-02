@@ -3574,7 +3574,8 @@ absl::Status MarkBorn(Context &ctx, InodeId dir, std::string_view name,
 
 // Marks the row `row` of `name` in `dir` dirty if it may be of an object that a
 // power loss takes (MarkBorn), or one by a name of the NFS client's, which the
-// client removes when it will.
+// client removes when it will. Called before `name` is put: what its row says
+// until then tells the first (MayBeUnsynced).
 absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
                             const UpsertResult &row,
                             std::optional<bool> &dir_marked) {
@@ -8401,19 +8402,31 @@ bool RunsAChown(const AttrUpdate &update) {
          SetsNothing(update);
 }
 
+bool SetsAtime(const AttrUpdate &update) {
+  return update.request.changes.atime || update.request.changes.atime_now;
+}
+
 absl::Status SetAttr(Context &ctx, Request &request, const Mutation &mutation,
                      const Credentials &caller, InodeId id,
                      const AttrUpdate &update,
-                     NamespacedCapabilitiesOver in_own_namespace) {
+                     NamespacedCapabilitiesOver in_own_namespace,
+                     std::optional<StatxTimeSet> *absl_nullable times_before) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, request, "SetAttrFd");
-  return SetAttrFd(mutation, caller, fd, update, in_own_namespace);
+  return SetAttrFd(mutation, caller, fd, update, in_own_namespace,
+                   times_before);
 }
 
-absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
-                       const FileDescriptor &fd, const AttrUpdate &update,
-                       NamespacedCapabilitiesOver in_own_namespace) {
+namespace {
+
+// Every step of SetAttrFd before the one that sets the times.
+absl::Status ChangeAllButTimes(const Mutation &mutation,
+                               const Credentials &caller,
+                               const FileDescriptor &fd,
+                               const AttrUpdate &update,
+                               NamespacedCapabilitiesOver in_own_namespace)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   const SetattrRequest &attr = update.request;
   const AttrChanges &set = attr.changes;
   // Every call below works on any descriptor, O_PATH or not: the reopens go
@@ -8452,8 +8465,37 @@ absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
   RETURN_IF_ERROR(
       ChangeMode(mutation, caller, fd, stx, update, in_own_namespace));
   // After the bits, which a server may refuse: the capability stays with them.
-  RETURN_IF_ERROR(RemoveCapability(mutation, fd, update));
+  return RemoveCapability(mutation, fd, update);
+}
 
+// Whether `update` sets the access time, and something else than the times.
+bool SetsAtimeAndMore(const AttrUpdate &update) {
+  if (!SetsAtime(update)) return false;
+  AttrUpdate rest = update;
+  rest.request.changes.atime = false;
+  rest.request.changes.atime_now = false;
+  rest.request.changes.mtime = false;
+  rest.request.changes.mtime_now = false;
+  return !SetsNothing(rest);
+}
+
+}  // namespace
+
+absl::Status SetAttrFd(
+    const Mutation &mutation, const Credentials &caller,
+    const FileDescriptor &fd, const AttrUpdate &update,
+    NamespacedCapabilitiesOver in_own_namespace,
+    std::optional<StatxTimeSet> *absl_nullable times_before) {
+  absl::Status changed =
+      ChangeAllButTimes(mutation, caller, fd, update, in_own_namespace);
+  if (times_before != nullptr && SetsAtimeAndMore(update)) {
+    absl::StatusOr<struct statx> stx =
+        BackingStatx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS);
+    LogIfFailed(stx, "the times between two steps of a set");
+    times_before->reset();
+    if (stx.ok()) *times_before = StatxTimes(*stx);
+  }
+  RETURN_IF_ERROR(changed);
   return ChangeTimes(mutation, caller, fd, update);
 }
 

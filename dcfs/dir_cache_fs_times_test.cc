@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <algorithm>
@@ -3876,6 +3877,79 @@ TEST_F(KeptAtimeTest, AfterAFailedSetOfARemovedOneThatChangedNothing) {
   observers_->Add(&takes);
   EXPECT_EQ(set_as_stranger(), -EPERM);
   observers_->Remove(&takes);
+  EXPECT_EQ(Served(d_), absl::FromUnixSeconds(kSetSeconds));
+}
+
+// Nor does one whose mode was changed before the time was refused, by a source
+// that became read-only between the two (F4238). Natively they are one change
+// (fs/attr.c:notify_change), which fails whole. Where dcfs cannot read whether
+// the time was taken, it takes the source's.
+// No proof: setattr_atime_reply_proof_test has the handler over a stub of
+// SetAttr. What SetAttr says of the times between its calls is the kernel's
+// answer, which no proof has.
+TEST_F(KeptAtimeTest, AfterASetThatFailedOnceItHadChangedTheMode) {
+  static constexpr int64_t kSetSeconds = 1'000'000'000;
+  // Fails calls of the syscalls of a set, and of what dcfs asks after it.
+  struct Fails : ProtocolEvents {
+    Fails(bool time_in, bool stat_between_in, bool stat_after_in)
+        : time(time_in),
+          stat_between(stat_between_in),
+          stat_after(stat_after_in) {}
+    void BackingCall(Context & /*ctx*/, std::string_view what,
+                     absl::SourceLocation site) override {
+      if (what == "SetAttrFd") {
+        // Else Linux 6.12 may stamp the change with an earlier one's ctime.
+        EXPECT_THAT(WaitOutEveryStamp(), IsOk());
+        if (time) Fail(site, "utimensat", 0, EROFS);
+        // (The first is of what there is before the set.)
+        if (stat_between) Fail(site, "statx", 1, EIO);
+      } else if (stat_after && Sweep().fired == "utimensat") {
+        Fail(site, "statx", 0, EIO);
+      }
+    }
+    // The call after the first `skipped` ones of its name.
+    static void Fail(absl::SourceLocation site, std::string_view call,
+                     int skipped, int err) {
+      Sweep() = {};
+      SweepAtHook(site);
+      Sweep().target = {
+          .hook = Sweep().at, .call = std::string(call), .j = skipped};
+      Sweep().err = err;
+    }
+    bool time;
+    bool stat_between;
+    bool stat_after;
+  };
+  auto set_both = [&](mode_t mode, Fails fails) {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_MODE | FATTR_ATIME;
+    in.mode = S_IFDIR | mode;
+    in.atime = kSetSeconds;
+    std::string body;
+    AppendBytes(body, in);
+    observers_->Add(&fails);
+    int error = Send(FUSE_SETATTR, static_cast<uint64_t>(d_), body).error;
+    observers_->Remove(&fails);
+    EXPECT_EQ(std::exchange(Sweep(), FaultSweep()).fired,
+              fails.stat_between || fails.stat_after ? "statx" : "utimensat");
+    return error;
+  };
+  StartWithBothRead();
+  EXPECT_EQ(set_both(kOtherMode, {true, false, false}), -EROFS);
+  EXPECT_EQ(Getattr(d_).second.mode, S_IFDIR | kOtherMode);
+  EXPECT_EQ(Served(d_), read_at_);
+  absl::Time on_source = BackingAtime(Path("d"));
+  ASSERT_NE(on_source, read_at_);
+  EXPECT_EQ(set_both(0755, {true, false, true}), -EROFS);
+  EXPECT_EQ(Served(d_), on_source);
+  // Of a removed one too.
+  ASSERT_THAT(List(d_, false), IsOk());
+  absl::Time listed_at = Served(d_);
+  ASSERT_NE(listed_at, on_source);
+  RemoveBoth();
+  EXPECT_EQ(set_both(kOtherMode, {true, false, false}), -EROFS);
+  EXPECT_EQ(Served(d_), listed_at);
+  EXPECT_EQ(set_both(0755, {false, true, false}), 0);
   EXPECT_EQ(Served(d_), absl::FromUnixSeconds(kSetSeconds));
 }
 

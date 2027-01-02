@@ -152,11 +152,6 @@ bool SameCtime(absl::optional_ref<const StatxTimeSet> after,
   return before.has_value() && after.value_or(kNotKnown).ctime == before->ctime;
 }
 
-// Whether `update` sets an access time, explicitly or to now.
-bool SetsAtime(const AttrUpdate &update) {
-  return update.request.changes.atime || update.request.changes.atime_now;
-}
-
 bool SetsMtime(const AttrUpdate &update) {
   return update.request.changes.mtime || update.request.changes.mtime_now;
 }
@@ -378,13 +373,15 @@ absl::Status DirCacheFS::Setattr(Request &state, FuseRequest &req, InodeId id,
 
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status set_status = SetAttr(ctx_, state, mutation, caller, id, update,
-                                    InItsOwnNamespace(req, opts_.proc_dir));
+  std::optional<StatxTimeSet> times_before = current.times;
+  absl::Status set_status =
+      SetAttr(ctx_, state, mutation, caller, id, update,
+              InItsOwnNamespace(req, opts_.proc_dir), &times_before);
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, set_status, /*journaled=*/false);
   if (!set_status.ok()) {
     mutation.End();
-    RestoreStampUnlessTaken(state, id, update, current);
+    RestoreStampUnlessTaken(state, id, update, current, times_before);
     return AfterFailedSet(state, id, std::move(set_status));
   }
   if (SetsMtime(update)) NamesChanged({id});
@@ -416,13 +413,14 @@ void DirCacheFS::RestoreStamp(InodeId id, const AttrUpdate &update,
                  RestoreAtimeStamp(ctx_, id, before.times->atime));
 }
 
-void DirCacheFS::RestoreStampUnlessTaken(Request &request, InodeId id,
-                                         const AttrUpdate &update,
-                                         const CachedAttr &before) {
+void DirCacheFS::RestoreStampUnlessTaken(
+    Request &request, InodeId id, const AttrUpdate &update,
+    const CachedAttr &before,
+    absl::optional_ref<const StatxTimeSet> times_before) {
   if (!SetsAtime(update)) return;
   absl::StatusOr<struct statx> stx = StatNode(ctx_, request, id);
   NoteBestEffort("stat after a failed set of an access time", stx.status());
-  if (stx.ok() && SameCtime(StatxTimes(*stx), before.times)) {
+  if (stx.ok() && SameCtime(StatxTimes(*stx), times_before)) {
     RestoreStamp(id, update, before);
   }
 }
@@ -467,14 +465,16 @@ absl::Status DirCacheFS::SetattrRemoved(Request &request, FuseRequest &req,
   InodeId ids[] = {id};
   Mutation mutation = BeginGuardsOnly(ctx_, ids);
   BackingCall(request, "SetAttrFd");
-  absl::Status set = SetAttrFd(mutation, caller, *removed.fd, update,
-                               InItsOwnNamespace(req, opts_.proc_dir));
+  std::optional<StatxTimeSet> times_before = before.attr.times;
+  absl::Status set =
+      SetAttrFd(mutation, caller, *removed.fd, update,
+                InItsOwnNamespace(req, opts_.proc_dir), &times_before);
   if (!set.ok()) {
     // A refused set leaves the time as it was: the stamp stays.
     absl::StatusOr<ReplyAttr> after = RequireAttrOrRemoved(request, id);
     LogIfFailed(after, "whether a failed set took the time: taken for yes");
     if (SetsAtime(update) &&
-        !SameCtime(after.value_or(ReplyAttr{}).attr.times, before.attr.times)) {
+        !SameCtime(after.value_or(ReplyAttr{}).attr.times, times_before)) {
       AnswerMark mark(ctx_.answers, id);
       removed.row.times = std::nullopt;
     }

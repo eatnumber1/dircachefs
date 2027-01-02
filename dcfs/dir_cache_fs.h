@@ -76,6 +76,8 @@ using DaemonLifetimes = LifetimeTable<FileDescriptor, CachedAttr>;
 
 // Whether the syscall of a successful create made the name, or opened what had
 // it. (Without O_TRUNC that open starts no journal handle: MutationReturned.)
+// kAbsent is only sure where a create is exclusive: on NFS CreateAt itself may
+// open what was there (exclusive_create_keeps_times). Only ext4 takes a proof.
 enum class NameWas { kAbsent, kThere };
 
 // DirCacheFS is the low-level FUSE filesystem: every op below reads and
@@ -1445,10 +1447,12 @@ class DirCacheFS : private Bookkeeping {
   // power loss loses any cache-only stamp.
   void RestoreStamp(InodeId id, const AttrUpdate &update,
                     const CachedAttr &before);
-  // The same after the syscall failed, unless the backing took the time.
-  void RestoreStampUnlessTaken(Request &request, InodeId id,
-                               const AttrUpdate &update,
-                               const CachedAttr &before)
+  // The same after the syscall failed, unless the backing took the time:
+  // `times_before` is SetAttr's.
+  void RestoreStampUnlessTaken(
+      Request &request, InodeId id, const AttrUpdate &update,
+      const CachedAttr &before,
+      absl::optional_ref<const StatxTimeSet> times_before)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Setattr's end after its backing call failed with `set_status`, which it

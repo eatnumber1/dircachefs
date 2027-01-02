@@ -68,7 +68,11 @@ struct statx StatxNow() {
   stx.stx_size = now.size;
   stx.stx_atime.tv_sec = kReadAt;
   stx.stx_mtime.tv_sec = kModifiedAt;
-  stx.stx_ctime.tv_sec = g_request.changed ? kChangedAfter : kChangedBefore;
+  stx.stx_ctime.tv_sec = kChangedBefore;
+  if (g_request.asked && g_setattr.changed_first) {
+    stx.stx_ctime.tv_sec = kChangedFirst;
+  }
+  if (g_request.changed) stx.stx_ctime.tv_sec = kChangedAfter;
   if (g_setattr.no_times) stx.stx_mtime.tv_nsec = kNoNanoseconds;
   return stx;
 }
@@ -151,7 +155,14 @@ void CheckIsAsked(const Credentials &caller, const AttrUpdate &update,
   g_request.asked = true;
 }
 
-absl::Status Changes() {
+// An earlier step than the one that sets the times may have moved the ctime.
+absl::Status Changes(std::optional<StatxTimeSet> *absl_nullable times_before) {
+  Check(times_before != nullptr, "no-times-before");
+  if (g_setattr.changed_first) {
+    *times_before = {.atime = absl::FromUnixSeconds(kReadAt),
+                     .mtime = absl::FromUnixSeconds(kModifiedAt),
+                     .ctime = absl::FromUnixSeconds(kChangedFirst)};
+  }
   g_request.succeeded =
       !Fails(Step::kSyscall) && !Fails(Step::kSyscallThatChanged);
   g_request.changed = !Fails(Step::kSyscall);
@@ -343,7 +354,8 @@ absl::Status RestoreAtimeStamp(Context &, InodeId id, absl::Time stamp) {
 absl::Status SetAttr(Context &, Request &, const Mutation &mutation,
                      const Credentials &caller, InodeId id,
                      const AttrUpdate &update,
-                     NamespacedCapabilitiesOver in_own_namespace) {
+                     NamespacedCapabilitiesOver in_own_namespace,
+                     std::optional<StatxTimeSet> *absl_nullable times_before) {
   CheckIsAsked(caller, update, in_own_namespace);
   Check(id == kRequestInode && !g_request.removed, "changed-another");
   Check(g_request.in_flight && g_request.dirty, "changed-not-dirty");
@@ -355,15 +367,17 @@ absl::Status SetAttr(Context &, Request &, const Mutation &mutation,
   Check(db.attributes == Known::kNo, "attributes-though-known");
   CheckWhatIsKnownIsTrue();
   CheckIsUnder(mutation);
-  return Changes();
+  return Changes(times_before);
 }
-absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
-                       const FileDescriptor &fd, const AttrUpdate &update,
-                       NamespacedCapabilitiesOver in_own_namespace) {
+absl::Status SetAttrFd(
+    const Mutation &mutation, const Credentials &caller,
+    const FileDescriptor &fd, const AttrUpdate &update,
+    NamespacedCapabilitiesOver in_own_namespace,
+    std::optional<StatxTimeSet> *absl_nullable times_before) {
   CheckIsAsked(caller, update, in_own_namespace);
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   CheckIsUnder(mutation);
-  return Changes();
+  return Changes(times_before);
 }
 
 absl::StatusOr<struct statx> StatFd(Context &, Request &,

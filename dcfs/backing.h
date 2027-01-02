@@ -1626,9 +1626,11 @@ absl::Status StampOnSource(Context &ctx, Request &request, InodeId id)
 // `flags` through /proc/self/fd (an open of /proc/<pid>/fd/<n> of an
 // O_PATH descriptor on an unlinked file, or an open of a removed working
 // directory, which the kernel sends as OPEN or OPENDIR of the nodeid).
-absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
-                       const FileDescriptor &fd, const AttrUpdate &update,
-                       NamespacedCapabilitiesOver in_own_namespace)
+absl::Status SetAttrFd(
+    const Mutation &mutation, const Credentials &caller,
+    const FileDescriptor &fd, const AttrUpdate &update,
+    NamespacedCapabilitiesOver in_own_namespace,
+    std::optional<StatxTimeSet> *absl_nullable times_before = nullptr)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 absl::Status SetXattrFd(const Mutation &mutation, const Credentials &caller,
                         const FileDescriptor &fd, std::string_view name,
@@ -1899,15 +1901,24 @@ absl::Status FinishRun(Context &ctx,
 // The steps run in that order: size, owner, mode, times. A failure says nothing
 // of what changed: an earlier step may have, and so may the one that failed
 // (DirCacheFS::MutationReturned).
-absl::Status SetAttr(Context &ctx, Request &request, const Mutation &mutation,
-                     const Credentials &caller, InodeId id,
-                     const AttrUpdate &update,
-                     NamespacedCapabilitiesOver in_own_namespace)
+//
+// `times_before`, if given, is what the cache has of the times. Where `update`
+// sets the access time and more than times, it becomes what the earlier steps
+// have left of them, or nullopt if that cannot be read: a ctime that differs
+// from it after a failure is of the last step.
+absl::Status SetAttr(
+    Context &ctx, Request &request, const Mutation &mutation,
+    const Credentials &caller, InodeId id, const AttrUpdate &update,
+    NamespacedCapabilitiesOver in_own_namespace,
+    std::optional<StatxTimeSet> *absl_nullable times_before = nullptr)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Whether a SETATTR asks for nothing but (perhaps) the ctime, which cannot
 // be set: what a chown(path, -1, -1) sends.
 bool SetsNothing(const AttrUpdate &update);
+
+// Whether `update` sets an access time, explicitly or to now.
+bool SetsAtime(const AttrUpdate &update);
 
 // Whether SetAttr runs a chown for a SETATTR: one of the owner or the group,
 // or the chown(path, -1, -1) of one that sets nothing.
