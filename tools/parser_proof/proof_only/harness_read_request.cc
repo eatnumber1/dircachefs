@@ -17,7 +17,8 @@
 // - STATFS answers what the source filesystem says of itself;
 // - OPENDIR answers ENOTDIR of an object that is no directory, and where a
 //   server decides, opens none for one whom neither the known attributes and
-//   the ACL surely let read nor the server lets;
+//   the ACL surely let read nor the server lets. The kernel keeps no listing
+//   of one that it opens;
 // - FSYNCDIR syncs once, as fdatasync(2) or fsync(2) as it is asked, and
 //   answers no error only once the directory is synced and after that the cache
 //   durable; an open directory is told of an earlier write that failed, from
