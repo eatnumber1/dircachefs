@@ -87,7 +87,10 @@ TEST(SyncMeasureTest, OnePointAfterEachChange) {
                                        .cache_db = "/tmp/measure-cache/c.db"}));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
   DaemonCounters daemon = {.counters = kCounters, .mount = "/mnt", .pid = pid};
-  auto barrier = [&daemon] { return Barrier(daemon); };
+  auto barrier = [&daemon]() -> absl::Status {
+    RETURN_IF_ERROR(WaitForReleases(daemon));
+    return Barrier(daemon);
+  };
   std::string page(4096, 'a');
   struct Change {
     std::string what;
@@ -140,7 +143,7 @@ TEST(SyncMeasureTest, OnePointAfterEachChange) {
           s3.flushes - s2.flushes, s3.writes - s0.writes);
     }
   }
-  ASSERT_THAT(mount->Unmount(), IsOk());
+  ASSERT_THAT(StopDcfsMount(*mount, "/mnt"), IsOk());
   ASSERT_THAT(disk.Unmount(), IsOk());
 }
 
