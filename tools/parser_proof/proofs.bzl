@@ -8,6 +8,12 @@ merged, and a test (verdict_test.cc) that is green only if that output says
 "Valid" with every goal proved. A canary does the same with a copy of a source
 that has one planted break, and a test that is green only if the tool finds
 it. A tool that stops finding things turns the canary red.
+
+If a proof takes gigabytes or minutes, look in its stubs for a write to a place
+that was chosen as a value (`c ? a : b`): crux does not know that place, and
+compares each later read with it. Find the place by branches, as PlaceOf of
+names_ghost.h does: that took make_dir_on_nfs from 19 GB and 279 s to 0.6 GB and
+34 s (2027-01-02).
 """
 
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
