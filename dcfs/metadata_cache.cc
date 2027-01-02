@@ -2146,7 +2146,7 @@ absl::Status NoteLateObjects(Context &ctx, HiddenFiles &hidden_files,
                     .ino = row->attr.backing_ino,
                     .changed = true});
   }
-  return hidden_files.AddLate(late);
+  return hidden_files.AddLate(ctx.db, late);
 }
 
 absl::Status NoteNamedInLateDirectory(Context &ctx, InodeId dir, InodeId id) {
@@ -2159,7 +2159,7 @@ absl::Status NoteNamedInLateDirectory(Context &ctx, InodeId dir, InodeId id) {
   LateObject late[] = {{.object = row.handle, .ino = row.attr.backing_ino}};
   // It need not outlast the commit of a caller's transaction: see AnswerMark.
   AnswerMark mark(ctx.answers, id);
-  RETURN_IF_ERROR(hidden_files.AddLate(late));
+  RETURN_IF_ERROR(hidden_files.AddLate(ctx.db, late));
   hidden_files.NoteHandle(mark, id, row.handle);
   return absl::OkStatus();
 }

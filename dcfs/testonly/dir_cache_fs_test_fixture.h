@@ -1463,9 +1463,10 @@ class DirCacheFSTest : public ::testing::Test {
   }
   void HideRemovedFilesIn(Context &ctx, std::string_view boot_id) {
     ctx.filesystem.removal_renames_held_files = true;
+    AssertMayWaitForDisk();
     ASSERT_OK_AND_ASSIGN(
         HiddenNameNotes notes,
-        HiddenNameNotes::Open(ctx.db, []() -> absl::StatusOr<HiddenNameKey> {
+        HiddenNameNotes::Open(ctx.cache, []() -> absl::StatusOr<HiddenNameKey> {
           return HiddenNameKey();
         }));
     ClientMade(0);

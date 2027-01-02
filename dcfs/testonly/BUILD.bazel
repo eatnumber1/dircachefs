@@ -1366,6 +1366,7 @@ cc_library(
         "//dcfs:sql_statements",
         "//dcfs:subvolume",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:log_severity",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
@@ -1770,6 +1771,7 @@ cc_library(
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
         "//dcfs:disk_wait",

@@ -22,6 +22,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/silly_renames.h"
 #include "dcfs/sql_statements.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
@@ -48,6 +49,7 @@ constinit HiddenFiles *absl_nullable g_hidden = nullptr;
 }  // namespace
 
 void EndOfSetup() {
+  AssertMayWaitForDisk();
   Context &ctx = World();
   Check(
       ctx.db
@@ -57,7 +59,7 @@ void EndOfSetup() {
           .ok(),
       "setup: rows of the same number");
   absl::StatusOr<HiddenNameNotes> notes =
-      HiddenNameNotes::Open(ctx.db, [] { return HiddenNameKey{}; });
+      HiddenNameNotes::Open(ctx.cache, [] { return HiddenNameKey{}; });
   Check(notes.ok(), "setup: notes");
   // Nothing asks it.
   auto *silly_renames = new Storage<SillyRenames>;
@@ -70,7 +72,7 @@ void EndOfSetup() {
       LateObject{.object = {.handle_type = 1, .bytes = {kNoRowsHandle}},
                  .ino = kOfAnotherNote.backing_ino,
                  .changed = true}};
-  Check(g_hidden->AddLate(late).ok(), "setup: late objects");
+  Check(g_hidden->AddLate(ctx.db, late).ok(), "setup: late objects");
   Check(BehindWorld().db.Prepared(kSqlFindMatchingInodes).ok(),
         "setup: a search");
   // Room for a mark of a row for each note: crux cannot follow the allocation

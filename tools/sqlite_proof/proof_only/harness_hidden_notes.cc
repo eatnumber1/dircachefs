@@ -22,10 +22,13 @@
 #include "bedrock/proof/crucible.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
+#include "dcfs/cache.h"
+#include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/migrate.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 #include "tools/sqlite_proof/proof_only/os_ghost.h"
 
@@ -140,33 +143,36 @@ absl::StatusOr<std::optional<std::string>> MissedIn(sqlite3::Connection &db) {
 }
 
 // Whether a run finds `key` in `db`, or none, for which it would make one.
-bool KeyIs(sqlite3::Connection &db, std::optional<HiddenNameKey> key) {
+bool KeyIs(Cache &cache, std::optional<HiddenNameKey> key) {
+  AssertMayWaitForDisk();
   absl::StatusOr<HiddenNameNotes> found =
-      HiddenNameNotes::Open(db, []() -> absl::StatusOr<HiddenNameKey> {
+      HiddenNameNotes::Open(cache, []() -> absl::StatusOr<HiddenNameKey> {
         return FailedPreconditionErrorBuilder();
       });
   if (!key.has_value()) return absl::IsFailedPrecondition(found.status());
   return found.ok() && found->key().bytes == key->bytes;
 }
 
-bool Say(HiddenNameNotes &notes, sqlite3::Connection &db, const Notes &what) {
+bool Say(Context &ctx, HiddenNameNotes &notes, const Notes &what) {
+  AssertMayWaitForDisk();
   absl::StatusOr<std::vector<NotedDirectory>> directories = notes.Directories();
   absl::StatusOr<std::optional<TakenName>> taken = notes.Taken();
   absl::StatusOr<std::vector<LateObject>> late = notes.Late();
-  absl::StatusOr<std::optional<std::string>> missed = MissedIn(db);
-  return KeyIs(db, what.key) && directories.ok() && taken.ok() && late.ok() &&
-         missed.ok() && *directories == what.directories &&
+  absl::StatusOr<std::optional<std::string>> missed = MissedIn(ctx.db);
+  return KeyIs(ctx.cache, what.key) && directories.ok() && taken.ok() &&
+         late.ok() && missed.ok() && *directories == what.directories &&
          *taken == what.taken && *late == what.late && *missed == what.missed;
 }
 
 // In this connection, and in another one, which reads the files.
 bool AllSay(const Notes &what) {
-  return Say(*g_notes, World().db, what) && Say(*g_reader, Reader().db, what);
+  return Say(World(), *g_notes, what) && Say(Reader(), *g_reader, what);
 }
 
-HiddenNameNotes *absl_nonnull Opened(sqlite3::Connection &db) {
+HiddenNameNotes *absl_nonnull Opened(Cache &cache) {
+  AssertMayWaitForDisk();
   absl::StatusOr<HiddenNameNotes> opened =
-      HiddenNameNotes::Open(db, [] { return kKey; });
+      HiddenNameNotes::Open(cache, [] { return kKey; });
   Check(opened.ok() && opened->key().bytes == kKey.bytes, "setup: notes");
   return new HiddenNameNotes(*std::move(opened));
 }
@@ -175,8 +181,9 @@ HiddenNameNotes *absl_nonnull Opened(sqlite3::Connection &db) {
 
 // It makes each change once and undoes it, so that all is prepared.
 void EndOfSetup() {
-  g_notes = Opened(World().db);
-  g_reader = Opened(Reader().db);
+  AssertMayWaitForDisk();
+  g_notes = Opened(World().cache);
+  g_reader = Opened(Reader().cache);
   HiddenNameNotes &notes = *g_notes;
   constexpr auto kNotSynced = sqlite3::Durability::kNormal;
   Check(notes.BeginRun(kThisBoot).ok(), "setup: a run");
@@ -190,7 +197,8 @@ void EndOfSetup() {
   for (const NotedDirectory &noted : left.directories) {
     Check(notes.Note(noted, kNotSynced).ok(), "setup: a note");
   }
-  Check(notes.NoteLate(left.late, kThisBoot).ok(), "setup: late objects");
+  Check(HiddenNameNotes::NoteLate(World().db, left.late, kThisBoot).ok(),
+        "setup: late objects");
 #ifdef HAS_TAKEN
   Check(notes.Take(Taken()).ok(), "setup: a taken name");
 #endif
@@ -221,6 +229,7 @@ namespace {
 constexpr bool kSyncs = false;
 constexpr bool kCommitsFirst = false;
 absl::Status Change(Notes &notes, bool &) {
+  AssertMayWaitForDisk();
   NotedDirectory noted =
       NotedIn(Handle::kAnotherDirectory, kThisBoot, kAnotherConnection);
   notes.directories.push_back(noted);
@@ -230,6 +239,7 @@ absl::Status Change(Notes &notes, bool &) {
 constexpr bool kSyncs = true;
 constexpr bool kCommitsFirst = true;
 absl::Status Change(Notes &notes, bool &) {
+  AssertMayWaitForDisk();
   NotedDirectory noted =
       NotedIn(Handle::kAnotherDirectory, kAnotherBoot, kConnection);
   notes.directories.push_back(noted);
@@ -240,12 +250,14 @@ absl::Status Change(Notes &notes, bool &) {
 constexpr bool kSyncs = true;
 constexpr bool kCommitsFirst = false;
 absl::Status Change(Notes &notes, bool &) {
+  AssertMayWaitForDisk();
   return g_notes->Note(notes.directories.front(), sqlite3::Durability::kSync);
 }
 #elif defined(FORGET)
 constexpr bool kSyncs = false;
 constexpr bool kCommitsFirst = false;
 absl::Status Change(Notes &notes, bool &) {
+  AssertMayWaitForDisk();
   notes.directories = {notes.directories[1]};
   return g_notes->Forget(HandleOf(Handle::kDirectory));
 }
@@ -253,6 +265,7 @@ absl::Status Change(Notes &notes, bool &) {
 constexpr bool kSyncs = true;
 constexpr bool kCommitsFirst = false;
 absl::Status Change(Notes &notes, bool &) {
+  AssertMayWaitForDisk();
   notes.taken = Taken();
   return g_notes->Take(*notes.taken);
 }
@@ -260,6 +273,7 @@ absl::Status Change(Notes &notes, bool &) {
 constexpr bool kSyncs = false;
 constexpr bool kCommitsFirst = false;
 absl::Status Change(Notes &, bool &right) {
+  AssertMayWaitForDisk();
   TakenName second = Taken();
   second.directory = HandleOf(Handle::kAnotherDirectory);
   absl::Status taken = g_notes->Take(second);
@@ -270,6 +284,7 @@ absl::Status Change(Notes &, bool &right) {
 constexpr bool kSyncs = true;
 constexpr bool kCommitsFirst = false;
 absl::Status Change(Notes &notes, bool &) {
+  AssertMayWaitForDisk();
   notes.taken.reset();
   return g_notes->GiveBack();
 }
@@ -285,8 +300,8 @@ absl::Status Change(Notes &notes, bool &) {
   now_found.changed = false;
   LateObject fresh = LateOf(Handle::kNewLate, Ino::kNewLate, /*changed=*/false);
   notes.late = {now_changed, ChangedLate(), fresh};
-  return g_notes->NoteLate(std::array{now_changed, now_found, fresh},
-                           kThisBoot);
+  return HiddenNameNotes::NoteLate(
+      World().db, std::array{now_changed, now_found, fresh}, kThisBoot);
 }
 #elif defined(BEGIN_RUN)
 // On BOOT. ON_THIS_BOOT and CACHE_MISSED are what it is to answer.
@@ -303,6 +318,7 @@ std::vector<LateObject> LateAfter(std::string_view boot,
   return late;
 }
 absl::Status Change(Notes &notes, bool &right) {
+  AssertMayWaitForDisk();
   notes.missed = MissedAfter(BOOT, CACHE_MISSED);
   notes.late = LateAfter(BOOT, std::move(notes.late));
   absl::StatusOr<HiddenNameNotes::Before> before = g_notes->BeginRun(BOOT);
@@ -316,9 +332,10 @@ absl::Status Change(Notes &notes, bool &right) {
 constexpr bool kSyncs = true;
 constexpr bool kCommitsFirst = false;
 absl::Status Change(Notes &notes, bool &right) {
+  AssertMayWaitForDisk();
   notes.key = kAnotherKey;
   absl::StatusOr<HiddenNameNotes> opened =
-      HiddenNameNotes::Open(World().db, [] { return kAnotherKey; });
+      HiddenNameNotes::Open(World().cache, [] { return kAnotherKey; });
   if (!opened.ok()) return opened.status();
   right = opened->key().bytes == kAnotherKey.bytes;
   return absl::OkStatus();
