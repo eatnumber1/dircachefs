@@ -239,6 +239,9 @@ absl::Status BackingRemovexattr(std::string_view path, std::string_view name) {
   dcfs::Check(path == dcfs::kPath && name == XATTR_NAME_CAPS,
               "removed-another");
   dcfs::Check(!world.as_caller, "removed-as-the-caller");
+  if (world.remove_capability_refusal != 0) {
+    return dcfs::StatusOf(world.remove_capability_refusal);
+  }
   if (!world.object.has_capability) return ErrnoToStatus(ENODATA, "");
   world.object.has_capability = false;
   return absl::OkStatus();

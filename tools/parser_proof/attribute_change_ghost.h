@@ -21,6 +21,8 @@ struct AttributeWorld {
   // What the object's permission bits refuse a write with to the caller's ids,
   // or 0.
   int64_t write_refusal = 0;
+  // The error of removing the file capability, independent of changing mode.
+  int64_t remove_capability_refusal = 0;
 
   // Where the object's first data is, if it has any.
   bool has_data = false;

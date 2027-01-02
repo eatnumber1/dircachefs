@@ -24,7 +24,7 @@
 // does not know (GROUPS_UNKNOWN), whatever the one is that it has beside its
 // own.
 //
-// dcfs makes one change, as the kernel does, so that none is left half done.
+// Chmod, chown, setting times and truncation each make one change here.
 //
 // An ftruncate goes through the write descriptor that dcfs holds, or else a new
 // open: with the first, the file may have become immutable since, and its mount
@@ -37,6 +37,8 @@
 // stands for the write here, of an append-only file too. Of that dcfs has the
 // kernel remove it, by an fallocate that allocates nothing beside a byte that
 // has no data yet.
+// On another file, if removing its capability fails, the mode stays as it
+// was, as when the kernel returns that error from setattr_prepare.
 //
 // The kernel's FUSE side sends a request once it has done its own part, which
 // the harness takes to be:
@@ -74,10 +76,10 @@
 //   docs/limitations.md); that such a server itself takes no setuid or setgid
 //   bit away at a truncate, which the FUSE side asks for;
 // - the removal of privilege before a write of a file that is immutable
-//   (refused, where the native write is not: docs/limitations.md), or, of one
-//   that is not append-only, that a filesystem refuses; that an fallocate of an
-//   append-only file removes it as a write does (pinned: kernel_facts_test),
-//   and that there is an fallocate (docs/limitations.md);
+//   (refused, where the native write is not: docs/limitations.md); a later
+//   failure applying the mode after the capability was removed; that an
+//   fallocate of an append-only file removes it as a write does (pinned:
+//   kernel_facts_test), and that there is an fallocate (docs/limitations.md);
 // - a chown or a set of the times by a caller in a user namespace of its own;
 // or
 //   one with more than one group beside its own;
@@ -97,6 +99,7 @@
 #include <sys/stat.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -157,6 +160,17 @@ int64_t AnyRefusal(const void *absl_nonnull name) {
   auto refusal = static_cast<int32_t>(Any32(name));
   Assume(refusal <= 0 && refusal >= -kMostErrno);
   return refusal;
+}
+
+int64_t AnyCapabilityRemovalRefusal(const AttributeObject &object) {
+  // The append-only path has no separate removexattr call.
+  if (object.append_only) return 0;
+  if (!object.has_capability) {
+    return Either("no-capability-support") ? -EOPNOTSUPP : 0;
+  }
+  int64_t refused = AnyRefusal("capability-removal");
+  Assume(refused != -ENODATA && refused != -EOPNOTSUPP);
+  return refused;
 }
 
 AttributeTime AnyTime(const void *absl_nonnull name) {
@@ -362,6 +376,13 @@ int64_t Native(AttributeObject &object, AttributeCaller &caller,
       return KernelFtruncate(object, caller, /*writable=*/true, request.size,
                              fate);
     case Call::kWrite:
+      // setattr_prepare calls security_inode_killpriv before setattr_copy
+      // applies the mode (fs/attr.c, Linux v7.3-rc7). commoncap only asks to
+      // remove a capability it saw and ignores EOPNOTSUPP.
+      if (object.has_capability &&
+          g_attributes.remove_capability_refusal != 0) {
+        return g_attributes.remove_capability_refusal;
+      }
       return KernelWritesRemoval(object, caller, fate);
   }
   __builtin_unreachable();
@@ -456,6 +477,7 @@ void Prove() {
     // What a truncate looks at and a write does not.
     Assume(!world.object.verity && !world.object.swap);
     Assume(world.object.append_only || world.fate.refusal == 0);
+    world.remove_capability_refusal = AnyCapabilityRemovalRefusal(world.object);
   }
   if (kResizes || kCall == Call::kWrite) Assume(S_ISREG(world.object.mode));
   if (kCall == Call::kFtruncate || kCall == Call::kTruncateOfServer ||

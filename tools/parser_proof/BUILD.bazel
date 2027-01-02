@@ -10683,6 +10683,16 @@ ATTRIBUTE_CHANGE_DEPS = [
             "kWrite",
             [
                 (
+                    "the_mode_changed_before_removing_the_capability",
+                    "mode",
+                    "  RETURN_IF_ERROR(RemoveCapability(mutation, fd, update));\n" +
+                    "  RETURN_IF_ERROR(\n" +
+                    "      ChangeMode(mutation, caller, fd, stx, update, in_own_namespace));",
+                    "  RETURN_IF_ERROR(\n" +
+                    "      ChangeMode(mutation, caller, fd, stx, update, in_own_namespace));\n" +
+                    "  RETURN_IF_ERROR(RemoveCapability(mutation, fd, update));",
+                ),
+                (
                     "a_namespaced_cap_fsetid_not_seen",
                     "mode",
                     "bool in_group = caller.cap_fsetid_over_inode || " +

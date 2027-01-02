@@ -4200,9 +4200,10 @@ kernel sends with it:
   answers `EOPNOTSUPP` (`DirCacheFS::Removexattr`). The kernel takes that
   for a success (security/commoncap.c:cap_inode_killpriv (Linux v7.3-rc7))
   and sends the SETATTR next, which takes the capability away: a chown or a
-  truncate of the backing does so itself, and for a write dcfs removes it as
-  root once the bits are cleared (`AttrUpdate::remove_capability`), so a
-  removal that an NFS server refuses leaves both. What it relies on is pinned
+  truncate of the backing does so itself. For a write dcfs removes it as
+  root before clearing the bits (`AttrUpdate::remove_capability`), the order
+  of the backing kernel's `setattr_prepare` and mode update, so a failed
+  capability removal leaves both. What it relies on is pinned
   by `kernel_facts_capability_removal_test`. Of a caller that `/proc` does not
   show the REMOVEXATTR is done when it comes, and its chown that then fails
   with `EPERM` has lost the file its capability.

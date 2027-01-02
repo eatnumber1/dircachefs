@@ -8427,10 +8427,13 @@ absl::Status SetAttrFd(const Mutation &mutation, const Credentials &caller,
     }));
   }
 
+  // setattr_prepare removes the capability before the backing filesystem
+  // applies the mode (fs/attr.c, Linux v7.3-rc7).
+  // Read, not pinned: if the kernel reverses this order, the set-ID bits on
+  // a failed removal may differ from those on the backing filesystem.
+  RETURN_IF_ERROR(RemoveCapability(mutation, fd, update));
   RETURN_IF_ERROR(
       ChangeMode(mutation, caller, fd, stx, update, in_own_namespace));
-  // After the bits, which a server may refuse: the capability stays with them.
-  RETURN_IF_ERROR(RemoveCapability(mutation, fd, update));
 
   return ChangeTimes(mutation, caller, fd, update);
 }
