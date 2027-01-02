@@ -60,6 +60,7 @@
 #include "tools/parser_proof/getattr_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/xattr_read_request.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
 
@@ -206,6 +207,7 @@ int ErrorOf(const Case &c) {
 }
 
 void ProveFails(Case c, GetattrStep step) {
+  if (!IsOfPart<PART, PARTS>()) return;
   c.failing = step;
   absl::Status answer = Answer(c, false);
 #ifdef VACUITY_REFUSE
@@ -291,6 +293,7 @@ void CheckKept(const Case &c, bool files_unseen) {
 }
 
 void ProveAnswered(const Case &c) {
+  if (!IsOfPart<PART, PARTS>()) return;
   bool files_unseen = Either("files-unseen");
   absl::Status answer = Answer(c, files_unseen);
   Check(answer.ok() && g_getattr.replies == 1, "answer");
@@ -381,7 +384,7 @@ void ProveStub() {
 void Prove() {
   ProveAnswers();
   ProveFailures();
-  ProveStub();
+  if (IsOfPart<PART, PARTS>()) ProveStub();
 #ifdef VACUITY_ACCEPT
   Check(false, "vacuity-accept");
 #endif

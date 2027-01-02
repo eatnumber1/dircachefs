@@ -257,9 +257,7 @@ void CheckCalls(const Case &c) {
 
 // A case, which begins from an object of its own.
 void ProveRead(const Case &c) {
-#ifdef PART
-  if (!IsOfPart<PART, PARTS>()) return;
-#endif
+  if (!IsOfThisRun()) return;
   AnObject(c);
   StoredXattr first = g_xattr.xattrs[0];
 

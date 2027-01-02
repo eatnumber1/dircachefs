@@ -48,6 +48,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_read_ghost.h"
 #include "tools/parser_proof/xattr_read_request.h"
@@ -139,6 +140,7 @@ void CheckDropped(const ReadCase &c) {
 }
 
 void ProveRequest(const ReadCase &c) {
+  if (!IsOfThisRun()) return;
   AssertMayWaitForDisk();
   Request state;
   AnObject(c);
