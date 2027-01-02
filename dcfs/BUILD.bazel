@@ -5629,6 +5629,65 @@ cc_library(
     ],
 )
 
+# The handlers of FuseDispatch behind fusewire's ring server, one at a time.
+cc_library(
+    name = "ring_dispatch",
+    srcs = ["ring_dispatch.cc"],
+    hdrs = ["ring_dispatch.h"],
+    deps = [
+        ":fuse_request",
+        ":interrupts",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:ret_check",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:proc_dir",
+        "@fusewire//fusewire:ring_slot",
+        "@ringwork//ringwork:co",
+        "@ringwork//ringwork:event",
+        "@ringwork//ringwork:status_macros",
+    ],
+)
+
+cc_test(
+    name = "ring_dispatch_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ring_dispatch_test.cc"],
+    deps = [
+        ":fuse_request",
+        ":interrupts",
+        ":ring_dispatch",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:init_choice",
+        "@fusewire//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:proc_dir",
+        "@fusewire//fusewire:ring_slot",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@ringwork//ringwork:co",
+        "@ringwork//ringwork:inbox",
+        "@ringwork//ringwork:io",
+        "@ringwork//ringwork/testonly:fake_io",
+    ],
+)
+
 cc_library(
     name = "session_loop",
     srcs = ["session_loop.cc"],
