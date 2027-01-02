@@ -38,6 +38,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/sync_table_ghost.h"
 
@@ -127,6 +128,7 @@ void CheckEnd(const SyncPoint &point) {
 }
 
 void Prove(const std::array<size_t, kTableRows> &cases) {
+  AssertMayWaitForDisk();
   Request state;
   g_table = {};
   g_table.began = Any64("began");

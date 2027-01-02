@@ -52,6 +52,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/inline_io.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
@@ -115,6 +116,7 @@ Answer Whole(absl::StatusOr<std::optional<std::string>> read) {
 // What `run` answers, whose calls each answer at once here.
 template <typename T>
 absl::StatusOr<T> AnswerOf(InlineIo &io, co::Request<absl::StatusOr<T>> &run) {
+  AssertMayWaitForDisk();
   g_xattr.waits = true;
   absl::StatusOr<T> answer = AnswerAtOnce(io, run);
   g_xattr.waits = false;
@@ -123,6 +125,7 @@ absl::StatusOr<T> AnswerOf(InlineIo &io, co::Request<absl::StatusOr<T>> &run) {
 
 Answer AskOn(Context &ctx, const Case &c,
              absl::optional_ref<const FileDescriptor> open) {
+  AssertMayWaitForDisk();
   // (AnObject's name: one that another request changes keeps it.)
   std::string_view name = g_xattr.xattrs[0].name.view();
   // Its first call was made: the time of that is not asked for again.

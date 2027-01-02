@@ -8,7 +8,6 @@
 #include <utility>
 
 #include "absl/base/attributes.h"
-#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -20,6 +19,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sync_point.h"
@@ -70,7 +70,7 @@ bool PeriodicSync::SyncDue(const DirtyBounds &old) const {
 }
 
 bool PeriodicSync::RunDueSyncPoint(Request &request, ClockReading now,
-                                   absl::FunctionRef<void()> as_one_begins) {
+                                   DiskRef<void()> as_one_begins) {
   if (!now.ok()) {
     // No request may fail over it, and the rows stay. No timer is set: the
     // next request asks again.
@@ -85,7 +85,7 @@ bool PeriodicSync::RunDueSyncPoint(Request &request, ClockReading now,
 
 // Inlined, since every request's end comes here.
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline bool PeriodicSync::GoOnWithSyncPoint(
-    Request &request, absl::Time now, absl::FunctionRef<void()> as_one_begins) {
+    Request &request, absl::Time now, DiskRef<void()> as_one_begins) {
   DirtyState &dirty = ctx_.dirty;
   if (dirty.moved_seq != dirty.seq) {
     dirty.moved_seq = dirty.seq;
@@ -112,7 +112,7 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline bool PeriodicSync::GoOnWithSyncPoint(
 }
 
 bool PeriodicSync::BeginDueSyncPoint(absl::Time now,
-                                     absl::FunctionRef<void()> as_one_begins) {
+                                     DiskRef<void()> as_one_begins) {
   const WritebackSettings &kernel = ctx_.writeback;
   NoteDirtyAges(ctx_);
   DirtyBounds old = OldEnough(ctx_, now);

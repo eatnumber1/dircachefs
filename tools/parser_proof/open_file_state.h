@@ -35,6 +35,7 @@
 #include "dcfs/open_files.h"
 #include "dcfs/pending_deletes.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/cache_invariant.h"
@@ -216,6 +217,7 @@ class Kernel final : public KernelCache {
 
 // One that is open, from the stub that opens the file.
 inline FileDescriptor NewDescriptor(Context &ctx, int flags = O_RDONLY) {
+  AssertMayWaitForDisk();
   Request state;
   g_open.all_succeed = true;
   absl::StatusOr<FileDescriptor> made = OpenNodeToServe(ctx, state, kId, flags);

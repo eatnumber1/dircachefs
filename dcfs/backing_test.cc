@@ -76,9 +76,11 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/list_and_probe.h"
+#include "dcfs/testonly/own_request.h"
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -445,7 +447,7 @@ TEST_F(BackingTest, OpenNodeReportsItsIdentityCheck) {
 // ReadXattrs, for a caller that is no coroutine.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>>
 ReadXattrsAtOnce(Context &ctx, InodeId id) {
-  Request request;
+  OwnRequest request;
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
       run(io, ReadXattrs(ctx, request, id));
@@ -493,6 +495,7 @@ TEST_F(BackingTest, BackingReadsByInode) {
 // What ReadGeneration says, and CoReadGeneration too.
 absl::StatusOr<uint64_t> GenerationOfBoth(const FileDescriptor &fd,
                                           mode_t mode) {
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<uint64_t>> request(io, CoReadGeneration(fd, mode));
   absl::StatusOr<uint64_t> waited_for = AnswerAtOnce(io, request);
@@ -544,6 +547,7 @@ absl::StatusOr<uint64_t> GenerationUnasked(const BackingFilesystem &filesystem,
                                            const FileHandle &handle,
                                            mode_t mode) {
   FileDescriptor none;
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<uint64_t>> request(
       io, CoGenerationOf(filesystem, handle, none, mode));
@@ -572,6 +576,7 @@ TEST_F(BackingTest, AGenerationThatTheHandleHoldsIsNotAskedFor) {
 
 // (Who else counts, a mapping above all: kernel_facts_lease_test.)
 TEST_F(BackingTest, NoOpenFileIsLeftOnlyWithoutAnotherOpen) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::kCwd, Path("file"), O_PATH));
   EXPECT_THAT(NoOpenFileLeft(path), IsOkAndHolds(true));
@@ -585,6 +590,7 @@ TEST_F(BackingTest, NoOpenFileIsLeftOnlyWithoutAnotherOpen) {
 // One that cannot be asked about, here a symlink, which no open reopens
 // (ELOOP), is a failure and not one with an open file left.
 TEST_F(BackingTest, AnObjectThatCannotBeOpenedCannotBeAskedAbout) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(BackingSymlinkat("file", DirFd::kCwd, Path("asked")), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
@@ -593,6 +599,7 @@ TEST_F(BackingTest, AnObjectThatCannotBeOpenedCannotBeAskedAbout) {
 }
 
 TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::kCwd, Path("file"), O_PATH));
 
@@ -612,6 +619,7 @@ TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
 // ReadXattrFdSized, for a caller that is no coroutine.
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
     const FileDescriptor &fd, std::string_view name, size_t size) {
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadXattrFdSized(fd, name, size));
@@ -621,6 +629,7 @@ absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
 // ListXattrsFdSized goes through /proc/self/fd, so an O_PATH descriptor on a
 // symlink lists the symlink's own xattrs, not its target's.
 TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
+  AssertMayWaitForDisk();
   if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                        BackingOpenat(DirFd::kCwd, Path("file"), O_PATH));
@@ -645,7 +654,7 @@ TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
 
 // ReadSymlinkFd, for a caller that is no coroutine.
 absl::StatusOr<std::string> TargetOf(Context &ctx, const FileDescriptor &link) {
-  Request request;
+  OwnRequest request;
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> run(
       io, ReadSymlinkFd(ctx, request, link));
@@ -721,6 +730,7 @@ TEST_F(BackingTest, InitRootTwiceKeepsTheFirstMountFd) {
 // no fsync, so fsync(2) on one fails with EINVAL (the reopen, as a
 // directory, succeeds).
 TEST_F(BackingTest, FsyncDirFdReportsTheFsyncsFailure) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, syscalls::dup(SourceFd()));
   EXPECT_THAT(FsyncDirFd(source, false), IsOk());
   EXPECT_THAT(FsyncDirFd(source, true), IsOk());
@@ -1618,6 +1628,7 @@ absl::StatusOr<Place> Here() {
 // write(2) of it is: the bytes are in the file, and a caller told of an error
 // would write them again. Real, on a tmpfs with room for some of the pages.
 TEST_F(BackingTest, AWriteOfWhichAPartFitsIsAShortWrite) {
+  AssertMayWaitForDisk();
   constexpr size_t kPageBytes = 4096;
   constexpr size_t kFits = 3 * kPageBytes;
   ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("small"), 0755), IsOk());
@@ -2646,6 +2657,7 @@ TEST_F(WritebackWatchTest, FollowsAWriteAfterTheKernelDropsItsDentries) {
 // A descriptor that cannot be duplicated is an error, not a close that went
 // well.
 TEST(FlushFdTest, TellsTheErrorOfTheDup) {
+  AssertMayWaitForDisk();
   EXPECT_EQ(StatusToErrno(FlushFd(FileDescriptor())), EBADF);
 }
 

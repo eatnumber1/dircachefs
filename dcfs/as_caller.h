@@ -63,12 +63,13 @@
 #include <utility>
 #include <vector>
 
-#include "absl/functional/function_ref.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "bedrock/capability_set.h"
 #include "bedrock/credentials.h"
+#include "dcfs/disk_wait.h"
 
 namespace dcfs {
 
@@ -108,25 +109,31 @@ enum class RootCapabilities {
 // One function for every body, so that what as_caller_test shows of it holds
 // for each of its users.
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root, absl::FunctionRef<void()> body);
+                         RootCapabilities root, DiskRef<void()> body)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // RunAsCaller of `op`, which returns absl::Status or absl::StatusOr<T>: its
 // answer, or what the switch failed with.
 template <typename Op>
 std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
                                          CapabilitySet required,
-                                         RootCapabilities root, Op &&op) {
+                                         RootCapabilities root, Op &&op)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   std::optional<std::invoke_result_t<Op>> answer;
-  RETURN_IF_ERROR(RunAsCaller(caller, required, root, [&answer, &op] {
-    answer.emplace(std::forward<Op>(op)());
-  }));
+  RETURN_IF_ERROR(RunAsCaller(
+      caller, required, root,
+      DiskRef<void()>([&answer, &op]()
+                          ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+                            answer.emplace(std::forward<Op>(op)());
+                          })));
   // OK says that the body ran.
   return std::move(answer).value_or(absl::InternalError(""));
 }
 
 // AsCallerRaising, requiring nothing.
 template <typename Op>
-std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
+std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   return AsCallerRaising(caller, CapabilitySet(), RootCapabilities::kTheDaemons,
                          std::forward<Op>(op));
 }
@@ -141,7 +148,8 @@ std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
 // AsCallerRaising's one capset(2).
 template <typename Op>
 std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
-                                                  Op &&op) {
+                                                  Op &&op)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   CapabilitySet fsetid;
   fsetid.Add(CAP_FSETID);
   return AsCallerRaising(caller, fsetid, RootCapabilities::kTheDaemons,
@@ -156,7 +164,8 @@ std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
 // holds it.
 template <typename Op>
 std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
-                                                 Op &&op) {
+                                                 Op &&op)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (caller.cap_fsetid_wrt_inode) {
     return AsCallerKeepingCapFsetid(caller, std::forward<Op>(op));
   }

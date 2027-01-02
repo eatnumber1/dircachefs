@@ -472,7 +472,7 @@ class DirCacheFSTest : public ::testing::Test {
       bool dead_connection_lives = false) {
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-    Request request;
+    OwnRequest request;
     // The new process is checked too, and recorded.
     ctx.events = ctx_.events;
     ctx.mountpoints.names = ctx_.mountpoints.names;  // The same options.

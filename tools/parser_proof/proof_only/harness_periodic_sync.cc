@@ -79,10 +79,12 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
@@ -460,23 +462,27 @@ struct Call {
 };
 
 Call RunOnce(Context &ctx, PeriodicSync &sync) {
+  AssertMayWaitForDisk();
   Request state;
   Call call = {.no_time = Either("no-time")};
   ClockReading now = ClockReading(At(g_before.now));
   if (call.no_time) now = ClockReading::Failed(EPERM);
-  call.more = sync.RunDueSyncPoint(state, now, [&ctx] {
-    ++g_periodic.begins;
-    g_periodic.begun_at = ++g_periodic.events;
-    // (It may write the access times of listings, in rows younger than any.)
-    if (Either("begin-commits")) {
-      g_periodic.committed = true;
-      DirtyState &dirty = ctx.dirty;
-      dirty.seq = Any64("seq-as-one-begins");
-      dirty.atime = true;
-      if (dirty.atime_seq == 0) dirty.atime_seq = dirty.seq;
-      Assume(dirty.seq > g_periodic.old.atime);
-    }
-  });
+  call.more = sync.RunDueSyncPoint(state, now, DiskRef<void()>([&ctx] {
+                                     ++g_periodic.begins;
+                                     g_periodic.begun_at = ++g_periodic.events;
+                                     // (It may write the access times of
+                                     // listings, in rows younger than any.)
+                                     if (Either("begin-commits")) {
+                                       g_periodic.committed = true;
+                                       DirtyState &dirty = ctx.dirty;
+                                       dirty.seq = Any64("seq-as-one-begins");
+                                       dirty.atime = true;
+                                       if (dirty.atime_seq == 0) {
+                                         dirty.atime_seq = dirty.seq;
+                                       }
+                                       Assume(dirty.seq > g_periodic.old.atime);
+                                     }
+                                   }));
   call.begins = !call.no_time && Begins(kUnderWayBefore);
   call.steps =
       (!call.no_time && kUnderWayBefore) || (call.begins && g_before.old);
@@ -598,6 +604,7 @@ void CheckLeftAlone(const DirtyState &dirty, const PeriodicSync &sync) {
 }
 
 void ProveAsked(Request &request, const DirtyState &dirty, PeriodicSync &sync) {
+  AssertMayWaitForDisk();
   const Before &before = g_before;
   g_no_clock = Either("no-clock");
   absl::Status answer = sync.SyncNow(request);

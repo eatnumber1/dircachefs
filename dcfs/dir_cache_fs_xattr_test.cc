@@ -71,6 +71,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
@@ -408,6 +409,7 @@ TEST_F(Nfs4AclsTest, AnOlderModeDoesNotHideTheAcl) {
 // The ACL through a descriptor: of an object that has no row, and with all its
 // xattrs.
 TEST_F(Nfs4AclsTest, TheAclOfADescriptor) {
+  AssertMayWaitForDisk();
   MakeFile("f", kAllRead);
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
@@ -633,6 +635,7 @@ TEST_F(Nfs4AclsTest, AWriteTakesSetuidAndNothingElse) {
 // The names of the derived xattrs, which the start asks for: none from a server
 // that has no xattrs, and an error where the question fails.
 TEST_F(DirCacheFSTest, TheDerivedXattrNamesOfAFilesystemWithoutXattrsAreNone) {
+  AssertMayWaitForDisk();
   BackingFilesystem filesystem{.derived_xattrs = "user.made."};
   WriteFile(Path("f"));
   for (std::string_view name : {"user.made.list", "user.own"}) {
@@ -857,6 +860,7 @@ TEST_F(DirCacheFSTest, UnknownNamesAreListedThoughTheyChangeMeanwhile) {
 // Which those are, the start asks: none on ext4, and of procfs, which has no
 // xattrs, all.
 TEST_F(DirCacheFSTest, TheStartAsksWhichXattrsTheMountDoesNotSupport) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   // A filesystem that asks a server is asked for a name of each kind.
   BackingFilesystem client = {.derived_xattrs = "system.nfs4_",

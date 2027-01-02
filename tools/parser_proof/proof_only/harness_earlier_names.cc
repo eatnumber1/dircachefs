@@ -54,6 +54,7 @@
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/silly_renames.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/earlier_names_ghost.h"
@@ -109,6 +110,7 @@ void CheckTheClientsNames(size_t place, const EarlierDirectory &directory) {
 [[clang::no_destroy]] Storage<XattrContext> g_context;
 
 void Prove() {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   // It matters only to the search of the dirty directories.

@@ -221,7 +221,7 @@ cc_library(
     deps = [
         ":io_ghost",
         "//dcfs:as_caller",
-        "@absl//absl/functional:function_ref",
+        "//dcfs:disk_wait",
         "@absl//absl/status",
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
@@ -250,6 +250,8 @@ AS_CALLER_TEST_DEPS = [
     ":real_thread",
     "@bedrock//bedrock:status",
     "@bedrock//bedrock/testonly:assert_ok_and_assign",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:exit_status",
     "//tools/kernel_proof:credential_calls",
     "@absl//absl/log",
@@ -1275,7 +1277,9 @@ call_proof(
     source = "//dcfs:inline_io_test.cc",
     test = "InlineIoTest.AnOperationIsCalledOnceAndAnsweredAtOnce",
     deps = [
+        "//dcfs:disk_wait",
         "//dcfs:inline_io",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/status:status_matchers",
         "@bedrock//bedrock/proof:proved_test",
         "@googletest//:gtest",
@@ -1702,7 +1706,7 @@ call_proof(
 # What the writes' proofs replace beside replaced_names.txt.
 RUN_AS_CALLER = (
     "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13Capability" +
-    "SetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"
+    "SetENS_16RootCapabilitiesENS_7DiskRefIFvvEEE"
 )
 
 # The copy of CopyFileRangeFd.
@@ -1787,7 +1791,11 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "//dcfs/testonly:assert_may_wait_for_disk",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 call_proof(
@@ -1845,7 +1853,11 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "//dcfs/testonly:assert_may_wait_for_disk",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 call_proof(
@@ -1894,7 +1906,11 @@ call_proof(
         ":align_stub",
         ":run_as_caller_stub",
     ],
-    deps = ["@bedrock//bedrock:status"],
+    deps = [
+        "//dcfs:disk_wait",
+        "//dcfs/testonly:assert_may_wait_for_disk",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 # A read and a write on the stand-ins that are proved against the kernel
@@ -1918,9 +1934,9 @@ cc_library(
         ":io_ghost",
         ":raw_answer",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "//tools/kernel_proof:io_calls",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -1947,6 +1963,8 @@ cc_library(
         source = "proof_only/harness_io_change.cc",
         deps = [
             ":io_change_ghost",
+            "//dcfs:disk_wait",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "//tools/kernel_proof:io_calls",
             "@absl//absl/base:nullability",
             "@bedrock//bedrock:status",
@@ -2032,8 +2050,8 @@ cc_library(
         ":io_ghost",
         ":space_change_ghost",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "//tools/kernel_proof:space_calls",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -2063,6 +2081,8 @@ cc_library(
         stubs = [":space_change_stubs"],
         deps = [
             ":space_change_ghost",
+            "//dcfs:disk_wait",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "//tools/kernel_proof:space_calls",
             "@absl//absl/base:nullability",
             "@bedrock//bedrock:status",
@@ -2175,6 +2195,7 @@ cc_library(
         ":calls_ghost",
         ":io_ghost",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -2190,6 +2211,8 @@ cc_library(
 )
 
 CALLS_DEPS = [
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "@bedrock//bedrock:status",
     ":calls_ghost",
     ":xattr_context",
@@ -2199,7 +2222,7 @@ CALLS_DEPS = [
 
 CALLS_STUBS = [
     "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetENS_" +
-    "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
+    "16RootCapabilitiesENS_7DiskRefIFvvEEE",
     "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
     "_ZN7bedrock16BackingFallocateERKNS_14FileDescriptorEill",
     "_ZN7bedrock19BackingPosixFadviseERKNS_14FileDescriptorElli",
@@ -2641,11 +2664,11 @@ CACHE_STUBS = [
 ]
 
 # How RefreshAttrsFromFd begins.
-FILL_BEGINS = "    const CacheFill snapshot = BeginFill(ctx);\n"
+FILL_BEGINS = "        const CacheFill snapshot = BeginFill(ctx);\n"
 
 STATX_BY_FD = (
-    "    BackingCall(ctx, request, \"statx\");\n" +
-    "    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));\n"
+    "        BackingCall(ctx, request, \"statx\");\n" +
+    "        ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));\n"
 )
 
 cc_library(
@@ -2863,11 +2886,11 @@ call_proof(
         (
             "a_statx_not_given",
             "fetched",
-            "    if (fetched != nullptr) *fetched = stx;\n" +
-            "    return FillAttrs(ctx, snapshot, id, stx);",
-            "    RETURN_IF_ERROR(FillAttrs(ctx, snapshot, id, stx));\n" +
-            "    if (fetched != nullptr) *fetched = stx;\n" +
-            "    return absl::OkStatus();",
+            "        if (fetched != nullptr) *fetched = stx;\n" +
+            "        return FillAttrs(ctx, snapshot, id, stx);",
+            "        RETURN_IF_ERROR(FillAttrs(ctx, snapshot, id, stx));\n" +
+            "        if (fetched != nullptr) *fetched = stx;\n" +
+            "        return absl::OkStatus();",
         ),
     ],
     replaced = ANSWER_MARK_STUBS + CACHE_STUBS + SMALL_TABLE_STUB +
@@ -2887,10 +2910,12 @@ call_proof(
         ":xattr_context",
         "//dcfs:change_clock",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:written_files",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
         "@bedrock//bedrock:sqlite",
@@ -2941,10 +2966,12 @@ call_proof(
         ":xattr_context",
         "//dcfs:change_clock",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:written_files",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
         "@bedrock//bedrock:sqlite",
@@ -3160,6 +3187,7 @@ call_proof(
         ":side_ghost",
         ":xattr_context",
         "//dcfs:context",
+        "//dcfs/testonly:assert_may_wait_for_disk",
     ],
 )
 
@@ -3394,6 +3422,7 @@ REMOVAL_DEPS = [
     "//dcfs:disk_wait",
     "//dcfs:fuse_request",
     "//dcfs:kernel_cache",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "@bedrock//bedrock:sqlite",
     "@absl//absl/random",
@@ -4420,8 +4449,10 @@ call_proof(
     deps = RELEASE_DEPS + [
         ":log_ghost",
         "//dcfs:change_clock",
+        "//dcfs:disk_wait",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/base:nullability",
     ],
 )
@@ -7364,8 +7395,8 @@ cc_library(
         ":io_ghost",
         ":xattr_ghost",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -7558,7 +7589,9 @@ cc_library(
         ":xattr_ghost",
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:metadata_cache",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -7586,7 +7619,7 @@ XATTR_STUBS = [
     "IcEEEEPvm",
     "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
     ("_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySet" +
-     "ENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
+     "ENS_16RootCapabilitiesENS_7DiskRefIFvvEEE"),
     ("_ZN7bedrock15BackingGetxattrENSt3__117basic_string_viewIcNS0_11cha" +
      "r_traitsIcEEEES4_Pvm"),
     ("_ZN7bedrock16BackingListxattrENSt3__117basic_string_viewIcNS0_11ch" +
@@ -7605,12 +7638,16 @@ call_proof(
         (
             "without_the_callers_groups",
             "switch-caller",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  Credentials without = caller;\n" +
             "  without.groups.clear();\n" +
-            "  read = AsCaller(without, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(without, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
         (
             "a_byte_too_much_room",
@@ -7686,8 +7723,10 @@ call_proof(
         (
             "a_list_after_the_switch",
             "list-as-another",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  absl::Status switched = AsCaller(caller, [] { return " +
             "absl::OkStatus(); });\n" +
             "  if (!switched.ok()) {\n" +
@@ -7767,22 +7806,30 @@ call_proof(
         (
             "a_list_as_the_daemon",
             "not-as-the-caller",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
             "  if (caller.uid != 0) {\n" +
             "    read = ListXattrsFdSized(fd, size);\n" +
             "    return 0;\n" +
             "  }\n" +
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
         (
             "a_list_with_more_capabilities",
             "capabilities",
-            "  read = AsCaller(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
-            "  read = AsCallerKeepingCapFsetid(caller, [&] { return " +
-            "ListXattrsFdSized(fd, size); });\n",
+            "  read = AsCaller(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
+            "  read = AsCallerKeepingCapFsetid(caller, [&]() " +
+            "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "    return ListXattrsFdSized(fd, size);\n" +
+            "  });\n",
         ),
     ],
     replaced = XATTR_STUBS,
@@ -7792,7 +7839,9 @@ call_proof(
         ":xattr_context",
         ":xattr_ghost",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:inline_io",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@bedrock//bedrock:status",
         "@ringwork//ringwork:co",
     ],
@@ -7802,6 +7851,8 @@ XATTR_DEPS = [
     "@bedrock//bedrock:status",
     "@ringwork//ringwork:co",
     "//dcfs:context",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:inline_io",
     ":xattr_change_ghost",
     ":xattr_context",
@@ -7967,7 +8018,9 @@ call_proof(
 
 XATTR_CHANGE_DEPS = [
     "//dcfs:context",
+    "//dcfs:disk_wait",
     "//dcfs:metadata_cache",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "@bedrock//bedrock:status",
     "@absl//absl/types:optional_ref",
     ":xattr_change_ghost",
@@ -8109,10 +8162,10 @@ call_proof(
             "as_the_daemon",
             "changed-as-the-daemon",
             "return SetXattrAsCaller(caller, name, [&] {\n" +
-            "          return SetXattrOPath(mutation, fd, name, value, flags);\n" +
-            "        });",
+            "      return SetXattrOPath(mutation, fd, name, value, flags);\n" +
+            "    });",
             "static_cast<void>(caller);\n" +
-            "        return SetXattrOPath(mutation, fd, name, value, flags);",
+            "    return SetXattrOPath(mutation, fd, name, value, flags);",
         ),
         (
             "an_acl_as_any_other",
@@ -8147,22 +8200,22 @@ call_proof(
         (
             "a_failure_is_ok",
             "answer",
-            "RETURN_IF_ERROR(apply_opath(opath_fd));",
-            "apply_opath(opath_fd).IgnoreError();",
+            "RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));",
+            "call.OnPath(mutation, opath_fd).IgnoreError();",
         ),
         (
             "another_errno",
             "errno",
-            "RETURN_IF_ERROR(apply_opath(opath_fd));",
-            "if (!apply_opath(opath_fd).ok()) return " +
+            "RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));",
+            "if (!call.OnPath(mutation, opath_fd).ok()) return " +
             "ErrnoToStatus(EIO, \"\");",
         ),
         (
             "a_failure_is_tried_again",
             "tried-again",
-            "RETURN_IF_ERROR(apply_opath(opath_fd));",
-            "if (!apply_opath(opath_fd).ok()) {\n" +
-            "      RETURN_IF_ERROR(apply_opath(opath_fd));\n    }",
+            "RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));",
+            "if (!call.OnPath(mutation, opath_fd).ok()) {\n" +
+            "      RETURN_IF_ERROR(call.OnPath(mutation, opath_fd));\n    }",
         ),
         (
             "a_fifo_opened",
@@ -8175,16 +8228,16 @@ call_proof(
         (
             "the_opened_one_kept",
             "left-open",
-            "RETURN_IF_ERROR(apply_real(fd));",
-            "RETURN_IF_ERROR(apply_real(fd));\n" +
+            "RETURN_IF_ERROR(call.OnFile(mutation, fd));",
+            "RETURN_IF_ERROR(call.OnFile(mutation, fd));\n" +
             "      static_cast<void>(new FileDescriptor(std::move(fd)));",
         ),
         (
             "set_twice",
             "changed-twice",
-            "RETURN_IF_ERROR(apply_real(fd));",
-            "RETURN_IF_ERROR(apply_real(fd));\n" +
-            "      RETURN_IF_ERROR(apply_real(fd));",
+            "RETURN_IF_ERROR(call.OnFile(mutation, fd));",
+            "RETURN_IF_ERROR(call.OnFile(mutation, fd));\n" +
+            "      RETURN_IF_ERROR(call.OnFile(mutation, fd));",
         ),
         (
             "read_back_before_it",
@@ -8255,9 +8308,9 @@ call_proof(
             "the_open_one_unused",
             "changed-by",
             "    if (open_fd.has_value()) {\n" +
-            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));",
             "    if (open_fd.has_value() && type == 0) {\n" +
-            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));",
         ),
     ],
     replaced = XATTR_CHANGE_REPLACED,
@@ -8277,12 +8330,14 @@ call_proof(
             "the_flags_dropped",
             "flags",
             "                        std::string_view value, int flags) {\n" +
-            "  auto [apply_real, apply_opath] =\n" +
-            "      SetXattrOps(mutation, caller, name, BlobOf(value), flags);\n" +
+            "  SetXattrCall call = {\n" +
+            "      .caller = caller, .name = name, " +
+            ".value = BlobOf(value), .flags = flags};\n" +
             "  return",
             "                        std::string_view value, int flags) {\n" +
-            "  auto [apply_real, apply_opath] =\n" +
-            "      SetXattrOps(mutation, caller, name, BlobOf(value), flags & 0);\n" +
+            "  SetXattrCall call = {\n" +
+            "      .caller = caller, .name = name, " +
+            ".value = BlobOf(value), .flags = flags & 0};\n" +
             "  return",
         ),
     ],
@@ -8306,10 +8361,10 @@ call_proof(
             "as_the_daemon",
             "changed-as-the-daemon",
             "return AsCaller(caller,\n" +
-            "                        [&] { return RemoveXattrOPath(mutation, " +
+            "                    [&] { return RemoveXattrOPath(mutation, " +
             "fd, name); });",
             "static_cast<void>(caller);\n" +
-            "        return RemoveXattrOPath(mutation, fd, name);",
+            "    return RemoveXattrOPath(mutation, fd, name);",
         ),
         (
             "as_an_acl_is_set",
@@ -8317,7 +8372,7 @@ call_proof(
             "return AsCaller(caller, [&] { return " +
             "BackingFremovexattr(fd, name); });",
             "return AsCallerWithCapFsetidOf(\n" +
-            "            caller, [&] { return BackingFremovexattr(fd, " +
+            "        caller, [&] { return BackingFremovexattr(fd, " +
             "name); });",
         ),
     ],
@@ -8341,9 +8396,9 @@ call_proof(
             "the_open_one_unused",
             "changed-by",
             "    if (open_fd.has_value()) {\n" +
-            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));",
             "    if (open_fd.has_value() && type == 0) {\n" +
-            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "      RETURN_IF_ERROR(call.OnFile(mutation, *open_fd));",
         ),
     ],
     replaced = XATTR_CHANGE_REPLACED,
@@ -8367,13 +8422,12 @@ call_proof(
             "another-change",
             "                           const FileDescriptor &fd, " +
             "std::string_view name) {\n" +
-            "  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, " +
-            "name);\n" +
+            "  RemoveXattrCall call = {.caller = caller, .name = name};\n" +
             "  return ApplyXattrOpOn(",
             "                           const FileDescriptor &fd, " +
             "std::string_view name) {\n" +
-            "  auto [apply_real, apply_opath] = RemoveXattrOps(mutation, caller, " +
-            "name.substr(1));\n" +
+            "  RemoveXattrCall call = " +
+            "{.caller = caller, .name = name.substr(1)};\n" +
             "  return ApplyXattrOpOn(",
         ),
     ],
@@ -8865,8 +8919,11 @@ call_proof(
             "as_the_daemon",
             "caller",
             "  absl::StatusOr<int> made = co_await co::Blocking(\n" +
-            "      [&] { return GetXattrAs(caller, *fd, name, size, " +
-            "read); });\n",
+            "      // NOLINTNEXTLINE(bedrock-unseen-lock-call): " +
+            "awaited by a marked coroutine\n" +
+            "      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
+            "        return GetXattrAs(caller, *fd, name, size, read);\n" +
+            "      });\n",
             "  static_cast<void>(&GetXattrAs);\n" +
             "  static_cast<void>(caller);\n" +
             "  read = co_await CoGetXattr(*fd, name, size);\n" +
@@ -9366,6 +9423,7 @@ XATTR_REQUEST_DEPS = [
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "//dcfs:fuse_request",
     "//dcfs:kernel_cache",
@@ -9769,8 +9827,8 @@ cc_library(
         ":attribute_change_ghost",
         ":io_ghost",
         "//dcfs:as_caller",
+        "//dcfs:disk_wait",
         "//tools/kernel_proof:attribute_calls",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -9784,7 +9842,7 @@ cc_library(
 
 ATTRIBUTE_CHANGE_REPLACED = [
     ("_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetEN" +
-     "S_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
+     "S_16RootCapabilitiesENS_7DiskRefIFvvEEE"),
     "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
     ("_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
      "11char_traitsIcEEEEij"),
@@ -9812,6 +9870,8 @@ ATTRIBUTE_CHANGE_DEPS = [
     ":xattr_context",
     "//dcfs:metadata_cache",
     "//tools/kernel_proof:attribute_calls",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "@fusewire//fusewire:fuse_wire",
     "@absl//absl/base:nullability",
     "@absl//absl/types:optional_ref",
@@ -10435,6 +10495,7 @@ SETATTR_DEPS = [
     ":xattr_request_ghost",
     "//dcfs:dir_cache_fs",
     "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "//dcfs:file_holds",
     "//dcfs:open_files",
@@ -12860,6 +12921,7 @@ call_proof(
         "//dcfs:disk_wait",
         "//dcfs:file_holds",
         "//dcfs:written_files",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/time",
         "@bedrock//bedrock:status",
     ],
@@ -13281,6 +13343,7 @@ call_proof(
         "//dcfs:disk_wait",
         "//dcfs:handle_identity",
         "//dcfs:metadata_cache",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@bedrock//bedrock:status",
     ],
 )
@@ -13393,9 +13456,9 @@ LISTING_PLANTS = {
         (
             "names_before_the_failure_given_twice",
             "a-name-twice",
-            "    entries.clear();\n" +
-            "    return ListNames(",
-            "    return ListNames(",
+            "                entries.clear();\n" +
+            "                return ListNames(",
+            "                return ListNames(",
         ),
     ],
     "list_one_backing_from_23": [
@@ -13700,6 +13763,7 @@ LISTING_PLANTS = {
             "//dcfs:disk_wait",
             "//dcfs:metadata_cache",
             "//dcfs:open_files",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "@bedrock//bedrock:status",
         ],
     )
@@ -15202,6 +15266,8 @@ READ_CALLS_DEPS = [
     ":xattr_context",
     ":xattr_ghost",
     "//dcfs:context",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "@bedrock//bedrock:status",
 ]
@@ -15980,6 +16046,8 @@ DURABLE_DEPS = [
     "@bedrock//bedrock:clock_reading",
     "//dcfs:backing_filesystem",
     "//dcfs:context",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
     "@bedrock//bedrock:sqlite",
@@ -16005,20 +16073,21 @@ call_proof(
         (
             "rows_looked_at_after",
             "cleared-not-durable",
-            "    ctx.events->SyncSnapshotTaken(ctx);\n" +
-            "    ctx.events->SyncfsStarting(ctx);\n" +
-            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));\n",
-            "    ctx.events->SyncSnapshotTaken(ctx);\n" +
-            "    ctx.events->SyncfsStarting(ctx);\n" +
-            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));\n" +
-            "    synced = BeginSync(ctx);\n",
+            "        ctx.events->SyncSnapshotTaken(ctx);\n" +
+            "        ctx.events->SyncfsStarting(ctx);\n" +
+            "        RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));\n",
+            "        ctx.events->SyncSnapshotTaken(ctx);\n" +
+            "        ctx.events->SyncfsStarting(ctx);\n" +
+            "        RETURN_IF_ERROR(SyncOrMarkWritten(ctx, request));\n" +
+            "        synced = BeginSync(ctx);\n",
         ),
         (
             "read_only_since_the_start",
             "cleared-not-durable",
-            "    // The program has the source's own answer; the rows s" +
-            "tay (CanMakeDurable).\n" +
-            "    if (ctx.source_read_only_at_start) return absl::OkStat" +
+            "        // The program has the source's own answer; the rows s" +
+            "tay\n" +
+            "        // (CanMakeDurable).\n" +
+            "        if (ctx.source_read_only_at_start) return absl::OkStat" +
             "us();\n",
             "",
         ),
@@ -16048,21 +16117,21 @@ call_proof(
         (
             "open_for_writing",
             "cleared-while-written",
-            "    if (ctx.open_for_write != nullptr) {\n" +
-            "      keep.insert(keep.end(), ctx.open_for_write->begin()," +
+            "        if (ctx.open_for_write != nullptr) {\n" +
+            "          keep.insert(keep.end(), ctx.open_for_write->begin()," +
             "\n" +
-            "                  ctx.open_for_write->end());\n" +
-            "    }\n",
+            "                      ctx.open_for_write->end());\n" +
+            "        }\n",
             "",
         ),
         (
             "held_unmarked",
             "cleared-while-written",
-            "    if (ctx.unmarked_holds != nullptr) {\n" +
-            "      keep.insert(keep.end(), ctx.unmarked_holds->begin()," +
+            "        if (ctx.unmarked_holds != nullptr) {\n" +
+            "          keep.insert(keep.end(), ctx.unmarked_holds->begin()," +
             "\n" +
-            "                  ctx.unmarked_holds->end());\n" +
-            "    }\n",
+            "                      ctx.unmarked_holds->end());\n" +
+            "        }\n",
             "",
         ),
         (
@@ -16143,21 +16212,21 @@ call_proof(
         (
             "rows_left",
             "answer-rows",
-            "    int64_t cleared = 0;\n" +
-            "    RETURN_IF_ERROR(ClearDirty(",
-            "    int64_t cleared = 0;\n" +
-            "    if (keep.size() > 1) return absl::OkStatus();\n" +
-            "    RETURN_IF_ERROR(ClearDirty(",
+            "        int64_t cleared = 0;\n" +
+            "        RETURN_IF_ERROR(ClearDirty(",
+            "        int64_t cleared = 0;\n" +
+            "        if (keep.size() > 1) return absl::OkStatus();\n" +
+            "        RETURN_IF_ERROR(ClearDirty(",
         ),
         (
             "an_error_after_the_clear",
             "error-but-cleared",
-            "    // Model: SyncClearDirty.\n" +
-            "    ctx.events->SyncCleared(ctx);\n" +
-            "    // A VLOG",
-            "    RETURN_IF_ERROR(ctx.mounts.Get().status());\n" +
-            "    ctx.events->SyncCleared(ctx);\n" +
-            "    // A VLOG",
+            "        // Model: SyncClearDirty.\n" +
+            "        ctx.events->SyncCleared(ctx);\n" +
+            "        // A VLOG",
+            "        RETURN_IF_ERROR(ctx.mounts.Get().status());\n" +
+            "        ctx.events->SyncCleared(ctx);\n" +
+            "        // A VLOG",
         ),
         (
             "found_read_only_since_the_start",
@@ -16170,10 +16239,14 @@ call_proof(
         (
             "a_frame_with_no_answer",
             "frame-answer",
-            "  return scope.Finish([&]() -> absl::Status {\n" +
-            "    // A failed sync point",
-            "  return ([&]() -> absl::Status {\n" +
-            "    // A failed sync point",
+            "  return scope.Finish(\n" +
+            "      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) " +
+            "-> absl::Status {\n" +
+            "        // A failed sync point",
+            "  return (\n" +
+            "      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) " +
+            "-> absl::Status {\n" +
+            "        // A failed sync point",
         ),
     ],
     replaced = DURABLE_STUBS,
@@ -16940,6 +17013,7 @@ cc_library(
         "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:file_holds",
         "//dcfs:fuse_request",
         "//dcfs:held",
@@ -16950,6 +17024,7 @@ cc_library(
         "//dcfs:protocol_events",
         "//dcfs:removed_files",
         "//dcfs:written_files",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -16968,6 +17043,7 @@ OPEN_DEPS = [
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:file_holds",
     "//dcfs:open_files",
     "//dcfs:pending_deletes",
@@ -19472,11 +19548,12 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:fuse_request",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/types:optional_ref",
@@ -19490,8 +19567,8 @@ cc_library(
 # The symbols that make_stubs.cc defines.
 MAKE_STUBS = [
     "_ZN4dcfs10DirCacheFS11CreateChildERNS_7RequestElNSt3__117basic_string_v" +
-    "iewIcNS3_11char_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS9_6Sta" +
-    "tusERKNS_8MutationERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
+    "iewIcNS3_11char_traitsIcEEEENS_7DiskRefIFN4absl12lts_202608176StatusERK" +
+    "NS_8MutationERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
     "_ZN4dcfs10DirCacheFS11RequireAttrEl",
     "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ERNS_7RequestElRK5statxN4absl12lt" +
     "s_2026081712optional_refIS4_EE",
@@ -20615,23 +20692,21 @@ call_proof(
         (
             "open_file_asked_about",
             "asked",
-            "    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) " +
-            "return;\n",
-            "    if (ctx_.dead_held.contains(id)) return;\n",
+            "if (holds_.Holds(id) || ctx_.dead_held.contains(id))",
+            "if (ctx_.dead_held.contains(id))",
         ),
         (
             "dead_connections_file_asked_about",
             "asked",
-            "    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) " +
-            "return;\n",
-            "    if (holds_.Holds(id)) return;\n",
+            "if (holds_.Holds(id) || ctx_.dead_held.contains(id))",
+            "if (holds_.Holds(id))",
         ),
         (
             "asks_of_a_gone_mount",
             "asked",
             "    if (mount_gone_) {\n" +
             "      ended.push_back(id);\n" +
-            "      return;\n" +
+            "      continue;\n" +
             "    }\n",
             "",
         ),
@@ -20665,9 +20740,9 @@ call_proof(
         (
             "read_before_the_answer",
             "read-though-held",
-            "    BackingCall(request, \"NoOpenFileLeft\");\n" +
+            "BackingCall(request, \"NoOpenFileLeft\");\n" +
             "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
-            "    StatFd(ctx_, request, *held).status().IgnoreError();\n" +
+            "StatFd(ctx_, request, *held).status().IgnoreError();\n" +
             "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
         ),
         (
@@ -21031,6 +21106,7 @@ call_proof(
         "//dcfs:disk_wait",
         "//dcfs:lifetime",
         "//dcfs:lifetime_table",
+        "//dcfs/testonly:assert_may_wait_for_disk",
     ],
 )
 
@@ -21780,10 +21856,10 @@ call_proof(
             "the_data_alone",
             "data-alone",
             "return FsyncFd(fd, /*datasync=*/false);\n" +
-            "      }));\n" +
+            "                               })));\n" +
             "  if (!synced) return false;",
             "return FsyncFd(fd, /*datasync=*/true);\n" +
-            "                   }));\n" +
+            "                               })));\n" +
             "  if (!synced) return false;",
         ),
         (
@@ -21990,25 +22066,6 @@ SYNC_DIRECTORY_ABOVE_PLANTS = [
     ]
 ]
 
-# A call through a pointer to a member function (member_call_stubs.cc).
-cc_library(
-    name = "member_call_stubs",
-    srcs = ["proof_only/member_call_stubs.cc"],
-    deps = [
-        ":io_ghost",
-        "@absl//absl/base:nullability",
-    ],
-)
-
-# The symbol that member_call_stubs.cc defines.
-MEMBER_CALL_STUBS = [
-    "_ZN4absl12lts_2026081719functional_internal12InvokeObjectIRNSt3__114__" +
-    "bind_front_tIMN4dcfs9SyncPointEFNS0_8StatusOrINS6_6LookedEEERNS5_" +
-    "7ContextERNS5_7RequestERKNS5_8DirtyRowEEJPS6_NS3_17reference_" +
-    "wrapperISA_EENSK_ISC_EEEEES9_JSG_EEET0_NS1_7VoidPtrEDpNS1_8ForwardTI" +
-    "T1_E4typeE",
-]
-
 # The walks of a sync point (sync_table_stubs.cc).
 cc_library(
     name = "sync_table_ghost",
@@ -22161,17 +22218,18 @@ SYNC_WALKS_EVENTFUL = [
             first,
             [],
         ) if third == SYNC_WALKS_CASES else [],
-        replaced = MEMBER_CALL_STUBS + SYNC_TABLE_STUBS,
+        replaced = SYNC_TABLE_STUBS,
         source = "proof_only/harness_sync_walks.cc",
         stubs = [
-            ":member_call_stubs",
             ":sync_table_stubs",
         ],
         deps = [
             ":sync_table_ghost",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:metadata_cache",
             "//dcfs:sync_point",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "@absl//absl/random",
             "@bedrock//bedrock:sqlite",
         ],
@@ -22420,8 +22478,8 @@ SYNC_COMMIT_PLANTS = {
         (
             "the_data_alone_for_held_times",
             "cleared-without-its-fsync",
-            "return fsyncs ? FsyncFd(fd, /*datasync=*/false) : " +
-            "BackingWriteOut(fd);",
+            "return fsyncs ? FsyncFd(fd, /*datasync=*/false)\n" +
+            "                                     : BackingWriteOut(fd);",
             "return BackingWriteOut(fd);",
         ),
     ],
@@ -22442,12 +22500,10 @@ SYNC_COMMIT_PLANTS = {
             "BETWEEN=" + between,
         ],
         plants = SYNC_COMMIT_PLANTS.get(name, []),
-        replaced = LOG_STUBS + MEMBER_CALL_STUBS + SYNC_COMMIT_STUBS +
-                   SYNC_OBJECT_STUBS,
+        replaced = LOG_STUBS + SYNC_COMMIT_STUBS + SYNC_OBJECT_STUBS,
         source = "proof_only/harness_sync_commit.cc",
         stubs = [
             "@bedrock//bedrock/proof:log_stubs",
-            ":member_call_stubs",
             ":sync_commit_stubs",
             ":sync_object_stubs",
         ],
@@ -22457,8 +22513,10 @@ SYNC_COMMIT_PLANTS = {
             ":sync_point_ghost",
             "//dcfs:backing_filesystem",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:metadata_cache",
             "//dcfs:sync_point",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "@absl//absl/random",
             "@bedrock//bedrock:sqlite",
         ],
@@ -24459,15 +24517,17 @@ PERIODIC_SYNC_DEPS = [
     ":periodic_sync_ghost",
     ":raw_answer",
     "//dcfs:context",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "//dcfs:periodic_sync",
     "//dcfs:protocol_events",
-    "@bedrock//bedrock:sqlite",
     "//dcfs:sync_point",
     "@absl//absl/base:nullability",
     "@absl//absl/random",
     "@absl//absl/time",
     "@bedrock//bedrock:clock_reading",
+    "@bedrock//bedrock:sqlite",
     "@bedrock//bedrock:status",
 ]
 
@@ -24824,7 +24884,7 @@ call_proof(
             "step-before-the-beginning",
             "!BeginDueSyncPoint(now, as_one_begins)) return false;\n" +
             "  }\n",
-            "!BeginDueSyncPoint(now, [] {})) return false;\n" +
+            "!BeginDueSyncPoint(now, DiskRef<void()>([] {}))) return false;\n" +
             "    bool more = StepSyncPoint(request, now);\n" +
             "    as_one_begins();\n" +
             "    return more;\n" +
@@ -25211,7 +25271,7 @@ call_proof(
             "a-point-begins",
             "  uint64_t seq_before = ctx_.dirty.seq;\n",
             "  uint64_t seq_before = ctx_.dirty.seq;\n" +
-            "  static_cast<void>(RunDueSyncPoint(request, now, [] {}));\n",
+            "  static_cast<void>(RunDueSyncPoint(request, now, DiskRef<void()>([] {})));\n",
         ),
         (
             "another_errno_answered",
@@ -25686,6 +25746,8 @@ START_DEPS = [
     ":start_ghost",
     "//dcfs:cache_mark",
     "//dcfs:context",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:hidden_files",
     "//dcfs:hidden_name_notes",
     "//dcfs:metadata_cache",
@@ -26660,6 +26722,8 @@ PROBE_DEPS = [
     ":cleared",
     ":probe_ghost",
     "//dcfs:context",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:hidden_files",
     "//dcfs:hidden_name_notes",
     "//dcfs:silly_renames",
@@ -27025,6 +27089,7 @@ cc_library(
         "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:file_holds",
         "//dcfs:held",
         "//dcfs:metadata_cache",
@@ -27032,6 +27097,7 @@ cc_library(
         "//dcfs:pending_deletes",
         "//dcfs:protocol_events",
         "//dcfs:removed_files",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/base:nullability",
         "@absl//absl/random",
         "@absl//absl/status:statusor",
@@ -27081,6 +27147,7 @@ DATA_DEPS = [
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
     "@bedrock//bedrock:sqlite",
@@ -28476,8 +28543,11 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:disk_wait",
         "//dcfs:fuse_request",
         "//dcfs:metadata_cache",
+        "//dcfs/testonly:assert_may_wait_for_disk",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -28625,6 +28695,7 @@ NAMES_DEPS = [
     "//dcfs:dir_cache_fs",
     "//dcfs:disk_wait",
     "//dcfs:fuse_request",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
 ]
 
@@ -29911,9 +29982,9 @@ call_proof(
         ":xattr_request_ghost",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
-        "//dcfs:disk_wait",
         "//dcfs:fuse_request",
         "//dcfs:metadata_cache",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/time",
         "@bedrock//bedrock:status",
     ],
@@ -30362,14 +30433,14 @@ MAKE_PLANTS = {
         (
             "made_with_another_mode",
             "make-mode",
-            "                           mode, rdev);",
-            "                           S_IFREG, rdev);",
+            "name, mode, rdev);",
+            "name, S_IFREG, rdev);",
         ),
         (
             "made_with_another_device",
             "make-device",
-            "                           mode, rdev);",
-            "                           mode, rdev + 1);",
+            "name, mode, rdev);",
+            "name, mode, rdev + 1);",
         ),
         (
             "object_not_recorded",
@@ -30504,18 +30575,18 @@ MAKE_PLANTS = {
         (
             "writes_not_foretold",
             "dirty-needs",
-            "      },\n" +
+            "          }),\n" +
             "      &req, writable);",
-            "      },\n" +
+            "          }),\n" +
             "      &req, false);",
         ),
         (
             "another_flag",
             "create-flags",
             "open_flags, request.mode)\n" +
-            "                                  .status();",
+            "                        .status();",
             "open_flags | O_TRUNC, request.mode)\n" +
-            "                                  .status();",
+            "                        .status();",
         ),
         (
             "not_opened_but_another_error",
@@ -30596,23 +30667,27 @@ MAKE_PLANTS = {
         (
             "the_open_of_what_is_there_not_told",
             "another-errno",
-            "        return OpenFileAt(ctx_, state, mutation, caller, " +
-            "parent_fd, name,\n" +
-            "                          open_flags)\n" +
-            "            .status();\n",
-            "        OpenFileAt(ctx_, state, mutation, caller, parent_fd, " +
-            "name,\n" +
-            "                   open_flags)\n" +
-            "            .IgnoreError();\n" +
-            "        return status;\n",
+            "                return OpenFileAt(ctx_, state, mutation, " +
+            "caller, parent_fd,\n" +
+            "                                  name, open_flags)\n" +
+            "                    .status();\n",
+            "                OpenFileAt(ctx_, state, mutation, caller, " +
+            "parent_fd,\n" +
+            "                           name, open_flags)\n" +
+            "                    .IgnoreError();\n" +
+            "                return status;\n",
         ),
         (
             "a_new_file_asked_for_and_another_opened",
             "another-errno",
-            "        if (!may_be_there || StatusToErrno(status) != " +
-            "EEXIST) return status;\n",
-            "        if (StatusToErrno(status) != EEXIST) return status;\n" +
-            "        if (!may_be_there) return ErrnoToStatus(ELOOP, \"\");\n",
+            "                if (!may_be_there || StatusToErrno(status) != " +
+            "EEXIST) {\n" +
+            "                  return status;\n" +
+            "                }\n",
+            "                if (StatusToErrno(status) != EEXIST) return " +
+            "status;\n" +
+            "                if (!may_be_there) return " +
+            "ErrnoToStatus(ELOOP, \"\");\n",
         ),
         (
             "opened_for_a_program",
@@ -30848,7 +30923,8 @@ NFS_RENAME_PLANTS = {
             "an_unread_number_left_out",
             "number-not-named",
             "    return RemoveDirectory(request, names.newparent, " +
-            "std::nullopt, rename);\n",
+            "std::nullopt,\n" +
+            "                           DiskRef<absl::Status()>(rename));\n",
             "    return rename();\n",
         ),
     ],
@@ -31587,6 +31663,7 @@ cc_library(
     deps = [
         "//dcfs:disk_wait",
         "//dcfs:metadata_cache",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/base:nullability",
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:syscalls",
@@ -31605,9 +31682,9 @@ cc_library(
         "//dcfs:as_caller",
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
@@ -31765,7 +31842,8 @@ NAME_CALLS = {
                 "  return AsCaller(caller,\n" +
                 "                  [&] { return " +
                 "BackingUnlinkat(parent_fd, name, flags); });",
-                "  return AsCaller(caller, [&] {\n" +
+                "  return AsCaller(caller, [&]() " +
+                "ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {\n" +
                 "    absl::Status done = BackingUnlinkat(parent_fd, " +
                 "name, flags);\n" +
                 "    return done.ok() ? OpenNode(ctx, request, parent, " +
@@ -31993,7 +32071,9 @@ NAME_CALLS = {
             ":name_call_ghost",
             ":xattr_context",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:metadata_cache",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "@bedrock//bedrock:status",
         ],
     )
@@ -32022,6 +32102,7 @@ cc_library(
         "//dcfs:as_caller",
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:file_handle",
         "//dcfs:hidden_files",
         "//dcfs:hidden_names",
@@ -33119,10 +33200,12 @@ HIDDEN_STEPS = {
             ":hidden_step_ghost",
             ":xattr_context",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:hidden_files",
             "//dcfs:hidden_name_notes",
             "//dcfs:metadata_cache",
             "//dcfs:silly_renames",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "@absl//absl/random:bit_gen_ref",
             "@absl//absl/time",
             "@bedrock//bedrock:status",
@@ -33975,6 +34058,8 @@ OPEN_NODE_DEPS = [
     ":names_ghost",
     "@bedrock//bedrock:status",
     "//dcfs:context",
+    "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:handle_identity",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
@@ -34105,15 +34190,15 @@ OPEN_NODE_PLANTS = {
         (
             "any_error_is_gone",
             "gone-though-there",
-            "  return row.ok() && Gone",
-            "  return !row.ok() || Gone",
+            "  return row.ok() &&\n         Gone",
+            "  return !row.ok() ||\n         Gone",
         ),
         (
             "one_without_a_handle",
             "gone-though-there",
-            "  return row.ok() && Gone",
+            "  return row.ok() &&\n         Gone",
             "  if (absl::IsNotFound(row.status())) return true;\n" +
-            "  return row.ok() && Gone",
+            "  return row.ok() &&\n         Gone",
         ),
     ],
     "is_gone_on_server_in_root_3": [
@@ -34128,8 +34213,8 @@ OPEN_NODE_PLANTS = {
         (
             "an_export_that_is_not_loaded_yet",
             "gone-though-there",
-            ".row = *std::move(row)}, open)\n                         .ok();\n",
-            ".row = *std::move(row)}, open)\n" +
+            "DiskRef<OpenedOnce(InodeId)>(open))\n             .ok();\n",
+            "DiskRef<OpenedOnce(InodeId)>(open))\n" +
             "             .status().raw_code() >= 0;\n",
         ),
     ],
@@ -34690,10 +34775,12 @@ EARLIER_NAMES_PLANTS = {
             ":earlier_names_ghost",
             ":xattr_context",
             "//dcfs:context",
+            "//dcfs:disk_wait",
             "//dcfs:hidden_files",
             "//dcfs:hidden_name_notes",
             "//dcfs:metadata_cache",
             "//dcfs:silly_renames",
+            "//dcfs/testonly:assert_may_wait_for_disk",
         ],
     )
     for name, (notes, has, dirty, special) in EARLIER_NAMES.items()
@@ -35091,11 +35178,13 @@ call_proof(
         ":cleared",
         ":parent_ghost",
         "//dcfs:context",
+        "//dcfs:disk_wait",
         "//dcfs:handle_identity",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:subvolume",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/random",
         "@bedrock//bedrock:sqlite",
     ],
@@ -35124,6 +35213,7 @@ cc_library(
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:spinup_monitor",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -35161,7 +35251,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS13HasReinstatedEv",
     "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_7RequestERNS_11FuseRequestERK" +
     "NS_15ProtocolRequestENSt3__117basic_string_viewIcNS8_11char_traitsIcEEE" +
-    "ENS_7DiskRefE",
+    "ENS_7DiskRefIFN4absl12lts_202608176StatusEvEEE",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17ReconcileUnmarkedEv",
     "_ZN4dcfs10DirCacheFS33FollowOverflowIdsOfIdmappedSourceEv",
@@ -35770,6 +35860,7 @@ READLINK_DEPS = [
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "//dcfs:disk_wait",
+    "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
     "//dcfs:removed_files",

@@ -84,6 +84,7 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/nfs4_acl.h"
 #include "dcfs/nfs_client.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "fusewire/testonly/fuse_read_buffer.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -1485,6 +1486,7 @@ TEST_F(NfsFactsTest, AMountShowsWhetherItSendsIdsAsNumbers) {
 // (fs/nfs/nfs4proc.c:nfs4_xattr_set_nfs4_user), so dcfs asks with others
 // (RemoveNobodysXattr). User xattrs came with NFSv4.2.
 TEST_F(NfsFactsTest, ARemovalOfAnXattrTellsASquashedRoot) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor exported,
       BackingOpenat(DirFd::Cwd(), ServerDir(), O_RDONLY | O_DIRECTORY));

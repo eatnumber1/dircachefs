@@ -12,7 +12,6 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
-#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
@@ -23,6 +22,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/exit_status.h"
 
 namespace dcfs {
@@ -132,8 +132,7 @@ CapabilitySet CallerEffective(const Credentials &caller,
 }  // namespace
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root,
-                         absl::FunctionRef<void()> body) {
+                         RootCapabilities root, DiskRef<void()> body) {
   ASSIGN_OR_RETURN(SavedGroups saved, SwitchTo(caller));
   // The kernel keeps the permission bits alone.
   // Pinned: UmaskFactsTest.OnlyThePermissionBitsAreKept

@@ -5,11 +5,13 @@
 #include <cstdint>
 #include <optional>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 
 namespace dcfs {
@@ -41,14 +43,15 @@ class PendingDeletes {
   // refused delete stays.
   void Forgotten(InodeId id);
 
+  using Retire =
+      DiskRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>;
+
   // Reads the unread objects again, then tries the refused deletes again, each
   // once. `is_open` says whether a program has the object open: its last
   // release sees to the row. `retire` deletes the row and, once that worked,
   // calls Drop; it takes the descriptor only then.
-  void Retry(
-      Request &request, absl::FunctionRef<bool(InodeId)> is_open,
-      absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-          retire);
+  void Retry(Request &request, absl::FunctionRef<bool(InodeId)> is_open,
+             Retire retire) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
  private:
   // `fuse_gen` is the row's generation, -1 if it could not be read, which is no
@@ -63,10 +66,8 @@ class PendingDeletes {
   bool IsRowOf(InodeId id, const Refused &refused);
   // Tries one again, unless the descriptor held on the object says that it has
   // a name again (a link behind dcfs), or cannot say: then it waits.
-  void RetryRefused(
-      Request &request, InodeId id,
-      absl::FunctionRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>
-          retire);
+  void RetryRefused(Request &request, InodeId id, Retire retire)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   Context &ctx_;
   absl::flat_hash_map<InodeId, Refused> refused_;

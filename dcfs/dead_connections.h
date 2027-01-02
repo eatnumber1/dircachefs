@@ -7,11 +7,13 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 
 namespace dcfs {
@@ -57,7 +59,8 @@ class DeadConnections {
   // guard advanced, and closes it late (LateClose), unless this run `holds` it
   // now: its own last release or FORGET records it. One whose late close
   // failed stays, and TheLastHasGone says so again.
-  void LetGo(Request &request, absl::FunctionRef<bool(InodeId)> holds);
+  void LetGo(Request &request, absl::FunctionRef<bool(InodeId)> holds)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
  private:
   bool LookAgain();

@@ -78,6 +78,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
 #include "dcfs/sql_statements.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
@@ -1068,6 +1069,7 @@ class NamesBelowTest : public DirCacheFSTest {
   }
   absl::Status TryStartAgain(const Names &names, Stop stop,
                              std::string_view boot_id) {
+    AssertMayWaitForDisk();
     if (se_ != nullptr) EndSession(se_);
     se_ = nullptr;
     if (stop == Stop::kOrderly) {
