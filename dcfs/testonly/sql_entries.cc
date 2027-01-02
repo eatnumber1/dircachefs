@@ -167,13 +167,113 @@ SqlOutcome NextWithUnknown(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+constexpr size_t kDirectoryTuple = 1;
+constexpr std::array<std::string_view, 8> kTimeColumns = {
+    "atime_s", "atime_ns", "mtime_s", "mtime_ns",
+    "ctime_s", "ctime_ns", "btime_s", "btime_ns"};
+
+constexpr int64_t kDaySeconds = 86'400;
+
+struct TimePair {
+  constexpr TimePair(int64_t s, int64_t ns) : seconds(s), nanoseconds(ns) {}
+  int64_t seconds;
+  int64_t nanoseconds;
+  bool operator==(const TimePair &) const = default;
+};
+
+bool NotAfter(const TimePair &a, const TimePair &b) {
+  return a.seconds < b.seconds ||
+         (a.seconds == b.seconds && a.nanoseconds <= b.nanoseconds);
+}
+
+// A directory's tuple with the times given, which the global tuples all have
+// with the atime before the mtime and the ctime.
+struct Times {
+  TimePair atime;
+  TimePair mtime;
+  TimePair ctime;
+};
+
+// The times that tell a due access time from one that is not, and which of
+// the two others it is after: the atime after both (not due, a day or more
+// before the later `now`), before the ctime only, before the mtime only, and
+// the atime and ctime a nanosecond apart, and the atime after the mtime or
+// the ctime by their nanoseconds alone (a nanosecond column read for a
+// seconds column tells).
+constexpr std::array<Times, 6> kTouchedTimes = {
+    Times{.atime = {kDaySeconds, 1}, .mtime = {100, 2}, .ctime = {100, 3}},
+    Times{.atime = {200, 0}, .mtime = {100, 0}, .ctime = {300, 0}},
+    Times{.atime = {200, 0}, .mtime = {300, 0}, .ctime = {100, 0}},
+    Times{.atime = {200, 4}, .mtime = {100, 0}, .ctime = {200, 5}},
+    Times{.atime = {200, 4}, .mtime = {200, 1}, .ctime = {150, 0}},
+    Times{.atime = {200, 4}, .mtime = {100, 0}, .ctime = {200, 1}}};
+
+std::vector<SqlTuple> TouchedTuples() {
+  std::vector<SqlTuple> tuples;
+  for (const Times &times : kTouchedTimes) {
+    SqlTuple tuple = SqlAttributeTuples().at(kDirectoryTuple);
+    tuple["atime_s"] = times.atime.seconds;
+    tuple["atime_ns"] = times.atime.nanoseconds;
+    tuple["mtime_s"] = times.mtime.seconds;
+    tuple["mtime_ns"] = times.mtime.nanoseconds;
+    tuple["ctime_s"] = times.ctime.seconds;
+    tuple["ctime_ns"] = times.ctime.nanoseconds;
+    tuples.push_back(std::move(tuple));
+  }
+  return tuples;
+}
+
+// A row whose attributes are current has its times.
+bool CurrentRowsHaveTimes(const SqlDb &db) {
+  const SqlTable &inodes = db.at("inodes");
+  auto at = [&](std::string_view column) {
+    return static_cast<size_t>(std::ranges::find(inodes.columns, column) -
+                               inodes.columns.begin());
+  };
+  size_t valid = at("attrs_valid");
+  return std::ranges::all_of(inodes.rows, [&](const SqlCells &row) {
+    return row[valid] != SqlCell(int64_t{1}) ||
+           std::ranges::none_of(kTimeColumns, [&](std::string_view column) {
+             return column != "btime_s" && column != "btime_ns" &&
+                    std::holds_alternative<std::monostate>(row[at(column)]);
+           });
+  });
+}
+
+// What a function answers of the times of `id`, one cell for each: none of them
+// if its attributes are not current.
+constexpr size_t kAnsweredTimes = 6;
+
+void AppendKnownTimes(SqlDb &db, int64_t id, SqlCells &answer) {
+  size_t times = answer.size();
+  answer.resize(times + kAnsweredTimes);
+  for (const SqlRow &row : SqlRowsOf(db, "inodes")) {
+    if (row.Int("id") != id || row.Int("attrs_valid") != 1) continue;
+    for (size_t i = 0; i < kAnsweredTimes; ++i) {
+      answer[times + i] = row.Int(kTimeColumns.at(i));
+    }
+  }
+}
+
+// The same of what it answered.
+void AppendTimes(absl::optional_ref<const RawTimes> times, SqlCells &answer) {
+  size_t first = answer.size();
+  answer.resize(first + kAnsweredTimes);
+  if (!times.has_value()) return;
+  for (const timespec &time : {times->atime, times->mtime, times->ctime}) {
+    answer[first++] = int64_t{time.tv_sec};
+    answer[first++] = int64_t{time.tv_nsec};
+  }
+}
+
 // GetListingState: the directory's flag (no row: 0; a damaged one is refused),
 // and, if it has a row, the first name after the cursor that a listing of `of`
-// must probe.
+// must probe, and its times.
 SqlOutcome TheListingState(const SqlDb &db, std::span<const SqlCell> args,
                            ListingOf of) {
   SqlOutcome out{.after = db};
   SqlCells state = {int64_t{0}, SqlCell{}};
+  bool has_row = false;
   SqlOutcome unknown = UnknownRowsAfter(of)(
       db, std::vector<SqlCell>{args[0], args[1], int64_t{1}});
   for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
@@ -182,7 +282,10 @@ SqlOutcome TheListingState(const SqlDb &db, std::span<const SqlCell> args,
     if (flag != 0 && flag != 1) out.code = absl::StatusCode::kInvalidArgument;
     state[0] = flag;
     if (!unknown.rows.empty()) state[1] = unknown.rows.front()[0];
+    has_row = true;
   }
+  // (No inode has the number 0.)
+  AppendKnownTimes(out.after, has_row ? Number(args[0]) : 0, state);
   out.rows = {std::move(state)};
   return out;
 }
@@ -1470,7 +1573,7 @@ SqlEntry ListingStateEntry(ListingOf of) {
   bool names = of == ListingOf::kNames;
   return SqlEntry{
       .name = names ? "GetListingState (names)" : "GetListingState",
-      .tables = {"directories", "dentries"},
+      .tables = {"inodes", "directories", "dentries"},
       .statements = {names ? kSqlGetListingState : kSqlGetObjectListingState},
       .arguments = "ib",
       .function = [of](Context &ctx, std::span<const SqlCell> args)
@@ -1478,16 +1581,29 @@ SqlEntry ListingStateEntry(ListingOf of) {
         ASSIGN_OR_RETURN(
             ListingState state,
             GetListingState(ctx, Number(args[0]), Number(args[1]), of));
-        return std::vector<SqlCells>{
-            {int64_t{state.complete}, state.first_unknown.has_value()
-                                          ? SqlCell{*state.first_unknown}
-                                          : SqlCell{}}};
+        SqlCells row = {int64_t{state.complete},
+                        state.first_unknown.has_value()
+                            ? SqlCell{*state.first_unknown}
+                            : SqlCell{}};
+        AppendTimes(state.times, row);
+        return std::vector<SqlCells>{std::move(row)};
       },
       .spec =
           [of](const SqlDb &db, std::span<const SqlCell> args) {
             return TheListingState(db, args, of);
           },
       .vary = {"dentries.inode", "dentries.d_ino"},
+      // The names of one directory, then a name of another, both of directories
+      // whose attributes are not current; then the times, without a name.
+      .first =
+          SqlScopeShape{
+              .ids = 1, .attribute_tuples = 1, .fixed = {"inodes.attrs_valid"}},
+      .second = SqlScopeShape{.attribute_tuples = 1,
+                              .names = 1,
+                              .fixed = {"inodes.attrs_valid"}},
+      .more_scopes = {SqlScopeShape{.row_tables = {"inodes", "directories"},
+                                    .attribute_tuples = 1,
+                                    .tuples = TouchedTuples()}},
       .equivalent =
           Joined({Listed({"SELECT children_complete, (SELECT rowid : "
                           "drop ORDER BY term rowid"},
@@ -1499,7 +1615,10 @@ SqlEntry ListingStateEntry(ListingOf of) {
                   names ? std::vector<SqlEquivalent>{}
                         : Listed({"SELECT children_complete, (SELECT rowid : "
                                   "drop conjunct after AND (d_ino ...)"},
-                                 "the first listed name counts, too")})};
+                                 "the first listed name counts, too")}),
+      .precondition = CurrentRowsHaveTimes,
+      // As CachedReadlink's.
+      .every_argument = true};
 }
 
 // ListUnknownRows, for a listing of `of`.
@@ -1549,26 +1668,14 @@ std::vector<SqlEntry> MakeEntries() {
   entries.push_back(SqlEntry{
       .name = "IsDirComplete",
       .tables = {"directories", "dentries"},
-      .statements = {kSqlGetListingState},
+      .statements = {kSqlIsDirComplete},
       .arguments = "i",
       .function = [](Context &ctx, std::span<const SqlCell> args)
           -> absl::StatusOr<std::vector<SqlCells>> {
         ASSIGN_OR_RETURN(bool complete, IsDirComplete(ctx, Number(args[0])));
         return std::vector<SqlCells>{{int64_t{complete}}};
       },
-      .spec = WhetherDirComplete,
-      .equivalent = {
-          {.mutant = "SELECT children_complete, (SELECT rowid : "
-                     "> -> >= after rowid",
-           .reason = "the cursor is 0, and no row has that number"},
-          {.mutant = "SELECT children_complete, (SELECT rowid : "
-                     "drop ORDER BY term rowid",
-           .reason =
-               "only whether there is an unknown name counts here, not which"},
-          {.mutant = "SELECT children_complete, (SELECT rowid : "
-                     "reverse ORDER BY term rowid",
-           .reason = "only whether there is an unknown name counts here, not "
-                     "which"}}});
+      .spec = WhetherDirComplete});
   for (ListingOf of : {ListingOf::kNames, ListingOf::kObjects}) {
     entries.push_back(ListingStateEntry(of));
   }
@@ -4389,11 +4496,6 @@ constexpr int64_t kDropMarker = std::numeric_limits<int64_t>::min();
 // symlink's.
 constexpr std::array<size_t, 3> kStampedKinds = {1, 2, 4};
 
-constexpr size_t kDirectoryTuple = 1;
-constexpr std::array<std::string_view, 8> kTimeColumns = {
-    "atime_s", "atime_ns", "mtime_s", "mtime_ns",
-    "ctime_s", "ctime_ns", "btime_s", "btime_ns"};
-
 // The tuples of the rows the atime-only statements are about: those that
 // hold the marker, a directory's, a file's and a symlink's, as a drop leaves
 // them (the stamp the marker, the nanoseconds 0); and a directory's that
@@ -4457,7 +4559,6 @@ SqlOutcome AtimeRestored(const SqlDb &db, std::span<const SqlCell> args) {
 
 // --- TouchAtime ---
 
-constexpr int64_t kDaySeconds = 86'400;
 constexpr int64_t kFineDays = 5;
 // What ctx.fine_now says: a time that no row and no `now` has.
 constexpr int64_t kFineSeconds = (kFineDays * kDaySeconds) + 7;
@@ -4470,72 +4571,6 @@ constexpr int64_t kNeverPolicy = 2;
 constexpr size_t kPolicyArgument = 1;
 constexpr size_t kNowDaysArgument = 2;
 constexpr size_t kNowNanosecondsArgument = 3;
-
-struct TimePair {
-  constexpr TimePair(int64_t s, int64_t ns) : seconds(s), nanoseconds(ns) {}
-  int64_t seconds;
-  int64_t nanoseconds;
-  bool operator==(const TimePair &) const = default;
-};
-
-bool NotAfter(const TimePair &a, const TimePair &b) {
-  return a.seconds < b.seconds ||
-         (a.seconds == b.seconds && a.nanoseconds <= b.nanoseconds);
-}
-
-// A directory's tuple with the times given, which the global tuples all have
-// with the atime before the mtime and the ctime.
-struct Times {
-  TimePair atime;
-  TimePair mtime;
-  TimePair ctime;
-};
-
-// The times that tell a due access time from one that is not, and which of
-// the two others it is after: the atime after both (not due, a day or more
-// before the later `now`), before the ctime only, before the mtime only, and
-// the atime and ctime a nanosecond apart, and the atime after the mtime or
-// the ctime by their nanoseconds alone (a nanosecond column read for a
-// seconds column tells).
-constexpr std::array<Times, 6> kTouchedTimes = {
-    Times{.atime = {kDaySeconds, 1}, .mtime = {100, 2}, .ctime = {100, 3}},
-    Times{.atime = {200, 0}, .mtime = {100, 0}, .ctime = {300, 0}},
-    Times{.atime = {200, 0}, .mtime = {300, 0}, .ctime = {100, 0}},
-    Times{.atime = {200, 4}, .mtime = {100, 0}, .ctime = {200, 5}},
-    Times{.atime = {200, 4}, .mtime = {200, 1}, .ctime = {150, 0}},
-    Times{.atime = {200, 4}, .mtime = {100, 0}, .ctime = {200, 1}}};
-
-std::vector<SqlTuple> TouchedTuples() {
-  std::vector<SqlTuple> tuples;
-  for (const Times &times : kTouchedTimes) {
-    SqlTuple tuple = SqlAttributeTuples().at(kDirectoryTuple);
-    tuple["atime_s"] = times.atime.seconds;
-    tuple["atime_ns"] = times.atime.nanoseconds;
-    tuple["mtime_s"] = times.mtime.seconds;
-    tuple["mtime_ns"] = times.mtime.nanoseconds;
-    tuple["ctime_s"] = times.ctime.seconds;
-    tuple["ctime_ns"] = times.ctime.nanoseconds;
-    tuples.push_back(std::move(tuple));
-  }
-  return tuples;
-}
-
-// A row whose attributes are current has its times.
-bool CurrentRowsHaveTimes(const SqlDb &db) {
-  const SqlTable &inodes = db.at("inodes");
-  auto at = [&](std::string_view column) {
-    return static_cast<size_t>(std::ranges::find(inodes.columns, column) -
-                               inodes.columns.begin());
-  };
-  size_t valid = at("attrs_valid");
-  return std::ranges::all_of(inodes.rows, [&](const SqlCells &row) {
-    return row[valid] != SqlCell(int64_t{1}) ||
-           std::ranges::none_of(kTimeColumns, [&](std::string_view column) {
-             return column != "btime_s" && column != "btime_ns" &&
-                    std::holds_alternative<std::monostate>(row[at(column)]);
-           });
-  });
-}
 
 // TouchAtime (metadata_cache.h): NotFound if there is no row; kNotDue under
 // noatime; kUnknownAttrs for a row whose attributes are not current; else the
@@ -4604,38 +4639,24 @@ absl::StatusOr<std::vector<SqlCells>> RunTouchAtime(
 }
 
 // CachedReadlink: NotFound if there is no target; else the target, and the
-// seconds of the atime it keeps for TouchAtime, if the attributes are current
-// and the atime is after the mtime and the ctime.
+// symlink's times.
 SqlOutcome TargetRead(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.code = absl::StatusCode::kNotFound, .after = db};
   for (const SqlRow &link : SqlRowsOf(out.after, "symlinks")) {
     if (link.Int("inode") != Number(args[0])) continue;
     out.code = absl::StatusCode::kOk;
-    out.rows = {{link["target"], std::monostate{}}};
+    out.rows = {{link["target"]}};
   }
   if (out.rows.empty()) return out;
-  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
-    if (row.Int("id") != Number(args[0]) || row.Int("attrs_valid") != 1) {
-      continue;
-    }
-    TimePair atime{row.Int("atime_s"), row.Int("atime_ns")};
-    TimePair mtime{row.Int("mtime_s"), row.Int("mtime_ns")};
-    TimePair ctime{row.Int("ctime_s"), row.Int("ctime_ns")};
-    if (!NotAfter(atime, mtime) && !NotAfter(atime, ctime)) {
-      out.rows[0][1] = atime.seconds;
-    }
-  }
+  AppendKnownTimes(out.after, Number(args[0]), out.rows[0]);
   return out;
 }
 
 absl::StatusOr<std::vector<SqlCells>> RunCachedReadlink(
     Context &ctx, std::span<const SqlCell> args) {
-  ctx.atime_not_due = {};
-  ASSIGN_OR_RETURN(std::string target, CachedReadlink(ctx, Number(args[0])));
-  SqlCells row = {std::move(target), std::monostate{}};
-  if (ctx.atime_not_due.id == Number(args[0])) {
-    row[1] = ctx.atime_not_due.atime;
-  }
+  ASSIGN_OR_RETURN(CachedTarget cached, CachedReadlink(ctx, Number(args[0])));
+  SqlCells row = {std::move(cached.target)};
+  AppendTimes(cached.times, row);
   return std::vector<SqlCells>{std::move(row)};
 }
 

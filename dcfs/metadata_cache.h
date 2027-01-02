@@ -300,6 +300,9 @@ struct ListingState {
   // before the listing gives it or one behind it, if any: an unknown one, but
   // for a listed one in a listing of kNames.
   std::optional<int64_t> first_unknown;
+  // The times of `dir`, if its attributes are current and it has a directories
+  // row.
+  std::optional<RawTimes> times;
 };
 absl::StatusOr<ListingState> GetListingState(
     Context &ctx, InodeId dir, int64_t cursor,
@@ -311,9 +314,13 @@ absl::StatusOr<ListingState> GetListingState(
 // silently omit a name that may be there or not.
 absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir);
 
-// NotFound if no target is cached for `id`. A TouchAtime right after it reads
-// nothing if the access time is not due.
-absl::StatusOr<std::string> CachedReadlink(Context &ctx, InodeId id);
+struct CachedTarget {
+  std::string target;
+  // The symlink's times, if its attributes are current.
+  std::optional<RawTimes> times;
+};
+// NotFound if no target is cached for `id`.
+absl::StatusOr<CachedTarget> CachedReadlink(Context &ctx, InodeId id);
 
 // Xattrs: each name is present (with a value), absent, or unknown. A name
 // with an xattrs row has the row's state; a name without one is absent if

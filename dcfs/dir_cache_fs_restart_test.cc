@@ -774,7 +774,8 @@ TEST_F(StopStartTest, ARecoveringStartsRereadMovesNoAccessTime) {
   EXPECT_EQ(BackingAtime(Path("")), root_before);
   EXPECT_EQ(BackingAtime(Path("link")), link_before);
   ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
-  EXPECT_THAT(CachedReadlink(ctx_, link), IsOkAndHolds("new"));
+  EXPECT_THAT(CachedReadlink(ctx_, link),
+              IsOkAndHolds(Field(&CachedTarget::target, "new")));
 }
 
 // What a recovering start's re-read asks of the backing: exactly what the
@@ -1250,7 +1251,8 @@ TEST_F(RereadTest, AnObjectReadByItsNameIsNotReadByItsHandleToo) {
   MarkMutated(link_);
   StartAgainOverAnotherInstance();
   EXPECT_EQ(StartMade("open_by_handle_at"), 2);
-  EXPECT_THAT(CachedReadlink(ctx_, link_), IsOkAndHolds("f0"));
+  EXPECT_THAT(CachedReadlink(ctx_, link_),
+              IsOkAndHolds(Field(&CachedTarget::target, "f0")));
   EXPECT_THAT(ListXattrs(ctx_, link_), IsOkAndHolds(Optional(IsEmpty())));
   listed_ = later;
   ExpectNamedAndStattedFromTheCache("link", link_);

@@ -792,6 +792,29 @@ absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir) {
   return complete;
 }
 
+namespace {
+
+// The access, modify and change times of `row`, in its columns from `first` on.
+RawTimes TimesOf(Statement &row, int first) {
+  constexpr int kColumnsOfATime = 2;  // seconds and nanoseconds
+  auto time = [&](int column) {
+    return timespec{.tv_sec = row.Column<int64_t>(column),
+                    .tv_nsec = row.Column<int64_t>(column + 1)};
+  };
+  return {.atime = time(first),
+          .mtime = time(first + kColumnsOfATime),
+          .ctime = time(first + (2 * kColumnsOfATime))};
+}
+
+// The same after the column attrs_valid, which is `first`, if it says that they
+// are current. A value that is no bool is for TouchAtime to refuse.
+std::optional<RawTimes> KnownTimesOf(Statement &row, int first) {
+  if (row.Column<int64_t>(first) != 1) return std::nullopt;
+  return TimesOf(row, first + 1);
+}
+
+}  // namespace
+
 absl::StatusOr<ListingState> GetListingState(Context &ctx, InodeId dir,
                                              int64_t cursor, ListingOf of) {
   ASSIGN_OR_RETURN(Statement * stmt,
@@ -809,30 +832,25 @@ absl::StatusOr<ListingState> GetListingState(Context &ctx, InodeId dir,
           state.first_unknown =
               std::min(*listed, state.first_unknown.value_or(*listed));
         }
+        state.times = KnownTimesOf(row, 3);
         return absl::OkStatus();
       }).status());
   return state;
 }
 
 absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir) {
-  ASSIGN_OR_RETURN(ListingState state,
-                   GetListingState(ctx, dir, 0, ListingOf::kNames));
-  return state.complete && !state.first_unknown.has_value();
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsDirComplete, dir));
+  ASSIGN_OR_RETURN(
+      std::optional<bool> complete,
+      ReadRow<bool>(*stmt, [](Statement &row) -> absl::StatusOr<bool> {
+        ASSIGN_OR_RETURN(bool listed, row.ColumnInRange<bool>(0));
+        ASSIGN_OR_RETURN(bool has_unknown, row.ColumnInRange<bool>(1));
+        return listed && !has_unknown;
+      }));
+  return complete.value_or(false);
 }
 
 namespace {
-
-// The access, modify and change times of `row`, in its columns from `first` on.
-RawTimes TimesOf(Statement &row, int first) {
-  constexpr int kColumnsOfATime = 2;  // seconds and nanoseconds
-  auto time = [&](int column) {
-    return timespec{.tv_sec = row.Column<int64_t>(column),
-                    .tv_nsec = row.Column<int64_t>(column + 1)};
-  };
-  return {.atime = time(first),
-          .mtime = time(first + kColumnsOfATime),
-          .ctime = time(first + (2 * kColumnsOfATime))};
-}
 
 // Whether the access time is later than both changes, so that by relatime it is
 // not due until it is a day old.
@@ -844,31 +862,20 @@ bool IsAfterTheChanges(const RawTimes &times) {
   return is_after(times.mtime) && is_after(times.ctime);
 }
 
-// Keeps for TouchAtime what it would find of `id`, whose known times are
-// `times`, if that is that none is due.
-void NoteTimes(Context &ctx, InodeId id, const RawTimes &times) {
-  if (!IsAfterTheChanges(times)) return;
-  ctx.atime_not_due = {
-      .id = id, .changes = ctx.db.TotalChanges(), .atime = times.atime.tv_sec};
-}
-
 }  // namespace
 
-absl::StatusOr<std::string> CachedReadlink(Context &ctx, InodeId id) {
+absl::StatusOr<CachedTarget> CachedReadlink(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlReadLink, id));
-  std::string target;
+  CachedTarget cached;
   ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
-                     target = row.Column<std::string>(0);
-                     // A value that is no bool is for TouchAtime to refuse.
-                     if (row.Column<int64_t>(1) == 1) {
-                       NoteTimes(ctx, id, TimesOf(row, 2));
-                     }
+                     cached = {.target = row.Column<std::string>(0),
+                               .times = KnownTimesOf(row, 1)};
                      return absl::OkStatus();
                    }));
   if (!found) {
     return NotFoundErrorBuilder() << "No cached symlink target for " << id;
   }
-  return target;
+  return cached;
 }
 
 namespace {
@@ -1739,15 +1746,8 @@ absl::StatusOr<std::optional<struct timespec>> DueAtime(const Context &ctx,
 absl::StatusOr<AtimeTouch> TouchAtime(
     Context &ctx, InodeId id, struct timespec now,
     DiskRef<absl::StatusOr<bool>()> source_stamps) {
-  const Context::AtimeNotDue &settled = ctx.atime_not_due;
-  if (ctx.atime == AtimePolicy::kRelative && settled.id == id &&
-      settled.changes == ctx.db.TotalChanges() &&
-      !IsADayOld(settled.atime, now.tv_sec)) {
-    return AtimeTouch::kNotDue;
-  }
-  // Read first, outside any transaction: almost every listing or readlink
-  // finds the atime recent (relatime), and a write transaction for each
-  // would take the database's write lock for nothing (review L7).
+  // Read first, outside any transaction: one that is not due must not take the
+  // database's write lock for nothing (review L7).
   ASSIGN_OR_RETURN(Statement * stmt,
                    Query(ctx, kSqlSelectTimesForTouchAtime, id));
   bool valid = false;
@@ -1764,10 +1764,7 @@ absl::StatusOr<AtimeTouch> TouchAtime(
   const struct timespec &atime = times.atime;
   ASSIGN_OR_RETURN(std::optional<struct timespec> due,
                    DueAtime(ctx, times, now));
-  if (!due.has_value()) {
-    NoteTimes(ctx, id, times);
-    return AtimeTouch::kNotDue;
-  }
+  if (!due.has_value()) return AtimeTouch::kNotDue;
   now = *due;
   // But not one that is `now` already (fs/inode.c:atime_needs_update).
   // Read, not pinned: one write of the row too few or too many, of the same

@@ -532,7 +532,8 @@ TEST_F(SidesTest, WhatIsForgottenKeepsItsRowMarkAndTarget) {
     EXPECT_THAT(GetXattr(ctx_, id, "user.a"), IsOkAndHolds(std::nullopt));
   }
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(sub_, x_)));
-  EXPECT_THAT(CachedReadlink(ctx_, l_), IsOkAndHolds("target"));
+  EXPECT_THAT(CachedReadlink(ctx_, l_),
+              IsOkAndHolds(Field(&CachedTarget::target, "target")));
   for (InodeId dir : {mp_, sub_}) {
     EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
   }
@@ -2449,7 +2450,6 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
   // Review L7: deciding to keep it takes no write transaction (every read
   // OPEN asks): it works on a read-only connection.
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
-  ctx_.atime_not_due = {};
   EXPECT_THAT(Touch(ctx_, r.id, later, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
@@ -2485,60 +2485,70 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
-// Counts the statement steps of a connection.
-class StepCount final : public ProtocolEvents {
- public:
-  void SqliteStep(std::string_view /*sql*/) override { ++steps; }
-  int steps = 0;
-};
-
-// While no row changes, a time that was not due is not until it is a day old,
-// and the row is not read again. A change of any row ends that. A read of a
-// symlink's target says it too, if the times are known.
-TEST_F(MetadataCacheTest, ATimeThatIsNotDueIsNotAskedForAgain) {
-  constexpr uint64_t kIno = 52;  // chosen
-  constexpr struct timespec kFirst = {.tv_sec = kStxCtimeSeconds + 1,
-                                      .tv_nsec = 0};
-  constexpr struct timespec kSecond = {.tv_sec = kStxCtimeSeconds + 2,
-                                       .tv_nsec = 0};
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, BeginFill(ctx_), Handle("h52"), Stx(kIno, S_IFDIR), 0));
-  ASSERT_THAT(Touch(ctx_, row.id, kFirst, Stamps),
-              IsOkAndHolds(AtimeTouch::kMoved));
-  ASSERT_THAT(Touch(ctx_, row.id, kSecond, Stamps),
-              IsOkAndHolds(AtimeTouch::kNotDue));
-  StepCount count;
-  db_.set_observer(&count);
-  EXPECT_THAT(Touch(ctx_, row.id, kSecond, Stamps),
-              IsOkAndHolds(AtimeTouch::kNotDue));
-  EXPECT_EQ(count.steps, 0);
-  db_.set_observer(nullptr);
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, row.id), IsOk());
-  EXPECT_THAT(Touch(ctx_, row.id, kSecond, Stamps),
-              IsOkAndHolds(AtimeTouch::kUnknownAttrs));
-
+// The answer of a listing or a readlink has the times of its object, if they
+// are known, so that whether its access time is due takes no other read.
+TEST_F(MetadataCacheTest, AnAnswerHasTheTimesOfItsObjectIfTheyAreKnown) {
+  constexpr uint64_t kIno = 52;      // chosen
   constexpr uint64_t kLinkIno = 57;  // chosen
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "times", kIno));
   ASSERT_OK_AND_ASSIGN(UpsertResult link,
                        UpsertInode(ctx_, BeginFill(ctx_), Handle("h57"),
                                    Stx(kLinkIno, S_IFLNK), 0));
   ASSERT_THAT(SetSymlink(ctx_, link.id, "target"), IsOk());
-  ASSERT_THAT(Touch(ctx_, link.id, kFirst, Stamps),
+  auto of_listing = [&](ListingOf of) -> std::optional<RawTimes> {
+    absl::StatusOr<ListingState> state = GetListingState(ctx_, dir, 0, of);
+    EXPECT_THAT(state, IsOk());
+    return state.ok() ? state->times : std::nullopt;
+  };
+  auto of_link = [&]() -> std::optional<RawTimes> {
+    absl::StatusOr<CachedTarget> target = CachedReadlink(ctx_, link.id);
+    EXPECT_THAT(target, IsOk());
+    return target.ok() ? target->times : std::nullopt;
+  };
+  EXPECT_NE(of_listing(ListingOf::kNames), std::nullopt);
+  EXPECT_NE(of_listing(ListingOf::kObjects), std::nullopt);
+  EXPECT_NE(of_link(), std::nullopt);
+  for (InodeId id : {dir, link.id}) {
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+  }
+  EXPECT_EQ(of_listing(ListingOf::kNames), std::nullopt);
+  EXPECT_EQ(of_listing(ListingOf::kObjects), std::nullopt);
+  EXPECT_EQ(of_link(), std::nullopt);
+}
+
+// A change that another connection made counts too.
+TEST(TouchAtimeTest, SeesTheChangeOfAnotherConnection) {
+  constexpr uint64_t kIno = 58;  // chosen
+  constexpr struct timespec kFirst = {.tv_sec = kStxCtimeSeconds + 1,
+                                      .tv_nsec = 0};
+  constexpr struct timespec kSecond = {.tv_sec = kStxCtimeSeconds + 2,
+                                       .tv_nsec = 0};
+  ASSERT_OK_AND_ASSIGN(std::string dir,
+                       MakeTempDirectory(::testing::TempDir(), "cache_"));
+  sqlite3::ConnectionFactory cache = {.path = absl::StrCat(dir, "/c.sqlite")};
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection writer, cache.Open());
+  ASSERT_THAT(Migrate(writer, RootIdentity{.backing_ino = kRootIno,
+                                           .backing_gen = 0,
+                                           .btime = std::nullopt}),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection reader, cache.Open());
+  MountFds mounts;
+  absl::BitGen bitgen{std::seed_seq{1}};
+  Context writes{.db = writer, .mounts = mounts, .rng = bitgen};
+  Context reads{.db = reader, .mounts = mounts, .rng = bitgen};
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(writes, BeginFill(writes), Handle("h58"),
+                                   Stx(kIno, S_IFDIR), 0));
+  ASSERT_THAT(Touch(writes, row.id, kFirst, Stamps),
               IsOkAndHolds(AtimeTouch::kMoved));
-  ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("target"));
-  count.steps = 0;
-  db_.set_observer(&count);
-  EXPECT_THAT(Touch(ctx_, link.id, kSecond, Stamps),
+  ASSERT_THAT(Touch(reads, row.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
-  EXPECT_EQ(count.steps, 0);
-  db_.set_observer(nullptr);
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, link.id), IsOk());
-  ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("target"));
-  EXPECT_THAT(Touch(ctx_, link.id, kSecond, Stamps),
+  ASSERT_THAT(MarkAttrsUnknown(writes, row.id), IsOk());
+  EXPECT_THAT(Touch(reads, row.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kUnknownAttrs));
 }
 
-// What is remembered of one is not said of another, whose time is due.
+// What was said of one is not said of another, whose time is due.
 TEST_F(MetadataCacheTest, AnotherRowsTimeIsAskedFor) {
   constexpr uint64_t kIno = 53;       // chosen
   constexpr uint64_t kOtherIno = 54;  // chosen
@@ -3076,9 +3086,11 @@ TEST_F(MetadataCacheTest, Symlinks) {
   EXPECT_THAT(CachedReadlink(ctx_, l.id),
               StatusIs(absl::StatusCode::kNotFound));
   ASSERT_THAT(SetSymlink(ctx_, l.id, "../a"), IsOk());
-  EXPECT_THAT(CachedReadlink(ctx_, l.id), IsOkAndHolds("../a"));
+  EXPECT_THAT(CachedReadlink(ctx_, l.id),
+              IsOkAndHolds(Field(&CachedTarget::target, "../a")));
   ASSERT_THAT(SetSymlink(ctx_, l.id, "/b"), IsOk());
-  EXPECT_THAT(CachedReadlink(ctx_, l.id), IsOkAndHolds("/b"));
+  EXPECT_THAT(CachedReadlink(ctx_, l.id),
+              IsOkAndHolds(Field(&CachedTarget::target, "/b")));
   EXPECT_THAT(SetSymlink(ctx_, 999, "x"),
               StatusIs(absl::StatusCode::kNotFound));
 }
@@ -3231,9 +3243,13 @@ TEST_F(MetadataCacheTest, ASymlinkTargetSqliteHasNoMemoryForIsNotEmpty) {
   ASSERT_OK_AND_ASSIGN(UpsertResult link, Make(kSomeIno, S_IFLNK | 0777));
   std::string target(kTargetBytes, 't');
   ASSERT_THAT(SetSymlink(ctx_, link.id, target), IsOk());
-  ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds(target));
+  ASSERT_THAT(CachedReadlink(ctx_, link.id),
+              IsOkAndHolds(Field(&CachedTarget::target, target)));
   ReadsRightOrNotAtAll<std::string>(
-      kTargetBytes, [&] { return CachedReadlink(ctx_, link.id); });
+      kTargetBytes, [&]() -> absl::StatusOr<std::string> {
+        ASSIGN_OR_RETURN(CachedTarget cached, CachedReadlink(ctx_, link.id));
+        return std::move(cached.target);
+      });
 }
 
 // A name read as empty would show that an object is gone which is not

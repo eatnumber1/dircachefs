@@ -3476,11 +3476,12 @@ absl::Status DirCacheFS::Readlink(Request &request, FuseRequest &req,
   // What the cache has is answered without a coroutine, whose frame costs an
   // allocation.
   if (!removed_.Contains(id)) {
-    absl::StatusOr<std::string> cached = CachedReadlink(ctx_, id);
+    absl::StatusOr<CachedTarget> cached = CachedReadlink(ctx_, id);
     if (cached.ok()) {
+      request.times_of_answer = cached->times;
       // Served from the cache: the access time is stamped there.
       StampAtime(request, id);
-      return req.ReplyReadlink(*cached);
+      return req.ReplyReadlink(cached->target);
     }
     if (!absl::IsNotFound(cached.status())) return cached.status();
   }
@@ -4940,11 +4941,27 @@ absl::Status DirCacheFS::Write(Request &state, FuseRequest &req,
   return req.ReplyWrite(n);
 }
 
+namespace {
+
+// Whether a read at `now` has no access time to record. Almost always `times`,
+// those of the answer's own state of the cache, tell it, so that it takes no
+// other read of the row. Without a time of the clock there is none to record
+// either; RunDueSyncPoint, which reads the clock after each request, logs why.
+bool HasNoneToRecord(const Context &ctx,
+                     absl::optional_ref<const RawTimes> times,
+                     ClockReading now) {
+  if (!now.ok()) return true;
+  if (!times.has_value()) return false;
+  absl::StatusOr<std::optional<struct timespec>> due =
+      DueAtime(ctx, *times, absl::ToTimespec(*now));
+  return due.ok() && !due->has_value();
+}
+
+}  // namespace
+
 bool DirCacheFS::StampAtime(Request &request, InodeId id, SourceReads reads) {
   ClockReading now = ctx_.now();
-  // Without a time none is recorded; RunDueSyncPoint, which reads the clock
-  // after each request, logs why.
-  if (!now.ok()) return true;
+  if (HasNoneToRecord(ctx_, request.times_of_answer, now)) return true;
   auto source_stamps = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
     return SourceStamps(ctx_, request, opts_.proc_dir, id, *now);
   };
@@ -5738,6 +5755,7 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
     if (step == ListingStep::kReply) {
       // Model: ReaddirStep (or the readdir's Arrive) serving.
       ctx_.events->ListChecked(ctx_, dir, true);
+      request.times_of_answer = state.times;
       return std::move(known.listed);
     }
     if (step == ListingStep::kFail) {

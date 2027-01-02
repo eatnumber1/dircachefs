@@ -253,7 +253,8 @@ absl::StatusOr<ListingState> GetListingState(Context &, InodeId dir,
   ChecksTheDirectory(dir);
   if (absl::Status failed = OfTheCache(); !failed.ok()) return failed;
   ListingState state = {.complete = g_listing.db.complete,
-                        .first_unknown = std::nullopt};
+                        .first_unknown = std::nullopt,
+                        .times = std::nullopt};
   for (size_t name = 0; name < kListedNames; ++name) {
     if (RowOf(name) > cursor && !state.first_unknown.has_value() &&
         IsProbed(g_listing.db.rows[name], of)) {

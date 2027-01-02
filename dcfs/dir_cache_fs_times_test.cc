@@ -80,6 +80,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/sql_statements.h"
 #include "dcfs/testonly/atime_fixture.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/cost_counter.h"
@@ -2808,6 +2809,40 @@ TEST_F(ListingAtimeTest, ALaterPartOfAListingIsStampedByTheRuleToo) {
   }
 }
 
+// Counts the reads of a row for its access time alone.
+class ReadsOfTimes final : public ProtocolEvents {
+ public:
+  void SqliteStep(std::string_view sql) override {
+    if (sql == kSqlSelectTimesForTouchAtime) ++count;
+  }
+  int count = 0;
+};
+
+// Whether a time is due is told by the state that the answer is from, so a
+// cached read whose time is not due reads no row for it: not the first one
+// either, nor one after a change of the cache.
+TEST_F(ListingAtimeTest, AReadWhoseTimeIsNotDueReadsNoRowForIt) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  StartOverOldDirectory();
+  ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
+  ReadsOfTimes reads;
+  auto read_all = [&] {
+    for (bool plus : {false, true}) {
+      ASSERT_THAT(List(d_, plus), IsOk());
+    }
+    ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
+  };
+  read_all();
+  clock_.AdvanceTime(absl::Seconds(1));
+  observers_->Add(&reads);
+  read_all();
+  EXPECT_EQ(reads.count, 0);
+  clock_.AdvanceTime(kDue);
+  read_all();
+  EXPECT_EQ(reads.count, 2) << "once for d, and once for s";
+  observers_->Remove(&reads);
+}
+
 // A source that takes no access time: read-only now, or its mount has
 // nodiratime, or its btrfs subvolume was read-only at the start. By what it is
 // natively: listing_atime_test, in a guest.
@@ -3566,7 +3601,8 @@ TEST_F(ClockTest, ReadingATargetForTheCacheMovesNoAccessTime) {
       << "a readlink on this backing filesystem does not move access times";
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
-  ASSERT_THAT(CachedReadlink(ctx_, s), IsOkAndHolds("target"));
+  ASSERT_THAT(CachedReadlink(ctx_, s),
+              IsOkAndHolds(Field(&CachedTarget::target, "target")));
   EXPECT_EQ(BackingAtime(Path("s")), old) << "after the lookup";
   ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
   ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);

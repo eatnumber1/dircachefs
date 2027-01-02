@@ -1301,7 +1301,8 @@ TEST_F(BackingBtimeFaultTest, ASymlinkWhoseTargetCannotBeReadFailsItsLookup) {
   EXPECT_EQ(StatusToErrno(Id("link").status()), EIO);
   GetFaultState().readlink_errno = 0;
   ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
-  EXPECT_THAT(CachedReadlink(ctx_, link), IsOkAndHolds("file"));
+  EXPECT_THAT(CachedReadlink(ctx_, link),
+              IsOkAndHolds(Field(&CachedTarget::target, "file")));
 }
 
 // A filesystem without inode flags has no case-insensitive directories, and one

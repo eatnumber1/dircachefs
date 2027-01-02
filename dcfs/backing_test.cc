@@ -273,7 +273,8 @@ TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
   EXPECT_EQ(hl1, hl2);
   EXPECT_NE(hl1, file);
 
-  EXPECT_THAT(CachedReadlink(ctx_, link), IsOkAndHolds("file"));
+  EXPECT_THAT(CachedReadlink(ctx_, link),
+              IsOkAndHolds(Field(&CachedTarget::target, "file")));
   EXPECT_THAT(CachedReadlink(ctx_, file),
               StatusIs(absl::StatusCode::kNotFound));
   if (xattrs_supported_) {

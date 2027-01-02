@@ -364,6 +364,10 @@ struct Request {
   // has reached the kernel.
   std::optional<InodeId> remaking_placeholder = std::nullopt;
   std::optional<ReplyAttr> remade_placeholder = std::nullopt;
+  // For a listing or a READLINK that the cache answers: the times of the object
+  // in the state of the cache that the answer is from, where it has them
+  // (DirCacheFS::StampAtime).
+  std::optional<RawTimes> times_of_answer = std::nullopt;
 };
 
 // Everything a dcfs operation may touch, passed explicitly as the first
@@ -488,16 +492,6 @@ struct Context {
   // beside dcfs alone: dcfs forwards no ioctl that does it (InitRoot).
   bool source_nodiratime = false;
   bool source_subvolume_read_only = false;
-  // The last row whose access time was not due by the rule of relatime, how
-  // many rows the cache had changed until then (so that any change ends this),
-  // and the seconds of that time: a listing's later parts, and the reply to a
-  // READLINK (CachedReadlink), read no row for it until it is a day old
-  // (TouchAtime).
-  struct AtimeNotDue {
-    int64_t id = 0;
-    int64_t changes = 0;
-    int64_t atime = 0;
-  } atime_not_due = {};
   // Of the directories the kernel holds, those known to have the flag that
   // keeps their access time (chattr +A), learnt where dcfs has one open anyway,
   // a listing of the source or a change of its flags (LearnAtimeFlag). The last

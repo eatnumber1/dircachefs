@@ -493,7 +493,8 @@ TEST_F(ForgetFunctionTest, ForgetHeldCopyKeepsTheHold) {
 TEST_F(ForgetFunctionTest, ForgetInodeRowForgetsASymlinksTarget) {
   ASSERT_OK_AND_ASSIGN(InodeId l, Make(kLinkIno, S_IFLNK | 0777, "l"));
   ASSERT_THAT(SetSymlink(ctx_, l, "target"), IsOk());
-  ASSERT_THAT(CachedReadlink(ctx_, l), IsOkAndHolds("target"));
+  ASSERT_THAT(CachedReadlink(ctx_, l),
+              IsOkAndHolds(Field(&CachedTarget::target, "target")));
   ASSERT_THAT(ForgetInodeRow(ctx_, {.inode = l}), IsOk());
   EXPECT_THAT(CachedReadlink(ctx_, l), StatusIs(absl::StatusCode::kNotFound));
 }

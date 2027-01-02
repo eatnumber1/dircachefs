@@ -143,22 +143,31 @@ inline constexpr std::string_view kSqlListedRows =
 inline constexpr std::string_view kSqlChildrenComplete =
     "SELECT children_complete FROM directories WHERE inode = ?";
 
-// All in one statement: a listing reads them for every reply.
+// The second column: whether a name of it is unknown that is not a listed one.
+inline constexpr std::string_view kSqlIsDirComplete =
+    "SELECT children_complete, EXISTS (SELECT 1 FROM dentries "
+    "WHERE parent = ?1 AND state = 'unknown' AND d_ino IS NULL) "
+    "FROM directories WHERE inode = ?1";
+
+// All in one statement: a listing reads them for every reply. With the times of
+// the directory, by which its reply moves the access time or not (StampAtime).
 inline constexpr std::string_view kSqlGetListingState =
     "SELECT children_complete, "
     "(SELECT rowid FROM dentries WHERE parent = ?1 AND rowid > ?2 "
     "AND state = 'unknown' AND d_ino IS NULL ORDER BY rowid LIMIT 1), "
-    "NULL FROM directories WHERE inode = ?1";
+    "NULL, attrs_valid, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s, "
+    "ctime_ns FROM directories JOIN inodes ON id = inode WHERE inode = ?1";
 // For a listing that needs the objects: the first listed name too.
 inline constexpr std::string_view kSqlGetObjectListingState =
     "SELECT children_complete, "
     "(SELECT rowid FROM dentries WHERE parent = ?1 AND rowid > ?2 "
     "AND state = 'unknown' AND d_ino IS NULL ORDER BY rowid LIMIT 1), "
     "(SELECT rowid FROM dentries WHERE parent = ?1 AND rowid > ?2 "
-    "AND d_ino IS NOT NULL ORDER BY rowid LIMIT 1) "
-    "FROM directories WHERE inode = ?1";
+    "AND d_ino IS NOT NULL ORDER BY rowid LIMIT 1), "
+    "attrs_valid, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns "
+    "FROM directories JOIN inodes ON id = inode WHERE inode = ?1";
 
-// With what TouchAtime asks of the row, so that it reads nothing for it.
+// With the symlink's times, as above.
 inline constexpr std::string_view kSqlReadLink =
     "SELECT target, attrs_valid, atime_s, atime_ns, mtime_s, mtime_ns, "
     "ctime_s, ctime_ns FROM symlinks JOIN inodes ON id = inode "
@@ -1085,6 +1094,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlListDir,
     kSqlListedRows,
     kSqlChildrenComplete,
+    kSqlIsDirComplete,
     kSqlGetListingState,
     kSqlGetObjectListingState,
     kSqlReadLink,

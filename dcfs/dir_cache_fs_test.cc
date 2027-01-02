@@ -936,7 +936,8 @@ TEST_F(DirCacheFSTest, ACreateRecordsTheTargetAndTheXattrsOfWhatItMade) {
       0);
   ASSERT_OK_AND_ASSIGN(LookupResult link,
                        CachedLookup(ctx_, kRootInode, "link"));
-  EXPECT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("t"));
+  EXPECT_THAT(CachedReadlink(ctx_, link.id),
+              IsOkAndHolds(Field(&CachedTarget::target, "t")));
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_THAT(GetXattr(ctx_, tmp.id, "user.x").status(),

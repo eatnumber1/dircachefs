@@ -771,15 +771,16 @@ absl::Status Comparison::CompareObject(InodeId id, const std::string &path,
 absl::Status Comparison::CompareTarget(InodeId id, const std::string &path,
                                        const FileDescriptor &fd,
                                        const struct statx &stx) {
-  absl::StatusOr<std::string> held = CachedReadlink(ctx_, id);
+  absl::StatusOr<CachedTarget> held = CachedReadlink(ctx_, id);
   if (absl::IsNotFound(held.status())) return absl::OkStatus();
   RETURN_IF_ERROR(held.status());
   absl::StatusOr<std::string> target = TargetOf(fd, stx.stx_size);
   if (!target.ok()) {
     Unread(path, target.status());
-  } else if (*target != *held) {
-    Differs(path, absl::StrCat("the cache has the target ", EscapeBytes(*held),
-                               ", not ", EscapeBytes(*target)));
+  } else if (*target != held->target) {
+    Differs(path,
+            absl::StrCat("the cache has the target ", EscapeBytes(held->target),
+                         ", not ", EscapeBytes(*target)));
   }
   return absl::OkStatus();
 }

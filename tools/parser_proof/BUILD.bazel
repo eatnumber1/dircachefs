@@ -14839,22 +14839,22 @@ call_proof(
         (
             "another_target_told",
             "another-target",
-            """      return req.ReplyReadlink(*cached);
+            """      return req.ReplyReadlink(cached->target);
 """,
-            """      return req.ReplyReadlink(std::string_view(*cached).substr(1));
+            """      return req.ReplyReadlink(std::string_view(cached->target).substr(1));
 """,
         ),
         (
             "a_known_target_read_again",
             "read-though-known",
             """      StampAtime(request, id);
-      return req.ReplyReadlink(*cached);
+      return req.ReplyReadlink(cached->target);
 """,
             """      InlineIo io;
       co::Request<absl::StatusOr<std::string>> again(io, ReadTarget(request, id));
-      ASSIGN_OR_RETURN(cached, AnswerAtOnce(io, again));
+      ASSIGN_OR_RETURN(cached->target, AnswerAtOnce(io, again));
       StampAtime(request, id);
-      return req.ReplyReadlink(*cached);
+      return req.ReplyReadlink(cached->target);
 """,
         ),
         (
@@ -14931,15 +14931,17 @@ call_proof(
         (
             "a_removed_one_looked_up",
             "asked-of-another",
-            "  if (!removed_.Contains(id)) {\n    absl::StatusOr<std::string> cached",
-            "  {\n    absl::StatusOr<std::string> cached",
+            "  if (!removed_.Contains(id)) {\n    absl::StatusOr<CachedTarget> cached",
+            "  {\n    absl::StatusOr<CachedTarget> cached",
         ),
         (
             "a_removed_one_in_the_cache",
             "asked-of-another",
             "  co_return co_await ReadSymlinkFd(ctx_, request,\n" +
             "                                   *removed_.Find(id)->second.fd);\n",
-            "  co_return CachedReadlink(ctx_, id);\n",
+            "  absl::StatusOr<CachedTarget> cached = CachedReadlink(ctx_, id);\n" +
+            "  if (!cached.ok()) co_return cached.status();\n" +
+            "  co_return cached->target;\n",
         ),
         (
             "any_type_read",

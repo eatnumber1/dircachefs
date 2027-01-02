@@ -82,9 +82,6 @@ dcfs::ChangeClock::floor|written|holds for all requests: it needs a guard
 dcfs::ChangeClock::inflight|written|holds for all requests: it needs a guard
 dcfs::ChangeClock::seq|written|holds for all requests: it needs a guard
 dcfs::ChangeClock::touched|written|holds for all requests: it needs a guard
-dcfs::Context::AtimeNotDue::atime|written|an answer that is kept for later requests
-dcfs::Context::AtimeNotDue::changes|written|an answer that is kept for later requests
-dcfs::Context::AtimeNotDue::id|written|an answer that is kept for later requests
 dcfs::Context::dead_held|written|holds for all requests: it needs a guard
 dcfs::Context::files_unseen|written|holds for all requests: it needs a guard
 dcfs::Context::fine_now|callable|it reads a clock and writes nothing

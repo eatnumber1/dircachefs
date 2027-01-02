@@ -248,11 +248,11 @@ absl::StatusOr<std::optional<InodeId>> RowOfTheObject(Context &,
   if (!g_names.target_cached && Either("no-row-yet")) return std::nullopt;
   return kIds[kDestination];
 }
-absl::StatusOr<std::string> CachedReadlink(Context &, InodeId id) {
+absl::StatusOr<CachedTarget> CachedReadlink(Context &, InodeId id) {
   Check(id == kIds[kDestination], "made-inode");
   if (ProbeFails(Probe::kCachedTarget)) return AnyErrno();
   if (!g_names.target_cached) return NoRow();
-  return std::string("t");
+  return CachedTarget{.target = "t", .times = std::nullopt};
 }
 
 // Whether a fill of the object since `snapshot` is its own.

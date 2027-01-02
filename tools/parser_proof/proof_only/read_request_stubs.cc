@@ -137,13 +137,14 @@ co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &, Request &) {
   co_return size;
 }
 
-absl::StatusOr<std::string> CachedReadlink(Context &, InodeId id) {
+absl::StatusOr<CachedTarget> CachedReadlink(Context &, InodeId id) {
   CheckHasARow(id);
   if (Fails(OwnStep::kKnownTarget)) return Cannot();
   if (!g_own.target_known) {
     return absl::Status(absl::StatusCode::kNotFound, "");
   }
-  return std::string(g_own.target.value.view());
+  return CachedTarget{.target = std::string(g_own.target.value.view()),
+                      .times = std::nullopt};
 }
 
 absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &, Request &,

@@ -2536,8 +2536,9 @@ which give back what an open holds and show no owner. For the
 request to come at all, the kernel keeps no attributes of an object that looks
 unmapped: each stat of one is a request (`OwnerMayShowOtherwise`). A setting
 that is changed and changed back while one request is served is not noticed.
-While no row of the cache changes, a time that was
-not due is not asked for again (`Context::atime_not_due`). dcfs reads the
+Whether a time is due is judged by the state of the
+cache that the answer is from, where that has the times, so a cached read whose
+time is not due reads no other row (`Request::times_of_answer`). dcfs reads the
 `+A` flag only where it has the directory open anyway, at a listing of the
 source and at a change of the flags, and keeps it in memory until the kernel's
 last `FORGET` of the directory (`Context::keeps_atime`): one listed from the
