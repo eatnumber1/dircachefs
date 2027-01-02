@@ -52,8 +52,8 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 2
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 61137004
-cost | daemon | io_cache_read_calls | 14928
+cost | daemon | io_cache_read_bytes | 61141200
+cost | daemon | io_cache_read_calls | 14930
 cost | daemon | io_cache_resize_calls | 23
 cost | daemon | io_cache_sync_calls | 73
 cost | daemon | io_cache_write_bytes | 118241620

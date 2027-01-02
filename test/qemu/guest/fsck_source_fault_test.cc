@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -77,8 +78,9 @@ struct FaultState {
   // Each handle that is asked whether its object is there says ESTALE, as that
   // of one that is gone and that of one that the disk cannot read.
   bool handles_are_stale = false;
-  // The disk that the cache is on takes no more writes.
-  bool cache_syncs_fail = false;
+  // So many more fsyncs of the cache succeed, and then its disk takes no more
+  // writes. None: all do.
+  std::optional<int> cache_syncs_left = std::nullopt;
   // The disk that SOURCE is on takes none either.
   bool source_syncs_fail = false;
   // A listing gives each name the same inode number, as that of a filesystem
@@ -392,9 +394,10 @@ int __wrap_fsync(int fd) {
     calls.Fired();
     return -1;
   }
-  const dcfs::FaultState &state = dcfs::GetFaultState();
-  if (state.counting && state.cache_syncs_fail) {
-    return dcfs::FailWith(EIO);
+  dcfs::FaultState &state = dcfs::GetFaultState();
+  if (state.counting && state.cache_syncs_left.has_value()) {
+    if (*state.cache_syncs_left == 0) return dcfs::FailWith(EIO);
+    --*state.cache_syncs_left;
   }
   return __real_fsync(fd);
 }
@@ -890,10 +893,27 @@ TEST_F(FsckSourceFaultTest, DamageThatIsInNoRowIsNotRepaired) {
   EXPECT_EQ(compared.found->repaired, 0);
 }
 
+// What the repair syncs before its own transaction: the log, written over.
+constexpr int kSyncsOfTheLog = 1;
+
+// The log cannot be put on the disk, so the repair takes nothing from it, and
+// changes nothing. It may be tried again.
+// No proof: it is which file is left, by fsck.dcfs as it runs.
+TEST_F(FsckSourceFaultTest, ACacheWhoseLogCannotBeSyncedIsKept) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(CrashAndChange(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> rows, Rows());
+  GetFaultState().cache_syncs_left = 0;
+  EXPECT_EQ(Fsck(), kFsckUncorrected | kFsckOperational);
+  GetFaultState().cache_syncs_left = std::nullopt;
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+  EXPECT_EQ(Fsck(), kFsckCorrected);
+}
+
 TEST_F(FsckSourceFaultTest, ACacheWhoseDiskFailsIsDeleted) {
   ASSERT_THAT(CacheAll(), IsOk());
   ASSERT_THAT(CrashAndChange(), IsOk());
-  GetFaultState().cache_syncs_fail = true;
+  GetFaultState().cache_syncs_left = kSyncsOfTheLog;
   EXPECT_EQ(Fsck(), kFsckCorrected | kFsckOperational);
   for (std::string_view suffix : {"", "-wal", "-shm"}) {
     EXPECT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(cache_, suffix), 0),
@@ -913,7 +933,7 @@ TEST_F(FsckSourceFaultTest, ACacheWhoseDiskFailsMayNotBeDeletable) {
       BackingOpenat(DirFd::kCwd, root_, O_RDONLY | O_DIRECTORY));
   int only_grows = FS_APPEND_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(dir, &only_grows), IsOk());
-  GetFaultState().cache_syncs_fail = true;
+  GetFaultState().cache_syncs_left = kSyncsOfTheLog;
   EXPECT_EQ(Fsck(), kFsckUncorrected | kFsckOperational);
   int as_before = 0;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(dir, &as_before), IsOk());

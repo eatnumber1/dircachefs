@@ -234,6 +234,14 @@
 //test/qemu:btrfs_compression_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:cache_fs_regime_test | io_counters | guest/cache_fs_regime_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:cache_fs_regime_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:cache_log_rewrite_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:cache_log_rewrite_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:cache_log_rewrite_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:cache_log_rewrite_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:cache_log_rewrite_test_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:cache_log_rewrite_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:cache_log_rewrite_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:cache_log_rewrite_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:caller_capabilities_test | ext4_acl | guest/caller_capabilities_test.cc:1999 sets system.posix_acl_access on an ext4 file
 //test/qemu:caller_capabilities_test | ext4_security | guest/caller_capabilities_test.cc:117 sets security.capability on an ext4 file
 //test/qemu:caller_capabilities_test | fuse_passthrough | guest/caller_capabilities_test.cc:1385 expects the passthrough write to succeed with root's reserve, which only a passthrough write runs as root

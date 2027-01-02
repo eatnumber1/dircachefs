@@ -5516,9 +5516,10 @@ drops the error (`sqlite3WalClose`). The next start is then told nothing
 (`lib/errseq.c`: `errseq_sample`; an error that was seen is not told again).
 `Killed` is that start. It reads of each page that no fsync wrote what the
 kernel has, or the disk's if the kernel dropped the page. `CrashSound` holds
-if it writes the WAL's own bytes over the WAL before SQLite opens it, so that
-the next fsync writes every page. dcfs does not do that yet (row F4192):
-`limitations/cachefs_wal_killed_after_failure.cfg` shows what that may cost.
+as it writes the WAL's own bytes over the WAL and syncs them before it takes
+anything from it, so that every page is written (`OpenCacheDatabase`); a start
+where that fails is refused. `cachefs_wal_log_not_rewritten` shows what it
+costs to leave that out.
 The database file needs no such write: after a failed fsync of it
 `walCheckpoint` leaves nBackfill as it was, and recovery sets it to 0, so the
 next checkpoint writes each of those pages again.
@@ -5805,6 +5806,7 @@ constants; small tests that expect `CrashSound` violated):
 | `cachefs_wal_ckpt_no_wal_sync` | a checkpoint fsyncs the WAL before it copies (`walCheckpoint`) | a commit; the checkpoint's copy of its page is torn by a crash that also loses the frame, so nothing covers the torn page |
 | `cachefs_wal_ckpt_no_db_sync` | a complete checkpoint fsyncs the database file (`walCheckpoint`) | a commit, a checkpoint, the restart's commit; a crash keeps the new header and loses the copied page |
 | `cachefs_wal_ckpt_after_failure` | no checkpoint runs after an fsync of the WAL has failed (bedrock's `CheckpointAfterCommit` and `Connection::Checkpoint`) | a commit; a kSync commit whose fsync fails; a checkpoint, whose own fsync of the WAL returns 0, tears a page of the database file; a crash finds no frame on the disk to mend it |
+| `cachefs_wal_log_not_rewritten` | a start writes the WAL's own bytes over it, and syncs them, before it takes anything from it (`OpenCacheDatabase`) | a commit; an fsync of the WAL fails; dcfs is killed before it records that; the next start's checkpoint takes the WAL for durable, and a crash tears the page that it copies, with no frame on the disk to mend it |
 | `cachefs_wal_no_ckpt_at_open` | the start checkpoints before its first commit (`Migrate`) | commits 1, 2 and 3 in slots 1 to 3; a crash loses slot 2; a commit repeats commit 2's bytes; a crash recovers commit 3 (above) |
 | `cachefs_wal_restart_keeps_salt` | a restart writes a new header, salt-1 plus one (`walRestartHdr`), so its frames never chain from the old one | two commits of page 1, a checkpoint, a restart's commit of both pages under the same header; a crash keeps the old frame in slot 1, which still chains from the header, and loses the new frame in slot 2: recovery replays commit 1 over a database that holds commit 2 |
 
@@ -5814,7 +5816,7 @@ tools/bazel test //formal:cachefs_wal_ext4_test //formal:cachefs_wal_xfs_test \
            //formal:cachefs_wal_ext4_larger_test \
            //formal:cachefs_wal_ext4_sync_fails_test \
            //formal:cachefs_wal_btrfs_sync_fails_test \
-           //formal:limitation_cachefs_wal_killed_after_failure_test \
+           //formal:known_bug_cachefs_wal_log_not_rewritten_test \
            //formal:known_bug_cachefs_wal_ckpt_after_failure_test \
            //formal:known_bug_cachefs_wal_no_wal_sync_test \
            //formal:known_bug_cachefs_wal_no_chain_test \
