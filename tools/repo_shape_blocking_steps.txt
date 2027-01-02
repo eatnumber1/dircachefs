@@ -8,3 +8,4 @@
 # path | function | reason
 dcfs/backing.cc | ReadDerivedXattr | reads as the caller, and credentials belong to a thread
 dcfs/backing.cc | ListXattrsFdSized | lists as the caller, and credentials belong to a thread
+dcfs/ring_dispatch.cc | RingDispatch::MakeTurns | has a whole handler, which blocks, serve a request
