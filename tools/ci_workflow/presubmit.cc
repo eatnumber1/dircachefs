@@ -36,6 +36,8 @@ constexpr std::string_view kChecksOutTheTip =
 constexpr std::string_view kBuildsThePresubmit =
     R"re(tools/bazel run --config=remote --script_path="$HOME/history_gate" //tools:history_gate -- "$(git rev-parse refs/presubmit/base)" "$(git rev-parse refs/presubmit/tip)")re";
 constexpr std::string_view kRunsThePresubmit = R"('"$HOME/history_gate"')";
+constexpr std::string_view kTakesWhatIsUnpacked =
+    R"re(echo "startup --experimental_remote_repo_contents_cache" >>"$HOME/.bazelrc")re";
 constexpr std::string_view kWritesRedundantTestsRc =
     R"re(printf '%s\n' "common --config=remote" >"$HOME/redundant_tests.bazelrc")re";
 constexpr std::string_view kBuildsRedundantTests =
@@ -242,11 +244,12 @@ Problems RedundantTestsProblems(std::string_view buildbuddy,
               absl::StartsWith(CodeLines(workflow.jobs[0].block),
                                kRedundantTestsJob),
           "the one job is not //:redundant_tests, which always runs", problems);
-  // First the pull request's own commits and the key, which fails for a fork.
-  // Then the presubmit's steps after its key up to the checkout of the base, so
-  // it judges the same commits, and then redundant_tests and nothing else. It
+  // First the pull request's own commits, the key, which fails for a fork, and
+  // the unpacked LLVM, which the saved machine of the presubmit has. Then the
+  // presubmit's steps after its key up to the checkout of the base, so it
+  // judges the same commits, and then redundant_tests and nothing else. It
   // leaves out the step for the servers, as GitHub's machines are not saved.
-  std::vector<std::string_view> expected = {"", ""};
+  std::vector<std::string_view> expected = {"", "", kTakesWhatIsUnpacked};
   size_t base = PlaceOf(steps, kChecksOutTheBase);
   size_t servers = PlaceOf(steps, kServersStay);
   for (size_t at = 1; at <= base && at < steps.size(); ++at) {
