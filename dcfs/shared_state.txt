@@ -107,7 +107,6 @@ dcfs::Context::unnamed_rows|written|holds for all requests: it needs a guard
 dcfs::Context::written|written|written as the filesystem starts and stops, never while it serves
 dcfs::DeadConnections::connections_dir_|written|holds for all requests: it needs a guard
 dcfs::DeadConnections::connections_|written|holds for all requests: it needs a guard
-dcfs::DeadConnections::late_close_warned_|written|it needs the guard of the other fields of this class
 dcfs::DirCacheFS::FailedMake::error|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::name|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::opcode|written|holds for all requests: it needs a guard
@@ -146,8 +145,6 @@ dcfs::DirtyState::some_left_out|written|holds for all requests: it needs a guard
 dcfs::DirtyState::unrecorded_failed_syncfs|written|holds for all requests: it needs a guard
 dcfs::DirtyState::unrecorded_failures|written|holds for all requests: it needs a guard
 dcfs::DirtyState::write_errors|written|holds for all requests: it needs a guard
-dcfs::DiskIos::completed|written|a local variable of this type is written
-dcfs::DiskIos::in_flight|written|a local variable of this type is written
 dcfs::FileHandle::bytes|written|a local variable of this type is written
 dcfs::FileHandle::handle_type|written|a local variable of this type is written
 dcfs::FileHolds::held_|written|holds for all requests: it needs a guard
@@ -262,17 +259,6 @@ dcfs::SessionLoop::unanswered_|written|holds for all requests: it needs a guard
 dcfs::SessionLoop::unique_out_|pointer|the session loop's own
 dcfs::SessionLoop::work_left_|written|the session loop's own
 dcfs::SillyRenames::count_|written|holds for all requests: it needs a guard
-dcfs::SpinupEstimate::Disks::asleep|written|counted for people, and no answer depends on it
-dcfs::SpinupEstimate::Disks::spinups|written|counted for people, and no answer depends on it
-dcfs::SpinupEstimate::History::last_use_|written|counted for people, and no answer depends on it
-dcfs::SpinupEstimate::left_out_|written|counted for people, and no answer depends on it
-dcfs::SpinupMonitor::asked_|written|counted for people, and no answer depends on it
-dcfs::SpinupMonitor::backing_calls_|written|counted for people, and no answer depends on it
-dcfs::SpinupMonitor::estimate_|written|counted for people, and no answer depends on it
-dcfs::SpinupMonitor::from_cache_|written|counted for people, and no answer depends on it
-dcfs::SpinupMonitor::last_look_|written|counted for people, and no answer depends on it
-dcfs::SpinupMonitor::let_go_|written|counted for people, and no answer depends on it
-dcfs::SpinupMonitor::metadata_requests_|written|counted for people, and no answer depends on it
 dcfs::SpinupMonitor::read_ios_|callable|it reads counters of the kernel and writes nothing of dcfs
 dcfs::SqlRenumber::but|pointer|to a literal or a table that is never written
 dcfs::SqlRenumber::set|pointer|to a literal or a table that is never written

@@ -158,7 +158,7 @@ void DeadConnections::LetGo(Request &request,
       // Kept, so the late close is tried again at the next end check and
       // the file stays unknown meanwhile; said once.
       RestoreDeadHold(ctx_, mark, id);
-      LOG_IF(WARNING, late_close_warned_.insert(id).second)
+      LOG_IF(WARNING, late_close_warned_.FirstTime(id))
           << "the late close of inode " << id
           << ", kept for a dead connection, failed (tried again at each "
              "request, logged once): "

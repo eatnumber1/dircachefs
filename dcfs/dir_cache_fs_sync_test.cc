@@ -175,6 +175,31 @@ TEST_F(WatchedDisksTest, TheSyncTimersIoIsAtItsTime) {
   EXPECT_EQ(Row().left_out, 0);
 }
 
+// The clock is set back by an hour. The disks slept in the half hour since
+// then, and not in the hour that the clock has to go through again.
+// No proof: tried spinup_monitor (tools/parser_proof), which proves that the
+// disks are looked at once the clock was set back. It has a stand-in for the
+// estimate, and what is wrong without that look is the sleep that the real one
+// counts.
+TEST_F(WatchedDisksTest, NoSleepIsCountedForATimeThatHasNotCome) {
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  Watch();
+  now_ -= absl::Hours(1);
+  ASSERT_EQ(Lookup(kRootInode, "d").first.error, 0);
+  // chosen: longer than the 20 minutes of the row
+  constexpr absl::Duration kQuiet = absl::Minutes(30);
+  now_ += kQuiet;
+  used_ = [this, before = ctx_.backing_calls.load()] {
+    return ctx_.backing_calls != before;
+  };
+  ASSERT_EQ(Mkdir(kRootInode, "e").first.error, 0);
+  Stats::Spindown row = Row();
+  EXPECT_EQ(row.spinups_with_dcfs, 1);
+  EXPECT_EQ(absl::Seconds(row.seconds_asleep_with_dcfs),
+            kQuiet - absl::Seconds(row.spindown_seconds));
+}
+
 // What the sync point a program asks for writes is a use at that time.
 TEST_F(WatchedDisksTest, TheSyncIoctlsIoIsAtItsTime) {
   Start();

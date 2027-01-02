@@ -1120,6 +1120,29 @@ call_proof(
     ],
 )
 
+call_proof(
+    name = "spinup_estimate_between_answers",
+    src = "spinup_estimate.cc",
+    plants = [
+        (
+            "a_use_soon_after_another_is_none",
+            "'SameState(each, ends)'",
+            "  last_use_ = at;\n}",
+            "  if (at - last_use_ > absl::Minutes(1)) last_use_ = at;\n}",
+        ),
+    ],
+    sometimes = ["between > first && last > between"],
+    source = "//dcfs:spinup_estimate_test.cc",
+    test = "SpinupEstimateTest.AnswersBetweenTwoOthersChangeNothing",
+    deps = [
+        "//dcfs:spinup_estimate",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+        "@bedrock//bedrock/proof:proved_test",
+        "@googletest//:gtest",
+    ],
+)
+
 [
     call_proof(
         name = "spinup_estimate_after_%d_minutes" % minutes,
@@ -3262,17 +3285,54 @@ cc_library(
     hdrs = ["spinup_ghost.h"],
     deps = [
         "//dcfs:disk_counters",
+        "@absl//absl/base:nullability",
         "@absl//absl/time",
     ],
+)
+
+cc_library(
+    name = "shared_estimate_stubs",
+    srcs = ["proof_only/shared_estimate_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":spinup_ghost",
+        "//dcfs:shared_estimate",
+        "//dcfs:spinup_estimate",
+        "//dcfs:tried_lock",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "cut_in_ghost",
+    hdrs = ["cut_in_ghost.h"],
+)
+
+# absl's mutex, and another thread that cuts in at it.
+cc_library(
+    name = "cut_in_stubs",
+    srcs = ["proof_only/cut_in_stubs.cc"],
+    deps = [
+        ":cut_in_ghost",
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@absl//absl/synchronization",
+    ],
+)
+
+cc_library(
+    name = "estimate_ghost",
+    hdrs = ["estimate_ghost.h"],
+    deps = ["@absl//absl/time"],
 )
 
 cc_library(
     name = "estimate_stubs",
     srcs = ["proof_only/estimate_stubs.cc"],
     deps = [
-        ":spinup_ghost",
+        ":estimate_ghost",
         "//dcfs:spinup_estimate",
-        "@absl//absl/base:nullability",
         "@absl//absl/time",
     ],
 )
@@ -3284,20 +3344,21 @@ call_proof(
         (
             "a_look_for_each_answer",
             "looks",
-            "if (called || let_go || *now - last_look_ >= kLookLasts)",
-            "if (called || !let_go || *now - last_look_ >= kLookLasts)",
+            "if (called || let_go || LookIsOld(*now))",
+            "if (called || !let_go || LookIsOld(*now))",
         ),
         (
             "no_look_for_an_object_let_go",
             "looks",
-            "  if (called || let_go || *now",
-            "  if (called || (let_go && called) || *now",
+            "if (called || let_go || LookIsOld(*now))",
+            "if (called || (let_go && called) || LookIsOld(*now))",
         ),
         (
             "io_at_an_unknown_time",
             "use-at",
-            "  last_look_ = now;\n}",
-            "}",
+            "  last_ios_ = *ios;\n" +
+            "  last_look_ = now;\n",
+            "  last_ios_ = *ios;\n",
         ),
         (
             "completed_io_is_none",
@@ -3314,55 +3375,66 @@ call_proof(
         (
             "a_failure_is_a_reading",
             "answers",
-            "  if (errnum != 0 && errnum != ENOENT && errnum != ENODATA) " +
-            "return;\n",
-            "  if (errnum < 0) return;\n",
+            "bool answered = errnum == 0 || errnum == ENOENT || errnum " +
+            "== ENODATA;",
+            "bool answered = errnum >= 0;",
         ),
         (
             "what_the_source_read_is_not_had",
             "answers",
-            "  bool needs_disks = NeedsDisks(request) && !kernel_has_name;\n" +
-            "  if (reached_backing ||",
-            "  if (reached_backing) return;\n" +
-            "  bool needs_disks = NeedsDisks(request) && !kernel_has_name;\n" +
-            "  if (reached_backing ||",
+            "NeedsDisks(request) && !kernel_has_name &&\n" +
+            "      !reached_backing && now.ok()",
+            "!reached_backing &&\n" +
+            "      NeedsDisks(request) && !kernel_has_name && now.ok()",
         ),
         (
             "a_name_the_kernel_has",
             "answers",
-            "  bool needs_disks = NeedsDisks(request) && !kernel_has_name;\n",
-            "  bool needs_disks = NeedsDisks(request) || kernel_has_name;\n",
+            "NeedsDisks(request) && !kernel_has_name &&\n" +
+            "      !reached_backing && now.ok()",
+            "(NeedsDisks(request) || kernel_has_name) &&\n" +
+            "      !reached_backing && now.ok()",
         ),
         (
             "a_failed_clock_counts",
             "answers",
-            "  if (reached_backing || !needs_disks || !now.ok()) return;",
-            "  if (reached_backing || !needs_disks) return;",
+            "!reached_backing && now.ok()",
+            "!reached_backing",
         ),
         (
             "the_estimate_goes_on",
             "watches",
-            "    estimate_.reset();\n",
+            "    estimate_.Stop();\n",
             "",
         ),
         (
             "an_unwatched_request_not_counted",
             "requests",
-            "  ++metadata_requests_;\n",
-            "  if (estimate_.has_value()) ++metadata_requests_;\n",
+            "  estimate_.Answered(",
+            "  if (!estimate_.Runs()) return;\n" +
+            "  estimate_.Answered(",
         ),
         (
             "an_absent_name_is_no_answer",
             "answers",
-            "  if (errnum != 0 && errnum != ENOENT && errnum != ENODATA) " +
-            "return;\n",
-            "  if (errnum != 0 && errnum != ENODATA) return;\n",
+            "bool answered = errnum == 0 || errnum == ENOENT || errnum " +
+            "== ENODATA;",
+            "bool answered = errnum == 0 || errnum == ENODATA;",
         ),
         (
             "each_listing_is_the_first",
             "answers",
             "  bool first = (asked & asks) == 0;\n",
             "  bool first = true;\n",
+            "asked_of.cc",
+        ),
+        (
+            "another_object_forgotten_with_it",
+            "answers",
+            "  part.value.erase(id);\n",
+            "  if (!part.value.empty()) " +
+            "part.value.erase(part.value.begin());\n",
+            "asked_of.cc",
         ),
         (
             "work_that_called_costs_no_look",
@@ -3373,46 +3445,111 @@ call_proof(
         (
             "a_request_at_an_unknown_time_not_counted",
             "requests",
-            "  ++metadata_requests_;\n",
-            "  if (now.ok()) ++metadata_requests_;\n",
+            "  estimate_.Answered(",
+            "  if (!now.ok()) return;\n" +
+            "  estimate_.Answered(",
         ),
         (
             "an_unwatched_answer_not_counted",
             "from-cache",
-            "  if (!reached_backing) ++from_cache_;\n" +
-            "  if (!estimate_.has_value()) return;\n",
-            "  if (!estimate_.has_value()) return;\n" +
-            "  if (!reached_backing) ++from_cache_;\n",
+            "!reached_backing, spared);",
+            "!reached_backing && estimate_.Runs(), spared);",
         ),
         (
             "a_request_passed_on_is_from_the_cache",
             "from-cache",
-            "  if (!reached_backing) ++from_cache_;\n",
-            "  ++from_cache_;\n",
+            "!reached_backing, spared);",
+            "true, spared);",
         ),
         (
             "answered_at_the_look_before",
             "answered-at",
-            "estimate.AnsweredFromCache(*now);",
-            "estimate.AnsweredFromCache(last_look_);",
+            "spared = *now;",
+            "spared = estimate_.LastLook(ThisCpu());",
         ),
         (
             "no_look_a_second_later",
             "looks",
-            "  if (*now - last_look_ >= kLookLasts) LookAtDisks(*now);\n",
-            "  if (*now - last_look_ > kLookLasts) LookAtDisks(*now);\n",
+            "return since >= kLookLasts ||\n" +
+            "         since <= SharedEstimate::kToldWithin - kLookLasts;",
+            "return since > kLookLasts ||\n" +
+            "         since <= SharedEstimate::kToldWithin - kLookLasts;",
+        ),
+        (
+            "a_clock_set_back_seen_too_late",
+            "looks",
+            "         since <= SharedEstimate::kToldWithin - kLookLasts;",
+            "         since <= -kLookLasts;",
+        ),
+        (
+            "a_clock_set_back_is_no_reason_to_look",
+            "looks",
+            "return since >= kLookLasts ||\n" +
+            "         since <= SharedEstimate::kToldWithin - kLookLasts;",
+            "return since >= kLookLasts;",
+        ),
+        (
+            "said_the_first_time_alone",
+            "tried-before-it-is-said",
+            "  do {\n" +
+            "    wanted_.exchange(true);\n",
+            "  wanted_.exchange(true);\n" +
+            "  do {\n",
+        ),
+        (
+            "tried_before_it_is_said",
+            "tried-before-it-is-said",
+            "    wanted_.exchange(true);\n" +
+            "    if (!look_.TryLock()) return;\n",
+            "    if (!look_.TryLock()) return;\n",
+        ),
+        (
+            "another_is_heard_before_it_is_given_back",
+            "tries",
+            "  do {\n" +
+            "    wanted_.exchange(true);\n" +
+            "    if (!look_.TryLock()) return;\n" +
+            "    wanted_.exchange(false);\n" +
+            "    LookAtDisks(now);\n" +
+            "    look_.Unlock();\n" +
+            "  } while (wanted_.exchange(false));\n",
+            "  for (bool again = true; again;) {\n" +
+            "    wanted_.exchange(true);\n" +
+            "    if (!look_.TryLock()) return;\n" +
+            "    wanted_.exchange(false);\n" +
+            "    LookAtDisks(now);\n" +
+            "    again = wanted_.exchange(false);\n" +
+            "    look_.Unlock();\n" +
+            "  }\n",
+        ),
+        (
+            "a_look_more_for_itself",
+            "looks",
+            "    wanted_.exchange(false);\n" +
+            "    LookAtDisks(now);\n",
+            "    if (wanted_.exchange(false)) LookAtDisks(now);\n" +
+            "    LookAtDisks(now);\n",
         ),
     ],
-    replaced = LOG_STUBS + SMALL_TABLE_STUB + [
+    replaced = LOG_STUBS + MUTEX_STUBS + SMALL_TABLE_STUB + [
         "_ZN4absl12lts_2026081722internal_any_invocable19LocalManagerTrivial" +
         "ENS1_14FunctionToCallEPNS1_15TypeErasedStateES4_",
-        "_ZN4dcfs14SpinupEstimate17AnsweredFromCacheEN4absl12lts_202608174TimeE",
-        "_ZN4dcfs14SpinupEstimate9DisksUsedEN4absl12lts_202608174TimeES3_",
-        "_ZNK4dcfs14SpinupEstimate6ReportEN4absl12lts_202608174TimeE",
+        "_ZN4dcfs14SharedEstimate4StopEv",
+        "_ZN4dcfs14SharedEstimate5StartEN4absl12lts_202608174TimeE",
+        "_ZN4dcfs14SharedEstimate6LookedENSt3__18optionalIN4absl12lts_2026" +
+        "08174TimeEEES5_",
+        "_ZN4dcfs14SharedEstimate6ReportEN4absl12lts_202608174TimeE",
+        "_ZN4dcfs14SharedEstimate8LastLookEm",
+        "_ZN4dcfs14SharedEstimate8AnsweredEmbNSt3__18optionalIN4absl12lts_" +
+        "202608174TimeEEE",
+        "_ZN4dcfs9TriedLock6UnlockEv",
+        "_ZN4dcfs9TriedLock7TryLockEv",
+        "_ZN7bedrock8syscalls12sched_getcpuEv",
     ],
     source = "proof_only/harness_spinup_monitor.cc",
     stubs = [
-        ":estimate_stubs",
+        ":mutex_stubs",
+        ":shared_estimate_stubs",
         ":small_table_stub",
         "@bedrock//bedrock/proof:log_stubs",
     ],
@@ -3420,10 +3557,217 @@ call_proof(
         ":spinup_ghost",
         "//dcfs:disk_counters",
         "//dcfs:protocol_events",
+        "//dcfs:shared_estimate",
         "//dcfs:spinup_estimate",
         "//dcfs:spinup_monitor",
         "@absl//absl/time",
         "@bedrock//bedrock:clock_reading",
+    ],
+)
+
+# What a harness over cut_in_stubs.cc defines for it.
+CUT_IN = ["_ZN4dcfs5CutInEv"]
+
+# The symbols that estimate_stubs.cc replaces.
+ESTIMATE_STUBS = [
+    "_ZN4dcfs14SpinupEstimate17AnsweredFromCacheEN4absl12lts_202608174TimeE",
+    "_ZN4dcfs14SpinupEstimate9DisksUsedEN4absl12lts_202608174TimeES3_",
+    "_ZN4dcfs14SpinupEstimateC1EN4absl12lts_202608174TimeE",
+    "_ZN4dcfs14SpinupEstimateC2EN4absl12lts_202608174TimeE",
+    "_ZNK4dcfs14SpinupEstimate6ReportEN4absl12lts_202608174TimeE",
+]
+
+call_proof(
+    name = "shared_estimate",
+    src = "shared_estimate.cc",
+    # No test ends the estimate.
+    lines = True,
+    plants = [
+        (
+            "a_look_begins_an_estimate",
+            "has-rows",
+            "  if (!estimate_.has_value()) return;\n" +
+            "  SpinupEstimate &estimate = *estimate_;\n" +
+            "  // (First down",
+            "  if (!estimate_.has_value()) estimate_.emplace(now);\n" +
+            "  SpinupEstimate &estimate = *estimate_;\n" +
+            "  // (First down",
+        ),
+        (
+            "a_cpu_not_told_of_the_look",
+            "last-look",
+            "    own.value.last_look = last_look;\n",
+            "    if (cpu == 0) own.value.last_look = last_look;\n",
+        ),
+        (
+            "a_look_told_too_late",
+            "last-look",
+            "now - told_look_ >= kToldWithin",
+            "now - told_look_ >= 2 * kToldWithin",
+        ),
+        (
+            "a_clock_set_back_not_told",
+            "last-look",
+            "return now < told_look_ || now",
+            "return now",
+        ),
+        (
+            "a_report_taken_for_a_look",
+            "last-look",
+            "  Answers answers = Take(told_look_);\n",
+            "  Answers answers = Take(now);\n",
+        ),
+        (
+            "one_cpu_hides_another",
+            "answers",
+            "    Widen(all.spared, *own.value.spared);\n",
+            "    if (!all.spared.has_value()) " +
+            "Widen(all.spared, *own.value.spared);\n",
+        ),
+        (
+            "an_answer_told_again",
+            "answers",
+            "    own.value.spared.reset();\n",
+            "",
+        ),
+        (
+            "the_last_answer_alone",
+            "answers",
+            "  if (by.first < span->first) span->first = by.first;\n",
+            "  span->first = by.first;\n",
+        ),
+        (
+            "the_first_answer_alone",
+            "answers",
+            "  if (by.last > span->last) span->last = by.last;\n",
+            "",
+        ),
+        (
+            "one_answer_told_twice",
+            "answers",
+            "  if (spared.last != spared.first) estimate",
+            "  estimate",
+        ),
+        (
+            "told_after_the_use",
+            "answers-first",
+            "  if (noted || LookIsToBeTold(now)) {\n" +
+            "    Answers answers = Take(now);\n" +
+            "    if (answers.spared.has_value()) " +
+            "Tell(*answers.spared, estimate);\n" +
+            "  }\n" +
+            "  if (used_since.has_value()) " +
+            "estimate.DisksUsed(*used_since, now);\n",
+            "  if (used_since.has_value()) " +
+            "estimate.DisksUsed(*used_since, now);\n" +
+            "  if (noted || LookIsToBeTold(now)) {\n" +
+            "    Answers answers = Take(now);\n" +
+            "    if (answers.spared.has_value()) " +
+            "Tell(*answers.spared, estimate);\n" +
+            "  }\n",
+        ),
+        (
+            "the_counts_of_one_cpu",
+            "from-cache",
+            "    all.from_cache += own.value.from_cache;\n",
+            "    all.from_cache = own.value.from_cache;\n",
+        ),
+        (
+            "a_request_passed_on_is_from_the_cache",
+            "from-cache",
+            "  ++(from_cache ? own.value.from_cache : " +
+            "own.value.passed_on);\n",
+            "  ++(from_cache || own.value.passed_on == 0\n" +
+            "         ? own.value.from_cache : own.value.passed_on);\n",
+        ),
+        (
+            "goes_on_after_the_end",
+            "has-rows",
+            "  runs_.store(false, std::memory_order_relaxed);\n" +
+            "  estimate_.reset();\n",
+            "  runs_.store(false, std::memory_order_relaxed);\n",
+        ),
+        (
+            "a_use_not_told",
+            "uses",
+            "  if (used_since.has_value()) " +
+            "estimate.DisksUsed(*used_since, now);\n",
+            "  if (used_since > now) estimate.DisksUsed(*used_since, now);\n",
+        ),
+    ],
+    replaced = MUTEX_STUBS + ESTIMATE_STUBS + CUT_IN,
+    source = "proof_only/harness_shared_estimate.cc",
+    stubs = [
+        ":cut_in_stubs",
+        ":estimate_stubs",
+    ],
+    deps = [
+        ":cut_in_ghost",
+        ":estimate_ghost",
+        "//dcfs:shared_estimate",
+        "@absl//absl/time",
+    ],
+)
+
+call_proof(
+    name = "shared_estimate_at_once",
+    src = "shared_estimate.cc",
+    plants = [
+        (
+            "the_note_taken_down_after_the_walk",
+            "told-once",
+            "  bool noted = noted_.exchange(false, " +
+            "std::memory_order_relaxed);\n" +
+            "  if (noted || LookIsToBeTold(now)) {\n" +
+            "    Answers answers = Take(now);\n" +
+            "    if (answers.spared.has_value()) " +
+            "Tell(*answers.spared, estimate);\n",
+            "  bool noted = noted_.load(std::memory_order_relaxed);\n" +
+            "  if (noted || LookIsToBeTold(now)) {\n" +
+            "    Answers answers = Take(now);\n" +
+            "    if (answers.spared.has_value()) " +
+            "Tell(*answers.spared, estimate);\n" +
+            "    noted_.store(false, std::memory_order_relaxed);\n",
+        ),
+        (
+            "the_note_read_before_the_mutex",
+            "told-once",
+            "  absl::MutexLock lock(own.mutex);\n" +
+            "  ++(from_cache ? own.value.from_cache : " +
+            "own.value.passed_on);\n" +
+            "  if (!spared.has_value()) return;\n" +
+            "  Widen(own.value.spared, {.first = *spared, " +
+            ".last = *spared});\n" +
+            "  // (Under the mutex: see noted_. Only read by all but the " +
+            "first.)\n" +
+            "  if (!noted_.load(std::memory_order_relaxed)) {\n",
+            "  bool noted = noted_.load(std::memory_order_relaxed);\n" +
+            "  absl::MutexLock lock(own.mutex);\n" +
+            "  ++(from_cache ? own.value.from_cache : " +
+            "own.value.passed_on);\n" +
+            "  if (!spared.has_value()) return;\n" +
+            "  Widen(own.value.spared, {.first = *spared, " +
+            ".last = *spared});\n" +
+            "  if (!noted) {\n",
+        ),
+        (
+            "each_look_goes_through_the_cpus",
+            "looks-for-nothing",
+            "  if (noted || LookIsToBeTold(now)) {\n",
+            "  if (noted || now > absl::InfinitePast()) {\n",
+        ),
+    ],
+    replaced = MUTEX_STUBS + ESTIMATE_STUBS + CUT_IN,
+    source = "proof_only/harness_shared_estimate_at_once.cc",
+    stubs = [
+        ":cut_in_stubs",
+        ":estimate_stubs",
+    ],
+    deps = [
+        ":cut_in_ghost",
+        ":estimate_ghost",
+        "//dcfs:shared_estimate",
+        "@absl//absl/time",
     ],
 )
 
@@ -20468,12 +20812,13 @@ call_proof(
             "removed_.Contains(id)) {\n",
         ),
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + MUTEX_STUBS + NO_SQLITE_STUBS,
     source = "proof_only/harness_forget.cc",
     stubs = [
         ":no_sqlite_stubs",
         ":forget_stubs",
         "@bedrock//bedrock/proof:log_stubs",
+        ":mutex_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -20766,12 +21111,13 @@ call_proof(
             "    // A failed commit (SQLITE_FULL",
         ),
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + MUTEX_STUBS + NO_SQLITE_STUBS,
     source = "proof_only/harness_forget.cc",
     stubs = [
         ":no_sqlite_stubs",
         ":forget_stubs",
         "@bedrock//bedrock/proof:log_stubs",
+        ":mutex_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -21029,12 +21375,13 @@ call_proof(
             "    } else if",
         ),
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + MUTEX_STUBS + NO_SQLITE_STUBS,
     source = "proof_only/harness_forget.cc",
     stubs = [
         ":no_sqlite_stubs",
         ":forget_stubs",
         "@bedrock//bedrock/proof:log_stubs",
+        ":mutex_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -21067,12 +21414,13 @@ call_proof(
             "  return last;\n",
         ),
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + MUTEX_STUBS + NO_SQLITE_STUBS,
     source = "proof_only/harness_forget.cc",
     stubs = [
         ":no_sqlite_stubs",
         ":forget_stubs",
         "@bedrock//bedrock/proof:log_stubs",
+        ":mutex_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -21113,12 +21461,13 @@ call_proof(
             "      placeholders_",
         ),
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + MUTEX_STUBS + NO_SQLITE_STUBS,
     source = "proof_only/harness_forget.cc",
     stubs = [
         ":no_sqlite_stubs",
         ":forget_stubs",
         "@bedrock//bedrock/proof:log_stubs",
+        ":mutex_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -21144,13 +21493,15 @@ call_proof(
         last = [":log_ghost_stubs"],
         not_inlined = NFS_FILE_MEMBERS,
         plants = plants,
-        replaced = NFS_FILE_STUBS + OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+        replaced = NFS_FILE_STUBS + OPEN_STUBS + FORGET_STUBS + MUTEX_STUBS +
+                   NO_SQLITE_STUBS,
         source = "proof_only/harness_forget.cc",
         stubs = [
             ":nfs_file_stubs",
             ":no_sqlite_stubs",
             ":forget_stubs",
             "@bedrock//bedrock/proof:log_stubs",
+            ":mutex_stubs",
             ":open_stubs",
             ":small_table_stub",
         ],
@@ -35788,9 +36139,9 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS9ListxattrERNS_7RequestERNS_11FuseRequestElm",
     "_ZN4dcfs13SpinupMonitor6BeginsEN7bedrock12ClockReadingE",
     "_ZN4dcfs13SpinupMonitor8AnsweredERKNS_15ProtocolRequestEbbiN7bedrock12ClockReadingE",
+    "_ZN4dcfs13SpinupMonitor8ReportAtEN4absl12lts_202608174TimeE",
     "_ZN7bedrock12FileClockNowEv",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
-    "_ZNK4dcfs13SpinupMonitor8ReportAtEN4absl12lts_202608174TimeE",
     "_ZNK4dcfs10DirCacheFS12MountpointOfERKNS_15ProtocolRequestE",
     "_ZNK4dcfs10DirCacheFS16IsUnnamedTmpfileEl",
 ]
