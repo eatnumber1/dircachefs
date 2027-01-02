@@ -265,6 +265,9 @@ void DirCacheFSTest::SetUp() {
   // No periodic sync point in the middle of a test (a test may set
   // ctx_.writeback after this, as the kernel's settings would).
   ctx_.writeback.period = kNoPeriodInATest;
+  // A start reads the clock for this; here each row's age counts from long ago.
+  // (InfinitePast is further back than TimeTicks has room for.)
+  ctx_.dirty.moved_at = absl::UnixEpoch();
   std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
   if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
   std::string templ = absl::StrCat(*tmpdir, "/dcfs_XXXXXX");
