@@ -146,6 +146,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
       fs.sync_scheme = SyncScheme::kEachObjectAndAsk;
+      fs.name_brings_object = true;
       fs.two_named_xattrs = kXfsAclNames;
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
       fs.inode_answers_from_memory = true;
@@ -171,6 +172,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.passes_on_a_stale_handle = true;
       fs.removal_renames_held_files = true;
       fs.syncfs_leaves_commits = true;
+      fs.name_brings_object = true;
       fs.exclusive_create_keeps_times = false;
       fs.has_own_choices = true;
       break;

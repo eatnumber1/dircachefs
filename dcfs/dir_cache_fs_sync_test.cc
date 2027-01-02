@@ -1528,6 +1528,7 @@ class SyncPointTest : public DirtyNeedsTest {
 // The directories first; a new object goes with its directory's fsync, and a
 // file has its own. No syncfs, which would write other programs' files.
 TEST_F(SyncPointTest, OneFsyncAnObjectTheDirectoriesFirst) {
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   MakeOldFile();
   Start();
   InodeId f = Look("f");
@@ -1543,6 +1544,7 @@ TEST_F(SyncPointTest, OneFsyncAnObjectTheDirectoriesFirst) {
 
 // ... however many new ones a directory holds.
 TEST_F(SyncPointTest, ADirectorysFsyncCoversItsNewObjects) {
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   Start();
   constexpr int kMany = 20;
   for (int i = 0; i < kMany; ++i) MadeDir(absl::StrCat("d", i));
@@ -1550,6 +1552,32 @@ TEST_F(SyncPointTest, ADirectorysFsyncCoversItsNewObjects) {
   SyncAll();
   EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode));
   EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// ... unless the filesystem does not promise that: each then has an fsync of
+// its own, and what cannot be fsynced keeps its row, as if it had been changed
+// (formal/known_bugs/writeback_name_without_object).
+// No proof: sync_walks (//tools/parser_proof) proves which rows a point leaves
+// to their own fsync, over a stand-in for the table. That the real create,
+// mkdir and symlink leave such rows, and that a symlink's has no fsync, it does
+// not reach: none was tried of a request and a point together.
+TEST_F(SyncPointTest, ANewObjectIsSyncedItselfWhereItsNameDoesNotBringIt) {
+  Start();
+  InodeId d = MadeDir("d");
+  auto [made, inner] = Mkdir(d, "inner");
+  ASSERT_EQ(made.error, 0);
+  Created empty = Create(d, "empty", O_RDONLY);
+  ASSERT_EQ(empty.reply.error, 0);
+  ASSERT_EQ(Release(empty.id, empty.fh).error, 0);
+  ASSERT_EQ(Send(FUSE_SYMLINK, static_cast<uint64_t>(d),
+                 NameBody("link") + NameBody("target"))
+                .error,
+            0);
+  InodeId link = static_cast<InodeId>(Lookup(d, "link").second.nodeid);
+  Watch();
+  SyncAll();
+  EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode, d, inner, empty.id));
+  EXPECT_THAT(Dirty(), ElementsAre(link));
 }
 
 // Requests are served between two steps, and the point holds nothing of an
@@ -1755,6 +1783,7 @@ TEST_F(SyncPointTest, AChangedSymlinkWaitsForAProgramsSync) {
 // the directory and carried the object's row. It needs its own fsync
 // (known_bugs/writeback_holder_unknown), once no directory is dirty.
 TEST_F(SyncPointTest, ANewObjectOfAnUnknownDirectoryIsSyncedItself) {
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   Start();
   InodeId d = MadeDir("d");
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL"),
@@ -1768,6 +1797,7 @@ TEST_F(SyncPointTest, ANewObjectOfAnUnknownDirectoryIsSyncedItself) {
 // Requests wait for a step, so one looks at a bounded number of rows, those
 // that have to wait too, and clears no more.
 TEST_F(SyncPointTest, AStepLooksAtABoundedNumberOfRows) {
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   Start();
   constexpr int kMany = 300;  // chosen: more than one step's share
   std::vector<InodeId> made;
@@ -2385,16 +2415,16 @@ class SyncTimerTest : public SyncPointTest {
 // no request the point comes then, once.
 TEST_F(SyncTimerTest, ItComesOnceAfterTheKernelsWriteback) {
   StartWithTimer();
-  MadeDir("d");
+  InodeId d = MadeDir("d");
   EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
   constexpr absl::Duration kSecond = absl::Seconds(1);
   Idle(kSecond);
-  MadeDir("e");
+  InodeId e = MadeDir("e");
   EXPECT_THAT(TakeSet(), IsEmpty());
   Idle(kAfterAChange - 2 * kSecond);
   EXPECT_THAT(TakeSynced(), IsEmpty());
   Idle(kSecond);
-  EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode));
+  EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode, d, e));
   EXPECT_THAT(Dirty(), IsEmpty());
   Idle(kDays);
   EXPECT_THAT(TakeSynced(), IsEmpty());
@@ -2407,7 +2437,7 @@ TEST_F(SyncTimerTest, ItComesOnceAfterTheKernelsWriteback) {
 // formal/writeback.tla has the timer, but no clock that fails.
 TEST_F(SyncTimerTest, OneThatComesWithoutAClockIsNotSetAgain) {
   StartWithTimer();
-  MadeDir("d");
+  InodeId d = MadeDir("d");
   ASSERT_THAT(TakeSet(), ElementsAre(kAfterAChange));
   decltype(ctx_.now) works =
       std::exchange(ctx_.now, [] { return ClockReading::Failed(EPERM); });
@@ -2419,7 +2449,7 @@ TEST_F(SyncTimerTest, OneThatComesWithoutAClockIsNotSetAgain) {
   ctx_.now = std::move(works);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   EndSyncPoint();
-  EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode));
+  EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode, d));
   EXPECT_THAT(Dirty(), IsEmpty());
   MadeDir("e");
   EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));

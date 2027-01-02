@@ -255,6 +255,15 @@ struct BackingFilesystem {
   // Pinned: NfsFactsTest.AnEvictedInodeTakesItsCommitErrorWithIt
   bool syncfs_leaves_commits = false;
 
+  // Whether the fsync of a directory makes durable what was made in it too, as
+  // it was made; asked only where each object is synced (kEachObject). fsync(2)
+  // promises the names alone, as an ext4 without a journal keeps them
+  // (fs/ext4/fsync.c:ext4_fsync_nojournal, Linux v6.18).
+  // Pinned: Ext4NoJournalFactsTest.WhatFsyncOfAFileAndOfItsDirectoryKeepOverACut
+  // xfs logs an object and its name in one transaction, and an NFS server makes
+  // both durable before it answers (RFC 8881, 18.4).
+  bool name_brings_object = false;
+
   // ext4: it can be asked whether a write has failed (AskForFailedWrites). The
   // kernel may go on showing what such a write did not bring to the disk, until
   // a reboot, and the sync that a new cache owes may say nothing of it, as

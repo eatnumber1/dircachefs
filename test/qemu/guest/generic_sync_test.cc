@@ -31,6 +31,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::UnorderedElementsAre;
 
 constexpr std::string_view kMnt = "/mnt";
@@ -86,6 +87,8 @@ TEST_F(GenericSyncTest, WhatAPointHasClearedIsOnTheDisk) {
   ASSERT_THAT(Mount("ext4", ""), IsOk());
   EXPECT_THAT(ListDirectory(absl::StrCat(mount_point_, "/d")),
               IsOkAndHolds(UnorderedElementsAre("in", "f")));
+  EXPECT_THAT(ListDirectory(absl::StrCat(mount_point_, "/d/in")),
+              IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(ReadFileToString(absl::StrCat(mount_point_, "/d/f")),
               IsOkAndHolds("stored"));
   ASSERT_THAT(Unmount(), IsOk());
