@@ -146,6 +146,9 @@ TEST_F(DirCacheFSTest, AListingKnowsAMountpointByItsNameInTheRootAlone) {
   for (std::string_view name : {"mp", "snaps"}) {
     ASSERT_OK_AND_ASSIGN(LookupResult mp, CachedLookup(ctx_, kRootInode, name));
     EXPECT_EQ(Mkdir(mp.id, "x").first.error, -EROFS) << name;
+    // Empty, the subvolume too.
+    EXPECT_EQ(Opendir(mp.id).error, 0) << name;
+    EXPECT_EQ(Lookup(mp.id, "x").first.error, -ENOENT) << name;
   }
 
   ASSERT_OK_AND_ASSIGN(LookupResult d, CachedLookup(ctx_, kRootInode, "d"));

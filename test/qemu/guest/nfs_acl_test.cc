@@ -42,6 +42,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ret_check.h"
@@ -52,6 +53,9 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/context.h"
+#include "dcfs/file_handle.h"
+#include "dcfs/protocol_events.h"
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -66,6 +70,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::StartsWith;
 
 constexpr uid_t kOwner = 1000;
@@ -284,6 +289,13 @@ class ServedApart {
     return lines;
   }
 
+  // From the next LOOKUP of it on, the directory `name` of SOURCE's root is a
+  // mountpoint (mountpoints=) with nothing mounted over it.
+  absl::Status Cover(std::string_view name) {
+    RETURN_IF_ERROR(Send(test_, absl::StrCat(kCover, name)));
+    return AnsweredStatus();
+  }
+
   // InProcessMount::Stop. The server ends then, so nothing can be asked after.
   absl::Status Stop() {
     RETURN_IF_ERROR(Send(test_, kStop));
@@ -292,6 +304,7 @@ class ServedApart {
 
  private:
   static constexpr std::string_view kLines = "lines";
+  static constexpr std::string_view kCover = "cover ";
   static constexpr std::string_view kStop = "stop";
   static constexpr std::string_view kOk = "ok";
 
@@ -341,6 +354,15 @@ class ServedApart {
       if (*question == kStop) {
         LogIfFailed(Send(server, AnswerOf((*mount)->Stop())), "the answer");
         return;
+      }
+      std::string_view name = *question;
+      if (absl::ConsumePrefix(&name, kCover)) {
+        sent = Send(server, AnswerOf((*mount)->Between(
+                                [name](Context &ctx, const Bookkeeping &) {
+                                  ctx.mountpoints.names.emplace(name);
+                                  return absl::OkStatus();
+                                })));
+        continue;
       }
       sent = Send(server, absl::StrCat(named.count()));
     }
@@ -459,6 +481,7 @@ class NfsAclTest : public DcfsCthon04Test {
   // is one guest's.
   void WhoGetsInNativelyGetsInAndNobodyElse();
   void AWalkGoesByTheServersList();
+  void AnUncoveredMountpointIsTheServersToOpen();
   void AChangeOfTheListIsSeenAtOnce();
   void TheServerDecidesForTheUser();
   void ACachedListingIsTheServersAnswer();
@@ -642,6 +665,76 @@ void NfsAclTest::AWalkGoesByTheServersList() {
   ask_all(" under a mount");
   EXPECT_THAT(ReadFileToString(absl::StrCat(on, "/mounted")), IsOk());
   EXPECT_THAT(BackingUmount2(on, 0), IsOk());
+}
+
+// A mountpoint that nothing is mounted over is empty, but lets in whom the
+// server does, as to what is below it that somebody holds (row F4230).
+// No proof, and none was tried: the answers are those of the NFS client and of
+// the server, whose code the prover does not run.
+void NfsAclTest::AnUncoveredMountpointIsTheServersToOpen() {
+  // As in AWalkGoesByTheServersList.
+  constexpr gid_t kUnmappedGroup = 65534;
+  static constexpr std::string_view kName = "covered";
+  static constexpr std::string_view kHeld = "covered/sub";
+  std::string on_server = absl::StrCat(Outside(kSrc), "/", kName);
+  ASSERT_THAT(Mkdir(on_server), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(on_server, "/sub")), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(on_server, "/sub/f"), "secret"), IsOk());
+  ASSERT_THAT(
+      BackingFchownat(DirFd::kCwd, on_server, kOwner, kUnmappedGroup, 0),
+      IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, on_server, 0750, 0), IsOk());
+  MountDcfs();
+  std::string native = absl::StrCat(Outside(kNfs), "/");
+  std::string through = absl::StrCat(Outside(kMnt), "/");
+
+  // The kernel finds the way to what is below by a handle from before.
+  FileHandle handle;
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor sub,
+        BackingOpenat(DirFd::kCwd, absl::StrCat(through, kHeld), O_PATH));
+    ASSERT_OK_AND_ASSIGN(handle, FileHandle::FromFd(sub));
+  }
+  ASSERT_THAT(mount_->Cover(kName), IsOk());
+  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(through, kName)),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      BackingOpenat(DirFd::kCwd, through, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       handle.OpenOn(root, O_RDONLY | O_DIRECTORY));
+
+  auto fares = [](const Identity &who, const std::string &top) {
+    return Told(InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          std::string dir = absl::StrCat(top, kName);
+          std::string read = Outcome(
+              ReadFileToString(absl::StrCat(top, kHeld, "/f")).status());
+          // Of a name that the kernel holds it is ENOMEM, which leaves the
+          // mounts alone.
+          if (read == "ENOMEM") read = "EACCES";
+          return absl::StrCat(
+              "list=", Outcome(ListDirectory(dir).status()), " missing=",
+              Outcome(BackingFstatat(DirFd::kCwd, absl::StrCat(dir, "/none"))
+                          .status()),
+              " held=", read);
+        },
+        who));
+  };
+  Identity refused = {
+      .uid = kMemberHere, .gid = kNoGroup, .groups = {kUnmappedGroup}};
+  Identity owner = {.uid = kOwner, .gid = kNoGroup, .groups = {}};
+  constexpr std::string_view kRefused =
+      "list=EACCES missing=EACCES held=EACCES";
+  constexpr std::string_view kLetIn = "list=ok missing=ENOENT held=ok";
+  EXPECT_EQ(fares(refused, native), kRefused);
+  EXPECT_EQ(fares(refused, through), kRefused);
+  EXPECT_EQ(fares(owner, native), kLetIn);
+  EXPECT_EQ(fares(owner, through), kLetIn);
+  EXPECT_THAT(ListDirectory(absl::StrCat(through, kName)),
+              IsOkAndHolds(IsEmpty()));
 }
 
 void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
@@ -1010,6 +1103,10 @@ TEST_F(NfsAclTest, ThroughDcfsAsNatively) {
   {
     SCOPED_TRACE("AWalkGoesByTheServersList");
     AWalkGoesByTheServersList();
+  }
+  {
+    SCOPED_TRACE("AnUncoveredMountpointIsTheServersToOpen");
+    AnUncoveredMountpointIsTheServersToOpen();
   }
   {
     SCOPED_TRACE("TheServerDecidesForTheUser");
