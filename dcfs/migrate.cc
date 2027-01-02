@@ -648,7 +648,12 @@ absl::Status TakeSchemaSteps(sqlite3::Connection &db, int64_t version,
 absl::StatusOr<sqlite3::Connection> OpenCacheDatabase(std::string path) {
   sqlite3::ConnectionFactory database = {.path = std::move(path),
                                          .only_user = true};
-  return database.Open();
+  absl::StatusOr<sqlite3::Connection> opened = database.Open();
+  absl::StatusOr<int> code = sqlite3::GetSqliteCodeFromStatus(opened.status());
+  if (!code.ok() || *code != SQLITE_BUSY) return opened;
+  return absl::StatusBuilder(opened.status())
+         << "another program, such as sqlite3, has the cache database "
+         << database.path << " open; end it there, and try again";
 }
 
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
