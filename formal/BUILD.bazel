@@ -3526,7 +3526,7 @@ tlc_test(
 tlc_test(
     name = "names_below_test",
     size = "medium",
-    timeout = "eternal",  # 562 s on a runner of CI
+    timeout = "long",
     config = "MC_names_below.cfg",
     resources = "default",
     spec = "names_below.tla",
@@ -3544,7 +3544,7 @@ tlc_test(
 tlc_test(
     name = "names_below_counts_test",
     size = "medium",
-    timeout = "eternal",  # 519 s on a runner of CI
+    timeout = "long",
     config = "MC_names_below_counts.cfg",
     resources = "default",
     spec = "names_below.tla",
@@ -3562,8 +3562,7 @@ tlc_test(
 tlc_test(
     name = "names_below_update_test",
     size = "medium",
-    # Stopped at 900 s on a GitHub runner, near its end (2026-12-27).
-    timeout = "eternal",
+    timeout = "long",
     config = "MC_names_below_update.cfg",
     resources = "default",
     spec = "names_below.tla",
