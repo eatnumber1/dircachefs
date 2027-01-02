@@ -5033,6 +5033,11 @@ failed. Which step clears it, on generic and xfs:
   (`limitations/writeback_unsyncable_row`), at the cost of a
   re-read after a crash. ext4's and btrfs's commits cover it.
 
+A new object may have no row when the point comes, as the create's phase 3
+failed (`Phase3Fails`; row F4253). No step then covers it, and the directory's
+mark goes. Its name is still as phase 1 left it, and on generic the row that a
+later lookup makes of such a name is marked (`MarksUnmade`).
+
 A program's own sync (`Asked`) is one `syncfs` on every filesystem. On ext4 it
 proves no more than the root's `fsync`, so the program has the `syncfs`'s own
 answer, as natively, and the rows wait for a later change's proof. dcfs makes
@@ -5130,6 +5135,8 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_generic_unsyncable_names.cfg` | 248,999 | 3 s |
 | `MC_writeback_generic_data_error.cfg` (2026-12-25) | 12,664,183 | 237 s |
 | `MC_writeback_generic_directory_error.cfg` (F a directory, and a directory's write may fail; 2026-12-24) | 533,514 | 7 s |
+| `MC_writeback_generic_unmade.cfg` (the cache may fail to record what a create made) (2027-01-02) | 24,990 | 1 s |
+| `MC_writeback_nfs_unmade.cfg` (the same where a durable name brings its object, without the mark) (2027-01-02) | 21,212 | 1 s |
 | `MC_writeback_generic_syncfs.cfg` (one `syncfs`, for comparison) | 713,838 | 10 s |
 | `MC_writeback_ext4.cfg` (2026-12-26) | 2,695,293 | 40 s with 4 workers |
 | `MC_writeback_ext4_names.cfg` (2026-12-26) | 376,263 | 5 s with 4 workers |
@@ -5200,6 +5207,7 @@ one phase catches.
 | `dir_crash_forgets_failed` | generic: a start after a crash of the daemon trusts dirty directories | as `crash_forgets_failed` |
 | `syncfs_clears_dirs` | generic: a program's `syncfs` clears a directory's row | the failure was told to an earlier call |
 | `name_without_object` | generic: a new object's row goes with its directory's `fsync` (row F4234) | a create and its directory's `fsync`: the name is durable, the object not |
+| `unmade_unmarked` | generic: a row that is made by the name a failed create left is marked only while its directory is (row F4253) | the create's phase 3 fails, the directory's `fsync`, a lookup: the row is clean and the object not on the disk (`CrashSafe`) |
 | `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
 | `one_start_sync` | btrfs: one `START_SYNC` and `WAIT_SYNC` | the commit `START_SYNC` finds under way fails and is off the list before it looks: both return 0 |
 | `statvfs_signal` | btrfs: `statvfs` in place of the last `START_SYNC` | a shutdown in the same race; the filesystem stays writable |
@@ -6484,6 +6492,12 @@ such a file at the most, until the machine starts again, and nothing for files
 with one link. (dcfs does not ask here whether a mount of an earlier run lives:
 its last program may have just ended, with its `REMOVE` still on the way.)
 
+After an orderly stop on the same boot, with no dead mount left, a start takes
+the rows as they are, the dirty ones too (`Carries`; `StartTrusts` in
+dcfs_steps.tla). A change that another mount made meanwhile, which dcfs
+excludes, would not be seen then; so after the one that the model has (`Copy`)
+a start recovers.
+
 A name of the client's form may be one that the client will still remove, or
 one from before the machine's boot, which nobody removes. The boot tells them
 apart (`earlier`). Without it such a name would keep its directory from being
@@ -6646,31 +6660,31 @@ the programs are symmetric).
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_nfs_removal.cfg` | two programs, a file to rename over, a second name, one crash or power loss; every property | 2,233,377 | 64 s |
-| `MC_nfs_removal_path.cfg` | with holders of `O_PATH` descriptors; nothing to rename over | 1,115,095 | 32 s |
-| `MC_nfs_removal_path_replace.cfg` | the same with a file to rename over, and one program | 1,417,948 | 42 s |
-| `MC_nfs_removal_apart.cfg` | with the second name in another directory, and one program | 4,500,483 | 111 s |
-| `MC_nfs_removal_twice.cfg` | two crashes or power losses, and one program; a copy may take the place of a name left behind | 2,878,263 | 83 s |
-| `MC_nfs_removal_replace_apart.cfg` | as `_apart` with two programs, and no `O_PATH` descriptor | 2,964,486 | 106 s |
-| `MC_nfs_removal_times_apart.cfg` | the second name in another directory; two programs, which set the times; nothing to rename over | 2,989,501 | 152 s |
-| `MC_nfs_removal_refused.cfg` | a server that refuses calls | 2,503,587 | 109 s |
-| `MC_nfs_removal_times.cfg` | programs that set the directory's times | 2,056,411 | 45 s |
-| `MC_nfs_removal_preserved.cfg` | with a server that keeps open files whose name is removed | 2,201,379 | 101 s |
-| `MC_nfs_removal_served.cfg` | without passthrough: dcfs's descriptor is all that an open has | 777,799 | 27 s |
-| `MC_nfs_removal_rmdir.cfg` | one name, so that the directory is removed, and two crashes | 64,996 | 2 s |
-| `MC_nfs_removal_rmdir_apart.cfg` | the second name in another directory, so that the directory is removed while the file has a name; programs that set the times | 1,767,600 | 85 s |
-| `MC_nfs_removal_overtaken.cfg` | with `RELEASE`s that are passed | 1,110,992 | 29 s |
-| `MC_nfs_removal_key_lost.cfg` | two crashes or power losses, and a start with an empty cache, with the notes or without; nothing to rename over | 680,758 | 18 s |
-| `MC_nfs_removal_lost_apart.cfg` | the second name in another directory; two crashes or power losses, and an empty cache after them; nothing to rename over | 1,603,888 | 42 s |
-| `MC_nfs_removal_note.cfg` | dcfs cannot write a note, and an empty cache after a crash; also that no program loses a file (`NoPlainLoss`) | 1,958,407 | 53 s |
-| `MC_nfs_removal_note_replace.cfg` | the same with a file to rename over, and no second name | 2,344,666 | 128 s |
-| `MC_nfs_removal_in_flight.cfg` | a `READ` or a `WRITE` of the client's may hold a dentry after the last close; one program | 4,141,689 | 101 s |
-| `MC_nfs_removal_in_flight_rmdir.cfg` | the same with one name and nothing to rename over, so that the directory is removed; two programs | 50,821 | 3 s |
-| `MC_nfs_removal_mount_stays.cfg` | a dead mount may stay with no program on it; programs that set the times, and an empty cache | 1,050,273 | 45 s |
-| `MC_nfs_removal_mount_stays_twice.cfg` | the same with a second name, two crashes or power losses, and nothing to rename over | 639,605 | 17 s |
-| `MC_nfs_removal_overtaken_served.cfg` | `RELEASE`s that are passed, without passthrough; one name, so that the directory is removed, and two crashes | 30,602 | 2 s |
-| `MC_nfs_removal_times_refused.cfg` | programs that set the times, and a server that refuses calls | 75,890 | 5 s |
-| `MC_nfs_removal_restore_refused.cfg` | programs that set the times, a file to rename over, and a server that refuses calls | 2,411,324 | 68 s |
+| `MC_nfs_removal.cfg` | two programs, a file to rename over, a second name, one crash or power loss; every property | 2,250,673 | 64 s |
+| `MC_nfs_removal_path.cfg` | with holders of `O_PATH` descriptors; nothing to rename over | 1,119,115 | 32 s |
+| `MC_nfs_removal_path_replace.cfg` | the same with a file to rename over, and one program | 1,422,658 | 38 s |
+| `MC_nfs_removal_apart.cfg` | with the second name in another directory, and one program | 4,528,299 | 88 s |
+| `MC_nfs_removal_twice.cfg` | two crashes or power losses, and one program; a copy may take the place of a name left behind | 2,915,021 | 73 s |
+| `MC_nfs_removal_replace_apart.cfg` | as `_apart` with two programs, and no `O_PATH` descriptor | 2,997,595 | 99 s |
+| `MC_nfs_removal_times_apart.cfg` | the second name in another directory; two programs, which set the times; nothing to rename over | 3,016,381 | 93 s |
+| `MC_nfs_removal_refused.cfg` | a server that refuses calls | 2,516,330 | 108 s |
+| `MC_nfs_removal_times.cfg` | programs that set the directory's times | 2,063,105 | 42 s |
+| `MC_nfs_removal_preserved.cfg` | with a server that keeps open files whose name is removed | 2,218,717 | 94 s |
+| `MC_nfs_removal_served.cfg` | without passthrough: dcfs's descriptor is all that an open has | 780,524 | 23 s |
+| `MC_nfs_removal_rmdir.cfg` | one name, so that the directory is removed, and two crashes | 67,923 | 2 s |
+| `MC_nfs_removal_rmdir_apart.cfg` | the second name in another directory, so that the directory is removed while the file has a name; programs that set the times | 1,781,617 | 72 s |
+| `MC_nfs_removal_overtaken.cfg` | with `RELEASE`s that are passed | 1,118,215 | 28 s |
+| `MC_nfs_removal_key_lost.cfg` | two crashes or power losses, and a start with an empty cache, with the notes or without; nothing to rename over | 701,689 | 20 s |
+| `MC_nfs_removal_lost_apart.cfg` | the second name in another directory; two crashes or power losses, and an empty cache after them; nothing to rename over | 1,646,390 | 42 s |
+| `MC_nfs_removal_note.cfg` | dcfs cannot write a note, and an empty cache after a crash; also that no program loses a file (`NoPlainLoss`) | 1,966,716 | 45 s |
+| `MC_nfs_removal_note_replace.cfg` | the same with a file to rename over, and no second name | 2,365,986 | 107 s |
+| `MC_nfs_removal_in_flight.cfg` | a `READ` or a `WRITE` of the client's may hold a dentry after the last close; one program | 4,196,294 | 93 s |
+| `MC_nfs_removal_in_flight_rmdir.cfg` | the same with one name and nothing to rename over, so that the directory is removed; two programs | 51,415 | 3 s |
+| `MC_nfs_removal_mount_stays.cfg` | a dead mount may stay with no program on it; programs that set the times, and an empty cache | 1,053,406 | 36 s |
+| `MC_nfs_removal_mount_stays_twice.cfg` | the same with a second name, two crashes or power losses, and nothing to rename over | 646,991 | 15 s |
+| `MC_nfs_removal_overtaken_served.cfg` | `RELEASE`s that are passed, without passthrough; one name, so that the directory is removed, and two crashes | 31,976 | 2 s |
+| `MC_nfs_removal_times_refused.cfg` | programs that set the times, and a server that refuses calls | 78,252 | 4 s |
+| `MC_nfs_removal_restore_refused.cfg` | programs that set the times, a file to rename over, and a server that refuses calls | 2,460,490 | 53 s |
 
 #### What the large configurations leave out
 
@@ -6686,9 +6700,9 @@ state of the symmetric ones before it applies the view):
 
 | Configuration | States without the view | Values of `View` in them | States with it |
 |---|---|---|---|
-| `_path_replace` | 3,901,229 | 1,417,948 | 1,417,948 |
-| `_note_replace` | 14,611,089 | 2,344,666 | 2,344,666 |
-| `_replace_apart` | 14,625,626 | 5,241,080 | 5,241,080 |
+| `_path_replace` | 3,909,966 | 1,422,658 | 1,422,658 |
+| `_note_replace` | 14,656,053 | 2,365,986 | 2,365,986 |
+| `_replace_apart` | 14,765,453 | 5,296,874 | 5,296,874 |
 
 A new variable, or a step that reads one that `View` leaves out, needs that
 count again. The same number of states with one worker and with three is needed
