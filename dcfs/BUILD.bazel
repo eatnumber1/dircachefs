@@ -913,6 +913,7 @@ exports_files(
         "fuse_init_policy_test.cc",
         "handle_identity.cc",
         "handle_layout_test.cc",
+        "held.h",
         "hidden_files.cc",
         "hidden_names.cc",
         "inline_io.cc",
@@ -2648,6 +2649,17 @@ qemu_cc_test(
     ],
 )
 
+# What a request holds of a table while others change it.
+cc_library(
+    name = "held",
+    hdrs = ["held.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+    ],
+)
+
 # The open files and directories, by handle (F3167).
 cc_library(
     name = "open_files",
@@ -2656,9 +2668,11 @@ cc_library(
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
         ":backing",
+        ":held",
         ":metadata_cache",
         ":sorted_keys",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
@@ -2666,6 +2680,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:ret_check",
         "@bedrock//bedrock:syscalls",
     ],
@@ -2676,6 +2691,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["open_files_test.cc"],
     deps = [
+        ":held",
         ":metadata_cache",
         ":open_files",
         "@absl//absl/status",
@@ -2709,6 +2725,7 @@ cc_library(
         ":fuse_init_policy",
         ":fuse_request",
         ":handle_walks",
+        ":held",
         ":hidden_files",
         ":hidden_names",
         ":inline_io",
