@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // DirCacheFS::PrepareNames by its contract alone (prepared_names.h), for the
-// proofs of the renames on NFS that take crux longest with the function itself.
+// proofs of the renames on NFS: with the function itself crux takes 16 GB for
+// some of them.
 #include <array>
 #include <cstddef>
 #include <cstdint>
