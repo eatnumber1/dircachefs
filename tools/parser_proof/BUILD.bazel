@@ -18625,7 +18625,7 @@ call_proof(
         "another_line_told": 7,
         "attributes_read_though_a_reader_is_left": 6,
         "handle_left": 7,
-        "hold_written_at_each_release": 7,
+        "hold_written_at_each_release": 6,
         "last_writer_taken_for_the_last_open": 7,
         "no_sync_point_for_a_store": 6,
         "note_of_a_row_given_back_lost": 8,
