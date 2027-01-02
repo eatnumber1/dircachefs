@@ -409,11 +409,14 @@ absl::Status DirCacheFS::Mknod(Request &request, FuseRequest &req,
       NewChild child,
       CreateChild(
           request, parent, name,
-          DiskRef<absl::Status(const Mutation &, const FileDescriptor &)>(
+          DiskRef<absl::StatusOr<NameWas>(const Mutation &,
+                                          const FileDescriptor &)>(
               [&](const Mutation &mutation, const FileDescriptor &parent_fd)
-                  ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                    return MknodAt(ctx_, request, mutation, caller, parent_fd,
-                                   name, mode, rdev);
+                  ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                      kMayWaitForDisk) -> absl::StatusOr<NameWas> {
+                    RETURN_IF_ERROR(MknodAt(ctx_, request, mutation, caller,
+                                            parent_fd, name, mode, rdev));
+                    return NameWas::kAbsent;
                   }),
           repeats ? &req : nullptr));
   // The object exists: a refresh that fails falls back to its probe's
@@ -436,11 +439,14 @@ absl::Status DirCacheFS::Mkdir(Request &request, FuseRequest &req,
       NewChild child,
       CreateChild(
           request, parent, name,
-          DiskRef<absl::Status(const Mutation &, const FileDescriptor &)>(
+          DiskRef<absl::StatusOr<NameWas>(const Mutation &,
+                                          const FileDescriptor &)>(
               [&](const Mutation &mutation, const FileDescriptor &parent_fd)
-                  ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                    return MkdirAt(ctx_, request, mutation, caller, parent_fd,
-                                   name, mode);
+                  ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                      kMayWaitForDisk) -> absl::StatusOr<NameWas> {
+                    RETURN_IF_ERROR(MkdirAt(ctx_, request, mutation, caller,
+                                            parent_fd, name, mode));
+                    return NameWas::kAbsent;
                   }),
           &req));
   // The object exists: a refresh that fails falls back to its probe's
@@ -581,11 +587,14 @@ absl::Status DirCacheFS::Symlink(Request &request, FuseRequest &req,
       NewChild child,
       CreateChild(
           request, parent, name,
-          DiskRef<absl::Status(const Mutation &, const FileDescriptor &)>(
+          DiskRef<absl::StatusOr<NameWas>(const Mutation &,
+                                          const FileDescriptor &)>(
               [&](const Mutation &mutation, const FileDescriptor &parent_fd)
-                  ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                    return SymlinkAt(ctx_, request, mutation, caller, parent_fd,
-                                     name, link);
+                  ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                      kMayWaitForDisk) -> absl::StatusOr<NameWas> {
+                    RETURN_IF_ERROR(SymlinkAt(ctx_, request, mutation, caller,
+                                              parent_fd, name, link));
+                    return NameWas::kAbsent;
                   }),
           &req));
   // The object exists: a refresh that fails falls back to its probe's
