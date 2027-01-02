@@ -3068,7 +3068,9 @@ Step 23.4.
   (`fs/fuse/ioctl.c:fuse_do_ioctl`, Linux v6.18), and a caller's buffer may be
   no longer than what is written natively. Until 2027-01-01 dcfs answered with
   the whole argument, zeros behind, which overwrote 4 bytes behind a caller's
-  int. `trim_label_test` compares each command's buffer with the backing's.
+  int. `trim_label_test` compares each command's buffer with the backing's, and
+  `ioctl_that_reads_proof_test` and `ioctl_of_filesystem_proof_test` prove that
+  no reply has more than what the kernel is known to write.
   Two differences remain, each FUSE's, and a limit of dcfs's. A trim runs on
   dcfs's one thread until it is done: a fatal signal to the caller, which
   stops a native trim between groups (`ext4_trim_interrupted`,
