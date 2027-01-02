@@ -926,6 +926,8 @@ test/qemu/guest/kernel_facts_test.cc|ReadSysctl|status_without_builder|1
 test/qemu/guest/kernel_facts_test.cc|TEST|status_without_builder|1
 tools/gated_files_main.cc|main|char_pointer_string|1
 tools/parser_proof/open_file_state.h|MemberOf|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_stamp_listing.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_stamp_listing.cc|MemberOf|bedrock-unseen-lock-call|1
 tools/parser_proof/proof_only/harness_sync_commit.cc|<file scope>|bedrock-unseen-lock-call|1
 tools/parser_proof/proof_only/harness_sync_commit.cc|Of|bedrock-unseen-lock-call|1
 tools/parser_proof/proof_only/harness_sync_directory.cc|<file scope>|bedrock-unseen-lock-call|1

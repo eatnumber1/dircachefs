@@ -2970,7 +2970,8 @@ TEST_F(ListingAtimeTest, AFilesystemWithoutTheFlagsIsNoFailure) {
 }
 
 // A READDIRPLUS stamps once: where it lists again, as its first name was found
-// gone, and where it names one that it cannot read the attributes of.
+// gone, and where it names one that it cannot read the attributes of. With
+// O_NOATIME it stamps nothing.
 TEST_F(ListingAtimeTest, AReplyIsStampedOnce) {
   StartOverOldDirectory();
   ASSERT_THAT(List(d_, false), IsOk());
@@ -2982,19 +2983,22 @@ TEST_F(ListingAtimeTest, AReplyIsStampedOnce) {
     return clock_.TimeNow();
   };
   constexpr off_t kFirstName = 2;  // after "." and ".."
-  auto stamps = [&]() -> int {
+  auto stamps = [&](uint32_t flags) -> int {
     AtBackingCall asked("fstatvfs", [](int /*n*/) {});
     observers_->Add(&asked);
-    EXPECT_THAT(ListPart(d_, true, kFirstName, kRoomyListingBuffer), IsOk());
+    EXPECT_THAT(
+        ListPart(d_, true, kFirstName, kRoomyListingBuffer, /*fh=*/0, flags),
+        IsOk());
     observers_->Remove(&asked);
     return asked.count();
   };
+  EXPECT_EQ(stamps(O_NOATIME), 0);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   OpenByHandleFailures() = {EIO};
-  EXPECT_EQ(stamps(), 1);
+  EXPECT_EQ(stamps(0), 1);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
-  EXPECT_EQ(stamps(), 1);
+  EXPECT_EQ(stamps(0), 1);
   EXPECT_THAT(GetAttr(ctx_, f), StatusIs(absl::StatusCode::kNotFound));
 }
 

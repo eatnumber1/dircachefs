@@ -378,10 +378,10 @@ void Opendir(const Incoming &in, const OpendirRequest &r) {
 void Readdir(const Incoming &in, const ReaddirRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddir, .ino = in.ino(), .offset = off},
-        [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
-            ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-              return fs.Readdir(state, fr, in.node(), r.fh, r.size, off);
-            });
+        [&](DirCacheFS &fs, Request &state,
+            FuseRequest &fr) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+          return fs.Readdir(state, fr, in.node(), r.fh, r.size, off, r.flags);
+        });
 }
 
 void Readdirplus(const Incoming &in, const ReaddirplusRequest &r) {
@@ -389,7 +389,8 @@ void Readdirplus(const Incoming &in, const ReaddirplusRequest &r) {
   Serve(in, {.op = Op::kReaddirplus, .ino = in.ino(), .offset = off},
         [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
             ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-              return fs.Readdirplus(state, fr, in.node(), r.fh, r.size, off);
+              return fs.Readdirplus(state, fr, in.node(), r.fh, r.size, off,
+                                    r.flags);
             });
 }
 

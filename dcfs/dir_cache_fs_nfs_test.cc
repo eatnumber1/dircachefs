@@ -1544,6 +1544,16 @@ TEST_F(NamesBelowTest, AnAccessTimeBelowIsTheBackings) {
   EXPECT_EQ(shown(sub_), BackingAtime(Path("mp/sub")));
   SetTimes(Path("mp/sub"), 2 * kOldAtimeAgo, kOldMtimeAgo);
   EXPECT_EQ(shown(sub_), BackingAtime(Path("mp/sub")));
+  // A listing moves it there, but for one with O_NOATIME.
+  absl::Time old = BackingAtime(Path("mp/sub"));
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    ASSERT_THAT(ListPart(sub_, plus, 0, kRoomyListingBuffer, 0, O_NOATIME),
+                IsOk());
+    EXPECT_EQ(BackingAtime(Path("mp/sub")), old);
+  }
+  ASSERT_THAT(ListPart(sub_, false, 0), IsOk());
+  EXPECT_GT(BackingAtime(Path("mp/sub")), old);
 }
 
 // A READLINK below stamps the source, which alone has the time, and says
