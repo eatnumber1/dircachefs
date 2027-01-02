@@ -53,6 +53,7 @@ cc_test(
     srcs = ["reply_answers_test.cc"],
     data = [
         "reply_answers.txt",
+        "reply_answers_test.cc",
         "//:README.md",
         "//:design_docs",
         "//dcfs:all_cxx_sources",
@@ -14959,6 +14960,16 @@ call_proof(
             "    attr = ErrnoToStatus(ESTALE, absl::StrCat(\"No cached row " +
             "for nodeid \", id));\n",
             "",
+        ),
+        (
+            "a_listing_kept",
+            "a-kept-listing",
+            "SampleWriteError(ctx_, id)});\n" +
+            "  return req.ReplyOpen(OpenReply{.fh = handle, " +
+            ".backing_id = std::nullopt});\n",
+            "SampleWriteError(ctx_, id)});\n" +
+            "  return req.ReplyOpen(OpenReply{.fh = handle, " +
+            ".backing_id = std::nullopt, .keep_listing = true});\n",
         ),
         (
             "a_stub_opened",
