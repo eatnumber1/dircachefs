@@ -36688,6 +36688,32 @@ call_proof(
     deps = ["//dcfs:said_once"],
 )
 
+# What is kept of the access times that are not due.
+call_proof(
+    name = "atimes_not_due",
+    src = "atimes_not_due.h",
+    plants = [
+        (
+            "another_inodes",
+            "found-of-another",
+            "kept.id != key.id",
+            "kept.id == 0",
+        ),
+        (
+            "first_note_stays",
+            "last-note-not-found",
+            "    part.value = {.key = key, .atime = atime};\n",
+            "    if (part.value.key.id == 0) {\n" +
+            "      part.value = {.key = key, .atime = atime};\n" +
+            "    }\n",
+        ),
+    ],
+    replaced = MUTEX_STUBS,
+    source = "proof_only/harness_atimes_not_due.cc",
+    stubs = [":mutex_stubs"],
+    deps = ["//dcfs:atimes_not_due"],
+)
+
 # What a request holds of a table while others change it.
 call_proof(
     name = "held",

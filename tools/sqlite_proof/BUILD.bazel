@@ -222,6 +222,7 @@ cc_library(
         "//dcfs:mount_fds",
         "//dcfs:sql_statements",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

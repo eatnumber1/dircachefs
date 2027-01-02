@@ -901,6 +901,7 @@ wrapped_qemu_cc_test(
 # tools/parser_proof.
 exports_files(
     [
+        "atimes_not_due.h",
         "as_caller.cc",
         "as_caller_test.cc",
         "backing.cc",
@@ -2555,6 +2556,17 @@ cc_library(
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/synchronization",
         "@bedrock//bedrock:not_held",
+    ],
+)
+
+cc_library(
+    name = "atimes_not_due",
+    hdrs = ["atimes_not_due.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+        "@bedrock//bedrock:sharded",
     ],
 )
 
@@ -4443,6 +4455,7 @@ cc_library(
         "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
+        ":atimes_not_due",
         ":backing_filesystem",
         ":cache",
         ":change_clock",
