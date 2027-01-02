@@ -19,6 +19,7 @@ TEST_ROOT_PACKAGES = [
     "third_party/linux_uapi",
     "third_party/linux_uapi",
     "third_party/llvm",
+    "third_party/sqlite",
     "third_party/sqlite_src",
     "third_party/tcl",
     "third_party/tlaplus",

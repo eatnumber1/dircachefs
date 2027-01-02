@@ -470,6 +470,10 @@ TEST_F(DirCacheFSTest, AFailedCheckpointAtStartFailsTheStart) {
   EXPECT_THAT(started,
               StatusIs(::testing::_, HasSubstr("the start's checkpoint")));
 
+  // The next start is another program, with its own connection: the one that
+  // saw the failed sync keeps the failure.
+  db_ = sqlite3::Connection();  // It has the database to itself.
+  ASSERT_NO_FATAL_FAILURE(OpenCache());
   EXPECT_THAT(Migrate(db_, root), IsOk());
 }
 

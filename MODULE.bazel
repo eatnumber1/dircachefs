@@ -11,7 +11,7 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
 bazel_dep(name = "bedrock", version = "0.1.0")
 git_override(
     module_name = "bedrock",
-    commit = "510f006c601088b1f3898ad14181f547ce667be0",
+    commit = "0f6131bff02df5e1573db13b940c1eaf9095e9cb",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
@@ -29,7 +29,7 @@ git_override(
 bazel_dep(name = "ringwork", version = "0.1.0")
 git_override(
     module_name = "ringwork",
-    commit = "026772bed031fc4bb0130ec74a5cf28bf8621b8c",
+    commit = "4982efbd8300f8464799d74ccddedcf24dac93d8",
     remote = "https://github.com/eatnumber1/ringwork.git",
 )
 
@@ -44,6 +44,21 @@ git_override(
 
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 bazel_dep(name = "sqlite3", version = "3.53.4", repo_name = "sqlite")
+
+# bedrock's patches of SQLite, copies of its third_party/sqlite, whose README
+# says what they do: ringwork's VFS does not compile without them. They move
+# along with bedrock's commit above (//third_party/sqlite:patch_copies_test).
+single_version_override(
+    module_name = "sqlite3",
+    patch_strip = 1,
+    patches = [
+        "//third_party/sqlite:0001-atomic-accesses.patch",
+        "//third_party/sqlite:0002-list-the-pages-under-the-lock.patch",
+        "//third_party/sqlite:0003-copy-the-header-by-words.patch",
+        "//third_party/sqlite:0004-number-each-header-write.patch",
+    ],
+)
+
 bazel_dep(name = "rules_cc", version = "0.2.25")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")

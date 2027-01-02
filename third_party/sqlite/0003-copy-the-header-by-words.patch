@@ -1,0 +1,150 @@
+diff --git a/sqlite3.c b/sqlite3.c
+--- a/sqlite3.c
++++ b/sqlite3.c
+@@ -68440,24 +68440,42 @@
+ }
+ 
+ /*
+-** Add the SQLITE_NO_TSAN as part of the return-type of a function
+-** definition as a hint that the function contains constructs that
+-** might give false-positive TSAN warnings.
+-**
+-** See tag-20200519-1.
++** Copy the wal-index header from shared memory, or to it, one word at a time.
++** Another thread may be writing the same copy of the header. What is read may
++** then be a mix of two headers, which the caller has to detect.
+ */
+-#if defined(__clang__) && !defined(SQLITE_NO_TSAN)
+-# define SQLITE_NO_TSAN __attribute__((no_sanitize_thread))
+-#else
+-# define SQLITE_NO_TSAN
+-#endif
++static void walIndexHdrLoad(WalIndexHdr *pTo, volatile WalIndexHdr *pFrom){
++  volatile u32 *aFrom = (volatile u32*)pFrom;
++  u32 *aTo = (u32*)pTo;
++  int i;
++  for(i=0; i<(int)(sizeof(WalIndexHdr)/sizeof(u32)); i++){
++    aTo[i] = AtomicLoad(&aFrom[i]);
++  }
++}
++static void walIndexHdrStore(volatile WalIndexHdr *pTo, WalIndexHdr *pFrom){
++  volatile u32 *aTo = (volatile u32*)pTo;
++  u32 *aFrom = (u32*)pFrom;
++  int i;
++  for(i=0; i<(int)(sizeof(WalIndexHdr)/sizeof(u32)); i++){
++    AtomicStore(&aTo[i], aFrom[i]);
++  }
++}
++
++/*
++** Return true if the wal-index header in shared memory is not pWal->hdr.
++*/
++static int walIndexHdrChanged(Wal *pWal){
++  WalIndexHdr h;
++  walIndexHdrLoad(&h, walIndexHdr(pWal));
++  return memcmp(&h, &pWal->hdr, sizeof(h))!=0;
++}
+ 
+ /*
+ ** Write the header information in pWal->hdr into the wal-index.
+ **
+ ** The checksum on pWal->hdr is updated before it is written.
+ */
+-static SQLITE_NO_TSAN void walIndexWriteHdr(Wal *pWal){
++static void walIndexWriteHdr(Wal *pWal){
+   volatile WalIndexHdr *aHdr = walIndexHdr(pWal);
+   const int nCksum = offsetof(WalIndexHdr, aCksum);
+ 
+@@ -68465,10 +68483,9 @@
+   pWal->hdr.isInit = 1;
+   pWal->hdr.iVersion = WALINDEX_MAX_VERSION;
+   walChecksumBytes(1, (u8*)&pWal->hdr, nCksum, 0, pWal->hdr.aCksum);
+-  /* Possible TSAN false-positive.  See tag-20200519-1 */
+-  memcpy((void*)&aHdr[1], (const void*)&pWal->hdr, sizeof(WalIndexHdr));
++  walIndexHdrStore(&aHdr[1], &pWal->hdr);
+   walShmBarrier(pWal);
+-  memcpy((void*)&aHdr[0], (const void*)&pWal->hdr, sizeof(WalIndexHdr));
++  walIndexHdrStore(&aHdr[0], &pWal->hdr);
+ }
+ 
+ /*
+@@ -69774,7 +69791,7 @@
+      && (rc = walBusyLock(pWal,xBusy,pBusyArg,WAL_READ_LOCK(0),1))==SQLITE_OK
+     ){
+       u32 nBackfill = AtomicLoad(&pInfo->nBackfill);
+-      WalIndexHdr *pLive = (WalIndexHdr*)walIndexHdr(pWal);
++      volatile WalIndexHdr *pLive = walIndexHdr(pWal);
+ 
+       /* Now that read-lock slot 0 is locked, check that the wal has not been
+       ** wrapped since the header was read for this checkpoint. If it was, then
+@@ -69783,7 +69800,8 @@
+       ** pInfo->nBackfill had already been set to 0 by the writer that wrapped
+       ** the wal file. It would also be dangerous to proceed, as there may be
+       ** fewer than pWal->hdr.mxFrame valid frames in the wal file.  */
+-      int bChg = memcmp(pLive->aSalt, pWal->hdr.aSalt, sizeof(pWal->hdr.aSalt));
++      int bChg = AtomicLoad(&pLive->aSalt[0])!=pWal->hdr.aSalt[0]
++              || AtomicLoad(&pLive->aSalt[1])!=pWal->hdr.aSalt[1];
+ 
+       /* Allocate the iterator, now that no writer can wrap the wal. One that
+       ** did so while walMergesort() compares the page numbers in the hash
+@@ -69848,7 +69866,7 @@
+ 
+         /* If work was actually accomplished... */
+         if( rc==SQLITE_OK ){
+-          if( mxSafeFrame==walIndexHdr(pWal)->mxFrame ){
++          if( mxSafeFrame==AtomicLoad(&walIndexHdr(pWal)->mxFrame) ){
+             i64 szDb = pWal->hdr.nPage*(i64)szPage;
+             testcase( IS_BIG_INT(szDb) );
+             rc = sqlite3OsTruncate(pWal->pDbFd, szDb);
+@@ -70110,7 +70128,7 @@
+ ** If the checksum cannot be verified return non-zero. If the header
+ ** is read successfully and the checksum verified, return zero.
+ */
+-static SQLITE_NO_TSAN int walIndexTryHdr(Wal *pWal, int *pChanged){
++static int walIndexTryHdr(Wal *pWal, int *pChanged){
+   u32 aCksum[2];                  /* Checksum on the header content */
+   WalIndexHdr h1, h2;             /* Two copies of the header content */
+   WalIndexHdr volatile *aHdr;     /* Header in shared memory */
+@@ -70127,17 +70145,16 @@
+   ** There are two copies of the header at the beginning of the wal-index.
+   ** When reading, read [0] first then [1].  Writes are in the reverse order.
+   ** Memory barriers are used to prevent the compiler or the hardware from
+-  ** reordering the reads and writes.  TSAN and similar tools can sometimes
+-  ** give false-positive warnings about these accesses because the tools do not
+-  ** account for the double-read and the memory barrier. The use of mutexes
+-  ** here would be problematic as the memory being accessed is potentially
+-  ** shared among multiple processes and not all mutex implementations work
+-  ** reliably in that environment.
++  ** reordering the reads and writes.  Each word is read and written by
++  ** AtomicLoad() and AtomicStore(), so that none of this is a data race. The
++  ** use of mutexes here would be problematic as the memory being accessed is
++  ** potentially shared among multiple processes and not all mutex
++  ** implementations work reliably in that environment.
+   */
+   aHdr = walIndexHdr(pWal);
+-  memcpy(&h1, (void *)&aHdr[0], sizeof(h1)); /* Possible TSAN false-positive */
++  walIndexHdrLoad(&h1, &aHdr[0]);
+   walShmBarrier(pWal);
+-  memcpy(&h2, (void *)&aHdr[1], sizeof(h2));
++  walIndexHdrLoad(&h2, &aHdr[1]);
+ 
+   if( memcmp(&h1, &h2, sizeof(h1))!=0 ){
+     return 1;   /* Dirty read */
+@@ -70665,7 +70682,7 @@
+       rc = walLockShared(pWal, WAL_READ_LOCK(0));
+       walShmBarrier(pWal);
+       if( rc==SQLITE_OK ){
+-        if( memcmp((void *)walIndexHdr(pWal), &pWal->hdr,sizeof(WalIndexHdr)) ){
++        if( walIndexHdrChanged(pWal) ){
+           /* It is not safe to allow the reader to continue here if frames
+           ** may have been appended to the log before READ_LOCK(0) was obtained.
+           ** When holding READ_LOCK(0), the reader ignores the entire log file,
+@@ -70782,7 +70799,7 @@
+     pWal->minFrame = AtomicLoad(&pInfo->nBackfill)+1; SEH_INJECT_FAULT;
+     walShmBarrier(pWal);
+     if( AtomicLoad(pInfo->aReadMark+mxI)!=mxReadMark
+-     || memcmp((void *)walIndexHdr(pWal), &pWal->hdr, sizeof(WalIndexHdr))
++     || walIndexHdrChanged(pWal)
+     ){
+       walUnlockShared(pWal, WAL_READ_LOCK(mxI));
+       return WAL_RETRY;
