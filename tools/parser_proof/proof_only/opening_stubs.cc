@@ -58,13 +58,15 @@ absl::StatusOr<FileDescriptor> OpenFileAt(Context &, Request &,
                                           const Mutation &mutation,
                                           const Credentials &caller,
                                           const FileDescriptor &,
-                                          std::string_view name, int flags) {
+                                          std::string_view name, int flags,
+                                          bool kill_suidgid) {
   CheckIsUnder(mutation, {kIds[g_names.directory[0]]});
   Check(g_names.asked && !g_names.done && !g_names.by_a_program,
         "open-what-is-there");
   Check(caller.uid == g_names.caller && name == "a", "open-another");
   Check(std::cmp_equal(flags, g_names.flags) && (flags & O_EXCL) == 0,
         "open-what-is-there-flags");
+  Check(kill_suidgid == g_names.kill_suidgid, "open-what-is-there-kill");
   return RefusedSyscall();
 }
 

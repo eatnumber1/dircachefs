@@ -3957,8 +3957,14 @@ kernel sends with it:
   `CAP_FSETID` as the fallocate does:
   the kernel sent its removal first (below), and the
   `FUSE_WRITE_KILL_SUIDGID` it carries, which the pinned libfuse 3.18.2
-  does not hand over, is not needed. A CREATE with `O_TRUNC` carries `FUSE_OPEN_KILL_SUIDGID`, but it
-  makes a new file, which no open truncates.
+  does not hand over, is not needed. A CREATE with `O_TRUNC` carries `FUSE_OPEN_KILL_SUIDGID`. It
+  makes a new file, which no open truncates; but where something behind dcfs
+  made one at the name, and dcfs opens that (`OpenFileAt`), the open goes
+  without `CAP_FSETID` if the flag is there, and so clears the bits.
+  A caller that holds `CAP_FSETID` in a user namespace of its own natively
+  keeps setgid there, and loses it here: dcfs opens the file only for a
+  caller of which `/proc` shows no program (`CallerIsShownAProgram`), so it
+  cannot know that.
 - A write, fallocate or copy_file_range first goes through the kernel's
   `file_remove_privs` on the FUSE inode (fs/inode.c:2371-2395 (Linux
   v7.3-rc7); `file_modified` in `fuse_file_fallocate` and
