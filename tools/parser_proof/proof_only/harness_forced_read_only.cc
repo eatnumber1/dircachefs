@@ -18,7 +18,7 @@
 // - nothing outside the text is read.
 //
 // The first of these is a proof of its own, without MOST_BYTES, to run beside
-// the other.
+// the other, with a run (part.h) for each pair of the numbers' lengths.
 //
 // Not covered: larger numbers and more lines (nothing is kept from one line to
 // the next), longer options (nor from one option to the next), and how a line
@@ -33,6 +33,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/proof/crucible.h"
 #include "dcfs/mounts_below.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/text_harness.h"
 
 namespace dcfs {
@@ -252,10 +253,10 @@ void ProveEmergency() {
 
 int main() {
 #ifndef MOST_BYTES
-  dcfs::ProveWhichLines<1, 1>();
-  dcfs::ProveWhichLines<1, 2>();
-  dcfs::ProveWhichLines<2, 1>();
-  dcfs::ProveWhichLines<2, 2>();
+  if (dcfs::IsOfPart<PART, PARTS>()) dcfs::ProveWhichLines<1, 1>();
+  if (dcfs::IsOfPart<PART, PARTS>()) dcfs::ProveWhichLines<1, 2>();
+  if (dcfs::IsOfPart<PART, PARTS>()) dcfs::ProveWhichLines<2, 1>();
+  if (dcfs::IsOfPart<PART, PARTS>()) dcfs::ProveWhichLines<2, 2>();
 #else
   dcfs::ProveOptionsUpTo<MOST_BYTES>();
   dcfs::ProveEmergency();

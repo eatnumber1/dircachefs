@@ -74,6 +74,10 @@ def _text_run(
             strategy = strategy,
         )
 
+def _part(part, parts):
+    """The defines of run `part` of `parts` (part.h)."""
+    return ["PART=%d" % part, "PARTS=%d" % parts] if parts > 1 else []
+
 def text_proof(
         name,
         source,
@@ -88,6 +92,8 @@ def text_proof(
         rewrite = [],
         strategy = "always-merge",
         lines = False,
+        parts = 1,
+        shown_in = {},
         deps = []):
     """A function that reads a text, proved as it is (`source` says what).
 
@@ -101,30 +107,46 @@ def text_proof(
     whose every case is a path of its own. A run of it that is to find something
     ends at its first find, which must then be the one named. With `lines` the
     lines of dcfs that it runs count as covered (proofs.bzl, call_proof).
+
+    `parts` and `shown_in` are call_proof's: the cases of `source` in that many
+    runs (NAME_part_1_proof_test and so on, each with vacuity runs of its own),
+    and the run that shows a plant, if it is not run 0.
     """
-    _text_run(
-        name,
-        source,
-        lib,
-        defines,
-        stubs,
-        last,
-        deps,
-        flags,
-        rewrite,
-        strategy,
-        lines = lines,
-    )
+    for shown, part in shown_in.items():
+        if shown not in [plant[0] for plant in plants] or part >= parts:
+            fail("%s: no run %d, or no plant %s" % (name, part, shown))
     proved = "merged" if strategy == "always-merge" else "valid"
-    verdict_test(name + "_proof_test", name, [proved])
-    stop_at_first = strategy != "always-merge"
-    for side in ["accept", "refuse"]:
-        run = "%s_vacuity_%s" % (name, side)
+    runs = [
+        (name if part == 0 else "%s_part_%d" % (name, part), _part(part, parts))
+        for part in range(parts)
+    ]
+    for run, of_part in runs:
         _text_run(
             run,
             source,
             lib,
-            defines + ["VACUITY_" + side.upper()],
+            defines + of_part,
+            stubs,
+            last,
+            deps,
+            flags,
+            rewrite,
+            strategy,
+            lines = lines,
+        )
+        verdict_test(run + "_proof_test", run, [proved])
+    stop_at_first = strategy != "always-merge"
+    for of_run, of_part, side in [
+        (run, of_part, side)
+        for run, of_part in runs
+        for side in ["accept", "refuse"]
+    ]:
+        run = "%s_vacuity_%s" % (of_run, side)
+        _text_run(
+            run,
+            source,
+            lib,
+            defines + ["VACUITY_" + side.upper()] + of_part,
             stubs,
             last,
             deps,
@@ -155,7 +177,7 @@ def text_proof(
             run,
             source,
             lib,
-            defines,
+            defines + _part(shown_in.get(plant, 0), parts),
             stubs,
             last,
             deps,
