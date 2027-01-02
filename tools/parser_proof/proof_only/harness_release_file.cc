@@ -398,6 +398,26 @@ void CheckWhatIsNoted(DirCacheFS &fs) {
         "released-and-not-owed");
 }
 
+void CheckEnds([[maybe_unused]] const absl::Status &answer,
+               [[maybe_unused]] DirCacheFS &fs,
+               [[maybe_unused]] const Case &which,
+               [[maybe_unused]] bool known) {
+#ifdef VACUITY_ACCEPT
+  // (The row of a removed object is deleted already.)
+  bool has_a_row = !which.writable || which.written.value_or(true);
+  if (answer.ok() &&
+      (!which.last || !has_a_row ||
+       (g_counts.deleted && RemovedObjects(fs).Contains(kId) == known))) {
+    Check(false, "vacuity-accept");
+  }
+#endif
+#ifdef VACUITY_REFUSE
+  if (!answer.ok() && (g_open.writes_ended == 1) == which.writable) {
+    Check(false, "vacuity-refuse");
+  }
+#endif
+}
+
 void Prove(const Case &which) {
   AssertMayWaitForDisk();
   Request state;
@@ -470,20 +490,7 @@ void Prove(const Case &which) {
   Check(g_nfs_file.removals == (g_counts.deleted && !open.known ? 1 : 0),
         "names-of-a-closed-file");
 #endif
-#ifdef VACUITY_ACCEPT
-  // (The row of a removed object is deleted already.)
-  bool has_a_row = !which.writable || which.written.value_or(true);
-  if (answer.ok() &&
-      (!which.last || !has_a_row ||
-       (g_counts.deleted && RemovedObjects(fs).Contains(kId) == open.known))) {
-    Check(false, "vacuity-accept");
-  }
-#endif
-#ifdef VACUITY_REFUSE
-  if (!answer.ok() && (g_open.writes_ended == 1) == which.writable) {
-    Check(false, "vacuity-refuse");
-  }
-#endif
+  CheckEnds(answer, fs, which, open.known);
 }
 
 }  // namespace

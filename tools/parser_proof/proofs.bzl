@@ -58,6 +58,21 @@ _DCFS_DEPS = [
     "@absl//absl/status:statusor",
 ]
 
+# The ends that a proof is asked for (bedrock/proof/reached_end.h).
+_ENDS = ["vacuity-accept", "vacuity-refuse"]
+
+# The harnesses that choose some of their values where they look for an end: one
+# way to it is enough, and crux finds it sooner. The proof is of all values, so
+# it is not asked in the same run. (vacuity_blocks_test: no other does so.)
+NARROWED_FOR_THEIR_ENDS = [
+    "proof_only/harness_hidden_step.cc",
+    "proof_only/harness_link.cc",
+    "proof_only/harness_make.cc",
+    "proof_only/harness_rename.cc",
+    "proof_only/harness_setattr.cc",
+    "proof_only/harness_xattr_request.cc",
+]
+
 def call_run(
         name,
         source,
@@ -76,9 +91,13 @@ def call_run(
         strategy = "always-merge",
         stop_at_first = False,
         test = None,
+        ends = False,
         lines = False,
         line_ends = []):
     """One run of crux on `source`: its main, or the body of `test`.
+
+    With `ends` it is also asked whether its main comes to each of _ENDS
+    (proof_only/ends_stubs.cc), which the verdict then has to name.
 
     `test` is the "Suite.Name" of a PROVED_TEST or a PROOF. With `lines` there
     is a second run, NAME_lines (bedrock's reached_lines): NAME_lines.txt says
@@ -88,6 +107,9 @@ def call_run(
     if test:
         defines = defines + ["BEDROCK_PROOF"]
         stubs = stubs + ["@bedrock//bedrock/proof:proved_test_stubs"]
+    if ends:
+        defines = defines + ["VACUITY_ACCEPT", "VACUITY_REFUSE"]
+        last = last + [Label(":ends_stubs")]
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -131,7 +153,7 @@ def call_run(
         strategy = strategy,
         config = config,
         stop_at_first = stop_at_first,
-        entry = entry_of(test) if test else None,
+        entry = entry_of(test) if test else "proof_with_ends" if ends else None,
     )
     if lines:
         reached_lines(
@@ -188,6 +210,7 @@ def call_proof(
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
+        comes_back = True,
         parts = 1,
         shown_in = {},
         deps = [],
@@ -197,15 +220,23 @@ def call_proof(
         line_ends = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
-    Tests: `NAME_proof_test`; `NAME_vacuity_accept_test` and `_refuse_test`,
-    green only if crux finds an answer that is OK and one that is an error; and
-    for each of `plants`, a break in `src` (a file of //dcfs; `source` includes
-    a header as PROVED_HEADER) that crux must find: its name, what the disproved
+    Tests: `NAME_proof_test`, green only if crux also finds in that run an
+    answer that is OK and one that is an error, which the checks
+    "vacuity-accept" and "vacuity-refuse" of `source` are for; and for each of
+    `plants`, a break in `src` (a file of //dcfs; `source` includes a header as
+    PROVED_HEADER) that crux must find: its name, what the disproved
     check is named, the text, what is put in its place and, if it is in another
     file than `src`, that file (one that is not a header); and
     `NAME_replaced_names_test`: the stubs replace of dcfs's code what
     replaced_names.txt and the engine's stubs_replaced_names.txt say, and
     nothing else.
+
+    Three kinds are asked for the two answers in runs of their own, and have
+    NAME_vacuity_accept_test and NAME_vacuity_refuse_test: a proof whose paths
+    crux keeps apart (`strategy`), as it asks each path and finds the answer on
+    many, for seconds each; one of NARROWED_FOR_THEIR_ENDS; and, without
+    `comes_back`, one of a function that ends the program, so that the main of
+    `source`, after which the answers are asked for, has no end.
 
     `plant_defines` are more of the canaries, for a `source` that can take less
     of the states: a canary only has to find one. Those of `needs_all` are run
@@ -231,9 +262,9 @@ def call_proof(
     case costs crux grows with the cases before it. `source` asks
     IsOfPart<PART, PARTS> (part.h) at each case, so that each is in one of the
     runs. NAME_proof_test is of run 0, NAME_part_1_proof_test of run 1, and so
-    on. Each has its own vacuity runs (NAME_part_1_vacuity_accept_test), which
-    are red for a part that has no case. A canary needs one of the runs: run 0,
-    or what `shown_in` says for the name of the plant.
+    on. Each has to come to both answers, and is red if it has no case. A canary
+    needs one of the runs: run 0, or what `shown_in` says for the name of the
+    plant.
 
     `test` is the "Suite.Name" of a PROVED_TEST or a PROOF of `source`
     (bedrock/proof/proved_test.h), a test that is built here a second time; its
@@ -264,6 +295,8 @@ def call_proof(
             fail("%s: %s is in shown_in or needs_all, not in plants" %
                  (name, shown))
     proved = "merged" if strategy == "always-merge" else "valid"
+    ends = (not test and comes_back and strategy == "always-merge" and
+            source not in NARROWED_FOR_THEIR_ENDS)
     for part in range(parts):
         run = _part_name(name, part)
         call_run(
@@ -280,10 +313,15 @@ def call_proof(
             asserts = asserts,
             strategy = strategy,
             test = test,
+            ends = ends,
             lines = part in lines if type(lines) == type([]) else lines,
             line_ends = line_ends,
         )
-        verdict_test(run + "_proof_test", run, [proved])
+        verdict_test(
+            run + "_proof_test",
+            run,
+            [proved] + (_ENDS if ends else []),
+        )
     replaced_names(name + "_replaced", ":" + name + "_bc")
     cc_test(
         name = name + "_replaced_names_test",
@@ -338,7 +376,7 @@ def call_proof(
         (part, side)
         for part in range(parts)
         for side in ["accept", "refuse"]
-        if not test
+        if not test and not ends
     ]:
         run = "%s_vacuity_%s" % (_part_name(name, part), side)
         call_run(
