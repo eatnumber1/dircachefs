@@ -224,7 +224,8 @@ def call_proof(
 
     With `lines` the lines of dcfs that the proof runs count as covered, though
     no test runs them (docs/coverage.md, "The lines that proofs run"). For a
-    proof that took the place of a test which alone ran some line.
+    proof that took the place of a test which alone ran some line. A list: of
+    these of its `parts` alone.
     """
     for function in not_inlined:
         # A misspelt one is ignored by clang; replaced_names checks `replaced`.
@@ -259,7 +260,7 @@ def call_proof(
             asserts = asserts,
             strategy = strategy,
             test = test,
-            lines = lines,
+            lines = part in lines if type(lines) == type([]) else lines,
             line_ends = line_ends,
         )
         verdict_test(run + "_proof_test", run, [proved])
