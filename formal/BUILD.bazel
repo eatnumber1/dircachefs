@@ -2360,6 +2360,8 @@ WRITEBACK = ["disk.tla"]
         "generic_directory",
         "generic_unsyncable_names",
         "nfs_names",
+        "generic_unmade",
+        "nfs_unmade",
         "generic_data_error",
         "ext4_names",
         "xfs_names",
@@ -2567,6 +2569,7 @@ tlc_test(
         ("fresh_until_remount", "fresh_until_remount"),
         ("new_file_trusted", "new_file_trusted"),
         ("new_file_trusted", "new_file_trusted_btrfs"),
+        ("unmade_unmarked", "unmade_unmarked"),
     ]
 ]
 

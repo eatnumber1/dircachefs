@@ -813,6 +813,11 @@ Squash(s) ==
 \* every state from `born` to bCur as a crash result, so FileOK rejects
 \* such a mixed F only where it rejects `born` or bCur, and the model's
 \* crash results cover btrfs's.
+\* The premise is not of a filesystem that fsyncs each object and whose
+\* names do not bring them: an ext4 without a journal, and any that dcfs
+\* does not know (BackingFilesystem::name_brings_object). writeback.tla has
+\* those ("generic", with no BornWithName): there BornDirty and LostRowProbed
+\* rest on MarksUnmade.
 ForceKinds(dm, em, fa, objs) ==
     LET born == CHOOSE i \in 1..Len(bSeq) :
                   bSeq[i].fn /\ \A j \in 1..(i - 1) : ~bSeq[j].fn

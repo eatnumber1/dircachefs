@@ -1641,6 +1641,13 @@ absl::Status EnsureDentry(Context &ctx, InodeId parent, std::string_view name) {
   return Execute(ctx, kSqlEnsureDentry, parent, Blob(name)).status();
 }
 
+absl::StatusOr<bool> IsNameLeftUnknown(Context &ctx, InodeId parent,
+                                       std::string_view name) {
+  ASSIGN_OR_RETURN(Statement * left_unknown,
+                   Query(ctx, kSqlIsNameLeftUnknown, parent, Blob(name)));
+  return ReadOne(*left_unknown, [](Statement &) { return absl::OkStatus(); });
+}
+
 absl::Status MoveDentryToTheEnd(Context &ctx, InodeId parent,
                                 std::string_view name) {
   return Execute(ctx, kSqlMoveDentryToTheEnd, parent, Blob(name)).status();

@@ -44,7 +44,7 @@ RowOfNameMet RowOf(const NameMet &name) {
   if (name.is_boundary || name.leads_to == name.ino) {
     return RowOfNameMet::kStays;
   }
-  if (name.may_be_hidden || name.may_be_the_clients) {
+  if (name.may_be_hidden || name.may_be_the_clients || name.may_be_unsynced) {
     return RowOfNameMet::kUnknown;
   }
   return RowOfNameMet::kListed;

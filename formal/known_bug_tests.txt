@@ -381,6 +381,7 @@ writeback_syncfs_failure_held | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFai
 writeback_syncfs_failure_unmarked | //dcfs:dir_cache_fs_sync_test SyncPointTest.AProgramsSyncLeavesAWrittenFilesRow
 writeback_unseen_no_bit | //dcfs:dir_cache_fs_sync_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
 writeback_unseen_no_bit_btrfs | //dcfs:dir_cache_fs_sync_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
+writeback_unmade_unmarked | //dcfs:dir_cache_fs_sync_test SyncPointTest.AnObjectWithNoRowAtThePointIsMarkedWhenItGetsOne
 writeback_wait_alone | //tools/parser_proof:commit_all_proof_test
 unmapped: tristate_f1_unguarded_fills
 unmapped: tristate_f4_restore_complete

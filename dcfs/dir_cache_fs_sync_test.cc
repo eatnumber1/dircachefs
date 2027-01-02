@@ -1605,6 +1605,51 @@ TEST_F(SyncPointTest, ANewObjectIsSyncedItselfWhereItsNameDoesNotBringIt) {
   EXPECT_THAT(Dirty(), ElementsAre(link));
 }
 
+// ... nor does it bring one that has no row when the point comes: a create's
+// whose phase 3 failed. The point clears the directory's mark, and the lookup
+// that makes the row later still marks it, with a listing between them or none
+// (formal/known_bugs/writeback_unmade_unmarked).
+// No proof: that the name stays as phase 1 left it is what SQLite makes of the
+// statements of a failed create, a listing and a lookup together, which no
+// proof reaches: none was tried.
+TEST_F(SyncPointTest, AnObjectWithNoRowAtThePointIsMarkedWhenItGetsOne) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("old"), 0755), IsOk());
+  Start();
+  Watch();
+  auto make_with_no_row = [&](const std::string &name) {
+    ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_new_inodes BEFORE INSERT ON "
+                         "inodes BEGIN SELECT RAISE(ABORT, 'no inserts'); END"),
+                IsOk());
+    EXPECT_EQ(Mkdir(kRootInode, name).first.error, -EEXIST);
+    ASSERT_THAT(db_.Exec("DROP TRIGGER no_new_inodes"), IsOk());
+    SyncAll();
+    ASSERT_THAT(Dirty(), IsEmpty());
+  };
+  for (bool lists : {false, true}) {
+    SCOPED_TRACE(lists);
+    std::string name = lists ? "listed" : "looked up";
+    ASSERT_NO_FATAL_FAILURE(make_with_no_row(name));
+    if (lists) {
+      ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOk());
+    }
+    InodeId made = Look(name);
+    EXPECT_THAT(Dirty(), ElementsAre(made));
+    TakeSynced();
+    SyncAll();
+    EXPECT_THAT(TakeSynced(), ElementsAre(made));
+    EXPECT_THAT(Dirty(), IsEmpty());
+  }
+  // A name that only a listing knows is no create's.
+  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOk());
+  Look("old");
+  EXPECT_THAT(Dirty(), IsEmpty());
+  // Nor is there anything to sync where the name brings the object (NFS).
+  ctx_.filesystem.name_brings_object = true;
+  ASSERT_NO_FATAL_FAILURE(make_with_no_row("brought"));
+  Look("brought");
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
 // Requests are served between two steps, and the point holds nothing of an
 // object meanwhile: here the file it would sync next is removed.
 TEST_F(SyncPointTest, AnObjectGoneBetweenTwoStepsEndsNothing) {
