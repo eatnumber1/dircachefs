@@ -421,9 +421,9 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
 - The name of a test must state a behaviour. A test must not carry the
   `DISABLED_` prefix. When a guest filesystem lacks a capability, a test may
   skip with a reason. [details](/docs/rules/style/googletest.md)
-- When an unprovable behaviour is new, an author must write a new test. When a
-  setup is new, an author must write a new test. When an existing scenario lacks
-  a check, an author must extend the existing test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/extend-or-new-test.md)
+- When a proof is not possible, an author must write a new test for a new behaviour
+  or a new setup. When an existing scenario lacks a check, an author must extend
+  the existing test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/extend-or-new-test.md)
 - An author must merge neighbour tests. When the setup of neighbour tests is
   cheap, an author may keep the neighbour tests. A test suite should run an
   expensive setup once. A test must not observe an earlier test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/share-expensive-setup.md)
