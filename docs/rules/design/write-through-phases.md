@@ -128,9 +128,11 @@ the name absent, or is interrupted (`DirCacheFS::AnswerToFailedMake`,
 Linux v6.18), and a soft NFS mount any make whose answer was lost. The kernel
 then makes the program's call again, once, and looks the name up first. That
 `LOOKUP` gets the backing's error (`TakeFailedMake`), which the program gets,
-and the kernel drops its absent entry. The error waits in one note for the whole
-daemon, for the thread that sent the make, and any other request of that thread
-drops it but those of the walk to the name. The backing's own error is the
+and the kernel drops its absent entry. The error waits for the thread that sent
+the make, and any other request of that thread drops it, but those of the walk
+to the name, and those that the kernel sends with nobody waiting: of these one
+may come now for what the thread did before, such as the `RELEASE` of a file
+(`formal/failed_make.tla`). The backing's own error is the
 reply, and the kernel keeps the name as absent until it is asked to make it once
 more, where nobody makes the call again: bind(2) of a Unix socket, and a kernel
 thread, such as nfsd's. An overlayfs with its upper layer on dcfs gets the error

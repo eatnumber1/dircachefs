@@ -463,6 +463,9 @@ names_below_release_ignored | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.ANameT
 names_below_release_forgotten | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.ANameTakenOutIsReadAgainAndMarked
 names_below_update_unsynced | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.AnUpdateOverAReadOnlySourceStarts
 names_below_level_changed | //dcfs:metadata_cache_test SidesTest.TheFirstRecordsMarkGoesByTheFilesystem
+failed_make_late_drops | //dcfs:dir_cache_fs_test FailedMakeTest.TheErrorOutlastsWhatTheThreadDidBefore
+failed_make_walk_drops | //dcfs:dir_cache_fs_test FailedMakeTest.TheErrorWaitsForTheWalkToTheName
+failed_make_one_for_all | //dcfs:dir_cache_fs_test FailedMakeTest.TheErrorIsTheMakersOwn
 handle_walks_until_release | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.TheKernelsOwnWalkFindsAChildItHolds
 handle_walks_until_found | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.TheKernelsOwnWalkFindsAChildItHolds
 handle_walks_not_forgotten | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.TheKernelsOwnWalkFindsAChildItHolds

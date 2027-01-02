@@ -449,6 +449,7 @@ Apalache (`formal/README.md`, "The proofs by induction").
 | `formal/instance.tla` | A crash's release of the daemon's locks one by one, and what the umount helper's wait for the daemon's lock file means | 571 |
 | `formal/subvol_pins.tla` | The attributes of btrfs subvolumes served as stubs, from descriptors pinned on the subvolumes' roots | 422 |
 | `formal/listing.tla` | A directory listed in parts: what a reader that goes from offset to offset gets while fills end early and names change | 311 |
+| `formal/failed_make.tla` | A create that the source fails with the name made, which the kernel makes again while other requests of the thread and of another come: the program gets the source's error, and the source is asked once | 124 |
 | `formal/handle_walks.tla` | The kernel's own walk to what a handle below a `mountpoints` name leads to, while native programs change what is there: every handle opens, and a program finds only what is held and at that name | 166 |
 | `formal/hidden_names_order.tla` | Several requests at once that change the hidden names of removed files over NFS, beside a stat: no file is lost, each name and each link count is right, with one order for the mount | 419 |
 | `formal/kcache.tla` | The kernel's dentry, negative dentry and attribute caches between a client and dcfs: what the kernel serves with no request is what the backing holds, with dcfs's drops for six client behaviours, each red without its fix (step 12.20a) | 629 |
