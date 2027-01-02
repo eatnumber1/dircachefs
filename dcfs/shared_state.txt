@@ -107,7 +107,6 @@ dcfs::Context::unnamed_rows|written|holds for all requests: it needs a guard
 dcfs::Context::written|written|written as the filesystem starts and stops, never while it serves
 dcfs::DeadConnections::connections_dir_|written|holds for all requests: it needs a guard
 dcfs::DeadConnections::connections_|written|holds for all requests: it needs a guard
-dcfs::DeadConnections::late_close_warned_|written|it needs the guard of the other fields of this class
 dcfs::DirCacheFS::FailedMake::error|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::name|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::opcode|written|holds for all requests: it needs a guard
