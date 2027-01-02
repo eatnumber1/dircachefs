@@ -6,6 +6,7 @@
 // counted nothing.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <sqlite3.h>
 
 #include <array>
 #include <cstddef>
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
@@ -218,6 +220,43 @@ TEST(IoCountsWrapsTest, EveryCallOnABackingFileIsCounted) {
     IoClassCounts before = IoCountsNow().backing;
     ASSERT_THAT(call.make(), IsOk());
     EXPECT_EQ(Text(Less(IoCountsNow().backing, before)), Text(call.adds));
+  }
+}
+
+// What SQLite does to a database counts as the cache's and not as the
+// backing's, by the default VFS and by the one that bedrock's Database names.
+// No proof, and none was tried: which calls a VFS of SQLite makes is SQLite's
+// own code, and that they come to the shim is what the linker and the table of
+// registered VFSes make of it, which no harness has.
+TEST(IoCountsWrapsTest, WhatSqliteDoesIsTheCachesByEitherVfs) {
+  sqlite3_vfs *by_default = sqlite3_vfs_find(nullptr);
+  ASSERT_NE(by_default, nullptr);
+  for (const std::string &vfs :
+       {std::string(by_default->zName), std::string("unix-excl")}) {
+    SCOPED_TRACE(vfs);
+    std::string path = absl::StrCat(::testing::TempDir(), "/cache_", vfs);
+    IoCounts before = IoCountsNow();
+    sqlite3 *db = nullptr;
+    int opened = sqlite3_open_v2(path.c_str(), &db,
+                                 SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
+                                 vfs.c_str());
+    absl::Cleanup close = [&] { EXPECT_EQ(sqlite3_close(db), SQLITE_OK); };
+    ASSERT_EQ(opened, SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(db,
+                           "PRAGMA synchronous = FULL;"
+                           "PRAGMA journal_mode = WAL;"
+                           "CREATE TABLE t (a);"
+                           "INSERT INTO t VALUES (1);"
+                           "PRAGMA wal_checkpoint(TRUNCATE);",
+                           nullptr, nullptr, nullptr),
+              SQLITE_OK);
+    IoCounts after = IoCountsNow();
+    IoClassCounts cache = Less(after.cache, before.cache);
+    EXPECT_GT(cache.read_calls, 0);
+    EXPECT_GT(cache.write_calls, 0);
+    EXPECT_GT(cache.sync_calls, 0);
+    EXPECT_GT(cache.resize_calls, 0);
+    EXPECT_EQ(Text(Less(after.backing, before.backing)), Text({}));
   }
 }
 

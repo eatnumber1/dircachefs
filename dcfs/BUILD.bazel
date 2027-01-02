@@ -5174,6 +5174,7 @@ cc_test(
     deps = [
         "//dcfs/testonly:io_counts",
         "//dcfs/testonly:io_counts_wraps",
+        "@absl//absl/cleanup",
         "@absl//absl/container:btree",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
@@ -5187,6 +5188,7 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@sqlite//:sqlite3",
     ],
 )
 
