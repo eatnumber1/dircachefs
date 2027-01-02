@@ -37107,6 +37107,66 @@ call_proof(
     deps = ["//dcfs:atimes_not_due"],
 )
 
+# Whether users have stored in a file of an NFS server since dcfs last looked.
+call_proof(
+    name = "user_stores",
+    src = "user_stores.h",
+    last = [":exact_memory_stubs"],
+    plants = [
+        (
+            "by_the_size_alone",
+            "removals",
+            "              .mtime_sec = stx.stx_mtime.tv_sec,\n" +
+            "              .mtime_nsec = stx.stx_mtime.tv_nsec};",
+            "              .mtime_sec = 0,\n" +
+            "              .mtime_nsec = 0};",
+        ),
+        (
+            "by_the_ctime",
+            "removals",
+            "              .mtime_sec = stx.stx_mtime.tv_sec,\n",
+            "              .mtime_sec = stx.stx_ctime.tv_sec,\n",
+        ),
+        (
+            "a_failed_removal_forgotten",
+            "the-next-look",
+            "    if (content == seen_) return absl::OkStatus();\n",
+            "    if (content == seen_) return absl::OkStatus();\n" +
+            "    seen_ = content;\n",
+        ),
+        (
+            "taken_at_each_look",
+            "the-next-look",
+            "    seen_ = content;\n    return absl::OkStatus();\n",
+            "    return absl::OkStatus();\n",
+        ),
+        (
+            "a_set_not_seen",
+            "the-next-look",
+            "{ seen_ = Content::Of(now); }",
+            "{ static_cast<void>(now); }",
+        ),
+        (
+            "the_first_openers_groups",
+            "as-another-writer",
+            "group = kNoGroup;\n",
+            "static_cast<void>(0);\n",
+        ),
+        (
+            "groups_of_one_not_known",
+            "as-another-writer",
+            "    if (who.groups_unknown) return {};\n",
+            "",
+        ),
+    ],
+    replaced = [SORTED_STRINGS],
+    source = "proof_only/harness_user_stores.cc",
+    deps = [
+        "//dcfs:user_stores",
+        "@absl//absl/algorithm:container",
+    ],
+)
+
 # What a request holds of a table while others change it.
 call_proof(
     name = "held",

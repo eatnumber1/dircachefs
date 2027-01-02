@@ -954,6 +954,7 @@ exports_files(
         "time_convert.cc",
         "time_convert_test.cc",
         "umount_helper.cc",
+        "user_stores.h",
         "written_files.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
@@ -1698,6 +1699,19 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# Whether users have stored in a file of an NFS server since dcfs last looked.
+cc_library(
+    name = "user_stores",
+    hdrs = ["user_stores.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@bedrock//bedrock:credentials",
     ],
 )
 
