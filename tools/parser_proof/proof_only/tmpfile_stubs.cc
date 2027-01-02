@@ -81,24 +81,24 @@ BackingId::~BackingId() {
   if (!moved_from_) g_names.passthrough = false;
 }
 
-// The table of the shared files gets this one, in memory that its value fits,
+// The table of the shared files gets this one, in memory that its slot fits,
 // or loses it.
-constexpr size_t kBackingFileBytes = 512;
+constexpr size_t kSlotBytes = 64;
 struct PreparedFile {
   void *absl_nonnull slot;
   bool inserted;
 };
 namespace {
-alignas(std::max_align_t) char g_backing_file[kBackingFileBytes];
+alignas(std::max_align_t) char g_file_slot[kSlotBytes];
 }  // namespace
 PreparedFile PrepareFile(const void *absl_nonnull, const InodeId &id) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHashMa"
-    "pPolicyIlN4dcfs11BackingFileEEEJEE22find_or_prepare_insertIlE"
-    "ENSt3__14pairIPNS1_13map_slot_typeIlS5_EEbEERKT_");
+    "pPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE22find_or_prepare"
+    "_insertIlEENSt3__14pairIPNS1_13map_slot_typeIlS7_EEbEERKT_");
 PreparedFile PrepareFile(const void *absl_nonnull, const InodeId &id) {
   Check(id == kIds[kDestination] && !Made().open, "open-inode");
   Made().open = true;
-  return {.slot = &g_backing_file, .inserted = true};
+  return {.slot = &g_file_slot, .inserted = true};
 }
 struct FileIterator {
   const void *absl_nullable control;
@@ -106,7 +106,8 @@ struct FileIterator {
 };
 void EraseFile(const void *absl_nonnull, FileIterator found) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHashMa"
-    "pPolicyIlN4dcfs11BackingFileEEEJEE5eraseENS7_8iteratorE");
+    "pPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE5eraseENS9_8"
+    "iteratorE");
 void EraseFile(const void *absl_nonnull, FileIterator found) {
   Check(found.control != nullptr && Made().open, "close-inode");
   Made().open = false;
