@@ -272,6 +272,9 @@ build:asan --linkopt -fsanitize-link-c++-runtime
 # dynamically under this config instead and ships its libraries and loader,
 # from the toolchain's glibc sysroot, in the initramfs.
 build:asan --@bedrock//tools/build_settings:sanitizer=asan
+# ASan checks an ioctl(2)'s buffer only with this (off by default). For host
+# tests: a guest takes its options from bedrock's guest/init_main.cc.
+test:asan --test_env=ASAN_OPTIONS=handle_ioctl=1
 
 build:ubsan --strip=never
 build:ubsan --copt -fsanitize=undefined
