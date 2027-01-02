@@ -23,6 +23,7 @@ load(":linked_licences.bzl", "linked_licences_tests")
 load(
     ":proofs.bzl",
     "ERROR_TEXT_NOT_INLINED",
+    "NARROWED_FOR_THEIR_ENDS",
     "call_proof",
     "call_run",
     "heap_canaries",
@@ -126,6 +127,44 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
+    ],
+)
+
+# What asks a proof for its ends in its own run (proofs.bzl, call_run).
+cc_library(
+    name = "ends_stubs",
+    srcs = ["proof_only/ends_stubs.cc"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@bedrock//bedrock/proof:reached_end",
+    ],
+)
+
+HARNESSES = glob([
+    "*.h",
+    "proof_only/harness_*.cc",
+])
+
+cc_test(
+    name = "vacuity_blocks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["vacuity_blocks_test.cc"],
+    args = [
+        "--harnesses=" + ",".join(["$(rootpath %s)" % file for file in HARNESSES]),
+        "--narrowed=" + ",".join(NARROWED_FOR_THEIR_ENDS),
+    ],
+    data = HARNESSES,
+    deps = [
+        "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:test_argument",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
     ],
 )
 
@@ -23957,6 +23996,7 @@ call_proof(
 call_proof(
     name = "startup_wrapper",
     src = "startup_channel.cc",
+    comes_back = False,
     defines = ["PART=kWrapper"],
     last = STARTUP_CHANNEL_LAST,
     line_ends = ["_ZN4dcfs6AtExitEi"],

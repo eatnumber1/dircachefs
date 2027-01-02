@@ -186,12 +186,11 @@ void Prove(InodeId looked_at) {
   }
 #ifdef VACUITY_ACCEPT
   // The rarest: of one that has changed since the point began.
-  if (looked.ok() && g_object.cleared && g_object.last_change > fills) {
-    Check(false, "vacuity-accept");
-  }
+  Check(!looked.ok() || !g_object.cleared || g_object.last_change <= fills,
+        "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (looked.ok() && g_object.marked) Check(false, "vacuity-refuse");
+  Check(!looked.ok() || !g_object.marked, "vacuity-refuse");
 #endif
 }
 

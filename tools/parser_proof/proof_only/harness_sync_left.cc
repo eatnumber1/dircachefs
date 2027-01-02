@@ -169,13 +169,13 @@ void Prove() {
   }
 #ifdef VACUITY_ACCEPT
   // After a commit, a written file older than what is newer.
-  if (left.ok() && walked.committed && g_left.newer.mutation != 0 &&
-      left->mutation != 0 && left->mutation < g_left.newer.mutation) {
-    Check(false, "vacuity-accept");
-  }
+  bool found_accept = left.ok() && walked.committed &&
+                      g_left.newer.mutation != 0 && left->mutation != 0 &&
+                      left->mutation < g_left.newer.mutation;
+  Check(!found_accept, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!left.ok()) Check(false, "vacuity-refuse");
+  Check(left.ok(), "vacuity-refuse");
 #endif
 }
 

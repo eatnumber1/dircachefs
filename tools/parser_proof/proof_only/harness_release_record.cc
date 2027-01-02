@@ -289,13 +289,12 @@ void Prove() {
   }
 #ifdef VACUITY_ACCEPT
   // The rarest OK: nothing changed since the open, so nothing is left dirty.
-  if (answer.ok() && g_release.rows.known && g_release.rows.recorded &&
-      !g_release.rows.dirty) {
-    Check(false, "vacuity-accept");
-  }
+  Check(!answer.ok() || !g_release.rows.known || !g_release.rows.recorded ||
+            g_release.rows.dirty,
+        "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!answer.ok() && g_release.ended) Check(false, "vacuity-refuse");
+  Check(answer.ok() || !g_release.ended, "vacuity-refuse");
 #endif
 }
 
