@@ -1759,6 +1759,17 @@ std::mt19937_64 FixedGenerator() {
 // A fixed sequence for the random bits dcfs draws (a new row's FUSE
 // generation): the same on every run.
 
+// What each run of an entry with a database of its own gets a copy of
+// (ObserveAlone).
+struct Originals {
+  std::optional<sqlite3::Connection> blank = std::nullopt;  // it has no row
+  // The database that was asked for last, in full, and whether the rules refuse
+  // it.
+  std::optional<sqlite3::Connection> loaded = std::nullopt;
+  SqlDb rows = {};  // of `loaded`
+  bool impossible = false;
+};
+
 struct Harness {
   explicit Harness(sqlite3::Connection c, std::string s = {})
       : conn(std::move(c)),
@@ -1766,9 +1777,9 @@ struct Harness {
         context{.db = conn, .mounts = mounts, .rng = bits} {}
   sqlite3::Connection conn;
   std::string script;  // what makes the schema a mutant's
-  // The schema with no row, which each run of an entry with a database of its
-  // own gets a copy of (ObserveAlone).
-  std::optional<sqlite3::Connection> blank = std::nullopt;
+  Originals own = {};
+  // Those of another with the same schema, or its own.
+  Originals *absl_nonnull originals = &own;
   MountFds mounts = {};
   std::mt19937_64 bits = FixedGenerator();
   Context context;
@@ -1855,25 +1866,54 @@ absl::Status Copy(sqlite3::Connection &from, sqlite3::Connection &to) {
   return sqlite3::Sqlite3ErrorCodeToStatus(sqlite3_backup_finish(copy));
 }
 
+// A new connection, in memory, with the database of `from`.
+absl::StatusOr<sqlite3::Connection> CopyOf(sqlite3::Connection &from,
+                                           const SqlEntry &entry) {
+  ASSIGN_OR_RETURN(sqlite3::Connection conn,
+                   sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+  RETURN_IF_ERROR(Copy(from, conn));
+  RETURN_IF_ERROR(conn.ExecScript(entry.pragmas));
+  return conn;
+}
+
+// Whether two databases of one plan have the same rows.
+bool SameRows(const SqlDb &a, const SqlDb &b) {
+  return absl::c_equal(a, b, [](const auto &one, const auto &other) {
+    return one.first == other.first && one.second.rows == other.second.rows;
+  });
+}
+
+// `h.originals->loaded`, which it makes the database `db` if it is not.
+absl::StatusOr<sqlite3::Connection *absl_nonnull> LoadOriginal(
+    Harness &h, const Plan &plan, const SqlEntry &entry, const SqlDb &db) {
+  Originals &its = *h.originals;
+  if (its.loaded.has_value() && SameRows(its.rows, db)) {
+    return &*its.loaded;
+  }
+  if (!its.blank.has_value()) {
+    ASSIGN_OR_RETURN(its.blank,
+                     sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+    RETURN_IF_ERROR(its.blank->ExecScript(kSchemaSql));
+    RETURN_IF_ERROR(its.blank->ExecScript(WithSchema(entry, h.script)));
+  }
+  ASSIGN_OR_RETURN(sqlite3::Connection conn, CopyOf(*its.blank, entry));
+  RETURN_IF_ERROR(Load(conn, plan, db, FixedRows::kLoaded));
+  ASSIGN_OR_RETURN(its.impossible, Violates(conn, plan));
+  its.rows = db;
+  return &its.loaded.emplace(std::move(conn));
+}
+
 // Observe, of an entry with a database of its own (SqlEntry::own_database).
 absl::StatusOr<Observed> ObserveAlone(Harness &h, const Plan &plan,
                                       const SqlEntry &entry, const SqlDb &db,
                                       std::span<const SqlCell> args,
                                       After after) {
-  sqlite3::ConnectionFactory in_memory = {.path = ":memory:"};
-  if (!h.blank.has_value()) {
-    ASSIGN_OR_RETURN(h.blank, in_memory.Open());
-    RETURN_IF_ERROR(h.blank->ExecScript(kSchemaSql));
-    RETURN_IF_ERROR(h.blank->ExecScript(WithSchema(entry, h.script)));
-  }
-  ASSIGN_OR_RETURN(sqlite3::Connection conn, in_memory.Open());
-  RETURN_IF_ERROR(Copy(*h.blank, conn));
-  RETURN_IF_ERROR(conn.ExecScript(entry.pragmas));
-  Harness own(std::move(conn));
-  RETURN_IF_ERROR(Load(own.conn, plan, db, FixedRows::kLoaded));
-  Observed seen;
-  ASSIGN_OR_RETURN(seen.impossible_before, Violates(own.conn, plan));
+  ASSIGN_OR_RETURN(sqlite3::Connection * loaded,
+                   LoadOriginal(h, plan, entry, db));
+  Observed seen = {.impossible_before = h.originals->impossible};
   if (!seen.impossible_before) {
+    ASSIGN_OR_RETURN(sqlite3::Connection conn, CopyOf(*loaded, entry));
+    Harness own(std::move(conn));
     RETURN_IF_ERROR(RunAndSee(own, plan, entry, args, after, seen));
   }
   return seen;
@@ -2339,6 +2379,9 @@ class ScopeRun {
     live_.push_back(Live{.run = &run,
                          .harness = std::make_unique<Harness>(
                              std::move(conn), run.mutant->script)});
+    if (run.mutant->script.empty()) {
+      live_.back().harness->originals = &harness_.own;
+    }
     return absl::OkStatus();
   }
 
