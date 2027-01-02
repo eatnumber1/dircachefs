@@ -415,6 +415,9 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(state, GetListingState(ctx_, dir, resolved.asked));` | the same |
 | `dcfs/backing.cc` | `while (true) {` | the false branch of an infinite loop does not exist (ReadParts reads until it returns) |
 | `dcfs/backing.cc` | `ASSIGN_OR_RETURN(bool recorded, MayRecord(ctx, snapshot, dir, names));` | MayRecord fails only for a failed read of one row of the cache by a prepared statement, which no fault fake of the covered tests injects; the error is returned as it is, before anything is recorded (F3068) |
+| `dcfs/backing.cc` | `ASSIGN_OR_RETURN(bool unsynced, MayBeUnsynced(ctx, dir, name));` | fails only for a failed read of one row of the cache by a prepared statement, which no fault fake of the covered tests injects; the error is returned as it is, and the transaction that would have made the row is undone (F4253) |
+| `dcfs/backing.cc` | `ASSIGN_OR_RETURN(met.may_be_unsynced, MayBeUnsynced(ctx, dir, name.name));` | fails only for a failed read of one row of the cache by a prepared statement, which no fault fake of the covered tests injects; the error is returned as it is, and the transaction of the listing is undone (F4253) |
+| `dcfs/metadata_cache.cc` | `ASSIGN_OR_RETURN(Statement * left_unknown,` | preparing one constant statement, or binding its two values, fails only on SQLITE_NOMEM, which no test can cause without faulting the allocator; the error is returned as it is (F4253) |
 | `dcfs/backing.cc` | `ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, dir, name.name));` | the same, of the row of a name that a population records, whose transaction then records nothing (F3120) |
 | `dcfs/backing.cc` | `ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, found.id));` | the same |
 | `dcfs/backing.cc` | `ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, dir, name));` | the same |
