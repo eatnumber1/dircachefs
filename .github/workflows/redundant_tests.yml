@@ -47,6 +47,9 @@ jobs:
       - uses: ./.github/actions/buildbuddy-key
         with:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      # LLVM, unpacked, comes from BuildBuddy's cache. This machine is new each
+      # time, and would unpack it itself.
+      - run: echo "startup --experimental_remote_repo_contents_cache" >>"$HOME/.bazelrc"
       # From here to the checkout of the base these are the presubmit's steps,
       # and the comments in buildbuddy.yaml hold here.
       - run: printf '%s\n' "common --color=no --curses=no --show_progress_rate_limit=30" "common --repository_cache=~/.cache/bazel-repo-cache --repo_contents_cache=~/.cache/bazel-repo-contents" >user.bazelrc
