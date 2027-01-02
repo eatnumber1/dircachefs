@@ -1966,7 +1966,7 @@ TEST_F(NamesBelowTest, ANameThatACrashLeftUnrecordedGetsAMarkedRow) {
 
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("made"), AT_REMOVEDIR),
               IsOk());
-  ASSERT_NO_FATAL_FAILURE(StartAgain({"made"}, Stop::kCrash, "later boot"));
+  ASSERT_NO_FATAL_FAILURE(StartAgain({}, Stop::kCrash, "later boot"));
   EXPECT_EQ(Getattr(made).first.error, -ESTALE);
 }
 
