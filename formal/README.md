@@ -5399,6 +5399,46 @@ remount of ext4, xfs and btrfs does) and `kernel_facts_sync_calls_test`
 (each call of a dcfs mount, `syncfs(2)` and an unmount among them, whose
 cut loses what was written).
 
+Who is told that a change could not be written is `sync_error_told.tla`'s, for
+when two requests overlap (row F4257). The kernel tells an error once to each
+open file that was there when it came, and to one opened later only if nobody
+had asked (`errseq_sample`, `lib/errseq.c`, Linux v6.18). A sync point and an
+`FSYNCDIR` each open a file for the call, and all opens of a file share one
+open file of dcfs's, made when the first of them comes. So one request can take
+the error that another's program has to be told. That program is told by what
+dcfs has noted in memory (`NoteWriteError`, `TellWriteError`), which the first
+request does as soon as it hears the error. But dcfs may hear the second
+request's 0 before that: io_uring promises no order of completions, and threads
+have none. Today one request is served whole, and the note is always there.
+
+The rule is an order for each object: one request at a time asks for its error,
+from before the open of the file that it asks until the error is in the
+object's dirty row (`MarkSyncFailed`). For the programs the note alone would
+do. The row is for a sync point that comes next: one that hears 0 deletes it,
+unless it says that the object has failed (`ClearSynced`), and a start after a
+crash would know nothing of the failure. Who takes the order: the sync point,
+`FSYNCDIR`, `FSYNC`, the `RELEASE` of a last writer (`UnheardWriteError`), and
+on NFS a `FLUSH`, which looks at the note (`UntoldWriteError`) and is not in
+the model. The open of a program does not ask. Two `FSYNC`s of one file, or two
+`FSYNCDIR`s of one directory, the kernel keeps apart (`fuse_fsync`,
+`fuse_dir_fsync`).
+
+`ToldTrue` says that no `fsync` of an open that was not told answers OK for a
+change that is lost, and `RowKept` that a lost change has a row.
+`MC_sync_error_told.cfg` has a directory (121 states) and
+`MC_sync_error_told_file.cfg` a file (268 states), each with two programs and
+the order. The witness `MC_sync_error_told_reach.cfg` shows a program whose
+`fsync` said 0 and that the note alone tells. The first three known bugs have
+no order and violate `ToldTrue`, as dcfs hears the 0 first. The last one ends
+the order too early and violates `RowKept`:
+
+| `known_bugs/sync_error_told_*` | The counterexample |
+|---|---|
+| `directory` | an `FSYNCDIR` opens the directory after a sync point was told the error |
+| `file` | an `FSYNC` asks the shared open file after the last writer's `RELEASE` was told the error through it |
+| `file_opened` | a program opens a file that nobody had open after a sync point was told the error, and syncs it |
+| `row_cleared` | an `FSYNC` is told the error and notes it in memory; before it is in the row, a sync point hears 0 and deletes the row |
+
 ```sh
 tools/bazel test //formal:app_sync_test \
            //formal:app_sync_held_stores_test \
