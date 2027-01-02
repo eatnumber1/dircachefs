@@ -6954,7 +6954,7 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
                   return ErrnoToStatus(ELOOP, "The name to create is there");
                 }
                 return OpenFileAt(ctx_, state, mutation, caller, parent_fd,
-                                  name, open_flags)
+                                  name, open_flags, request.kill_suidgid)
                     .status();
               }),
       &req, writable);

@@ -1265,11 +1265,13 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, Request &request,
 // (fs.protected_regular; fs/namei.c:may_create_in_sticky, Linux v7.3-rc7): it
 // judges that after dcfs's reply, when the file would be empty already.
 // Read, not pinned: a rule that refuses more files would empty those first.
+// `kill_suidgid`: the caller lacks CAP_FSETID (CreateRequest::kill_suidgid).
 absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx, Request &request,
                                           const Mutation &mutation,
                                           const Credentials &caller,
                                           const FileDescriptor &parent_fd,
-                                          std::string_view name, int flags)
+                                          std::string_view name, int flags,
+                                          bool kill_suidgid)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // linkat(2) of `src` as `newname` inside `newparent`, as `caller`: the new name
