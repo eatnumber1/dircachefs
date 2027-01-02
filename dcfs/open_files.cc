@@ -28,6 +28,11 @@ Held<const BackingFile> OpenFiles::FileOf(InodeId id) const {
   return it == files_.end() ? Held<BackingFile>() : it->second;
 }
 
+HeldFd OpenFiles::FdOf(InodeId id) const {
+  auto it = files_.find(id);
+  return it == files_.end() ? HeldFd() : it->second->fd;
+}
+
 Held<BackingFile> OpenFiles::Add(InodeId id, BackingFile file) {
   return files_.emplace(id, Held<BackingFile>(std::move(file))).first->second;
 }

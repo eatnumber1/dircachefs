@@ -190,6 +190,8 @@ class OpenFiles {
   // `id`'s file; nothing if no open of it is outstanding.
   Held<BackingFile> FileOf(InodeId id);
   Held<const BackingFile> FileOf(InodeId id) const;
+  // The descriptor that its opens share; none likewise.
+  HeldFd FdOf(InodeId id) const;
   // `file` is `id`'s, which has none. Its opens are the caller's to count
   // (BackingFile::refs, writable_refs), before it gives each its handle (Open)
   // or lets the file go again (Erase).

@@ -7544,8 +7544,7 @@ bool DirCacheFS::HasOpenFiles(InodeId id) const {
 }
 
 HeldFd DirCacheFS::OpenFdOf(InodeId id) const {
-  Held<const BackingFile> file = open_files_.FileOf(id);
-  return file == nullptr ? HeldFd() : file->fd;
+  return open_files_.FdOf(id);
 }
 
 SharedFd DirCacheFS::SharedFdOf(InodeId id) const {
