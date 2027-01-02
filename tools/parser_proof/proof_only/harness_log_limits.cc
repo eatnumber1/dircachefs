@@ -53,6 +53,7 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/passthrough_registrar.h"
+#include "dcfs/time_ticks.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
@@ -129,10 +130,8 @@ int64_t AnySecond(const void *absl_nonnull name) {
   return second;
 }
 
-// WarningTicks (backing.cc) of a whole second.
-int64_t Ticks(int64_t second) {
-  return second * Context::kWarningTicksPerSecond;
-}
+// TimeTicks of a whole second.
+int64_t Ticks(int64_t second) { return second * kTicksPerSecond; }
 
 // When a limit's last line was, if there was one.
 struct Last {

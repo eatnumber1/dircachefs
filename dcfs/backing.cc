@@ -115,6 +115,7 @@
 #include "dcfs/silly_renames.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/time_convert.h"
+#include "dcfs/time_ticks.h"
 #include "dcfs/unmapped_mount.h"
 #include "dcfs/written_files.h"
 #include "dcfs/xfs_generation.h"
@@ -2348,38 +2349,22 @@ void LogPhase3Failure(std::string_view op, const absl::Status &status) {
              << "in the cache failed; leaving it unknown: " << status;
 }
 
-bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last) {
-  if (now >= last && now - last < interval) return false;
-  last = now;
-  return true;
-}
-
 namespace {
 
-// `time` as a number that is greater for a later time: its whole seconds since
-// 1970, and below them its microseconds. Not the microseconds alone: crux does
-// not get through a comparison of two products by a million.
-int64_t WarningTicks(absl::Time time) {
-  int64_t seconds = absl::ToUnixSeconds(time);
-  return (seconds * Context::kWarningTicksPerSecond) +
-         absl::ToInt64Microseconds(time - absl::FromUnixSeconds(seconds));
-}
-
 // Whether a line about what dcfs could not cache or read may be logged now,
-// `last` being the WarningTicks of when the last one was: "at most one
+// `last` being the TimeTicks of when the last one was: "at most one
 // such line per minute for the whole daemon"
 // (docs/rules/design/error-worse-than-miss.md). A clock decides log volume
 // here, never what is served (docs/rules/style/no-timers.md).
 bool MayWarnAgain(Context &ctx, std::atomic<int64_t> &last) {
   // A minute: docs/rules/design/error-worse-than-miss.md, as above.
-  constexpr int64_t kUncachedWarningInterval =
-      60 * Context::kWarningTicksPerSecond;
+  constexpr int64_t kUncachedWarningInterval = 60 * kTicksPerSecond;
   ClockReading now = ctx.now();
   // Without a time, rather one line too many than none.
   if (!now.ok()) return true;
-  int64_t at = WarningTicks(*now);
+  int64_t at = TimeTicks(*now);
   int64_t before = last.load(std::memory_order_relaxed);
-  // A clock that was set back allows one at once, as in MayLogAgain.
+  // A clock that was set back allows one at once.
   if (at >= before && at < before + kUncachedWarningInterval) return false;
   // Of the requests that find the minute over at once, one logs.
   return last.compare_exchange_strong(before, at, std::memory_order_relaxed);

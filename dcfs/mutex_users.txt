@@ -21,6 +21,13 @@
 //dcfs:cache
 bedrock+//bedrock:sqlite
 
+# what the lines about failed sync points go by: held for a few assignments
+//dcfs:sync_failures
+
+# no wait: only ever tried, so its holder may wait for a disk. tried_lock.cc
+# asserts that it has nothing to wait for it by.
+//dcfs:tried_lock
+
 # the calls that wait for a thread: held while one is added or taken and a
 # thread is woken, and not while the call runs or a thread starts. The library
 # reaches system calls, and makes none with the mutex held but that wake.

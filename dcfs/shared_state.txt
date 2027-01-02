@@ -68,7 +68,6 @@ dcfs::BackingFilesystem::derived_xattrs|pointer|to a literal or a table that is 
 dcfs::BackingFilesystem::xattrs_of_flags|pointer|to a literal or a table that is never written
 dcfs::BackingId::moved_from_|written|a local variable of this type is written
 dcfs::BackingId::value_|written|a local variable of this type is written
-dcfs::CacheFill::seq|written|a local variable of this type is written
 dcfs::CacheMark::is_gone_|written|holds for all requests: it needs a guard
 dcfs::CacheMark::is_missing_|written|holds for all requests: it needs a guard
 dcfs::CachedAttr::backing_gen|written|a local variable of this type is written
@@ -133,8 +132,6 @@ dcfs::DirectoryReading::names|written|a local variable of this type is written
 dcfs::DirtyAges::Pair::at|written|holds for all requests: it needs a guard
 dcfs::DirtyAges::Pair::seq|written|holds for all requests: it needs a guard
 dcfs::DirtyAges::pairs_|written|holds for all requests: it needs a guard
-dcfs::DirtyBounds::atime|written|a local variable of this type is written
-dcfs::DirtyBounds::mutation|written|a local variable of this type is written
 dcfs::DirtyState::any_seq|written|holds for all requests: it needs a guard
 dcfs::DirtyState::any|written|holds for all requests: it needs a guard
 dcfs::DirtyState::atime_seq|written|holds for all requests: it needs a guard
@@ -210,9 +207,6 @@ dcfs::MountpointNames::outside|written|an answer that is kept for later requests
 dcfs::MountpointNames::unsettled|written|holds for all requests: it needs a guard
 dcfs::NameInDirectory::directory|written|a local variable of this type is written
 dcfs::NameInDirectory::name|written|a local variable of this type is written
-dcfs::ObjectSnapshot::seq|written|a local variable of this type is written
-dcfs::OldestDirty::atime|written|a local variable of this type is written
-dcfs::OldestDirty::mutation|written|a local variable of this type is written
 dcfs::OpenDirectory::ino|written|holds for all requests: it needs a guard
 dcfs::OpenDirectory::read_failed|written|holds for all requests: it needs a guard
 dcfs::OpenDirectory::reading|written|holds for all requests: it needs a guard
@@ -231,19 +225,7 @@ dcfs::OpenFiles::opens_|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::Refused::fuse_gen|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::refused_|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::unread_|written|holds for all requests: it needs a guard
-dcfs::PeriodicSync::failed_at_seq_|written|holds for all requests: it needs a guard
-dcfs::PeriodicSync::last_good_sync_|written|counted for people, and no answer depends on it
-dcfs::PeriodicSync::last_sync_warning_errno_|written|counted for people, and no answer depends on it
-dcfs::PeriodicSync::last_sync_warning_|written|counted for people, and no answer depends on it
-dcfs::PeriodicSync::last_sync_|written|the session loop's own
-dcfs::PeriodicSync::point_began_at_seq_|written|the session loop's own
-dcfs::PeriodicSync::point_was_proved_|written|the session loop's own
-dcfs::PeriodicSync::said_may_be_gone_|written|counted for people, and no answer depends on it
 dcfs::PeriodicSync::set_timer_|callable|it sets a timer of the kernel and writes nothing of dcfs
-dcfs::PeriodicSync::sync_point_|written|the session loop's own
-dcfs::PeriodicSync::timer_came_|written|the session loop's own
-dcfs::PeriodicSync::timer_due_|written|the session loop's own
-dcfs::PeriodicSync::unproved_|written|the session loop's own
 dcfs::RawTimes::atime|written|a local variable of this type is written
 dcfs::RawTimes::ctime|written|a local variable of this type is written
 dcfs::RawTimes::mtime|written|a local variable of this type is written
@@ -307,21 +289,6 @@ dcfs::StatFields::st_uid|written|a local variable of this type is written
 dcfs::StatxTimeSet::atime|written|a local variable of this type is written
 dcfs::StatxTimeSet::ctime|written|a local variable of this type is written
 dcfs::StatxTimeSet::mtime|written|a local variable of this type is written
-dcfs::SyncPoint::after_|written|the session loop's own
-dcfs::SyncPoint::asked_backing_|written|the session loop's own
-dcfs::SyncPoint::changes_|written|the session loop's own
-dcfs::SyncPoint::cleared_|written|the session loop's own
-dcfs::SyncPoint::covered_|written|the session loop's own
-dcfs::SyncPoint::directory_left_|written|the session loop's own
-dcfs::SyncPoint::due_|written|the session loop's own
-dcfs::SyncPoint::fsynced_|written|the session loop's own
-dcfs::SyncPoint::may_be_gone_|written|the session loop's own
-dcfs::SyncPoint::new_objects_|written|the session loop's own
-dcfs::SyncPoint::object_failure_|written|the session loop's own
-dcfs::SyncPoint::part_|written|the session loop's own
-dcfs::SyncPoint::times_held_back_|written|the session loop's own
-dcfs::SyncPoint::tried_|written|the session loop's own
-dcfs::SyncPoint::unproved_|written|the session loop's own
 dcfs::WriteError::count_|written|holds for all requests: it needs a guard
 dcfs::WriteError::error_|written|holds for all requests: it needs a guard
 dcfs::WriteError::told_|written|holds for all requests: it needs a guard

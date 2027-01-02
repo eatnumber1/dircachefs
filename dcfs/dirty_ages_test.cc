@@ -104,6 +104,10 @@ PROVED_TEST(DirtyAgesTest, ARowIsAsOldAsTheFirstPairThatHasIt) {
     EXPECT_TRUE(*seen < *first + kEighth || all.back().at - *seen >= kWait);
   }
   EXPECT_TRUE(ages.OldEnough(*seen + kWait, kWait) >= seq);
+  // And not before: PeriodicSync::MayHaveOldRow goes by that. (No row has 0.)
+  absl::Time now = AnyTime("now");
+  EXPECT_TRUE(seq == 0 || now - *seen >= kWait ||
+              ages.OldEnough(now, kWait) < seq);
   SOMETIMES(seq > all[0].seq);
 }
 

@@ -596,14 +596,12 @@ struct Context {
   absl::AnyInvocable<ClockReading() const> now = FileClockNow;
   // For a time after a change that `now` is before (TouchAtime), alone.
   absl::AnyInvocable<ClockReading() const> fine_now = FineClockNow;
-  // When MayWarnUncached (backing.h) last allowed a warning, as WarningTicks
-  // says it, since an absl::Time is too long for an atomic; none yet at first.
+  // When MayWarnUncached (backing.h) last allowed a warning, as TimeTicks
+  // (time_ticks.h) says it; none yet at first.
   std::atomic<int64_t> last_uncached_warning = kNoWarningYet;
   // The same of MayWarnUnread.
   std::atomic<int64_t> last_unread_warning = kNoWarningYet;
   static constexpr int64_t kNoWarningYet = std::numeric_limits<int64_t>::min();
-  // chosen: a power of two that is more than the microseconds of a second.
-  static constexpr int64_t kWarningTicksPerSecond = 1 << 20;
   // How often the backing filesystem was reached so far, in a request or not
   // (each ProtocolEvents::BackingCall site).
   std::atomic<uint64_t> backing_calls = 0;

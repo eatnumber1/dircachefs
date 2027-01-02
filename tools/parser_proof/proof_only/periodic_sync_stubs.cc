@@ -6,6 +6,7 @@
 // included.
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -17,8 +18,10 @@
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/dirty_ages.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/tried_lock.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/periodic_sync_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -50,9 +53,9 @@ template struct Expose<ChangesTag, &SyncPoint::changes_>;
 struct MayBeGoneTag {};
 constexpr auto MemberOf(MayBeGoneTag);
 template struct Expose<MayBeGoneTag, &SyncPoint::may_be_gone_>;
-struct UnprovedTag {};
-constexpr auto MemberOf(UnprovedTag);
-template struct Expose<UnprovedTag, &SyncPoint::unproved_>;
+struct BesideTag {};
+constexpr auto MemberOf(BesideTag);
+template struct Expose<BesideTag, &SyncPoint::beside_unproved_>;
 struct CommittedAtTag {};
 constexpr auto MemberOf(CommittedAtTag);
 template struct Expose<CommittedAtTag, &SyncPoint::committed_at_>;
@@ -89,12 +92,14 @@ void Counted(Context &ctx, CountedBy how) {
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the classes are
 // dcfs's own, whose members these are.
-absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &) {
+absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &,
+                                     const SyncPoint *absl_nullable unproved) {
   ++g_periodic.steps;
   g_periodic.stepped_at = ++g_periodic.events;
   g_periodic.tried = Tried();
-  const SyncPoint *absl_nullable &unproved = this->*MemberOf(UnprovedTag());
+  bool &beside = this->*MemberOf(BesideTag());
   g_periodic.knew = unproved;
+  g_periodic.beside = beside;
   // Rows went, or came.
   AnyFlags(ctx.dirty);
   g_periodic.more = Either("more");
@@ -114,13 +119,13 @@ absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &) {
     (this->*MemberOf(MayBeGoneTag())).push_back(kGoneObject);
   }
   // Its own commit covers what the earlier one waited for.
-  if (Either("committed-it-all")) unproved = nullptr;
+  if (Either("committed-it-all")) beside = false;
   Part &part = this->*MemberOf(PartTag());
   if (absl::Status failed = Any("step-fails", g_periodic.step_failed);
       !failed.ok()) {
     // (One that waits for its proof, or has it, may fail before it goes on.)
     if (Either("fails-as-it-waits")) {
-      unproved = nullptr;
+      beside = false;
       part = Part::kProof;
       (this->*MemberOf(CommittedAtTag())).seq = Any64("had-committed-at");
     } else {
@@ -131,7 +136,7 @@ absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &) {
   }
   part = Part::kEnd;
   if (Either("awaits-proof")) {
-    unproved = nullptr;
+    beside = false;
     part = Part::kProof;
     (this->*MemberOf(CommittedAtTag())).seq = Any64("commits-at");
   }
@@ -181,6 +186,13 @@ namespace dcfs {
 void NoteDirtyAges(Context &ctx) {
   Check(ctx.dirty.moved_seq == ctx.dirty.seq, "ages-without-the-last-rows");
   g_periodic.aged = true;
+}
+std::optional<absl::Time> DirtyAges::FirstSeen(uint64_t) const {
+  Check(g_periodic.aged, "seen-before-it-is-noted");
+  const FirstSeenAt &seen =
+      this == g_periodic.ages ? g_periodic.any_seen : g_periodic.atime_seen;
+  if (!seen.known) return std::nullopt;
+  return seen.at;
 }
 DirtyBounds OldEnough(const Context &, absl::Time now) {
   Check(now == g_periodic.now, "old-at-another-time");
@@ -309,6 +321,26 @@ bool LogsNow(void *absl_nonnull, double seconds) {
   g_periodic.log_every = static_cast<int>(seconds);
   g_periodic.logs_now = Either("logs-now");
   return g_periodic.logs_now;
+}
+
+// The lock of the steps, which another may hold. (Clang checks that nobody
+// takes a step, or gives it back, without it.)
+bool TriedToLock(TriedLock *absl_nonnull lock) __asm__(
+    "_ZN4dcfs9TriedLock7TryLockEv");
+bool TriedToLock(TriedLock *absl_nonnull) {
+  Check(*g_periodic.was_held, "tried-before-it-is-said");
+  g_periodic.tried_to_step = true;
+  g_periodic.another_steps = Either("another-steps");
+  return !g_periodic.another_steps;
+}
+void GaveBack(TriedLock *absl_nonnull lock) __asm__(
+    "_ZN4dcfs9TriedLock6UnlockEv");
+void GaveBack(TriedLock *absl_nonnull) {
+  // Another finds it held at the last moment.
+  if (Either("another-asks")) {
+    g_periodic.another_asked = true;
+    *g_periodic.was_held = true;
+  }
 }
 
 // A static of a function, made once: there is one thread.
