@@ -35009,6 +35009,7 @@ cc_library(
     hdrs = ["names_ghost.h"],
     deps = [
         ":cache_invariant",
+        ":io_ghost",
         "//dcfs:context",
         "//dcfs:fuse_request",
         "//dcfs:kernel_cache",
