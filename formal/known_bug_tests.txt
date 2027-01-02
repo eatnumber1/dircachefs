@@ -63,6 +63,7 @@ unmapped: cachefs_wal_ckpt_after_failure
 unmapped: cachefs_wal_ckpt_no_db_sync
 unmapped: cachefs_wal_ckpt_no_wal_sync
 unmapped: cachefs_wal_header_not_synced
+cachefs_wal_log_not_rewritten | //test/qemu:cache_log_rewrite_test CacheLogRewriteTest.AStartPutsTheLogThatItReadsOnTheDisk
 unmapped: cachefs_wal_no_chain
 unmapped: cachefs_wal_no_ckpt_at_open
 unmapped: cachefs_wal_no_wal_sync

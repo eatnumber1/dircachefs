@@ -365,7 +365,12 @@ made a fresh one. What the administrator can do follows from what is left:
   (`cache_state.sync_owed`; `formal/durability.tla`'s `UnsyncedIsDirty`).
 
 A dcfs that is killed between the failure and the record, or that cannot write
-to `/run`, leaves none (the second is logged at ERROR, with what to do).
+to `/run`, leaves none (the second is logged at ERROR, with what to do). So
+whoever opens the cache first writes the bytes of its log over the log and syncs
+it (`OpenCacheDatabase`), which puts on the disk what it will read; if that
+fails, the start is refused, and may be tried again. That touches the disk of
+the cache alone. On btrfs, which writes a copy, it needs as much free room there
+as the log has, about 4 MB: with less, a start says so and is refused.
 `formal/durability.tla` models all this (`poisoned`, `DeleteAndRestart`,
 `PowerLossAndRestart`): `BoundAtRequestEnd`,
 `LostOnlySinceSync` and `FsyncedDurable` hold with no exception for

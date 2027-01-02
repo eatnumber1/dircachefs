@@ -27,22 +27,22 @@ plain | fsync-after-32m | ms | 80
 plain | write-fsync-32m | ms | 100
 plain | cold-read-32m | ms | 60
 plain | destroy-finishrun-500 | ms | 160
-plain | start-clean | ms | 180
-plain | start-after-crash-500-dirty | ms | 230
+plain | start-clean | ms | 190
+plain | start-after-crash-500-dirty | ms | 240
 plain | disk0-read | runs | 1550
-plain | disk0-read | bytes | 33223680
+plain | disk0-read | bytes | 33879040
 plain | disk1-read | runs | 448
 plain | disk1-read | bytes | 46381056
-plain | disk0-write | runs | 3019
-plain | disk0-write | bytes | 210907136
-plain | disk0-flush | runs | 338
+plain | disk0-write | runs | 3026
+plain | disk0-write | bytes | 215130112
+plain | disk0-flush | runs | 342
 plain | disk0-flush | bytes | 0
 plain | disk1-write | runs | 796
 plain | disk1-write | bytes | 177188864
 plain | disk1-flush | runs | 66
 plain | disk1-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000010915166827
+plain | clock-at-end | ns | 1700000010935166827
 plain | rng-at-end | hash | 6247060885279664209
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
@@ -58,17 +58,17 @@ max | disk1-flush | runs | 66
 cost | daemon | backing_calls | 41131
 cost | daemon | cache_durable_points | 2
 cost | daemon | durable_transactions | 10
-cost | daemon | io_backing_read_bytes | 582423
-cost | daemon | io_backing_read_calls | 3827
+cost | daemon | io_backing_read_bytes | 4739535
+cost | daemon | io_backing_read_calls | 3893
 cost | daemon | io_backing_resize_calls | 0
-cost | daemon | io_backing_sync_calls | 4
-cost | daemon | io_backing_write_bytes | 0
-cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 82537052
-cost | daemon | io_cache_read_calls | 20154
+cost | daemon | io_backing_sync_calls | 6
+cost | daemon | io_backing_write_bytes | 4157112
+cost | daemon | io_backing_write_calls | 64
+cost | daemon | io_cache_read_bytes | 83744160
+cost | daemon | io_cache_read_calls | 20451
 cost | daemon | io_cache_resize_calls | 47
 cost | daemon | io_cache_sync_calls | 149
-cost | daemon | io_cache_write_bytes | 207205380
+cost | daemon | io_cache_write_bytes | 207217596
 cost | daemon | io_cache_write_calls | 94199
 cost | daemon | requests_CREATE | 1004
 cost | daemon | requests_FSYNC | 2
