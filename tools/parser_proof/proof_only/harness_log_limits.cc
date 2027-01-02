@@ -36,6 +36,7 @@
 #include <asm-generic/errno.h>
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -128,15 +129,20 @@ int64_t AnySecond(const void *absl_nonnull name) {
   return second;
 }
 
+// WarningTicks (backing.cc) of a whole second.
+int64_t Ticks(int64_t second) {
+  return second * Context::kWarningTicksPerSecond;
+}
+
 // When a limit's last line was, if there was one.
 struct Last {
   bool any = false;
   int64_t second = 0;
 };
-Last SetLast(absl::Time &last, const void *absl_nonnull any,
+Last SetLast(std::atomic<int64_t> &last, const void *absl_nonnull any,
              const void *absl_nonnull name) {
   Last was = {.any = Either(any), .second = AnySecond(name)};
-  last = was.any ? absl::FromUnixSeconds(was.second) : absl::InfinitePast();
+  last = was.any ? Ticks(was.second) : Context::kNoWarningYet;
   return was;
 }
 
@@ -150,11 +156,10 @@ bool May(const Last &last) {
 }
 
 // Each limit's last line is as it was, but for that of a line that came now.
-void CheckLast(absl::Time now, const Last &was, bool came,
+void CheckLast(int64_t now, const Last &was, bool came,
                const void *absl_nonnull check) {
-  absl::Time before =
-      was.any ? absl::FromUnixSeconds(was.second) : absl::InfinitePast();
-  Check(now == (came ? absl::FromUnixSeconds(g_seconds) : before), check);
+  int64_t before = was.any ? Ticks(was.second) : Context::kNoWarningYet;
+  Check(now == (came ? Ticks(g_seconds) : before), check);
 }
 
 // `line` came once if `came`, and none else.

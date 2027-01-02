@@ -83,8 +83,6 @@ dcfs::Context::files_unseen|written|holds for all requests: it needs a guard
 dcfs::Context::fine_now|callable|it reads a clock and writes nothing
 dcfs::Context::held_generations|written|holds for all requests: it needs a guard
 dcfs::Context::keeps_atime|written|an answer that is kept for later requests
-dcfs::Context::last_uncached_warning|written|counted for people, and no answer depends on it
-dcfs::Context::last_unread_warning|written|counted for people, and no answer depends on it
 dcfs::Context::lookup_counts|pointer|to a set that is written while dcfs serves: that set needs a guard
 dcfs::Context::lookup_counts|written|written as the filesystem starts and stops, never while it serves
 dcfs::Context::now|callable|it reads a clock and writes nothing
@@ -111,7 +109,6 @@ dcfs::DirCacheFS::FailedMake::parent|written|holds for all requests: it needs a 
 dcfs::DirCacheFS::FailedMake::thread|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::bad_time_warned_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::failed_make_|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::last_backing_access_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::mountpoints_logged_|written|counted for people, and no answer depends on it
 dcfs::DirCacheFS::pins_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::placeholders_|written|holds for all requests: it needs a guard
