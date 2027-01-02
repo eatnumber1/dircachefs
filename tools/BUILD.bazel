@@ -6100,6 +6100,26 @@ test_suite(
     tags = ["manual"],
 )
 
+# That .bazelrc's handle_ioctl reaches a host test under ASan.
+cc_test(
+    name = "asan_ioctl_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["asan_ioctl_test.cc"],
+    target_compatible_with = select({
+        "@bedrock//tools/build_settings:asan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(
