@@ -318,7 +318,9 @@ class PassthroughServer {
       fuse_init_out out = {};
       out.major = FUSE_KERNEL_VERSION;
       out.minor = in.minor;
-      out.flags = FUSE_INIT_EXT | FUSE_MAX_PAGES |
+      // FUSE_PARALLEL_DIROPS: no mutex of FUSE's own on a directory, so that
+      // what waits there waits for the VFS's lock.
+      out.flags = FUSE_INIT_EXT | FUSE_MAX_PAGES | FUSE_PARALLEL_DIROPS |
                   (killpriv ? FUSE_HANDLE_KILLPRIV_V2 : 0);
       out.flags2 = static_cast<uint32_t>(FUSE_PASSTHROUGH >> kFlags2Shift);
       out.max_stack_depth = 1;
@@ -510,6 +512,7 @@ class PassthroughServer {
       case FUSE_FLUSH:
       case FUSE_RELEASE:
       case FUSE_FSYNC:
+      case FUSE_READDIR:  // The end of the directory.
       case FUSE_RMDIR:
       case FUSE_UNLINK:
       case FUSE_ACCESS:
@@ -517,6 +520,7 @@ class PassthroughServer {
         Reply(header.unique, 0, "");
         return;
       case FUSE_MKDIR:
+      case FUSE_CREATE:
         Reply(header.unique, EPERM, "");
         return;
       default:
@@ -1466,7 +1470,16 @@ absl::StatusOr<char> ProcStateOf(pid_t pid) {
   return text[close + 2];
 }
 
-enum class ChildAction { kClose, kFsync, kRmdir, kUnlink, kMkdir };
+enum class ChildAction {
+  kClose,
+  kFsync,
+  kRmdir,
+  kUnlink,
+  kMkdir,
+  kCreate,
+  kStat,
+  kList,
+};
 
 [[noreturn]] void RunFifoChild(std::string_view path, ChildAction action,
                                const FileDescriptor &ready,
@@ -1484,8 +1497,11 @@ enum class ChildAction { kClose, kFsync, kRmdir, kUnlink, kMkdir };
   fail_if(syscalls::sched_setscheduler(0, SCHED_FIFO, kFifoPriority),
           kSetupFailed);
   std::optional<FileDescriptor> fd;
-  if (action == ChildAction::kClose || action == ChildAction::kFsync) {
-    absl::StatusOr<FileDescriptor> opened = OpenFile(path, O_RDWR);
+  bool of_directory = action == ChildAction::kList;
+  if (of_directory || action == ChildAction::kClose ||
+      action == ChildAction::kFsync) {
+    absl::StatusOr<FileDescriptor> opened =
+        OpenFile(path, of_directory ? O_RDONLY | O_DIRECTORY : O_RDWR);
     fail_if(opened.status(), kSetupFailed);
     fd = *std::move(opened);
   }
@@ -1513,6 +1529,23 @@ enum class ChildAction { kClose, kFsync, kRmdir, kUnlink, kMkdir };
     case ChildAction::kMkdir: {
       absl::Status status = Mkdir(path);
       syscalls::_exit(status.ok() ? 0 : StatusToErrno(status));
+    }
+    case ChildAction::kCreate: {
+      absl::Status status =
+          BackingOpenat(DirFd::kCwd, path, O_CREAT | O_EXCL | O_WRONLY, kAnyone)
+              .status();
+      syscalls::_exit(status.ok() ? 0 : StatusToErrno(status));
+    }
+    case ChildAction::kStat: {
+      absl::Status status = BackingFstatat(DirFd::kCwd, path, 0).status();
+      syscalls::_exit(status.ok() ? 0 : StatusToErrno(status));
+    }
+    case ChildAction::kList: {
+      if (!fd.has_value()) syscalls::_exit(kSetupFailed);
+      std::array<char, kBlock> entries;
+      fail_if(BackingGetdents64(*fd, entries.data(), entries.size()).status(),
+              kCallFailed);
+      syscalls::_exit(0);
     }
   }
   syscalls::_exit(kCallFailed);
@@ -1648,16 +1681,48 @@ TEST(PassthroughRightsFactsTest, NoSignalEndsAFlushWait) {
   }
 }
 
-// From before FUSE_RMDIR is sent until its reply, the kernel holds the parent
-// directory's lock (fs/namei.c: do_rmdir at v6.12 and v6.18, filename_rmdir's
-// start_dirop at v7.3-rc7): another change in the same parent waits in state
-// 'D' without sending a request, while a change in another directory is sent.
-TEST(PassthroughRightsFactsTest, NoOtherChangeIsSentWhileRmdirWaits) {
-  ASSERT_THAT(PinToCpuZero(), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string backing, NewBackingFile("rmdir_lock"));
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,
-                       PassthroughServer::Start("rmdir_lock", backing, false));
-  // Pre-cache all names so none of the mutations below ask before locking.
+// One call of a child: what it does, where, the request that it sends, and the
+// errno that it ends with.
+struct Call {
+  ChildAction action;
+  std::string_view path;
+  uint32_t opcode;
+  int error = 0;
+};
+
+// While the server has `held`'s request and does not answer it, `waits` sleeps
+// for a lock and sends nothing, and `control` sends its request. Once the
+// server answers, all three end.
+struct Overlap {
+  std::string_view name;
+  Call held;
+  Call waits;
+  Call control;
+};
+
+// `call`'s child, started and sent off.
+absl::Status Send(PassthroughServer &server, const Call &call,
+                  std::optional<FlushChild> &child) {
+  ASSIGN_OR_RETURN(FlushChild started, FlushChild::Start(server,
+                                                         server.In(call.path),
+                                                         call.action));
+  return child.emplace(std::move(started)).Trigger();
+}
+
+void ExpectEnds(PassthroughServer &server, const Call &call,
+                FlushChild &child) {
+  ASSERT_THAT(server.ServeUntil(child.pidfd()), IsOk());
+  ASSERT_OK_AND_ASSIGN(int status, child.Reap());
+  EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == call.error) << status;
+}
+
+void ExpectWaits(const Overlap &overlap) {
+  SCOPED_TRACE(overlap.name);
+  ASSERT_OK_AND_ASSIGN(std::string backing, NewBackingFile(overlap.name));
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<PassthroughServer> server,
+      PassthroughServer::Start(overlap.name, backing, false));
+  // Pre-cache the names so that no call asks for one before it locks.
   ASSERT_THAT(server->Serve([&]() -> absl::Status {
     for (std::string_view name : {"f", "empty", "other"}) {
       RETURN_IF_ERROR(
@@ -1667,71 +1732,96 @@ TEST(PassthroughRightsFactsTest, NoOtherChangeIsSentWhileRmdirWaits) {
   }),
               IsOk());
 
-  // Declared before `held_rmdir` and `reply_held` so `reply_held` answers the
-  // held FUSE_RMDIR before any child destructor kills and drains its child;
-  // otherwise a failed assertion while FUSE_RMDIR is held hangs in ~FlushChild
-  // waiting on a child stuck in state 'D' or awaiting the reply.
-  std::optional<FlushChild> rmdir_child;
-  std::optional<FlushChild> blocked_unlink;
-  std::optional<FlushChild> other_mkdir;
-  std::optional<std::string> held_rmdir;
+  // Declared before `reply_held` so that it answers the held request before any
+  // child's destructor kills and drains its child; otherwise an assertion that
+  // fails meanwhile hangs in ~FlushChild, which waits for a child that is stuck
+  // in state 'D' or waits for the reply.
+  std::optional<FlushChild> held;
+  std::optional<FlushChild> waits;
+  std::optional<FlushChild> control;
+  std::optional<std::string> held_request;
   absl::Cleanup reply_held = [&] {
-    if (held_rmdir.has_value()) {
-      server->AnswerMessage(*held_rmdir);
-      held_rmdir.reset();
+    if (held_request.has_value()) {
+      server->AnswerMessage(*held_request);
+      held_request.reset();
     }
   };
-  ASSERT_OK_AND_ASSIGN(
-      FlushChild started_rmdir,
-      FlushChild::Start(*server, server->In("empty"), ChildAction::kRmdir));
-  FlushChild &rmdir = rmdir_child.emplace(std::move(started_rmdir));
-  ASSERT_THAT(rmdir.Trigger(), IsOk());
-  while (!held_rmdir.has_value()) {
+  ASSERT_THAT(Send(*server, overlap.held, held), IsOk());
+  while (!held_request.has_value()) {
     ASSERT_THAT(syscalls::poll(server->device(), POLLIN, 0),
                 IsOkAndHolds(POLLIN));
     ASSERT_OK_AND_ASSIGN(std::string msg, server->ReadOne());
     if (Load<fuse_in_header>(std::span<const char>(msg)).opcode ==
-        uint32_t{FUSE_RMDIR}) {
-      held_rmdir = std::move(msg);
+        overlap.held.opcode) {
+      held_request = std::move(msg);
     } else {
       server->AnswerMessage(msg);
     }
   }
-  ASSERT_THAT(ProcStateOf(rmdir.pid()), IsOkAndHolds('S'));
+  ASSERT_THAT(ProcStateOf(held->pid()), IsOkAndHolds('S'));
   ASSERT_THAT(syscalls::poll(server->device(), POLLIN, 0), IsOkAndHolds(0));
 
-  // Another change in the same parent waits on its lock and sends nothing.
-  ASSERT_OK_AND_ASSIGN(
-      FlushChild started_unlink,
-      FlushChild::Start(*server, server->In("f"), ChildAction::kUnlink));
-  FlushChild &unlink = blocked_unlink.emplace(std::move(started_unlink));
-  ASSERT_THAT(unlink.Trigger(), IsOk());
-  EXPECT_THAT(ProcStateOf(unlink.pid()), IsOkAndHolds('D'));
+  ASSERT_THAT(Send(*server, overlap.waits, waits), IsOk());
+  EXPECT_THAT(ProcStateOf(waits->pid()), IsOkAndHolds('D'));
   EXPECT_THAT(syscalls::poll(server->device(), POLLIN, 0), IsOkAndHolds(0));
 
-  // Control: a change in another directory is sent while FUSE_RMDIR waits.
-  ASSERT_OK_AND_ASSIGN(
-      FlushChild started_mkdir,
-      FlushChild::Start(*server, server->In("other/n"), ChildAction::kMkdir));
-  FlushChild &mkdir = other_mkdir.emplace(std::move(started_mkdir));
-  ASSERT_THAT(mkdir.Trigger(), IsOk());
-  EXPECT_THAT(ProcStateOf(mkdir.pid()), IsOkAndHolds('S'));
+  ASSERT_THAT(Send(*server, overlap.control, control), IsOk());
+  EXPECT_THAT(ProcStateOf(control->pid()), IsOkAndHolds('S'));
   EXPECT_THAT(syscalls::poll(server->device(), POLLIN, 0),
               IsOkAndHolds(POLLIN));
 
-  // Releasing FUSE_RMDIR lets the blocked unlink proceed and complete.
   std::move(reply_held).Invoke();
-  ASSERT_THAT(server->ServeUntil(rmdir.pidfd()), IsOk());
-  ASSERT_THAT(server->ServeUntil(unlink.pidfd()), IsOk());
-  ASSERT_THAT(server->ServeUntil(mkdir.pidfd()), IsOk());
-  ASSERT_OK_AND_ASSIGN(int rmdir_status, rmdir.Reap());
-  ASSERT_OK_AND_ASSIGN(int unlink_status, unlink.Reap());
-  ASSERT_OK_AND_ASSIGN(int mkdir_status, mkdir.Reap());
-  EXPECT_TRUE(WIFEXITED(rmdir_status) && WEXITSTATUS(rmdir_status) == 0);
-  EXPECT_TRUE(WIFEXITED(unlink_status) && WEXITSTATUS(unlink_status) == 0);
-  EXPECT_TRUE(WIFEXITED(mkdir_status) && WEXITSTATUS(mkdir_status) == EPERM);
-  EXPECT_EQ(server->opcodes().at(FUSE_RMDIR), 1u);
-  EXPECT_EQ(server->opcodes().at(FUSE_UNLINK), 1u);
+  ExpectEnds(*server, overlap.held, *held);
+  ExpectEnds(*server, overlap.waits, *waits);
+  ExpectEnds(*server, overlap.control, *control);
+  // Each request was sent once. (A LOOKUP is also how a name was pre-cached,
+  // and what an open that creates sends first.)
+  const std::array<Call, 3> calls = {overlap.held, overlap.waits,
+                                     overlap.control};
+  for (const Call &call : calls) {
+    if (call.opcode == FUSE_LOOKUP) continue;
+    EXPECT_EQ(server->opcodes().at(call.opcode),
+              absl::c_count_if(calls, [&](const Call &other) {
+                return other.opcode == call.opcode;
+              }));
+  }
+}
+
+// From before FUSE_RMDIR is sent until its reply, the kernel holds the parent
+// directory's lock (fs/namei.c: do_rmdir at v6.12 and v6.18, filename_rmdir's
+// start_dirop at v7.3-rc7): another change in the same parent waits in state
+// 'D' without sending a request, while a change in another directory is sent.
+TEST(PassthroughRightsFactsTest, NoOtherChangeIsSentWhileRmdirWaits) {
+  ASSERT_THAT(PinToCpuZero(), IsOk());
+  ExpectWaits({.name = "rmdir_lock",
+               .held = {ChildAction::kRmdir, "empty", FUSE_RMDIR},
+               .waits = {ChildAction::kUnlink, "f", FUSE_UNLINK},
+               .control = {ChildAction::kMkdir, "other/n", FUSE_MKDIR, EPERM}});
+}
+
+// An open that creates holds the directory's lock for itself until FUSE_CREATE
+// is answered (fs/namei.c:open_last_lookups, in v7.3-rc7 lookup_open). The
+// first lookup of a name (lookup_slow) and a listing (fs/readdir.c:iterate_dir)
+// share that lock, so neither is sent meanwhile. dcfs records what they find
+// (formal/late_requests.tla). A name that the kernel has already is asked for
+// again with no lock (fs/fuse/dir.c:fuse_dentry_revalidate).
+// No proof: fusewire's table of the locks that a request is sent under, which
+// is derived from the kernel's source (kernel/extract/table.txt), has
+// fuse_atomic_open with the lock shared too. It does not tell that an open
+// without O_CREAT, which shares it, sends no CREATE.
+TEST(PassthroughRightsFactsTest, ACreateKeepsLookupAndListingAway) {
+  ASSERT_THAT(PinToCpuZero(), IsOk());
+  constexpr Call kCreate = {ChildAction::kCreate, "new", FUSE_CREATE, EPERM};
+  ExpectWaits({.name = "create_lookup",
+               .held = kCreate,
+               .waits = {ChildAction::kStat, "absent", FUSE_LOOKUP, ENOENT},
+               .control = {ChildAction::kStat, "other/absent", FUSE_LOOKUP,
+                           ENOENT}});
+  ExpectWaits(
+      {.name = "create_listing",
+       .held = kCreate,
+       .waits = {ChildAction::kList, ".", FUSE_READDIR},
+       .control = {ChildAction::kList, "other", FUSE_READDIR}});
 }
 
 }  // namespace
