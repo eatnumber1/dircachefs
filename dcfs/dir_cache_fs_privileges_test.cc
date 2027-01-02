@@ -159,6 +159,9 @@ TEST_F(AskedAsTheCallerTest, AWalkIsAskedAboutWhereTheKernelMayBeWrong) {
   // detach what is mounted there.
   EXPECT_EQ(look_up_as(kStranger, closed, "f"), -ENOMEM);
   EXPECT_EQ(look_up_as(kStranger, closed, "none"), -EACCES);
+  // None is so long that the backing would have no such name.
+  EXPECT_EQ(look_up_as(kStranger, closed, std::string(ctx_.name_max + 1, 'n')),
+            -EACCES);
 
   // The server lets the owner in, whoever it is.
   EXPECT_EQ(look_up_as(kNobody, closed, "f"), 0);
