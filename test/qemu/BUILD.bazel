@@ -781,6 +781,52 @@ cc_library(
     for atime in ("relatime", "noatime", "lazytime")
 ]
 
+[
+    qemu_cc_test(
+        name = "sync_measure_%s_test" % label,
+        size = "small",
+        srcs = ["guest/sync_measure_test.cc"],
+        args = [
+            "--fs=" + fstype,
+            "--label=" + label,
+        ],
+        data = ["@bedrock//tools/base:testutil"],
+        dcfs = True,
+        disks = [
+            ("vda", "ext4", "64M"),
+            disk,
+        ],
+        time_travel = "ext",
+        uml = True,
+        deps = [
+            ":daemon_costs",
+            ":dcfs_mount",
+            ":spinup_actions",
+            ":spinup_disk",
+            ":spinup_ratchet_judge",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@bedrock//bedrock:backing_syscalls",
+            "@bedrock//bedrock:syscalls",
+            "@bedrock//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:files",
+            "@bedrock//bedrock/testonly:process",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for label, fstype, disk in [
+        ("nojournal", "ext4", ("vdb", "ext4", "64M", "-O ^has_journal")),
+        ("ext4", "ext4", ("vdb", "ext4", "64M")),
+        ("xfs", "xfs", ("vdb", "xfs", "320M")),
+        ("btrfs", "btrfs", ("vdb", "btrfs", "320M")),
+    ]
+]
+
 # SnapRAID v15.2 (//third_party/snapraid) runs in the guest (row F1613): its
 # version line, and a sync of a btrfs data disk to a parity file with the
 # `snapshot` option. The base of the test that runs it over a pool dcfs serves;
