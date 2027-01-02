@@ -58,6 +58,16 @@ struct BackingFile {
   // fd. Reaches 0 exactly when the Release() of the last of them runs,
   // which is when this BackingFile itself is torn down.
   int refs = 0;
+  // How often an open of it began or was closed. Who ends the last one waits
+  // for the disk, and looks here whether another came meanwhile, and perhaps
+  // went.
+  int changes = 0;
+  // Whether an open of it was closed: the kernel may have read or written
+  // through it.
+  bool was_closed = false;
+  // Whether its inode was held before its first open: the last record of its
+  // attributes failed.
+  bool held_before = false;
   // While there is a writable open and KeepsWriteFd: the descriptor of such
   // an open, for what dcfs writes itself (review L1). The first one's,
   // unless it was opened O_APPEND and a later one was not (review L-a);
