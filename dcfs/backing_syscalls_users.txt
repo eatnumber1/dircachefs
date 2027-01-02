@@ -21,6 +21,12 @@
 fusewire+//fusewire:fuse_device
 fusewire+//fusewire:proc_dir
 
+# fusewire's server over the ring, and what waits beside it (ring_dispatch: a
+# poll(2) of the signals, a timer and the like, which reaches no object)
+//dcfs:ring_dispatch
+fusewire+//fusewire:connection
+fusewire+//fusewire:connection_end
+
 # tests that write the text of a mountstats, for SillyRenames to read
 //dcfs:hidden_files_test
 //dcfs:silly_renames_test
@@ -127,6 +133,7 @@ fsgauntlet+//test/qemu:daemon_mount
 //test/qemu:rename_diff_test_bin
 //test/qemu:rename_diff_test_btrfs_bin
 //test/qemu:rename_diff_test_xfs_bin
+//test/qemu:ring_dispatch_stop_test_bin
 //test/qemu:shown_xattrs
 //test/qemu:shutdown_abort_test_bin
 //test/qemu:slow_backing

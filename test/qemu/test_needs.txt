@@ -1241,6 +1241,7 @@
 //test/qemu:rename_test_traced | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:rename_test_xfs | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:rename_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:ring_dispatch_stop_test | fuse_io_uring | it turns /sys/module/fuse/parameters/enable_uring on (guest/ring_dispatch_stop_test.cc) and serves a mount over the ring
 //test/qemu:setattr_test_btrfs | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:setattr_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:setattr_test_ext4 | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
