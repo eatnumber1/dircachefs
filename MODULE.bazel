@@ -231,16 +231,6 @@ http_archive(
     urls = ["https://github.com/jgm/pandoc/releases/download/3.12/pandoc-3.12-linux-amd64.tar.gz"],
 )
 
-# The rules that reply_answers.txt answers (//tools/parser_proof), as the last
-# fusewire with the session loop had them. fusewire's own table asks more by now,
-# and words some otherwise. Gone once the answers are of that table.
-http_file(
-    name = "fuse_table_of_the_loop",
-    downloaded_file_path = "table.txt",
-    sha256 = "4d3eb7e4acf09d762204e792027f2f5b39cead88d304246cf650d6a97ebea366",
-    urls = ["https://raw.githubusercontent.com/eatnumber1/fusewire/1f565860b99469238c963a619ab02c5e1e7f5d46/kernel/extract/table.txt"],
-)
-
 # dcfs v0.3.0 as released, for the test of an update from a release
 # (//test/qemu:update_from_release_test). The sha256 is the release's own
 # SHA256SUMS'; a release never changes, so neither does this pin.
