@@ -29,6 +29,7 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_holds.h"
 #include "dcfs/fuse_request.h"
+#include "dcfs/held.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
@@ -263,7 +264,7 @@ inline void OpenAlready(Context &ctx, DirCacheFS &fs,
     file.write_fd = NewDescriptor(ctx);
     file.write_fd_appends = Either("appends");
   }
-  BackingFiles(fs).emplace(kId, std::move(file));
+  BackingFiles(fs).emplace(kId, Held<BackingFile>(std::move(file)));
   if (writes) OpenForWrite(fs).insert(kId);
 }
 

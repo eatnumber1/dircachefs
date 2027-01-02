@@ -52,3 +52,6 @@ dcfs/testonly/io_counts_vfs.cc | #pragma clang diagnostic ignored "-Wglobal-cons
 dcfs/testonly/io_counts_vfs.cc | #pragma clang diagnostic pop | one declaration | the SQLite shim is installed before main, which is the shipped one
 dcfs/disk_wait_refused.cc | #pragma clang diagnostic warning "-Wthread-safety" | all of the file | the test is that clang gives these warnings; as errors they would leave no object file for Bazel
 dcfs/disk_wait_refused.cc | #pragma clang diagnostic ignored "-Wunused-function" | all of the file | nobody calls the examples: compiling them is the test
+dcfs/held.h | #pragma clang diagnostic push | three accessors | clang does not know that what a counted pointer points at stays with it
+dcfs/held.h | #pragma clang diagnostic ignored "-Wlifetime-safety-lifetimebound-violation" | three accessors | clang does not know that what a counted pointer points at stays with it
+dcfs/held.h | #pragma clang diagnostic pop | three accessors | clang does not know that what a counted pointer points at stays with it
