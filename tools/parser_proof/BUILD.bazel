@@ -2867,6 +2867,7 @@ SMALL_TABLE_STUB = [
 cc_library(
     name = "mutex_stubs",
     srcs = ["proof_only/mutex_stubs.cc"],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
     deps = [
         ":io_ghost",
         "@absl//absl/base:nullability",
@@ -33422,6 +33423,7 @@ cc_library(
         ":hidden_memory_ghost",
         "//dcfs:hidden_name_notes",
         "@absl//absl/status",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
     ],
 )
@@ -33565,8 +33567,10 @@ HIDDEN_MEMORY = {
             (
                 "added_though_not_noted",
                 "add",
-                "  RETURN_IF_ERROR(notes_.NoteLate(objects, boot_id_));\n",
-                "  notes_.NoteLate(objects, boot_id_).IgnoreError();\n",
+                "  RETURN_IF_ERROR(HiddenNameNotes::NoteLate(db, objects, " +
+                "boot_id_));\n",
+                "  HiddenNameNotes::NoteLate(db, objects, boot_id_)" +
+                ".IgnoreError();\n",
             ),
         ],
     ),
@@ -33625,9 +33629,9 @@ HIDDEN_MEMORY = {
             "_Znwm",
             "_ZN4dcfs15HiddenNameNotes4TakeERKNS_9TakenNameE",
             "_ZN4dcfs15HiddenNameNotes8GiveBackEv",
-            "_ZN4dcfs15HiddenNameNotes8NoteLateENSt3__14spanIKNS_10LateObject" +
-            "ELm18446744073709551615EEENS1_17basic_string_viewIcNS1_11char_tr" +
-            "aitsIcEEEE",
+            "_ZN4dcfs15HiddenNameNotes8NoteLateERN7bedrock7sqlite310Connectio" +
+            "nENSt3__14spanIKNS_10LateObjectELm18446744073709551615EEENS5_17b" +
+            "asic_string_viewIcNS5_11char_traitsIcEEEE",
             SORTED_STRINGS,
         ],
         rewrite = ANY_STACK_REWRITE,
@@ -33646,9 +33650,11 @@ HIDDEN_MEMORY = {
             "//dcfs:hidden_files",
             "//dcfs:hidden_name_notes",
             "//dcfs:silly_renames",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "@absl//absl/container:btree",
             "@absl//absl/time",
             "@bedrock//bedrock:span_of",
+            "@bedrock//bedrock:sqlite",
         ],
     )
     for name, (step, plants) in HIDDEN_MEMORY.items()
@@ -35878,6 +35884,7 @@ cc_library(
         "//dcfs:hidden_name_notes",
         "//dcfs:metadata_cache",
         "@absl//absl/status",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
     ],
 )
@@ -35963,9 +35970,9 @@ LATE_ROWS = {
             "6__lessIvvEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9alloc" +
             "atorIcEEEELb0EEEvT1_SC_T0_NS_15iterator_traitsISC_E15differen" +
             "ce_typeEb",
-            "_ZN4dcfs15HiddenNameNotes8NoteLateENSt3__14spanIKNS_10LateObject" +
-            "ELm18446744073709551615EEENS1_17basic_string_viewIcNS1_11char_tr" +
-            "aitsIcEEEE",
+            "_ZN4dcfs15HiddenNameNotes8NoteLateERN7bedrock7sqlite310Connectio" +
+            "nENSt3__14spanIKNS_10LateObjectELm18446744073709551615EEENS5_17b" +
+            "asic_string_viewIcNS5_11char_traitsIcEEEE",
         ],
         rewrite = ANY_STACK_REWRITE,
         source = "proof_only/harness_late_rows.cc",

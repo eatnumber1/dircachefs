@@ -86,14 +86,14 @@ bool ProveNoteOfTheFound(Context &ctx, HiddenFiles &hidden_files) {
     LateObject directory = {.object = LateHandleOf(0),
                             .ino = LateInoOf(0),
                             .changed = of_the_change};
-    Check(hidden_files.AddLate(SpanOf(&directory, 1)).ok(), "set-up");
+    Check(hidden_files.AddLate(ctx.db, SpanOf(&directory, 1)).ok(), "set-up");
     hidden_files.NoteHandle(AnswerMark(ctx.answers, kLateIds[0]), kLateIds[0],
                             directory.object);
   }
   bool was_late = Either("late-before");
   if (was_late) {
     LateObject object = {.object = LateHandleOf(1), .ino = LateInoOf(1)};
-    Check(hidden_files.AddLate(SpanOf(&object, 1)).ok(), "set-up");
+    Check(hidden_files.AddLate(ctx.db, SpanOf(&object, 1)).ok(), "set-up");
     hidden_files.NoteHandle(AnswerMark(ctx.answers, kLateIds[1]), kLateIds[1],
                             object.object);
   }
