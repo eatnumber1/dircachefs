@@ -19092,12 +19092,6 @@ call_proof(
             "dir_cache_fs.cc",
         ),
         (
-            "removed_object_still_registered",
-            "registration-left",
-            "    file->backing_id.reset();\n",
-            "",
-        ),
-        (
             "removed_object_not_held",
             "removed-without-a-descriptor",
             "  if (absl::Status retired = RetireRemoved(request, id, held); ",
@@ -19107,10 +19101,10 @@ call_proof(
         (
             "written_file_not_held",
             "written-not-held",
-            "    held = HeldFd(file);\n" +
+            "    held = HeldFd(file->fd);\n" +
             "  } else {\n" +
             "    HoldUntilForget(request, mark, id, file->fd);\n",
-            "    held = HeldFd(file);\n" +
+            "    held = HeldFd(file->fd);\n" +
             "  } else {\n",
         ),
         (
@@ -19131,6 +19125,12 @@ call_proof(
             "    written_.Clear(AnswerMark(ctx_.answers, id));\n" +
             "    // At cap 0",
             "dir_cache_fs.cc",
+        ),
+        (
+            "removed_object_still_registered",
+            "registration-left",
+            "    held = HeldFd(file->fd);\n",
+            "    return HeldFd(file->fd);\n",
         ),
         (
             "entry_left_at_the_last",
@@ -19169,7 +19169,7 @@ call_proof(
             "  file.LetGo();\n" +
             "  open_files_.Erase(id);\n" +
             "  return held;\n",
-            "  if (!delete_row) std::move(file->fd).Leak();\n" +
+            "  if (!delete_row) new HeldFd(file->fd);\n" +
             "  file.LetGo();\n" +
             "  open_files_.Erase(id);\n" +
             "  return held;\n",
@@ -19837,6 +19837,7 @@ call_proof(
     asserts = False,
     last = [":log_ghost_stubs"],
     not_inlined = STOP_MEMBERS,
+    parts = 4,
     plants = [
         (
             "another_inode_told",
@@ -19932,13 +19933,13 @@ call_proof(
             "write_descriptor_kept",
             "asked-beside-its-own-open-file",
             "  file.DropWriterState();\n" +
-            "  file.fd = *std::move(path_fd);\n",
-            "  file.fd = *std::move(path_fd);\n",
+            "  file.fd = HeldFd(*std::move(path_fd));\n",
+            "  file.fd = HeldFd(*std::move(path_fd));\n",
         ),
         (
             "shared_descriptor_kept",
             "asked-beside-its-own-open-file",
-            "  file.fd = *std::move(path_fd);\n" +
+            "  file.fd = HeldFd(*std::move(path_fd));\n" +
             "  BackingCall(request, \"NoOpenFileLeft\");\n",
             "  BackingCall(request, \"NoOpenFileLeft\");\n",
         ),
@@ -20094,10 +20095,10 @@ call_proof(
         (
             "shared_descriptor_lost",
             "descriptors",
-            "  file.fd = *std::move(path_fd);\n" +
+            "  file.fd = HeldFd(*std::move(path_fd));\n" +
             "  BackingCall(request, \"NoOpenFileLeft\");\n",
-            "  std::move(file.fd).Leak();\n" +
-            "  file.fd = *std::move(path_fd);\n" +
+            "  new HeldFd(file.fd);\n" +
+            "  file.fd = HeldFd(*std::move(path_fd));\n" +
             "  BackingCall(request, \"NoOpenFileLeft\");\n",
         ),
         (
@@ -20200,6 +20201,25 @@ call_proof(
         ),
     ],
     replaced = OPEN_STUBS + NO_SQLITE_STUBS + STOP_STUBS + SORT_ONE_STUB,
+    # The run that shows each, where the first does not: 1 asks who has the file
+    # open, 3 cannot, as the reopen for it fails.
+    shown_in = {
+        "another_inode_told": 3,
+        "answer_not_believed": 1,
+        "failed_mark_keeps_the_opens": 1,
+        "failed_mark_stops_the_question": 1,
+        "failed_reopen_not_told": 3,
+        "failure_not_said": 1,
+        "not_asked": 1,
+        "path_heard": 1,
+        "reader_comes_too_late": 1,
+        "reader_heard_too_early": 1,
+        "reader_not_heard": 1,
+        "registration_not_ended": 1,
+        "shared_descriptor_kept": 1,
+        "shared_descriptor_lost": 1,
+        "write_descriptor_kept": 1,
+    },
     source = "proof_only/harness_stop.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
@@ -20413,7 +20433,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  // A hold that a failed record kept goes on: only a record " +
             "ends it.\n",
-            "  std::move(file->fd).Leak();\n" +
+            "  new HeldFd(file->fd);\n" +
             "  file.LetGo();\n" +
             "  open_files_.Erase(id);\n" +
             "  // A hold that a failed record kept goes on: only a record " +
@@ -37573,14 +37593,14 @@ call_proof(
         (
             "never_ended",
             "ends",
-            "== 1) delete box;",
-            "== 0) delete box;",
+            "== 1) End(box);",
+            "== 0) End(box);",
         ),
         (
             "first_to_let_go_ends_it",
             "read-after-its-end",
-            "== 1) delete box;",
-            ">= 1) delete box;",
+            "== 1) End(box);",
+            ">= 1) End(box);",
         ),
     ],
     source = "proof_only/harness_held.cc",

@@ -34,7 +34,7 @@ constexpr InodeId kOther = 3;
 
 // A file that counts `refs` opens, `writable_refs` of which may write.
 BackingFile Counting(int refs, int writable_refs) {
-  return BackingFile{.fd = FileDescriptor(),
+  return BackingFile{.fd = HeldFd(FileDescriptor()),
                      .backing_id = std::nullopt,
                      .writable_refs = writable_refs,
                      .refs = refs};

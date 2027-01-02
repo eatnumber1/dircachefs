@@ -406,7 +406,8 @@ struct {
   InodeId id = kIds[kDestination];
   uint64_t count = 1;
 } g_lookups;
-RawOpenFile g_open = {.fd = -1};
+RawHeldFd g_open_fd;
+RawOpenFile g_open = {.fd = &g_open_fd};
 OpenFileSlot g_open_slot = {.id = kIds[kDestination], .file = &g_open};
 constexpr signed char kFull = 1;
 
@@ -414,7 +415,7 @@ constexpr signed char kFull = 1;
 
 void CheckIsOpen(InodeId id, const FileDescriptor &fd) {
   Check(g_names.objects[Place(id)].open &&
-            static_cast<const void *>(&fd) == &g_open.fd,
+            static_cast<const void *>(&fd) == &g_open_fd.fd,
         "read-other-descriptor");
 }
 
@@ -971,7 +972,7 @@ RawStatx Phase3Statx(Context &, Request &, InodeId id, FdRef fd) {
         "statx-without-descriptor");
   if (fd.has_value() && !(g_names.makes_an_object && object.is_dir)) {
     Check(object.open || object.held, "statx-descriptor");
-    Check((static_cast<const void *>(&*fd) == &g_open.fd) == object.open,
+    Check((static_cast<const void *>(&*fd) == &g_open_fd.fd) == object.open,
           "statx-other-descriptor");
   }
   RawStatx raw = {.status = Inlined(0), .value = StatxOf(id)};

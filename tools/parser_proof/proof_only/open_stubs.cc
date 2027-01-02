@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
@@ -157,6 +158,20 @@ RawFd NewFd(const void *absl_nonnull name) {
 
 namespace {
 
+// What `first_reopen_fails` says is not only assumed: where the first succeeds,
+// crux then goes on with one descriptor, and not with one of two.
+RawFd ReopenedFd() {
+  if (g_open.reopens != 1 || !g_open.first_reopen_fails.has_value()) {
+    return NewFd("reopen");
+  }
+  bool fails = *g_open.first_reopen_fails;
+  bool all_succeed = std::exchange(g_open.all_succeed, !fails);
+  RawFd raw = NewFd("first-reopen");
+  g_open.all_succeed = all_succeed;
+  Assume((raw.fd < 0) == fails);
+  return raw;
+}
+
 // A handle that answers ESTALE may show that the object is gone: its row goes
 // (ForgetIfGone, ForgetStale), and its hold's row with it.
 void MayForget() {
@@ -216,7 +231,7 @@ RawFd Reopen(const int &fd, int flags) {
   } else {
     g_open.read_flags = flags;
   }
-  RawFd raw = NewFd("reopen");
+  RawFd raw = ReopenedFd();
   if (raw.fd < 0) {
     g_open.reopen_failed = true;
     g_open.no_reopen = Refused(raw.status);
