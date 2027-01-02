@@ -225,6 +225,8 @@ struct FsIoctlProbe {
   bool enabled = false;
   uint32_t cmd = 0;
   int err = 0;
+  // The one call, counted from 1, that fails with `err`. 0: each does.
+  int fail_at = 0;
   size_t in_size = 0;
   std::optional<std::string> answer = std::nullopt;
   int calls = 0;
