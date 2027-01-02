@@ -37114,6 +37114,25 @@ call_proof(
     last = [":exact_memory_stubs"],
     plants = [
         (
+            "asked_while_open",
+            "a-writer-is-refused",
+            "    return !open_for_writing && (now",
+            "    return (open_for_writing || now.stx_mode != 0) && (now",
+        ),
+        (
+            "asked_of_any_file",
+            "asked-for-nothing",
+            "(now.stx_mode & (S_ISUID | S_ISGID)) != 0;",
+            "now.stx_mode != 0;",
+        ),
+        (
+            "over_with_the_answer",
+            "over-with-a-store-owed",
+            "    return Content::Of(now) == seen_;\n",
+            "    return Content::Of(now) == seen_ ||\n" +
+            "           now.stx_size != seen_.size;\n",
+        ),
+        (
             "by_the_size_alone",
             "removals",
             "              .mtime_sec = stx.stx_mtime.tv_sec,\n" +

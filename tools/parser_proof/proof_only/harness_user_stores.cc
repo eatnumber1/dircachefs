@@ -15,6 +15,10 @@
 // - the bits are taken as from a writer in exactly the groups that each opener
 //   is in, and in none if one's are not known.
 //
+// - once it is over, no user's store is owed and none can come without an open,
+//   and the kernel was asked only about a file with bits that nobody had open
+//   for writing.
+//
 // The premise: a store leaves another size or mtime than the one last seen.
 //
 // Not covered: a store through a mapping between a set of the size or the times
@@ -23,6 +27,7 @@
 #include PROVED_HEADER
 
 #include <linux/stat.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstdint>
@@ -172,6 +177,33 @@ void MaybeSet(UserStores &stores, File &file, const struct statx &read) {
   CheckState(file);
 }
 
+// Who may store in the file without another open.
+struct Writers {
+  // A user, by an open file or a mapping.
+  bool user = false;
+  // Anyone, by an open file, and by a mapping alone.
+  bool open = false;
+  bool mapped = false;
+};
+
+// dcfs asks whether it is over, at any state of the file and its writers, who
+// may store and go at any time.
+void ProveEnd(const UserStores &stores, File &file) {
+  Writers writers{.open = Either("open"), .mapped = Either("mapped")};
+  writers.user = (writers.open || writers.mapped) && Either("a-users");
+  struct statx read = file.now;
+  read.stx_mode = static_cast<uint16_t>(Any32("mode"));
+  if (!UserStores::ShouldAskForWriters(read, writers.open)) return;
+  Check(!writers.open, "a-writer-is-refused");
+  Check((read.stx_mode & S_ISUID) != 0 || (read.stx_mode & S_ISGID) != 0,
+        "asked-for-nothing");
+  if (writers.user) MaybeStore(file);
+  if (Either("unmapped")) writers = {};
+  if (writers.mapped) return;
+  if (!stores.IsOver(file.now)) return;
+  Check(!file.stored_since, "over-with-a-store-owed");
+}
+
 void Prove(const Case &c) {
   File file;
   file.seen = AnyContent();
@@ -198,6 +230,10 @@ void Prove(const Case &c) {
   MaybeSet(stores, file, read);
 
   // The state that UserStores has is that of `file`: the next look goes by it.
+  if (Either("asks-for-writers")) {
+    ProveEnd(stores, file);
+    return;
+  }
   bool bits_then = file.has_bits;
   Removal next{.file = file, .may_fail = false};
   Check(stores.Look(file.now, next).ok(), "the-next-look-failed");
