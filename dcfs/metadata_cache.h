@@ -23,6 +23,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
@@ -401,11 +402,16 @@ absl::StatusOr<std::optional<InodeId>> NextWithUnknownNames(Context &ctx,
 // `born`: where the object comes from. One that dcfs has just made outside
 // every mountpoint name is known to be there, and its create marks it. None
 // that it has just made is an older one, so none is refused.
+// `on_disk`: what the disk has, beside `stx` (AskTheDisk). A new row of a file
+// that differs is not to be believed after the next boot, which alone ends that
+// (DirtyNeeds::kFailed). A row that is there already has its own mark for what
+// was written since it was made.
 enum class Born { kAnywhere, kHere, kHereBelow };
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
                                          const FileHandle &handle,
                                          const struct statx &stx,
                                          uint64_t backing_gen,
+                                         StatOnDisk on_disk,
                                          Born born = Born::kAnywhere);
 
 // Whether `id` is known to be outside every name of mountpoints=

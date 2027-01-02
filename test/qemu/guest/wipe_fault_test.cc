@@ -191,9 +191,6 @@ struct LossySource {
   // What the kernel shows until the power loss, and the disk has after it.
   std::string_view shown;
   std::string_view on_disk;
-  // Whether the filesystem, asked, tells a new cache of the failure
-  // (BackingFilesystem::tells_of_failed_writes).
-  bool tells;
 };
 
 class NewCachePowerLossTest
@@ -290,9 +287,10 @@ class NewCachePowerLossTest
 // A change did not reach the disk, and the kernel shows it all the same. A
 // cache that is kept remembers, and after a power loss asks the disk. One made
 // anew records what the kernel shows (the sync that its first start owes fails,
-// the next one does not). If the filesystem tells of the failure, it asks for
-// everything after the next boot (cache_state.made_on_boot); else it goes on
-// showing what the disk has not (row F3151; docs/limitations.md).
+// the next one does not). So it asks the filesystem. If ext4 tells of a
+// failure, everything is asked for after the next boot
+// (cache_state.made_on_boot); xfs and btrfs are asked of each file, and that
+// file alone is (AskTheDisk).
 // No proof: it is what four filesystems do with a write that fails. Tried:
 // formal/writeback.tla has the rule, of what it says they do.
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
@@ -326,8 +324,7 @@ TEST_P(NewCachePowerLossTest, ALostChangeIsNotCurrentToANewCache) {
     ASSERT_THAT(world->StartDaemon(), IsOk());
     std::string through = LookAt(world->Mount(name));
     EXPECT_EQ(LookAt(world->Source(name)), source.on_disk);
-    EXPECT_EQ(through, wipe && !source.tells ? source.shown : source.on_disk)
-        << "through dcfs";
+    EXPECT_EQ(through, source.on_disk) << "through dcfs";
     ASSERT_THAT(world->Stop(StopHow::kInOrder), IsOk());
     ASSERT_THAT(Unmount(), IsOk());
   }
@@ -343,32 +340,28 @@ INSTANTIATE_TEST_SUITE_P(
                                           .options = "",
                                           .lost = Lost::kMode,
                                           .shown = "640, 0 bytes",
-                                          .on_disk = "600, 0 bytes",
-                                          .tells = true}},
+                                          .on_disk = "600, 0 bytes"}},
         bedrock::NamedInput<LossySource>{"Xfs",
                                          {.disk = "sdb",
                                           .fstype = "xfs",
                                           .options = "",
                                           .lost = Lost::kSize,
                                           .shown = "600, 4096 bytes",
-                                          .on_disk = "600, 2048 bytes",
-                                          .tells = false}},
+                                          .on_disk = "600, 2048 bytes"}},
         bedrock::NamedInput<LossySource>{"Btrfs",
                                          {.disk = "sdc",
                                           .fstype = "btrfs",
                                           .options = "commit=3600",
                                           .lost = Lost::kSize,
                                           .shown = "600, 4096 bytes",
-                                          .on_disk = "600, 2048 bytes",
-                                          .tells = false}},
+                                          .on_disk = "600, 2048 bytes"}},
         bedrock::NamedInput<LossySource>{"Ext4WhoseJournalAborted",
                                          {.disk = "sdd",
                                           .fstype = "ext4",
                                           .options = "",
                                           .lost = Lost::kDirectory,
                                           .shown = "a directory",
-                                          .on_disk = "ENOENT",
-                                          .tells = true}}),
+                                          .on_disk = "ENOENT"}}),
     bedrock::CaseName());
 
 }  // namespace

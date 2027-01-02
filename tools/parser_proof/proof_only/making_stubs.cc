@@ -29,6 +29,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -266,14 +267,16 @@ bool MayBePunched(const Context &, InodeId) { return Either("punched"); }
 // first, and it is then one that a sync point may have cleaned. What the kernel
 // may store to has its hold by who opened it, or by ReinstateInode.
 absl::StatusOr<UpsertResult>
-UpsertRow(Context &, CacheFill, const void *absl_nonnull, const struct statx &stx, uint64_t, Born born) __asm__(
+UpsertRow(Context &, CacheFill, const void *absl_nonnull, const struct statx &stx, uint64_t, StatOnDisk on_disk, Born born) __asm__(
     "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_"
-    "10FileHandleERK5statxmNS_4BornE");
+    "10FileHandleERK5statxmNS_10StatOnDiskENS_4BornE");
 absl::StatusOr<UpsertResult> UpsertRow(Context &, CacheFill,
                                        const void *absl_nonnull,
                                        const struct statx &stx, uint64_t,
-                                       Born born) {
+                                       StatOnDisk on_disk, Born born) {
   CheckMayRun();
+  // (What dcfs makes is dirty, and a failed write of it is known.)
+  Check(on_disk == StatOnDisk::kNotKnownToDiffer, "asked-of-a-new-object");
   // (Else its attributes are not the kernel's to keep.)
   Check(g_names.unnamed || born == Born::kHere, "made-elsewhere");
   Check(g_names.transactions > 0 && !MadeRow().present, "upsert-early");

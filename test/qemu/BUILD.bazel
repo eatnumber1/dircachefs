@@ -5071,6 +5071,7 @@ cc_library(
     deps = CTHON04_TEST_DEPS + [
         ":dcfs_cthon04",
         "//dcfs:backing",
+        "//dcfs:backing_filesystem",
         "//dcfs:clone_source",
         "//dcfs:context",
         "//dcfs:device_id",
@@ -6563,6 +6564,7 @@ qemu_cc_test(
         ("sdf", "btrfs", "320M"),
     ],
     deps = [
+        ":deployment_checks",
         ":fill_filesystem",
         ":forget_harness",
         ":wipe_world",

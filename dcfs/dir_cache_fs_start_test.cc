@@ -81,6 +81,7 @@ using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::UnorderedElementsAre;
 
 // An unnamed file left by a crash (no release ever came) is forgotten at
 // the next start after an unclean shutdown, as the row-lifetime rule would
@@ -465,6 +466,41 @@ TEST_F(DirCacheFSTest, AnIdmappedSourceThatIsNotFoundIsNotDoubted) {
     EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(false));
   }
   ctx_.events = &NoProtocolEvents();
+}
+
+// A file that the filesystem says nothing of may be one that the disk has
+// otherwise: its row is made as after an fsync that failed.
+// No proof: it is the lookup over the real database. Tried:
+// //tools/parser_proof:disk_record_* prove the comparison, and
+// //tools/sqlite_proof:upsert_inode_made_lost_* what the row gets.
+TEST_F(DirCacheFSTest, AFileThatTheFilesystemSaysNothingOfIsNotBelieved) {
+  WriteFile(Path("f"));
+  WriteFile(Path("idmapped"));
+  Start();
+  // The source is an ext4, which answers xfs's question with ENOTTY.
+  ctx_.filesystem.disk_record = DiskRecord::kXfsBulkstat;
+  AllLogCapture capture;
+  auto [reply, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(reply.error, 0);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "did not say"), 1)
+      << capture.Dump();
+  // One that is idmapped is not asked at all with no /proc to find it in.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  ctx_.mounts.SetNoAtime(std::move(source), /*id_map=*/"0 1000 1");
+  auto [idmapped_reply, idmapped] = Lookup(kRootInode, "idmapped");
+  ASSERT_EQ(idmapped_reply.error, 0);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "no /proc"), 1)
+      << capture.Dump();
+  ASSERT_OK_AND_ASSIGN(sqlite3::Statement * row,
+                       db_.Prepared("SELECT inode FROM dirty WHERE needs = ?"));
+  ASSERT_THAT(row->BindAll(static_cast<int64_t>(DirtyNeeds::kFailed)), IsOk());
+  std::vector<InodeId> failed;
+  ASSERT_THAT(row->ForEachRow([&](sqlite3::Statement &r) {
+    failed.push_back(r.Column<int64_t>(0));
+    return absl::OkStatus();
+  }),
+              IsOk());
+  EXPECT_THAT(failed, UnorderedElementsAre(entry.nodeid, idmapped.nodeid));
 }
 
 // Counts the syncfs calls, and from the first on takes the source for one like
