@@ -12,6 +12,7 @@
 #include "absl/status/status_matchers.h"
 #include "bedrock/fd.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/held.h"
 #include "dcfs/metadata_cache.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -47,14 +48,14 @@ std::vector<InodeId> InodesOfOpens(const OpenFiles &files) {
 
 TEST(OpenFilesTest, AnOpenIsFoundByItsHandleWithItsFile) {
   OpenFiles files;
-  BackingFile &added = files.Add(kFile, Counting(1, 1));
+  Held<BackingFile> added = files.Add(kFile, Counting(1, 1));
   uint64_t handle = files.Open(OpenFile{.ino = kFile, .writable = true});
   ASSERT_OK_AND_ASSIGN(OpenFiles::Found found, files.Find(handle));
   EXPECT_EQ(found.open.ino, kFile);
   EXPECT_TRUE(found.open.writable);
-  EXPECT_EQ(&found.file, &added);
-  EXPECT_EQ(files.FileOf(kFile), &added);
-  EXPECT_EQ(std::as_const(files).FileOf(kFile), &added);
+  EXPECT_EQ(found.file, added);
+  EXPECT_EQ(files.FileOf(kFile), added);
+  EXPECT_EQ(std::as_const(files).FileOf(kFile), added);
   EXPECT_THAT(files.FileOf(kOther), IsNull());
   EXPECT_THAT(std::as_const(files).FileOf(kOther), IsNull());
 }
@@ -81,7 +82,8 @@ TEST(OpenFilesTest, WhatOnlyWritersUseGoesWithTheLastOfThem) {
   constexpr int kOpens = 3;
   constexpr int kWriters = 2;
   OpenFiles files;
-  BackingFile &file = files.Add(kFile, Counting(kOpens, kWriters));
+  Held<BackingFile> held = files.Add(kFile, Counting(kOpens, kWriters));
+  BackingFile &file = *held;
   uint64_t reader = files.Open(OpenFile{.ino = kFile});
   uint64_t writer = files.Open(OpenFile{.ino = kFile, .writable = true});
   uint64_t last_writer = files.Open(OpenFile{.ino = kFile, .writable = true});
@@ -148,9 +150,9 @@ TEST(OpenFilesTest, OnlyTheOpensOfAFileThatIsGoneAreDropped) {
 
 TEST(OpenFilesTest, AFileThatWasNotRegisteredIsNotSaidToHaveBeen) {
   OpenFiles files;
-  BackingFile &file = files.Add(kFile, Counting(1, 0));
+  Held<BackingFile> file = files.Add(kFile, Counting(1, 0));
   files.EndPassthrough();
-  EXPECT_FALSE(file.passthrough_ended);
+  EXPECT_FALSE(file->passthrough_ended);
 }
 
 TEST(OpenFilesTest, ADirectoryIsOpenUntilItsLastHandleIsClosed) {
