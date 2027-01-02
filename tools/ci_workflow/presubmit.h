@@ -67,12 +67,11 @@ Problems KeyProblems(const Workflow &workflow);
 Problems KeyActionProblems(std::string_view action);
 
 // What is wrong with the text of .mergify.yml: each queue must wait for the
-// checks `//:presubmit` and `//:redundant_tests` (or, by its old name,
-// `//:own_mistakes`) before a pull request enters and before it is submitted,
-// and submit each commit as it is, in one line. Only a
-// request may let one in, since nobody asks for a pull request that no reviewer
-// read: the keys `auto_merge_conditions`, `autoqueue` and `pull_request_rules`
-// would queue one without, so none may be there.
+// checks `//:presubmit` and `//:redundant_tests` before a pull request enters
+// and before it is submitted, and submit each commit as it is, in one line.
+// Only a request may let one in, since nobody asks for a pull request that no
+// reviewer read: the keys `auto_merge_conditions`, `autoqueue` and
+// `pull_request_rules` would queue one without, so none may be there.
 Problems QueueProblems(std::string_view mergify);
 
 }  // namespace dcfs

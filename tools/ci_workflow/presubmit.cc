@@ -41,23 +41,13 @@ constexpr std::string_view kWritesRedundantTestsRc =
 constexpr std::string_view kBuildsRedundantTests =
     R"re(tools/bazel run --config=remote --script_path="$HOME/redundant_tests" //:redundant_tests -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/redundant_tests.bazelrc")re";
 constexpr std::string_view kRunsRedundantTests = R"('"$HOME/redundant_tests"')";
-// The check was //:own_mistakes before it was //:redundant_tests, so the queue
-// takes it under either name. The way in without it is for the pull requests
-// from before it: their branches never report it, and their //:presubmit ran
-// the tool itself.
+// Each check by itself: with an `or`, a check that never reports keeps a batch
+// waiting whose other check failed.
 constexpr std::string_view kQueueConditions =
     ":\n      - base = main\n      - -draft\n"
     "      - -from-fork\n"
     "      - check-success = //:presubmit\n"
-    "      - or:\n"
-    "          - check-success = //:own_mistakes\n"
-    "          - check-success = //:redundant_tests\n"
-    "          - and:\n"
-    "              - number <= 800\n"
-    "              - -check-pending = //:own_mistakes\n"
-    "              - -check-failure = //:own_mistakes\n"
-    "              - -check-pending = //:redundant_tests\n"
-    "              - -check-failure = //:redundant_tests\n";
+    "      - check-success = //:redundant_tests\n";
 // The step that needs the key, and the one place that names it. `:?` fails
 // without one.
 constexpr std::string_view kWritesTheKey =
@@ -346,8 +336,8 @@ Problems QueueProblems(std::string_view mergify) {
       Require(absl::StrContains(text,
                                 absl::StrCat("\n    ", list, kQueueConditions)),
               absl::StrCat("the queue ", name,
-                           " does not ask for //:presubmit, //:own_mistakes or "
-                           "//:redundant_tests, and no fork in ",
+                           " does not ask for //:presubmit and "
+                           "//:redundant_tests, and no fork, in ",
                            list),
               problems);
     }
