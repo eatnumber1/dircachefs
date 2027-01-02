@@ -3545,6 +3545,42 @@ CACHED_ANSWER_KNOWN_BUGS = {
     for bug, violation in CACHED_ANSWER_KNOWN_BUGS.items()
 ]
 
+# The overflow ids model (overflow_ids.tla; README.md, "The overflow ids
+# model"): every owner that SOURCE's mount does not map changes at once.
+tlc_test(
+    name = "overflow_ids_test",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_overflow_ids.cfg",
+    resources = "small",
+    spec = "overflow_ids.tla",
+)
+
+# Its known bugs: each rule left out.
+OVERFLOW_IDS_KNOWN_BUGS = {
+    "overflow_ids_by_value": "AnswersAreCurrent",
+    "overflow_ids_kept_by_value": "NoneIsKept",
+    "overflow_ids_kept_from_row": "NoneIsKept",
+    "overflow_ids_look_forgotten": "AnswersAreCurrent",
+    "overflow_ids_no_look": "AnswersAreCurrent",
+    "overflow_ids_recorded_though_failed": "AnswersAreCurrent",
+    "overflow_ids_though_failed": "AnswersAreCurrent",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["overflow_ids.tla"],
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
+        spec = "known_bugs/%s.tla" % bug,
+    )
+    for bug, invariant in OVERFLOW_IDS_KNOWN_BUGS.items()
+]
+
 # The kept read model (kept_read.tla; README.md, "The kept read model"): a
 # reader's transaction that stays until the cache changes shows no old state,
 # and holds back no log.

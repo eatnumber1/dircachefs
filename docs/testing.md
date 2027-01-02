@@ -451,6 +451,7 @@ Apalache (`formal/README.md`, "The proofs by induction").
 | `formal/listing.tla` | A directory listed in parts: what a reader that goes from offset to offset gets while fills end early and names change | 311 |
 | `formal/handle_walks.tla` | The kernel's own walk to what a handle below a `mountpoints` name leads to, while native programs change what is there: every handle opens, and a program finds only what is held and at that name | 166 |
 | `formal/hidden_names_order.tla` | Several requests at once that change the hidden names of removed files over NFS, beside a stat: no file is lost, each name and each link count is right, with one order for the mount | 419 |
+| `formal/overflow_ids.tla` | The ids by which a stat shows the owners that an idmapped SOURCE does not map, which change with no request and may come back: no answer has an owner from before its request, and the kernel keeps none (row F4281) | 283 |
 | `formal/kcache.tla` | The kernel's dentry, negative dentry and attribute caches between a client and dcfs: what the kernel serves with no request is what the backing holds, with dcfs's drops for six client behaviours, each red without its fix (step 12.20a) | 629 |
 | `formal/spinup.tla` | The backing disk's spindle under dcfs's protocol, counting spin-ups (step 25.28g) | 417 |
 | `formal/flight_recorder.tla` | The flight recorder's capture channel from a guest to the host | 366 |

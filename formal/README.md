@@ -94,6 +94,10 @@ configuration, and the proposed fixes close all but 26.40b's: see
 clock and marks (row F4160, not built yet): see
 [The cached answer model](#the-cached-answer-model).
 
+`overflow_ids.tla` covers a change of the ids by which a stat shows the owners
+that an idmapped SOURCE does not map (row F4281): see
+[The overflow ids model](#the-overflow-ids-model).
+
 `kept_read.tla` covers a reader that keeps its read transaction between
 requests until the cache changes (row F4162, not built yet): see
 [The kept read model](#the-kept-read-model).
@@ -137,8 +141,9 @@ Contents:
 33. [The kernel cache model](#the-kernel-cache-model)
 34. [The kept listing model](#the-kept-listing-model)
 35. [The cached answer model](#the-cached-answer-model)
-36. [The kept read model](#the-kept-read-model)
-37. [The flight-recorder model](README-flight-recorder.md)
+36. [The overflow ids model](#the-overflow-ids-model)
+37. [The kept read model](#the-kept-read-model)
+38. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -8102,6 +8107,54 @@ write.
 | `known_bugs/cached_answer_out_keeps_known` | an "out" that leaves the set without marking the row unknown | `NothingStale` | a failed "in" left the row known; the disk changed while the file was held; "out" took the file out of the set and left the old row known |
 | `known_bugs/cached_answer_set_out_no_guard` | a set's removal that does not move the guards' clock | `NothingStale` | a fill reads the disk while the file is held; the disk changes; the hold ends; the fill records what it read as known |
 | `known_bugs/cached_answer_guards_clock` | the guards' own clock used for marks | `ChangeRecords` | a plain change writes the disk, marks the file and moves the guards' clock; the record finds the file moved and refuses |
+
+## The overflow ids model
+
+`overflow_ids.tla` (`DirCacheFS::FollowOverflowIds`, `ChangeOverflowIds`) covers
+an idmapped SOURCE. A stat shows an owner that its mount does not map as
+`kernel.overflowuid`, which anybody with the right may change, with no request
+to dcfs. So a request first looks at the ids, and where they are others than
+those that the cache goes by, it forgets every owner. Some begin with no look (a
+FORGET, for one). Requests overlap in any way, the ids may come back, the
+forgetting may fail, and dcfs may be killed.
+
+The rule has three parts, and the code has none yet (row F4281):
+
+1. A look that finds other ids leaves the cache with none to go by, until every
+   owner was forgotten.
+2. What was read is recorded, and may be kept by the kernel, only if no owners
+   were forgotten since the read began, and a look after it finds the ids that
+   the cache goes by.
+3. A request that found other ids and could not forget the owners records
+   nothing. Another may have followed other ids since its look.
+
+| Property | Claim |
+|---|---|
+| `AnswersAreCurrent` | an answer shows an owner as the source did at some moment of its request |
+| `NoneIsKept` | the kernel keeps no owner that may come to be shown otherwise |
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/overflow_ids_no_look` | nobody looks at the ids after the read | `AnswersAreCurrent` | the ids change after the request's look, it records the owner that it reads, and they come back before the next request |
+| `known_bugs/overflow_ids_look_forgotten` | a look that finds other ids leaves the cache with those that it has | `AnswersAreCurrent` | a request reads the other owner, a look sees the ids but cannot forget the owners, they come back, and the first records what it read |
+| `known_bugs/overflow_ids_by_value` | a record asks whether the cache goes by the ids that it went by as the read began | `AnswersAreCurrent` | another request looks at the other ids and then follows the first again, while one holds the owner that it read in between |
+| `known_bugs/overflow_ids_kept_by_value` | the kernel keeps an owner that was read if it is none of the ids now | `NoneIsKept` | the ids change after the read, so the owner that it read is none of the ids now |
+| `known_bugs/overflow_ids_kept_from_row` | the kernel keeps an owner from the row in any case | `NoneIsKept` | another request finds other ids between the row and the reply |
+| `known_bugs/overflow_ids_recorded_though_failed` | a request that could not forget records what it reads as any other | `AnswersAreCurrent` | it finds the first ids, another makes the cache go by the second, and it reads an owner by the first and records it as the second come back |
+| `known_bugs/overflow_ids_though_failed` | the cache goes by the new ids also where it could not forget | `AnswersAreCurrent` | the transaction fails, and the next request finds nothing changed |
+
+The code does `no_look`, `kept_by_value`, `look_forgotten` and
+`recorded_though_failed` today. The last two together need no second request: a
+RELEASE that cannot forget the owners is served all the same, and may record the
+owner that it reads by other ids. So the look after the read alone would not
+mend the code. `by_value` and `kept_from_row` do harm only with two requests at
+once, which dcfs does not serve yet.
+
+Left out are ids that change before a read and come back before the look after
+it, where no look of any request fell in between: the kernel gives nothing to
+tell that by. A request that could not forget the owners is not left out, as its
+own look told it, though before the read. A ghost says which of these happened,
+so that what the rule makes of it is not taken for granted.
 
 ## The kept read model
 
