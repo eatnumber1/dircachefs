@@ -362,8 +362,8 @@ on the detail:
   replays of the cache disk (ext4, xfs, btrfs) to every FLUSH after the
   start, write subsets between FLUSHes that keep every FUA write, and torn
   multi-block writes (the WAL's writeback among them). The database's last
-  sync is its last kSync commit, the clean shutdown's checkpoint
-  (`StopCkpt`), or the cache's durable point (an fsync of the WAL, step
+  sync is its last kSync commit, the clean shutdown's flag
+  (`StopFlag`), or the cache's durable point (an fsync of the WAL, step
   25.28b): the periodic sync point's (`CacheDurable`), which
   `fault_power_test` checks on real disks (a fill before
   the sync point survives a cut, one after it does not), and an FSYNC's or
@@ -764,7 +764,7 @@ prints. A request's first step runs inside `Arrive`.
 | `Interrupt` | An interruption point finds the request's interrupt arrived (`RN_probe` of a listing that has an entry: `AtInterruptionPoint`). It probes no further name and replies what is known (`ListingEndsFrom`). Nothing else ends early: a lookup or a mutation resolves its one name, and a listing its first. An obligation (step 22.5): at an interruption point an interrupted request has no other step (`Proceeds`, in `At`). No other step looks for an interrupt, and no request of the model replies `EINTR` (row F3068) | Cancellation | `CheckInterrupted` (`dcfs/interruption_point.h`), `SessionLoop` |
 | `Crash` | A kernel crash or power loss (`PowerLoss`: each disk keeps any of its possible states, the backing filesystem's from `BCrash` under its regime, and that is now all there is) or a daemon crash (`DaemonCrash`: the disks keep everything, but nothing more is durable than before, step 12.6b); memory is lost. `Next` takes it as `CrashServing`, `CrashRecovering` (from `Restart` to `ProbesDone`) and `CrashStopping`, so that coverage shows each fires. On `MC_small.cfg` (one crash, starting up) `CrashRecovering` can only follow a clean shutdown, an empty recovery; `MC_recovery.cfg` (two crashes) has a crash during the recovery of a dirty database (step 12.6). The locks a crashed daemon held go in this one step; `instance.tla` releases them one at a time ([The instance model](#the-instance-model)) | Crashes, power loss and recovery | |
 | `Restart`, `Recover`, `StartRun`, `ProbesDone` | Start again. After a clean stop on the same boot (`~fm.reboot`) over the same instance of the backing filesystem (`~fm.newinst`: the unique mount id), the start is as if dcfs had never stopped (`StartTrusts`): it forgets nothing and makes no request to the backing device; the dirty rows it carries are cleared by the running rules (a sync point at a request; an atime-only row by its own). Otherwise (an unclean stop, a power loss, a remount) `RecoverDirty` (one transaction; it may also make unknown any present dentry, standing for those that point at dirty children, which the model does not track: `RecoverForgetting`; after a crash of the daemon alone, on the same boot and instance with no dead connection alive, only for the rows the crashed run touched: the ones it carried from an orderly stop and never marked again, `carried`, are carried once more (`CarriedAcross`; `known_bugs/carry_touched_row`, `known_bugs/crash_rows_carried`); it keeps the dirty set, which only a sync point clears: step 12.6b). Then `clean_shutdown = 0` with kSync, then (after `InitRoot`'s fill) the probe of the recovered rows ends (russ, 2026-12-22: "Ok to your option 2 recommendation") | Recovery; Startup | `StartRun`, `RecoverDirty`, `Startup` |
-| `BeginShutdown`, `StopCkpt`, `StopFlag` | Unmount, TRUNCATE checkpoint, `clean_shutdown = 1` with kSync unless a writer's hold outlives the stop (`StopKeepsF`), exit. No sync of the backing filesystem: the dirty set stays (russ, 2026-12-22: "One thing we should optimize around here is avoiding spinups during shutdown") | Shutdown; What the clean-shutdown flag adds | `FinishRun` |
+| `BeginShutdown`, `StopFlag` | Unmount, `clean_shutdown = 1` with kSync unless a writer's hold outlives the stop (`StopKeepsF`: then it only syncs the commits before it), exit. No checkpoint: SQLite's own, when the last connection closes, decides nothing here. No sync of the backing filesystem: the dirty set stays (russ, 2026-12-22: "One thing we should optimize around here is avoiding spinups during shutdown") | Shutdown; What the clean-shutdown flag adds | `FinishRun` |
 | `BackingStop(flag)`, `Remount` | F1442: `FS_IOC_SHUTDOWN` through dcfs, at any moment no request is between two syscalls (`StopFlags`, none outside `MC_stop.cfg`): it fixes the state a remount will find (`StopStates`: `{bCur}` for `default`, which freezes first; `BCrash` for `logflush` and `nologflush`) and counts against `MaxCrashes`. While stopped, a sync point's steps all fail (`FailOpts`). The administrator's remount, while dcfs is down, makes the backing filesystem the stop's state and a new instance (`fm.newinst`); a power loss while stopped does the same (`PowerLoss`); a start over a filesystem still stopped counts against `MaxCrashes` too. The model keeps `bCur` moving after the stop (a mutation may still succeed in it), which only adds behaviours: neither a remount nor a power loss keeps it | `docs/plan/notes/fs-ioc-shutdown-2026-12-19.md` | `DirCacheFS::Ioctl`, `SyncfsMadeDurable`, `StartRun` |
 
 ## Properties
@@ -1361,7 +1361,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_rename2_small.cfg` | `rename2_small_test` (medium) | P6-S7: `MC_rename2.cfg` with 1 mutation, renames and sync points (`RenameSyncOnly`): E's dirty row, its sync point and its recovery (not the fast path, which needs a first mutation); the mutation run's middle phase | 48,981, depth 37 | 27 s (2026-11-02) |
 | `MC_rename2_twice.cfg` | `rename2_twice_test` (medium) | P6-S7: `MC_rename2.cfg` with one slot, renames, readdirs and sync points and 2 plain renames (`PlainRenameOnly`): phase 1's fast path across D and E, after a first rename makes D durably dirty; from the mutation run (`Phase1Known`) | 167,664 (35,382, depth 50, without a readdir, when a lookup listed D) | 10 s (2026-12-28) |
 | `MC_rename2_twice_nolock.cfg` | `rename2_twice_nolock_test` (medium, long) | P6-S7: `MC_rename2_nolock.cfg` with lookups and renames (`RenameLivenessRequests`) and 2 plain renames (`PlainRenameOnly`): a lookup of E's name overlapping a rename across D and E after a first rename moved D's guard clock ahead of E's; from the mutation run (`RNProbe`'s snapshot) | 587,254, depth 51 | 3 min 28 s (2026-11-03) |
-| `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 2,024,315 (2,128,304 while an interrupt ended a population) | 82 s (2026-12-28) |
+| `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 2,020,001 (2,128,304 while an interrupt ended a population) | 82 s (2026-12-28) |
 | `MC_long_names.cfg` | `long_names_test` (medium) | as small with `LongNames = {"b"}`, 1 mutation | 535,805 (429,426 on the earlier base) | 1.8 min at load 19 (2026-10-18) |
 | `MC_bad_time.cfg` | `bad_time_test` (small) | a statx of D may report a time that is no time (`BadTimeMayBeChosen <- BadTimeCanBeChosen`, the slot's `rdBad`) next to a create, two getattrs, no kernel lock; the fill takes D's attributes to unknown and the reply is the raw value; `NoBadTimeRow` | 3,592 | a few seconds (2026-11-18) |
 | `MC_bad_time_file.cfg` | `bad_time_file_test` (small) | as `MC_bad_time.cfg` for the file F: a statx of F may report a time that is no time (`rdBad`): the held fill and the refresh record nothing of it and take F's row to unknown; opens, releases, getattrs and a create (of D's name), 2 changes, no crash; `FileExact` among the invariants, and `NoBadTimeRow` over D's, E's and F's rows | 13,120 | 1 s (2026-12-10) |
@@ -1369,8 +1369,8 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_probe_fail.cfg` | `probe_fail_test` (small) | a lookup's probe may fail with EIO (`ProbeMayFail <- ProbeCanFail`) next to a create, no kernel lock; the lookup records nothing and replies EIO | 3,151 | about 7 s (2026-11-08) |
 | `MC_fill_ends.cfg` | `fill_ends_test` (medium) | a getdents64 may give a part of the names (`FillMayEnd <- FillCanEnd`; F3068, F3120), so a listing goes out in parts; the record of an absence may fail (`AbsenceMayGoUnrecorded`; without the look for a change since, `CanFill` in `JustGone`, `ServedFromCacheIsCurrent` is violated); lookups, both listings, creates and unlinks, 1 change, 1 crash, no kernel lock | 3,654,166, depth 54 | 3.8 min (2026-12-28) |
 | `MC_fill_ends_change.cfg` | `fill_ends_change_test` (medium) | the same with 2 changes, no crash and no readdirplus | 1,209,649, depth 39 | 41 s (2026-12-28) |
-| `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 3,604,590 (4,065,817 while an interrupt ended a population; 2,309,161 before F3068's never an `EINTR`; 892,708; 3,908,815 with arrival anywhere) | 2.4 min (2026-12-28) |
-| `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 9,447,171, depth 48 (15,642,358 while an interrupt ended a population) | 8.3 min (2026-12-28) |
+| `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 3,601,778 (4,065,817 while an interrupt ended a population; 2,309,161 before F3068's never an `EINTR`; 892,708; 3,908,815 with arrival anywhere) | 2.4 min (2026-12-28) |
+| `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 9,443,027, depth 48 (15,642,358 while an interrupt ended a population) | 8.3 min (2026-12-28) |
 | `MC_interrupt_liveness.cfg` | `interrupt_liveness_test` (medium) | step 22.5: `FairSpec`, no VIEW; 2 names, 1 slot, every kind, 1 mutation, 1 crash; `InterruptBound`, `InterruptedReplies`, `InterruptActedOn`, `NeverEintr` (the reply ghost keeps only `EINTR`: `RecordReply <- RecordEintr`) | 658,150 | 102 s (2026-12-28) |
 | `MC_interrupt_liveness_slots.cfg` | `interrupt_liveness_slots_test` (large) | as `MC_interrupt_liveness.cfg` with 2 slots (another request can hold the thread), 1 name (so no rename), no crash | 196,629 (110,435 on the earlier base) | 6.1 min at load 19 (2026-10-18; 14.5 min at load 55) |
 | `MC_interrupt_erename.cfg` | `interrupt_erename_test` (small) | row F1513: as `MC_interrupt_liveness.cfg` for a rename of E within its parent: one slot, that rename alone, interrupted before or after its syscall; no VIEW | | |
@@ -1794,7 +1794,7 @@ right after the code the model's step stands for, with no backing syscall
 | `Recovered` | `StartRun`, after `RecoverDirty` | `recover`, with the keys of the inodes that were dirty (read at `RunStarting`), and `late_close` if a late close read its file ([below](#the-projection-and-why-it-is-sound)) | `Recover`, a dentry made unknown in a clean D only if its object's key is among them; its `LateClose` that of a held F if the line has the field (`TraceLateClose`) | Recovery |
 | `RunStarted` | `StartRun`, after its kSync commit | `start_run` | `StartRun` | Startup |
 | `RecoveryDone` | `Startup`, after the probe of the recovered rows (step 12.6b) | `recovery_done` | `ProbesDone` | Startup |
-| `ShutdownBegin`, `Checkpointed`, `CleanShutdownRecorded` | `FinishRun` | `shutdown`, `checkpoint`, `clean` | `BeginShutdown`, `StopCkpt`, `StopFlag` | Shutdown |
+| `ShutdownBegin`, `CleanShutdownRecorded` | `FinishRun` | `shutdown`, `clean` | `BeginShutdown`, `StopFlag` | Shutdown |
 | `BackingStopped` | `DirCacheFS::StopBacking`, after a forwarded `FS_IOC_SHUTDOWN` stopped the backing filesystem (F1442) | `backing_stop` (`flag`: `default`, `logflush` or `nologflush`) | `BackingStop(flag)`; the next run's `crash` line `T_ExitedUnclean` (only after a run that did not end clean: `trace_crash_after_clean_test`); a `restart` may follow the remount (`RemountRestart`) | A crashed backing filesystem |
 | `LifetimeChanged` | after every `++lookups_` (`ReplyEntry`, `Readdirplus`'s entries, `Create`, `Tmpfile`), a successful `Open`, the end of `Release`, each `Forget` and `ForgetMulti` entry, phase 3 of `RemoveChild` and of a rename over an object (`RefreshAfterRename`), and `Startup`'s probe of a recovered row | (a nodeid's trace: `lookup`, `create`, `tmpfile`, `open`, `release`, `forget`, `removed`) | none in `dcfs.tla`; `lifetime.tla`'s ([below](#trace-validation-of-nodeids)) | Row lifetime; mmap after close |
 | `Destroyed` | the end of `DirCacheFS::Destroy` | (every nodeid's trace: `destroy`) | `lifetime.tla`'s `Destroy` | mmap after close |
@@ -2231,7 +2231,7 @@ the run of 2026-10-06). `Arrive` is split by request kind.
 | `SyncClearDirty` | harness, power, rename |
 | `CacheDurable` (step 25.28b; run of 2026-10-17) | harness, power, rename |
 | `Crash`, `Restart`, `Recover`, `StartRun` | crash, power (`Restart`, `Recover`, `StartRun` also rename, create) |
-| `BeginShutdown`, `StopCkpt`, `StopFlag` | crash, power, rename, create |
+| `BeginShutdown`, `StopFlag` | crash, power, rename, create |
 | a recovering start's re-read (`T_ArriveReaddir` ... `T_Reply`, after `T_ProbesDone`) | crash, power |
 | composite `T_GetattrWhole` | harness, crash, power, rename, create |
 | `Arrive`: attrchange (`T_ArriveAttrChange`), `AttrChangeSyscall`, `AttrChangeDirStat`, `AttrChangePhase3` (step 12.11; phase 3 one transaction since row F1513) | harness (a chmod and an xattr set of a directory in `CommonRequestsMatchTheModel`), crash |
@@ -5374,7 +5374,7 @@ tools/bazel test //formal:nfs_sync_start_test //formal:nfs_sync_point_test \
 `cachefs_wal.tla` makes `dcfs.tla`'s axiom about the cache database a
 checked statement. The axiom is `dbOpts`: a crash leaves the last synced
 commit or a later one (`dcfs_base.tla`'s `Commit`, `dcfs_steps.tla`'s
-`PowerLoss` and `StopCkpt`). Until this model its only evidence was
+`PowerLoss`). Until this model its only evidence was
 `sqlite_durability_test`, which samples crash states it cannot enumerate
 (`docs/plan/notes/deterministic-sqlite-durability-2026-12-16.md`, section
 4.2). The model has SQLite's WAL as dcfs runs it, the cache filesystem's
@@ -5507,7 +5507,8 @@ which none does unless it repeats the rolled-back bytes: `Repeats` again.
   here, and `dcfs.tla` takes one at each checkpoint the code runs: the
   autocheckpoint's at any commit (`dcfs_base.tla`'s `CommitAfter`: the
   model counts no WAL frames, so any commit may be the one that reaches
-  1000), the start's at `Recover`, the shutdown's at `StopCkpt`. Here a
+  1000), the start's at `Recover`. (The stop makes none but SQLite's own
+  at the close, behind `StopFlag`'s synced commit.) Here a
   checkpoint may also run between commits, where `dcfs.tla` takes none,
   so its `dbOpts` may stay larger on such a behaviour; but every run of
   the code has a `dcfs.tla` behaviour whose durable points are its own. A

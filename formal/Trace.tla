@@ -729,7 +729,6 @@ T_RenamePhase1Absent ==
     /\ Matches(E, {})
 
 T_BeginShutdown == Ev("shutdown") /\ BeginShutdown /\ Matches(E, {})
-T_StopCkpt == Ev("checkpoint") /\ StopCkpt /\ Matches(E, {})
 T_StopFlag == Ev("clean") /\ StopFlag /\ Matches(E, {})
 
 T_Crash == Ev("crash") /\ Crash /\ Matches(E, {})
@@ -836,7 +835,7 @@ TraceNext ==
     \/ T_RenameFailed2 \/ T_Reresolve
     \/ T_ArriveSync \/ T_Syncfs \/ T_FsyncObject \/ T_SyncClearDirty \/ T_CacheDurable
     \/ T_Interrupt \/ T_InterruptArrives \/ T_Reply
-    \/ T_BeginShutdown \/ T_StopCkpt \/ T_StopFlag
+    \/ T_BeginShutdown \/ T_StopFlag
     \/ T_Crash \/ T_Restart \/ T_Recover \/ T_StartRun \/ T_ProbesDone
     \/ T_BackingStop \/ T_ExitedUnclean
 

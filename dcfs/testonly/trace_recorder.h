@@ -218,7 +218,6 @@ class TraceRecorder final : public ProtocolEvents {
   void RunStarted(Context &ctx) override;
   void RecoveryDone(Context &ctx) override;
   void ShutdownBegin(Context &ctx) override;
-  void Checkpointed(Context &ctx) override;
   void CleanShutdownRecorded(Context &ctx) override;
   void BackingStopped(Context &ctx, uint32_t flag) override;
 

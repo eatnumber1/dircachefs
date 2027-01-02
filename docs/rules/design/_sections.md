@@ -1414,7 +1414,7 @@ are in `dcfs/migrate.h` alone.
 | `id` | Always 1. |
 | `schema_version` | The schema version (`kSchemaVersion` in `dcfs/migrate.h`). |
 | `source_identity` | `SourceIdentity::Serialize()` of the source filesystem (its kind, then a UUID's bytes and a subvolume id), which every row and handle is of; written once at creation. |
-| `clean_shutdown` | 1 after an orderly stop (WAL checkpointed, no writer's row left; the backing is not synced and the dirty set stays); set to 0, durably, at every start. 0 at the next start means the last run crashed, or stopped with a file still open for writing or without being able to record the stop. |
+| `clean_shutdown` | 1 after an orderly stop (its commits on the disk, no writer's row left; the backing is not synced and the dirty set stays); set to 0, durably, at every start. 0 at the next start means the last run crashed, or stopped with a file still open for writing or without being able to record the stop. |
 | `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start: a start whose boot id differs recovers the dirty set, and recovery logs whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
 | `mount_id` | The unique mount id (`statx` `STATX_MNT_ID_UNIQUE`) of SOURCE's mount at the last start: the instance of the backing filesystem that run served. A start after a clean stop on the same boot over the same instance carries the dirty set as it is. |
 | `source_id_map` | How the mount SOURCE was opened in mapped ids at the last start ('' if not at all): owners, groups, ACLs and file capabilities are cached as that mount shows them ("A SOURCE that maps ids otherwise", below). NULL where it is not known. |
@@ -1823,15 +1823,14 @@ leaves the next one to forget them again.
 
 `StartRun` writes `clean_shutdown = 0`, the boot id and the unique mount id
 of SOURCE's mount durably before the first request; `FinishRun` writes 1
-durably after a WAL checkpoint, with no sync of the backing (russ,
-2026-12-22: "One thing we should optimize around here is avoiding spinups
-during shutdown. Because the shutdown may be an emergency one due to a
-power outage, and spinning up is a large power draw."), unless a writer's
-hold outlives the stop (a writable open outstanding at shutdown, possible
-after a lazy unmount, leaves it 0). The flag now means the stop was
-orderly, not that the dirty set is empty ("we're allowed to have dirty
-sets that live indefinitely"). A start after a clean stop on the same boot
-over the same instance, with no dead connection alive, carries the dirty
+durably, with no sync of the backing (russ, 2026-12-22: "One thing we should
+optimize around here is avoiding spinups during shutdown. Because the shutdown
+may be an emergency one due to a power outage, and spinning up is a large power
+draw."), unless a writer's hold outlives the stop (a writable open outstanding
+at shutdown, possible after a lazy unmount, leaves it 0). The flag now means
+the stop was orderly, not that the dirty set is empty ("we're allowed to have
+dirty sets that live indefinitely"). A start after a clean stop on the same
+boot over the same instance, with no dead connection alive, carries the dirty
 set as it is and makes no request to the backing device: the cache matches
 what that instance shows, as if dcfs had never stopped. Any other start
 recovers it: a 0 flag, a new boot id, a new mount id (the backing was
@@ -2766,7 +2765,7 @@ start on the same boot and mount trusts the rows and reads nothing
   open has the kernel's own open of it, which the registration's end leaves
   alone: the lease is refused, the hold stays, and its late close with it.
   dcfs asks once and waits for nothing, so it asks as late as the stop can,
-  right before the checkpoint: a program that waits in `close(2)` for the
+  right before the clean flag: a program that waits in `close(2)` for the
   answer to its `FLUSH` lets go of the file only once the connection's end
   has woken it. One that has not by then costs the next start the read, or,
   a writer, leaves the stop not clean (`formal/spinup.tla`, `LateCloses`;
@@ -4411,9 +4410,8 @@ The kernel's side is `kernel_facts_detached_mount_test`; the start's is
 daemon of a plain FUSE mount: `fuse_conn_destroy` sends FUSE_DESTROY and waits
 for its answer only when `fc->destroy` is set, which is for `fuseblk` and
 virtiofs, so `umount(2)` returns once the connection is aborted, and the
-daemon, which sees ENODEV, then checkpoints, records the clean shutdown
-(no sync of the backing filesystems), closes the cache database and exits.
-systemd calls
+daemon, which sees ENODEV, then records the clean shutdown (no sync of the
+backing filesystems), closes the cache database and exits. systemd calls
 a mount unit stopped as soon as the mount is gone, so a restart (or `umount X
 && mount X`) started a daemon that found the cache database locked by the old
 one ("Cache database ... is in use by another dcfs process", exit 32; for a
@@ -4949,16 +4947,14 @@ fork):
    `temp_store=MEMORY`, and no busy timeout or busy handler: one daemon owns
    a cache database (step 4's `flock`), so a lock that is not free is an
    immediate, clear error, never a retry that waits for a timer (docs/style.md,
-   "No timers"; step 15.6b removed `busy_timeout=5000`, which only a reader
-   overlapping FinishRun's checkpoint, such as an administrator's `sqlite3`,
-   could have used). `EXCLUSIVE` keeps the WAL's index in the daemon's memory
-   instead of a `-shm` file, which SQLite writes through a mapping: on btrfs a
-   store to a page that was written back needs a new block, and with the disk
-   full it is a `SIGBUS` that kills the daemon (`btrfs_page_mkwrite`,
-   `fs/btrfs/file.c`, Linux v6.18). It also shuts every other program out of
-   the database while dcfs has it open. dcfs refuses to start if
-   SQLite cannot put the database in WAL mode: in rollback-journal mode a
-   `NORMAL` commit is not durable.
+   "No timers"; step 15.6b removed `busy_timeout=5000`). `EXCLUSIVE`
+   keeps the WAL's index in the daemon's memory instead of a `-shm` file, which
+   SQLite writes through a mapping: on btrfs a store to a page that was written
+   back needs a new block, and with the disk full it is a `SIGBUS` that kills
+   the daemon (`btrfs_page_mkwrite`, `fs/btrfs/file.c`, Linux v6.18). It also
+   shuts every other program out of the database while dcfs has it open. dcfs
+   refuses to start if SQLite cannot put the database in WAL mode: in
+   rollback-journal mode a `NORMAL` commit is not durable.
 6. Probe the root: its identity (`FS_IOC_GETFSUUID`, or `BTRFS_IOC_FS_INFO`
    on btrfs; "What identifies the backing" above), filesystem type, inode
    number, generation, birth and change times and handle. Read the boot id and
@@ -5042,14 +5038,17 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
    holds of the files nothing can store to (*The stop's proof*), and keeps
    the holds of the others);
 2. `FinishRun`, unless the cache's storage failed: no request to the
-   backing device (the dirty set stays), a `TRUNCATE` WAL checkpoint, and,
-   unless a file is still open with a mutation's mark (a writer left: such
-   a stop is not clean, "Access times"), `clean_shutdown = 1` committed
-   durably, and with it, if the superblock is gone, the end of this run's
-   `held_mounts` row. A failure is logged and leaves the flag at 0, so the
-   next start recovers; a row that stays is the next start's to look at;
+   backing device (the dirty set stays). Unless a file is still open with a
+   mutation's mark (a writer left: such a stop is not clean, "Access times",
+   and only syncs the log), `clean_shutdown = 1` committed durably, which
+   puts every commit before it on the disk too, and with it, if the
+   superblock is gone, the end of this run's `held_mounts` row. A failure is
+   logged and leaves the flag at 0, so the next start recovers; a row that
+   stays is the next start's to look at;
 3. record a poisoned cache (`RecordIfFailed`), and close the
-   database;
+   database, at which SQLite checkpoints the log and removes it. If it cannot
+   (another program reads the cache, or the disk fails), the log stays, with
+   all of the run's commits, and the next start reads it;
 4. if the mount is gone, remove the lock file's name in `/run/dcfs`; then
    let go of the instance lock. The lock file's flock goes with the
    process.
