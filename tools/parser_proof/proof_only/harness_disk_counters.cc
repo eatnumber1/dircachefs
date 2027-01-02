@@ -35,6 +35,7 @@
 #include "bedrock/status.h"
 #include "dcfs/disk_counters.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/sysfs_ghost.h"
 
 namespace dcfs {
@@ -138,6 +139,7 @@ int Finds(const Case &of) {
 
 // The call `at` fails with `error`.
 void Fails(const Case &of, int at, int error) {
+  if (!IsOfPart<PART, PARTS>()) return;
   g_sysfs = {.fails_at = at, .error = error};
   absl::Status status = OfCase(of).status();
   if (error != ENOENT || !g_sysfs.may_be_none) {

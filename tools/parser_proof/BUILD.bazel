@@ -5556,6 +5556,7 @@ call_proof(
         ":path_text_stubs",
         ":report_text_stubs",
     ],
+    parts = 4,
     plants = [
         (
             "what_they_completed_left_out",
@@ -5665,9 +5666,14 @@ call_proof(
         "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     ],
     rewrite = ANY_STACK_REWRITE,
+    shown_in = {
+        "a_disk_with_no_counters_skipped": 1,
+        "a_disk_with_no_number_skipped": 1,
+    },
     source = "proof_only/harness_disk_counters.cc",
     stubs = [":sysfs_stubs"],
     deps = [
+        ":part",
         ":sysfs_ghost",
         "//dcfs:disk_counters",
         "@bedrock//bedrock:status",
@@ -6953,6 +6959,7 @@ text_proof(
     defines = ["MOST_BYTES=4"],
     last = [":exact_memory_stubs"],
     lib = "//dcfs:mount_holders",
+    parts = 4,
     plants = [
         (
             "a_field_past_the_last",
@@ -6993,8 +7000,12 @@ text_proof(
             "absl::StrSplit(fields.back(), ':')",
         ),
     ],
+    shown_in = {"a_field_past_the_last": 3},
     source = "proof_only/harness_maps_line.cc",
-    deps = ["@bedrock//bedrock/proof:crucible"],
+    deps = [
+        ":part",
+        "@bedrock//bedrock/proof:crucible",
+    ],
 )
 
 cc_library(
@@ -7270,6 +7281,7 @@ cc_library(
 )
 
 PROC_STATUS_DEPS = [
+    ":part",
     ":written_text",
     "@bedrock//bedrock/proof:crucible",
     "@absl//absl/status:statusor",
@@ -7282,6 +7294,7 @@ text_proof(
     flags = MOVED_STRINGS_FLAGS,
     last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
     lib = "@bedrock//bedrock:proc_status",
+    parts = 4,
     plants = [
         (
             "the_last_number_first",
@@ -7309,6 +7322,11 @@ text_proof(
         ),
     ],
     rewrite = ANY_STACK_REWRITE,
+    shown_in = {
+        "a_number_too_high_taken": 2,
+        "only_tabs_part_numbers": 1,
+        "the_last_number_first": 1,
+    },
     source = "proof_only/harness_proc_status.cc",
     deps = PROC_STATUS_DEPS,
 )
@@ -7348,6 +7366,7 @@ text_proof(
     flags = MOVED_STRINGS_FLAGS,
     last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
     lib = "@bedrock//bedrock:proc_status",
+    parts = 4,
     plants = [
         (
             "more_uids_taken",
@@ -7369,6 +7388,7 @@ text_proof(
         ),
     ],
     rewrite = ANY_STACK_REWRITE,
+    shown_in = {"more_uids_taken": 1},
     source = "proof_only/harness_proc_status.cc",
     deps = PROC_STATUS_DEPS,
 )
@@ -7417,6 +7437,7 @@ text_proof(
     flags = MOVED_STRINGS_FLAGS,
     last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
     lib = "@bedrock//bedrock:proc_status",
+    parts = 4,
     plants = [
         (
             "more_words_taken",
@@ -7444,6 +7465,7 @@ text_proof(
         ),
     ],
     rewrite = ANY_STACK_REWRITE,
+    shown_in = {"more_words_taken": 1},
     source = "proof_only/harness_proc_task.cc",
     deps = PROC_STATUS_DEPS,
 )
