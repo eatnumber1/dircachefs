@@ -72,11 +72,16 @@
 namespace dcfs {
 namespace {
 
-// Where crux has a run for a create that may write and one for a create that
-// only reads, for its time: which this one is for. Else a run has both, and a
+// Where crux has three runs, for its time: which creates this one is for. 0:
+// those that may write, of a file that is there already; 1: those that only
+// read; 2: those that may write, of a new file. Else a run has all, and a
 // writer is the rarer.
 #ifdef PART
-constexpr bool kWrites = PART == 0;
+// One for each of these: with fewer `parts` (create_first, BUILD.bazel) a case
+// would have no run.
+constexpr int kRuns = 3;
+static_assert(PARTS == kRuns);
+constexpr bool kWrites = PART != 1;
 #else
 [[maybe_unused]] constexpr bool kWrites = true;
 #endif
@@ -153,6 +158,7 @@ void Prove() {
   bool writes = (flags & O_ACCMODE) != O_RDONLY;
 #ifdef PART
   Assume(writes == kWrites);
+  Assume(!writes || before.exists == (PART == 0));
 #endif
   g_make.only_reads = !writes;
   g_make.needs_no_row =

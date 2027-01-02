@@ -19873,9 +19873,14 @@ call_proof(
     name = "create_first",
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
-    lines = True,
+    # Not of a file that is there already: that report alone, which judges
+    # nothing, can take most of crux's 900 s, and the two others have its lines.
+    lines = [
+        1,
+        2,
+    ],
     not_inlined = GIVE_BACK_STUB,
-    parts = 2,
+    parts = 3,
     plants = [
         (
             "syncs_data_alone",
