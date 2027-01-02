@@ -91,6 +91,10 @@ configuration, and the proposed fixes close all but 26.40b's: see
 clock and marks (row F4160, not built yet): see
 [The cached answer model](#the-cached-answer-model).
 
+`kept_read.tla` covers a reader that keeps its read transaction between
+requests until the cache changes (row F4162, not built yet): see
+[The kept read model](#the-kept-read-model).
+
 This file assumes no TLA+ background.
 
 Contents:
@@ -129,7 +133,8 @@ Contents:
 32. [The kernel cache model](#the-kernel-cache-model)
 33. [The kept listing model](#the-kept-listing-model)
 34. [The cached answer model](#the-cached-answer-model)
-35. [The flight-recorder model](README-flight-recorder.md)
+35. [The kept read model](#the-kept-read-model)
+36. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -7831,3 +7836,75 @@ write.
 | `known_bugs/cached_answer_out_keeps_known` | an "out" that leaves the set without marking the row unknown | `NothingStale` | a failed "in" left the row known; the disk changed while the file was held; "out" took the file out of the set and left the old row known |
 | `known_bugs/cached_answer_set_out_no_guard` | a set's removal that does not move the guards' clock | `NothingStale` | a fill reads the disk while the file is held; the disk changes; the hold ends; the fill records what it read as known |
 | `known_bugs/cached_answer_guards_clock` | the guards' own clock used for marks | `ChangeRecords` | a plain change writes the disk, marks the file and moves the guards' clock; the record finds the file moved and refuses |
+
+## The kept read model
+
+`kept_read.tla` (row F4162) is about readers that each have a connection of
+their own to the cache's database, beside one that writes. **dcfs does not have
+them yet.** To begin a read transaction takes two locks of SQLite that all
+readers share. So a reader keeps its transaction between requests, until a
+number says that the cache changes. `cached_answer.tla` takes a read as one
+look at the database at one moment; this model is why it may.
+
+The writer makes the number odd before its commit can be seen, and even as soon
+as it can. A reader takes its own mutex, reads the number, and goes on with its
+transaction only if that has the same number. What began under an odd number is
+ended with the answer. A commit that fails makes the number even again.
+
+A kept transaction holds back SQLite's log. The log is copied into the database
+only up to the oldest mark that a reader holds, and starts over only when nobody
+reads from it. A writer finds that out as it begins, before it has said
+anything. So a commit that leaves the log long visits every reader twice before
+the copy and once after it. A visit takes the reader's mutex and ends its
+transaction. It waits for an answer in progress, never for a time. One visit
+before the copy is too few: SQLite has four marks, and a reader that was visited
+already may begin at an old one that another still holds. After the first round
+the old marks are held only by who shares the highest, so a slot is free, and
+who begins then begins at the newest state.
+
+A read's body may not wait for the writer, neither by a commit nor for a lock
+that the writer holds: the writer waits for the reader at its next copy, and
+both would wait for ever. The wait is what bounds the log. Without it, readers
+that never pause let the log grow for as long as they read, with SQLite's own
+transactions too.
+
+What is left out stands at the head of the module. A reader that fails answers
+with the error, or asks once more after the writer.
+
+| Property | Says |
+|---|---|
+| `NotBeforeAnswered` | no answer is from before a change that was answered when it was asked for |
+| `NotBeforeTold` | no answer is from before one that any reader had given: nobody shows a change and then its absence |
+| `OneState` | the two statements of a request see one state |
+| `SyncedBeforeShown` | a commit with `synchronous=FULL` (bedrock's `kSync`) is on the disk when it can be seen. A plain one is not, today as well |
+| `NumberRests` | no commit, also none that fails, leaves the number odd |
+| `LogBounded` | the log is never longer than what a copy follows, also where the readers never pause |
+| `LogStartsOver` | after a copy the next write starts the log over |
+| `ReaderUsable` | an error leaves nothing behind in its reader |
+| `WriterEnds`, `RequestEnds` | (liveness) with fairness each write and each request ends |
+
+| Configuration | Test (tier) | Checks | States |
+|---|---|---|---|
+| `MC_kept_read.cfg` | `kept_read_test` (default) | two readers, a copy after every commit; every invariant | 1,041,462 |
+| `MC_kept_read_longer.cfg` | `kept_read_longer_test` (default) | two readers, a copy after every second commit; every invariant | 885,754 |
+| `MC_kept_read_old_marks.cfg` | `kept_read_old_marks_test` (default) | three readers for two marks; the invariants of the number and the log | 803,401 |
+| `MC_kept_read_live.cfg` | `kept_read_live_test` (default) | `WriterEnds` and `RequestEnds` | 157,964 |
+| `MC_kept_read_reach_keep.cfg` | `kept_read_reach_keep_test` (default) | a transaction is kept (`KeepUnreached` is violated) | 465 |
+| `MC_kept_read_reach_start_over.cfg` | `kept_read_reach_start_over_test` (default) | the log starts over (`StartOverUnreached` is violated) | 27,472 |
+| `MC_kept_read_reach_old_mark.cfg` | `kept_read_reach_old_mark_test` (default) | a reader shares a mark older than what it sees (`SharedOldMarkUnreached` is violated) | 247,792 |
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/kept_read_number_after_begin` | the number read after the transaction began | `NotBeforeAnswered` | a commit falls between the two; the old state has the new number and is kept |
+| `known_bugs/kept_read_number_goes_back` | the number put back to what it was | `NotBeforeAnswered` | a transaction from before the commit has the number of after it |
+| `known_bugs/kept_read_raise_after_show` | the number odd only after the commit can be seen | `NotBeforeTold` | one reader answers the new state; the other keeps its old transaction |
+| `known_bugs/kept_read_keeps_while_changing` | a transaction kept that began under an odd number | `NotBeforeTold` | it began before the commit could be seen; another reader answers the new state; the kept one answers the old |
+| `known_bugs/kept_read_number_left_odd` | a failed commit that leaves the number odd | `NumberRests` | the writer is idle, and no reader keeps anything any more |
+| `known_bugs/kept_read_show_before_sync` | a `kSync` commit seen before its fsync | `SyncedBeforeShown` | the commit can be seen, its frames are not on the disk |
+| `known_bugs/kept_read_visit_without_mutex` | a visit without the reader's mutex | `OneState` | the transaction ends between two statements; the second sees more than the first |
+| `known_bugs/kept_read_visit_skips_busy` | a visit that does not wait for an answer in progress | `LogBounded` | the answer reads from the log all through the copy; the next write makes the log longer |
+| `known_bugs/kept_read_no_visit` | no visits | `LogBounded` | a transaction stays on the log; the next write makes the log longer |
+| `known_bugs/kept_read_visited_once` | one visit before the copy | `LogStartsOver` | a reader visited already begins at an old mark that another holds; the copy stops there |
+| `known_bugs/kept_read_no_visit_after_copy` | no visit after the copy | `LogBounded` | an answer that began before the end of the copy still reads from the log as the next write begins |
+| `known_bugs/kept_read_fault_keeps_transaction` | an error that leaves the transaction open | `ReaderUsable` | the reader goes back with a transaction that failed |
+| `known_bugs/kept_read_fault_waits_holding` | a reader that waits for the writer with its mutex held | `WriterEnds` | each waits for the other |
