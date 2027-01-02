@@ -29,6 +29,7 @@
 #include "bedrock/proc_status.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/cache.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/dirty_ages.h"
 #include "dcfs/disk_wait.h"
@@ -375,6 +376,9 @@ struct Request {
 // the Context.
 struct Context {
   sqlite3::Connection &db;
+  // Who changes the database takes its write lock. Not all do yet: the others
+  // use `db`, which goes once they do.
+  Cache cache{db};
   MountFds &mounts;
   // The source of every new row's FUSE generation (UpsertInode): a
   // uniformly random 32-bit value, never 0 (the root's). Owned by whoever

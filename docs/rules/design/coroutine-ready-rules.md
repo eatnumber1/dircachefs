@@ -132,13 +132,13 @@ Types do not refuse the use of a plain value that was copied out before a pause,
 nor to record a value through a later `CacheFill` than the one that read it. A
 review looks for both until a check does (rows F4158, F4159).
 
-Nobody holds a mutex over a SQL call or a wait for a disk. What has a mutex in
-dcfs is a library that can reach neither (`dcfs/mutex_users.txt`,
-`//tools:mutex_users_test`). A library of another project that has one is on the
-same list. It may reach a system call, so its reason there says that it makes
-none that waits while it holds the mutex, and a review judges that. A review
-also looks whether a library calls a function that it was given while it holds
-the mutex.
+Nobody holds a mutex over a SQL call or a wait for a disk, but for the write
+lock, which is held over SQL. What has another mutex in dcfs is a library that
+can reach neither (`dcfs/mutex_users.txt`, `//tools:mutex_users_test`). A
+library of another project that has one is on the same list. It may reach a
+system call, so its reason there says that it makes none that waits while it
+holds the mutex, and a review judges that. A review also looks whether a library
+calls a function that it was given while it holds the mutex.
 
 **What dcfs does not follow yet.** Nothing in dcfs pauses today: it has one
 thread, and `InlineIo` makes every call at once (`dcfs/inline_io.h`). So none
@@ -146,13 +146,14 @@ of these is a bug now, and each has to go before a request really waits (the
 order is in the
 [design](https://claude.ai/artifact/Fq5EhtM5tEsCDP7aMmiAXZ), under "Steps"):
 
-- `Context` is passed by reference, and nothing guards what is in it. There is
-  no `Cache`, `WriteLock`, `DiskRef` or `CacheFill` (row F4162). A
-  fill takes its `Version`, today a `FillSnapshot`, by hand (`BeginFill`),
-  beside the values and not with them, so one taken too late compiles.
-  `BeginMutation` reads `dirty.durable` before its transaction, and changes it
-  and the guards after the commit, with nothing but the lack of a pause to hold
-  them together.
+- `Context` is passed by reference, and nothing guards what is in it. Only the
+  start and the stop of a run take the `WriteLock` of its `Cache`
+  (`dcfs/cache.h`); the requests still write through `Context::db`. There is no
+  `CacheFill` (row F4162). A fill takes its `Version`, today a `FillSnapshot`,
+  by hand (`BeginFill`), beside the values and not with them, so one taken too
+  late compiles. `BeginMutation` reads `dirty.durable` before its transaction,
+  and changes it and the guards after the commit, with nothing but the lack of a
+  pause to hold them together.
 - Some calls that make something known take neither a snapshot nor a
   `Mutation`, and some that change the disk take no `Mutation` (row F4160).
 - Every `Request` has the one `Context::interrupts`, which knows a single

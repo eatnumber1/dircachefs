@@ -1575,7 +1575,7 @@ TEST_F(DirCacheFSTest, TraceScenarioBackingStop) {
   // nodeid at the clean restart (LifetimeTrace.tla's T_LifeRestart).
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   StatvfsReadOnly() = true;
-  EXPECT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(EndRun(), IsOk());
   StatvfsReadOnly() = false;
   mount_id_ = kMountId + 1;
   ASSERT_THAT(Restart("boot"), IsOk());
@@ -3719,7 +3719,7 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   EXPECT_EQ(LookupsHeld(fs_->bookkeeping(), f), 0u)
       << "the kernel holds no nodeid after DESTROY";
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
