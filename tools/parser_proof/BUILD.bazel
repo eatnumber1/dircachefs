@@ -24732,209 +24732,6 @@ call_proof(
             "    sync_point_.emplace(DirtyBounds{}, ",
         ),
         (
-            "the_cache_first",
-            "durable-before-the-end",
-            "  if (sync_point_.has_value()) {\n" +
-            "    SyncPoint &point",
-            "  if (sync_point_.has_value()) {\n" +
-            "    if (!MakeCacheDurable(ctx_).ok()) return false;\n" +
-            "    SyncPoint &point",
-        ),
-        (
-            "commits_left",
-            "commits-not-durable",
-            "  if (!committed) return absl::OkStatus();\n",
-            "  if (committed) return absl::OkStatus();\n",
-        ),
-        (
-            "a_wal_synced_for_nothing",
-            "wal-synced-for-nothing",
-            "  if (!committed) return absl::OkStatus();\n",
-            "  static_cast<void>(committed);\n",
-        ),
-        (
-            "a_held_failure_not_asked",
-            "durable-though-refused",
-            "  RETURN_IF_ERROR(ctx.db.StorageFailure());\n",
-            "",
-        ),
-        (
-            "undurable_not_told",
-            "undurable-not-said",
-            "  LOG_IF(ERROR, !durable.ok())\n" +
-            "      << \"sync point",
-            "  LOG_IF(INFO, !durable.ok())\n" +
-            "      << \"sync point",
-        ),
-        (
-            "no_event_of_the_cache",
-            "event",
-            "  ctx.events->CacheMadeDurable(ctx);\n",
-            "",
-        ),
-        (
-            "a_failure_not_told",
-            "failure-not-said",
-            "  if (!synced.ok()) WarnFailedSync(now, synced);\n" +
-            "  if (synced.ok()) last_good_sync_ = now;\n",
-            "  if (synced.ok()) last_good_sync_ = now;\n",
-        ),
-        (
-            "a_failure_told_each_time",
-            "failure-not-said",
-            "kFailedSyncWarningInterval = absl::Minutes(1)",
-            "kFailedSyncWarningInterval = absl::Seconds(1)",
-        ),
-        (
-            "another_errno_held_back",
-            "failure-not-said",
-            "  bool repeat = failed_at_seq_.has_value() && err == " +
-            "last_sync_warning_errno_;\n",
-            "  bool repeat = failed_at_seq_.has_value();\n",
-        ),
-        (
-            "held_back_after_a_success",
-            "failure-not-said",
-            "  bool repeat = failed_at_seq_.has_value() && err",
-            "  bool repeat = err",
-        ),
-        (
-            "another_count_told",
-            "another-count-said",
-            "absl::StrCat(\"keeping \", *rows, ",
-            "absl::StrCat(\"keeping \", *rows ^ 1, ",
-        ),
-        (
-            "the_last_points_age_told",
-            "another-age-said",
-            "absl::FormatDuration(now - *last_good_sync_)",
-            "absl::FormatDuration(now - last_sync_)",
-        ),
-        (
-            "another_failure_told",
-            "line-of-another-failure",
-            "               << failed;\n",
-            "               << absl::OkStatus();\n",
-        ),
-        (
-            "a_success_not_noted",
-            "a-success",
-            "  if (synced.ok()) last_good_sync_ = now;\n",
-            "",
-        ),
-        (
-            "a_failure_not_noted",
-            "a-failure",
-            "std::nullopt : std::optional(point_began_at_seq_);\n",
-            "std::nullopt : failed_at_seq_;\n",
-        ),
-        (
-            "a_told_failure_not_noted",
-            "the-last-line",
-            "  last_sync_warning_ = now;\n",
-            "",
-        ),
-        (
-            "a_told_errno_not_noted",
-            "the-last-lines-errno",
-            "  last_sync_warning_errno_ = err;\n",
-            "",
-        ),
-        (
-            "a_failed_object_passed_over",
-            "failure-not-said",
-            "  if (synced.ok()) synced = point.object_failure();\n",
-            "",
-        ),
-        (
-            "a_failed_count_passed_over",
-            "failure-not-said",
-            "  if (synced.ok()) synced = std::move(counted);\n",
-            "  counted.IgnoreError();\n",
-        ),
-        (
-            "a_gone_object_told_again",
-            "gone-not-said",
-            "    if (!said_may_be_gone_.insert(id).second) continue;\n",
-            "    said_may_be_gone_.insert(id);\n",
-        ),
-        (
-            "another_gone_object_told",
-            "another-object-gone",
-            "    example = id;\n",
-            "    example = id + 1;\n",
-        ),
-        (
-            "an_untried_row_forgotten",
-            "untried-by-other-bounds",
-            "RecountUntried(ctx_, point.Tried())",
-            "RecountUntried(ctx_, {})",
-        ),
-        (
-            "rows_that_wait_drive_points",
-            "counted-otherwise",
-            "  if (ended && point.SomeWait()) {\n",
-            "  if (ended && point.SomeWait() && point_was_proved_) {\n",
-        ),
-        (
-            "a_change_meanwhile_forgotten",
-            "change-not-noted",
-            "  if (point.SomethingChanged(ctx_)) " +
-            "NoteMutationRow(ctx_);\n",
-            "",
-        ),
-        (
-            "a_timer_for_no_row",
-            "timer-for-no-row",
-            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;\n",
-            "",
-        ),
-        (
-            "a_timer_set_again",
-            "timer",
-            "  if (timer_due_ <= due) return;\n",
-            "",
-        ),
-        (
-            "no_timer_for_an_access_time",
-            "timer",
-            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;\n",
-            "  if (!ctx_.dirty.any) return;\n",
-        ),
-        (
-            "a_timer_though_there_is_no_period",
-            "timer",
-            " || ctx_.writeback.period == absl::ZeroDuration()) " +
-            "return;\n" +
-            "  if (!ctx_.dirty",
-            ") return;\n" +
-            "  if (!ctx_.dirty",
-        ),
-        (
-            "a_timer_too_late",
-            "timer-for-another-time",
-            "  set_timer_(due - now);\n",
-            "  set_timer_(due - now + absl::Seconds(1));\n",
-        ),
-        (
-            "no_time_not_told",
-            "no-time-not-said",
-            "  LOG_EVERY_N_SEC(WARNING, 60)\n",
-            "  LOG_EVERY_N_SEC(INFO, 60)\n",
-        ),
-        (
-            "no_time_told_each_second",
-            "not-once-a-minute",
-            "  LOG_EVERY_N_SEC(WARNING, 60)\n",
-            "  LOG_EVERY_N_SEC(WARNING, 1)\n",
-        ),
-        (
-            "the_daemon_told_of_no_work",
-            "the-daemon-not-told",
-            "  ctx_.events->DaemonWorked(ctx_, more);\n",
-            "  ctx_.events->DaemonWorked(ctx_, false);\n",
-        ),
-        (
             "another_line_told",
             "another-line",
             "  last_sync_ = now;\n" +
@@ -24942,36 +24739,6 @@ call_proof(
             "  last_sync_ = now;\n" +
             "  LOG(WARNING) << \"a point begins\";\n" +
             "  as_one",
-        ),
-        (
-            "the_first_period_from_never",
-            "first-period",
-            "started_(started), last_sync_(started) {}\n",
-            "started_(started), last_sync_(absl::InfinitePast()) {}\n",
-        ),
-        (
-            "a_timer_that_came_not_noted",
-            "timer-came",
-            "  timer_came_ = true;\n",
-            "",
-        ),
-        (
-            "rows_told_as_dropped",
-            "another-text",
-            "? absl::StrCat(\"keeping \", ",
-            "? absl::StrCat(\"dropping \", ",
-        ),
-        (
-            "uncounted_rows_not_told",
-            "uncounted-rows-not-said",
-            "absl::StrCat(\"keeping the dirty rows (not counted: \",",
-            "absl::StrCat(\"keeping \",",
-        ),
-        (
-            "no_success_told_though_there_was",
-            "since-not-said",
-            "\"the last sync point that succeeded was \"",
-            "\"no sync point that succeeded, but \"",
         ),
         (
             "told_only_after_the_step",
@@ -24985,73 +24752,11 @@ call_proof(
             "  }\n",
         ),
         (
-            "counted_twice",
-            "counted-twice",
-            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
-            "point.Tried()));\n",
-            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
-            "point.Tried()));\n" +
-            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
-            "point.Tried()));\n",
-        ),
-        (
-            "the_two_bounds_exchanged",
-            "driven-by-other-rows",
-            "SetDriving(ctx_, left)",
-            "SetDriving(\n" +
-            "        ctx_, OldestDirty{.mutation = left.atime, .atime " +
-            "= left.mutation})",
-        ),
-        (
-            "a_change_noted_first",
-            "change-noted-too-early",
-            "  if (point_was_proved_) return RecountCleared(ctx_);\n",
-            "  if (point_was_proved_) return RecountCleared(ctx_);\n" +
-            "  if (point.SomethingChanged(ctx_)) " +
-            "NoteMutationRow(ctx_);\n",
-        ),
-        (
             "ages_not_noted",
             "ages-not-noted",
             "  NoteDirtyAges(ctx_);\n" +
             "  DirtyBounds old",
             "  DirtyBounds old",
-        ),
-        (
-            "the_cache_left",
-            "no-durable-point",
-            "  absl::Status durable = MakeCacheDurable(ctx_);\n" +
-            "  // Nothing repairs",
-            "  absl::Status durable;\n" +
-            "  // Nothing repairs",
-        ),
-        (
-            "another_undurable_told",
-            "line-of-another-failure",
-            "      << durable;\n" +
-            "  return false;\n",
-            "      << absl::OkStatus();\n" +
-            "  return false;\n",
-        ),
-        (
-            "a_clock_set_back_holds_lines",
-            "failure-not-said",
-            "  if (now >= last && now - last < interval) return " +
-            "false;\n",
-            "  if (now - last < interval) return false;\n",
-            "backing.cc",
-        ),
-        (
-            "kept_rows_not_told",
-            "half-a-line",
-            "failed, \" << kept\n",
-            "failed, \"\n",
-        ),
-        (
-            "no_time_since_told",
-            "half-a-line",
-            "<< \"; \" << since\n",
-            "<< \"; \"\n",
         ),
         (
             "rows_as_old_as_the_last_point",
@@ -25060,48 +24765,16 @@ call_proof(
             "  DirtyBounds old = OldEnough(ctx_, last_sync_);\n",
         ),
         (
-            "a_timer_from_the_last_point",
-            "timer-at-another-time",
-            "SyncTimerDue(ctx_, now);",
-            "SyncTimerDue(ctx_, last_sync_);",
-        ),
-        (
             "the_last_row_without_an_age",
             "ages-without-the-last-rows",
             "    dirty.moved_seq = dirty.seq;\n",
             "    dirty.moved_seq = 0;\n",
         ),
         (
-            "the_last_row_without_its_time",
-            "last-row-noted",
-            "    dirty.moved_at = now;\n",
-            "",
-        ),
-        (
             "a_timer_that_came_for_ever",
             "timer-came-noted",
             "if (std::exchange(timer_came_, false)) {",
             "if (timer_came_) {",
-        ),
-        (
-            "the_one_that_waits_lost",
-            "waiting-point-kept",
-            "    if (point.AwaitsProof()) unproved_ = std::move(point);\n",
-            "",
-        ),
-        (
-            "a_timer_set_before_the_end",
-            "timer",
-            "  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);\n" +
-            "  if (!more) SetSyncTimer(*now);\n",
-            "  SetSyncTimer(*now);\n" +
-            "  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);\n",
-        ),
-        (
-            "a_gone_object_not_noted",
-            "gone-one-noted",
-            "    if (!said_may_be_gone_.insert(id).second) continue;\n",
-            "    if (said_may_be_gone_.contains(id) || first_met > 0) continue;\n",
         ),
     ],
     replaced = PERIODIC_SYNC_STUBS,
@@ -25212,6 +24885,71 @@ call_proof(
             "  if (std::exchange(point_was_proved_, false)) return false;\n",
             "  if (point_was_proved_) return false;\n",
         ),
+        (
+            "undurable_not_told",
+            "undurable-not-said",
+            "  LOG_IF(ERROR, !durable.ok())\n" +
+            "      << \"sync point",
+            "  LOG_IF(INFO, !durable.ok())\n" +
+            "      << \"sync point",
+        ),
+        (
+            "an_untried_row_forgotten",
+            "untried-by-other-bounds",
+            "RecountUntried(ctx_, point.Tried())",
+            "RecountUntried(ctx_, {})",
+        ),
+        (
+            "a_change_meanwhile_forgotten",
+            "change-not-noted",
+            "  if (point.SomethingChanged(ctx_)) " +
+            "NoteMutationRow(ctx_);\n",
+            "",
+        ),
+        (
+            "counted_twice",
+            "counted-twice",
+            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
+            "point.Tried()));\n",
+            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
+            "point.Tried()));\n" +
+            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
+            "point.Tried()));\n",
+        ),
+        (
+            "the_two_bounds_exchanged",
+            "driven-by-other-rows",
+            "SetDriving(ctx_, left)",
+            "SetDriving(\n" +
+            "        ctx_, OldestDirty{.mutation = left.atime, .atime " +
+            "= left.mutation})",
+        ),
+        (
+            "another_undurable_told",
+            "line-of-another-failure",
+            "      << durable;\n" +
+            "  return false;\n",
+            "      << absl::OkStatus();\n" +
+            "  return false;\n",
+        ),
+        (
+            "a_timer_from_the_last_point",
+            "timer-at-another-time",
+            "SyncTimerDue(ctx_, now);",
+            "SyncTimerDue(ctx_, last_sync_);",
+        ),
+        (
+            "the_one_that_waits_lost",
+            "waiting-point-kept",
+            "    if (point.AwaitsProof()) unproved_ = std::move(point);\n",
+            "",
+        ),
+        (
+            "a_gone_object_not_noted",
+            "gone-one-noted",
+            "    if (!said_may_be_gone_.insert(id).second) continue;\n",
+            "    if (said_may_be_gone_.contains(id) || first_met > 0) continue;\n",
+        ),
     ],
     replaced = PERIODIC_SYNC_STUBS,
     source = "proof_only/harness_periodic_sync.cc",
@@ -25247,6 +24985,34 @@ call_proof(
             "waiting-point-kept",
             "  if (!sync_point_.has_value() && unproved_.has_value() &&\n",
             "  if (unproved_.has_value() &&\n",
+        ),
+        (
+            "another_gone_object_told",
+            "another-object-gone",
+            "    example = id;\n",
+            "    example = id + 1;\n",
+        ),
+        (
+            "rows_that_wait_drive_points",
+            "counted-otherwise",
+            "  if (ended && point.SomeWait()) {\n",
+            "  if (ended && point.SomeWait() && point_was_proved_) {\n",
+        ),
+        (
+            "a_change_noted_first",
+            "change-noted-too-early",
+            "  if (point_was_proved_) return RecountCleared(ctx_);\n",
+            "  if (point_was_proved_) return RecountCleared(ctx_);\n" +
+            "  if (point.SomethingChanged(ctx_)) " +
+            "NoteMutationRow(ctx_);\n",
+        ),
+        (
+            "the_cache_left",
+            "no-durable-point",
+            "  absl::Status durable = MakeCacheDurable(ctx_);\n" +
+            "  // Nothing repairs",
+            "  absl::Status durable;\n" +
+            "  // Nothing repairs",
         ),
     ],
     replaced = PERIODIC_SYNC_STUBS,
@@ -25305,6 +25071,129 @@ call_proof(
             "a-durable-point",
             "    point_was_proved_ = true;\n",
             "",
+        ),
+        (
+            "the_cache_first",
+            "durable-before-the-end",
+            "  if (sync_point_.has_value()) {\n" +
+            "    SyncPoint &point",
+            "  if (sync_point_.has_value()) {\n" +
+            "    if (!MakeCacheDurable(ctx_).ok()) return false;\n" +
+            "    SyncPoint &point",
+        ),
+        (
+            "a_failure_not_told",
+            "failure-not-said",
+            "  if (!synced.ok()) WarnFailedSync(now, synced);\n" +
+            "  if (synced.ok()) last_good_sync_ = now;\n",
+            "  if (synced.ok()) last_good_sync_ = now;\n",
+        ),
+        (
+            "the_last_points_age_told",
+            "another-age-said",
+            "absl::FormatDuration(now - *last_good_sync_)",
+            "absl::FormatDuration(now - last_sync_)",
+        ),
+        (
+            "a_success_not_noted",
+            "a-success",
+            "  if (synced.ok()) last_good_sync_ = now;\n",
+            "",
+        ),
+        (
+            "a_failure_not_noted",
+            "a-failure",
+            "std::nullopt : std::optional(point_began_at_seq_);\n",
+            "std::nullopt : failed_at_seq_;\n",
+        ),
+        (
+            "a_told_errno_not_noted",
+            "the-last-lines-errno",
+            "  last_sync_warning_errno_ = err;\n",
+            "",
+        ),
+        (
+            "a_failed_object_passed_over",
+            "failure-not-said",
+            "  if (synced.ok()) synced = point.object_failure();\n",
+            "",
+        ),
+        (
+            "a_failed_count_passed_over",
+            "failure-not-said",
+            "  if (synced.ok()) synced = std::move(counted);\n",
+            "  counted.IgnoreError();\n",
+        ),
+        (
+            "a_gone_object_told_again",
+            "gone-not-said",
+            "    if (!said_may_be_gone_.insert(id).second) continue;\n",
+            "    said_may_be_gone_.insert(id);\n",
+        ),
+        (
+            "a_timer_for_no_row",
+            "timer-for-no-row",
+            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;\n",
+            "",
+        ),
+        (
+            "a_timer_set_again",
+            "timer",
+            "  if (timer_due_ <= due) return;\n",
+            "",
+        ),
+        (
+            "no_timer_for_an_access_time",
+            "timer",
+            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;\n",
+            "  if (!ctx_.dirty.any) return;\n",
+        ),
+        (
+            "a_timer_though_there_is_no_period",
+            "timer",
+            " || ctx_.writeback.period == absl::ZeroDuration()) " +
+            "return;\n" +
+            "  if (!ctx_.dirty",
+            ") return;\n" +
+            "  if (!ctx_.dirty",
+        ),
+        (
+            "a_timer_too_late",
+            "timer-for-another-time",
+            "  set_timer_(due - now);\n",
+            "  set_timer_(due - now + absl::Seconds(1));\n",
+        ),
+        (
+            "no_time_not_told",
+            "no-time-not-said",
+            "  LOG_EVERY_N_SEC(WARNING, 60)\n",
+            "  LOG_EVERY_N_SEC(INFO, 60)\n",
+        ),
+        (
+            "no_time_told_each_second",
+            "not-once-a-minute",
+            "  LOG_EVERY_N_SEC(WARNING, 60)\n",
+            "  LOG_EVERY_N_SEC(WARNING, 1)\n",
+        ),
+        (
+            "the_daemon_told_of_no_work",
+            "the-daemon-not-told",
+            "  ctx_.events->DaemonWorked(ctx_, more);\n",
+            "  ctx_.events->DaemonWorked(ctx_, false);\n",
+        ),
+        (
+            "the_last_row_without_its_time",
+            "last-row-noted",
+            "    dirty.moved_at = now;\n",
+            "",
+        ),
+        (
+            "a_timer_set_before_the_end",
+            "timer",
+            "  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);\n" +
+            "  if (!more) SetSyncTimer(*now);\n",
+            "  SetSyncTimer(*now);\n" +
+            "  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);\n",
         ),
     ],
     replaced = PERIODIC_SYNC_STUBS,
@@ -25441,6 +25330,117 @@ call_proof(
             "  uint64_t seq_before = ctx_.dirty.seq;\n",
             "  uint64_t seq_before = ctx_.dirty.seq;\n" +
             "  MakeCacheDurable(ctx_).IgnoreError();\n",
+        ),
+        (
+            "commits_left",
+            "commits-not-durable",
+            "  if (!committed) return absl::OkStatus();\n",
+            "  if (committed) return absl::OkStatus();\n",
+        ),
+        (
+            "a_wal_synced_for_nothing",
+            "wal-synced-for-nothing",
+            "  if (!committed) return absl::OkStatus();\n",
+            "  static_cast<void>(committed);\n",
+        ),
+        (
+            "a_held_failure_not_asked",
+            "durable-though-refused",
+            "  RETURN_IF_ERROR(ctx.db.StorageFailure());\n",
+            "",
+        ),
+        (
+            "no_event_of_the_cache",
+            "event",
+            "  ctx.events->CacheMadeDurable(ctx);\n",
+            "",
+        ),
+        (
+            "a_failure_told_each_time",
+            "failure-not-said",
+            "kFailedSyncWarningInterval = absl::Minutes(1)",
+            "kFailedSyncWarningInterval = absl::Seconds(1)",
+        ),
+        (
+            "another_errno_held_back",
+            "failure-not-said",
+            "  bool repeat = failed_at_seq_.has_value() && err == " +
+            "last_sync_warning_errno_;\n",
+            "  bool repeat = failed_at_seq_.has_value();\n",
+        ),
+        (
+            "held_back_after_a_success",
+            "failure-not-said",
+            "  bool repeat = failed_at_seq_.has_value() && err",
+            "  bool repeat = err",
+        ),
+        (
+            "another_count_told",
+            "another-count-said",
+            "absl::StrCat(\"keeping \", *rows, ",
+            "absl::StrCat(\"keeping \", *rows ^ 1, ",
+        ),
+        (
+            "another_failure_told",
+            "line-of-another-failure",
+            "               << failed;\n",
+            "               << absl::OkStatus();\n",
+        ),
+        (
+            "a_told_failure_not_noted",
+            "the-last-line",
+            "  last_sync_warning_ = now;\n",
+            "",
+        ),
+        (
+            "the_first_period_from_never",
+            "first-period",
+            "started_(started), last_sync_(started) {}\n",
+            "started_(started), last_sync_(absl::InfinitePast()) {}\n",
+        ),
+        (
+            "a_timer_that_came_not_noted",
+            "timer-came",
+            "  timer_came_ = true;\n",
+            "",
+        ),
+        (
+            "rows_told_as_dropped",
+            "another-text",
+            "? absl::StrCat(\"keeping \", ",
+            "? absl::StrCat(\"dropping \", ",
+        ),
+        (
+            "uncounted_rows_not_told",
+            "uncounted-rows-not-said",
+            "absl::StrCat(\"keeping the dirty rows (not counted: \",",
+            "absl::StrCat(\"keeping \",",
+        ),
+        (
+            "no_success_told_though_there_was",
+            "since-not-said",
+            "\"the last sync point that succeeded was \"",
+            "\"no sync point that succeeded, but \"",
+        ),
+        (
+            "a_clock_set_back_holds_lines",
+            "failure-not-said",
+            "  if (now >= last && now - last < interval) return " +
+            "false;\n",
+            "  if (now - last < interval) return false;\n",
+            "backing.cc",
+        ),
+        (
+            "kept_rows_not_told",
+            "half-a-line",
+            "failed, \" << kept\n",
+            "failed, \"\n",
+        ),
+        (
+            "no_time_since_told",
+            "half-a-line",
+            "<< \"; \" << since\n",
+            "<< \"; \"\n",
         ),
     ],
     replaced = PERIODIC_SYNC_STUBS,
