@@ -19846,24 +19846,6 @@ call_proof(
             "  entry->entry_timeout",
         ),
         (
-            "told_of_what_was_told",
-            "told-of-too-much",
-            "               .sync_flags = open_flags & O_SYNC,\n" +
-            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
-            "\n" +
-            "  entry->entry_timeout",
-            "               .sync_flags = open_flags & O_SYNC,\n" +
-            "               .write_errors_seen = 0});\n" +
-            "\n" +
-            "  entry->entry_timeout",
-        ),
-        (
-            "close_of_a_writer_not_flushed",
-            "another-flush",
-            "OpenReplyOf(*backing_id, writable);\n",
-            "OpenReplyOf(*backing_id, false);\n",
-        ),
-        (
             "failed_ones_written_file_let_go",
             "changed-after-the-undo",
             "    return CreatedButNotCompleted(parent, name, entry.status());\n" +
@@ -19877,20 +19859,6 @@ call_proof(
             "  OpenReply opened",
         ),
         (
-            "failed_hold_not_undone",
-            "failed-create-counted",
-            "    GiveBackFailedOpen(state, *begun, child.id, writable,\n" +
-            "                       HoldRow::kMaybeWritten);\n",
-            "",
-        ),
-        (
-            "failed_entry_not_undone",
-            "failed-create-counted",
-            "    GiveBackFailedOpen(state, AnswerMark(ctx_.answers, child.id), child.id,\n" +
-            "                       writable, HoldRow::kMaybeWritten);\n",
-            "",
-        ),
-        (
             "hold_row_forgotten",
             "hold-row-of-nothing",
             "    GiveBackFailedOpen(state, AnswerMark(ctx_.answers, child.id), child.id,\n" +
@@ -19899,34 +19867,11 @@ call_proof(
             "                       writable, HoldRow::kNotWritten);\n",
         ),
         (
-            "writer_not_counted",
-            "writable-refs",
-            "  if (writable) ++file->writable_refs;\n" +
-            "  return IdOf(*file);",
-            "  return IdOf(*file);",
-        ),
-        (
-            "writer_not_marked",
-            "replied-before-the-mark",
-            "  if (writable) return BeginWriting(mark, id);\n" +
-            "  // A read-only create",
-            "  if (writable) return HoldInode(ctx_, id);\n" +
-            "  // A read-only create",
-        ),
-        (
             "not_held",
             "replied-with-no-hold",
             "  bool held_before = !holds_.Hold(mark, id);\n",
             "  mark.ExpectNames(id);\n" +
             "  bool held_before = !holds_.Holds(id);\n",
-        ),
-        (
-            "mark_left",
-            "entry-before-the-hold",
-            "  if (absl::Status removed = ctx_.mark->Remove(); " +
-            "!removed.ok()) {",
-            "  if (absl::Status removed; !removed.ok()) {",
-            "file_holds.cc",
         ),
         (
             "missing_hold_forgotten",
@@ -19938,72 +19883,10 @@ call_proof(
             "}\n\nabsl::Status FileHolds::ReconcileRow",
             "file_holds.cc",
         ),
-        (
-            "write_mode_not_said",
-            "made-for-writing",
-            "      &req, writable);\n",
-            "      &req, false);\n",
-        ),
-        (
-            "another_handle",
-            "no-handle",
-            "\n" +
-            "  entry->entry_timeout",
-            "  ++opened.fh;\n" +
-            "\n" +
-            "  entry->entry_timeout",
-        ),
-        (
-            "handle_of_a_reader",
-            "the-handles-file",
-            "               .writable = writable,\n" +
-            "               .sync_flags = open_flags & O_SYNC,\n" +
-            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
-            "\n" +
-            "  entry->entry_timeout",
-            "               .writable = false,\n" +
-            "               .sync_flags = open_flags & O_SYNC,\n" +
-            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
-            "\n" +
-            "  entry->entry_timeout",
-        ),
-        (
-            "registration_not_replied",
-            "reply-registration",
-            "  OpenReply opened = OpenReplyOf(*backing_id, writable);\n",
-            "  OpenReply opened;\n",
-        ),
-        (
-            "written_file_let_go",
-            "not-a-written-file",
-            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  CountLookup(child.id);\n" +
-            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
-            "new file or of\n",
-            "  written_.Take(AnswerMark(ctx_.answers, child.id), child.id);\n" +
-            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  CountLookup(child.id);\n" +
-            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
-            "new file or of\n",
-        ),
-        (
-            "lookup_not_counted",
-            "lookup",
-            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  CountLookup(child.id);\n" +
-            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
-            "new file or of\n",
-            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
-            "new file or of\n",
-        ),
     ],
     replaced = OPEN_STUBS + MAKE_STUBS + NO_SQLITE_STUBS + GIVE_BACK_STUB,
     # (A create that only reads is part 1.)
-    shown_in = {
-        "mark_left": 1,
-        "missing_hold_forgotten": 1,
-    },
+    shown_in = {"missing_hold_forgotten": 1},
     source = "proof_only/harness_create.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
@@ -20079,6 +19962,120 @@ call_proof(
             "  if (writable && --file->writable_refs == 0) {\n" +
             "    file->DropWriterState();\n" +
             "  }\n",
+        ),
+        (
+            "told_of_what_was_told",
+            "told-of-too-much",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "\n" +
+            "  entry->entry_timeout",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = 0});\n" +
+            "\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "close_of_a_writer_not_flushed",
+            "another-flush",
+            "OpenReplyOf(*backing_id, writable);\n",
+            "OpenReplyOf(*backing_id, false);\n",
+        ),
+        (
+            "failed_hold_not_undone",
+            "failed-create-counted",
+            "    GiveBackFailedOpen(state, *begun, child.id, writable,\n" +
+            "                       HoldRow::kMaybeWritten);\n",
+            "",
+        ),
+        (
+            "failed_entry_not_undone",
+            "failed-create-counted",
+            "    GiveBackFailedOpen(state, AnswerMark(ctx_.answers, child.id), child.id,\n" +
+            "                       writable, HoldRow::kMaybeWritten);\n",
+            "",
+        ),
+        (
+            "writer_not_counted",
+            "writable-refs",
+            "  if (writable) ++file->writable_refs;\n" +
+            "  return IdOf(*file);",
+            "  return IdOf(*file);",
+        ),
+        (
+            "writer_not_marked",
+            "replied-before-the-mark",
+            "  if (writable) return BeginWriting(mark, id);\n" +
+            "  // A read-only create",
+            "  if (writable) return HoldInode(ctx_, id);\n" +
+            "  // A read-only create",
+        ),
+        (
+            "mark_left",
+            "entry-before-the-hold",
+            "  if (absl::Status removed = ctx_.mark->Remove(); " +
+            "!removed.ok()) {",
+            "  if (absl::Status removed; !removed.ok()) {",
+            "file_holds.cc",
+        ),
+        (
+            "write_mode_not_said",
+            "made-for-writing",
+            "      &req, writable);\n",
+            "      &req, false);\n",
+        ),
+        (
+            "another_handle",
+            "no-handle",
+            "\n" +
+            "  entry->entry_timeout",
+            "  ++opened.fh;\n" +
+            "\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "handle_of_a_reader",
+            "the-handles-file",
+            "               .writable = writable,\n" +
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "\n" +
+            "  entry->entry_timeout",
+            "               .writable = false,\n" +
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "registration_not_replied",
+            "reply-registration",
+            "  OpenReply opened = OpenReplyOf(*backing_id, writable);\n",
+            "  OpenReply opened;\n",
+        ),
+        (
+            "written_file_let_go",
+            "not-a-written-file",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  CountLookup(child.id);\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
+            "new file or of\n",
+            "  written_.Take(AnswerMark(ctx_.answers, child.id), child.id);\n" +
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  CountLookup(child.id);\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
+            "new file or of\n",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  CountLookup(child.id);\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
+            "new file or of\n",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
+            "new file or of\n",
         ),
     ],
     replaced = OPEN_STUBS + MAKE_STUBS + NO_SQLITE_STUBS,
