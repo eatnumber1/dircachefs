@@ -72,7 +72,7 @@ void Prove() {
   Assume(writable ? before.writable_refs > 0
                   : before.refs > before.writable_refs);
   Opens(fs).emplace(kHandle, OpenFile{.ino = kId, .writable = writable});
-  auto &file = BackingFiles(fs).find(kId)->second;
+  BackingFile &file = *BackingFiles(fs).find(kId)->second;
   const FileDescriptor *written_through =
       file.write_fd.has_value() ? &*file.write_fd : &file.fd;
   SharedFd was = SharedFdOf(fs, kId);

@@ -157,7 +157,7 @@ Released AnyOpen(World &world, Before &before) {
   Opens(fs).emplace(kHandle, std::move(file));
   if (before.writable_refs > 0 && Either("seen-before-the-writes")) {
     open.before_writes = AnyStatx();
-    BackingFiles(fs).find(kId)->second.before_writes = open.before_writes;
+    BackingFiles(fs).find(kId)->second->before_writes = open.before_writes;
   }
   open.max_held = Written(fs).max_held();
   open.others_hold = Any64("others-hold");
