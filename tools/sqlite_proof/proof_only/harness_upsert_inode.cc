@@ -4,9 +4,10 @@
 // system call fails or none: OK names the row of the given object, the file's
 // or a new one, with its handle and statx. REUSED: the file's number, another
 // generation. ON_EXT4: ext4's handle. OVERLAPPED (a fill that may not fill):
-// unknown attributes, the file's row keeps its own, link count included.
-// REMOVED, on NFS: a directory, and one with its number was removed since the
-// fill began: ESTALE, unless dcfs made it just now (MADE_HERE).
+// unknown attributes, the file's row keeps its own, link count included. LOST:
+// the disk has the file otherwise; only then is its new row dirty, as failed.
+// REMOVED, on NFS: a directory whose number was removed since the fill began:
+// ESTALE, unless dcfs made it just now (MADE_HERE).
 // An error is of a failed call and leaves no new row, inodes 2 and 4 as before.
 #include <asm-generic/errno.h>
 #include <linux/stat.h>
@@ -18,6 +19,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/proof/crucible.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
@@ -87,6 +89,14 @@ constexpr bool kOverlapped = true;
 #else
 constexpr bool kOverlapped = false;
 #endif
+
+#ifdef LOST
+constexpr StatOnDisk kOnDisk = StatOnDisk::kDiffers;
+#else
+constexpr StatOnDisk kOnDisk = StatOnDisk::kNotKnownToDiffer;
+#endif
+constexpr DirtySays kNotToBeBelieved = {
+    .needs = static_cast<int64_t>(DirtyNeeds::kFailed)};
 
 // The calls that may fail, from the first to before the end: with one past the
 // end none does.
@@ -162,6 +172,11 @@ void CheckObject(Context &ctx, const UpsertResult &recorded) {
   absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, recorded.id);
   Check(row.ok(), "its-row");
   if (row.ok()) CheckRow(*row, recorded.fuse_gen);
+  if (!recorded.created) return;
+  Check(
+      DirtyRowIs(ctx, recorded.id,
+                 kOnDisk == StatOnDisk::kDiffers ? &kNotToBeBelieved : nullptr),
+      "what-the-disk-has");
 }
 
 // Checks the file's row and name, which `stay` or are gone, and inode 2's.
@@ -218,8 +233,8 @@ void Prove() {
     BeginGuardsOnly(World(), {{GuardOfNumber(kNow.backing_ino)}}).End();
   }
   g_os.armed = true;
-  absl::StatusOr<UpsertResult> recorded =
-      UpsertInode(World(), snapshot, handle, stx, kNow.backing_gen, kBorn);
+  absl::StatusOr<UpsertResult> recorded = UpsertInode(
+      World(), snapshot, handle, stx, kNow.backing_gen, kOnDisk, kBorn);
   g_os.armed = false;
   Check(!World().db.InTransaction(), "left-open");
   Check(!kRefused || !recorded.ok(), "recorded-by-an-old-number");

@@ -1492,13 +1492,23 @@ all Linux v6.12, v6.18 and v7.3-rc7):
   caller is told, once. And over a SOURCE that is mounted read-only, where no
   file can be made: a journal that aborted with nobody there to notice
   (`formal/limitations/writeback_new_cache_ext4_data.cfg`).
-- *No other type* is asked, and its cache is not doubted: every sound one would
-  start cold for a failure that hardly any has seen (russ, 2027-01-01: "No to
-  slow starts"). *xfs and btrfs* stop when a write of metadata fails, which the
-  start's sync is told of, but say nothing of a file's data
-  (`formal/limitations/writeback_new_cache_xfs_data.cfg`, `_btrfs_data.cfg`;
-  row F3151 is to compare each file with the disk). Of a type that dcfs has no
-  choices for it knows no way to ask
+- *xfs and btrfs* stop when a write of metadata fails, which the start's sync is
+  told of, but do not tell of a file's data. So they are asked of each regular
+  file when it gets its row (`AskTheDisk`): beside the size that the kernel
+  shows they have the disk's own, in xfs's `XFS_IOC_FSBULKSTAT_SINGLE`, and in
+  the inode's item of btrfs's tree, with the times. The row of a file that
+  differs, or that is not answered for, is made as after an `fsync` that failed:
+  the first start on another boot reads the file again. A file that another
+  program wrote just now differs too, and costs that one read. `st_blocks` is
+  not compared: for an overwritten clone xfs counts in it the room that it
+  reserves, with no failure at all, so a sound file would differ. Asking wakes
+  no disk that making the row does not: the file is open, so xfs answers from
+  memory, and btrfs reads the leaf of the tree that the file's xattrs were just
+  looked for in. No cached answer waits for it. A file whose row an older dcfs
+  made is not asked.
+- *No cache is doubted whole* but ext4's: every sound one would start cold for a
+  failure that hardly any has seen (russ, 2027-01-01: "No to slow starts"). Of a
+  type that dcfs has no choices for it knows no way to ask
   (`formal/limitations/writeback_new_cache_generic.cfg`). An NFS client shows
   what the server has, but while it holds a write delegation of a file, the size
   of a write that the server refused

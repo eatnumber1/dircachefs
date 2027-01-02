@@ -41,6 +41,7 @@
 #include "bedrock/proof/crucible.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
@@ -314,7 +315,7 @@ absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
 absl::StatusOr<UpsertResult> UpsertInode(Context &, CacheFill,
                                          const FileHandle &handle,
                                          const struct statx &stx, uint64_t gen,
-                                         Born born) {
+                                         StatOnDisk on_disk, Born born) {
   Check(g_parent.in_transaction, "write-outside-a-transaction");
   Check(!g_parent.is_the_root, "another-row-of-the-root");
   Check(handle.handle_type == kHandleType && handle.bytes.size() == 1 &&
@@ -322,6 +323,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &, CacheFill,
         "row-of-another");
   Check(gen == g_parent.gen, "row-with-another-generation");
   Check(born == Born::kAnywhere, "born-here");
+  Check(on_disk == StatOnDisk::kNotKnownToDiffer, "a-directory-with-data");
   if (Either("upsert")) return AnyErrno();
   bool made = Either("made");
   g_parent.row = {.written = true, .made = made, .known = true};
