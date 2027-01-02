@@ -33,6 +33,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/strip.h"
+#include "bedrock/ret_check.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/wrapper_calls.h"
@@ -216,10 +217,10 @@ absl::StatusOr<std::vector<TableInfo>> ReadSchema(sqlite3::Connection &conn) {
   return tables;
 }
 
-// The entry's own tables (only the tests of the check have any) and `script`.
+// The entry's pragmas and own tables (only the tests of the check have any) and
+// `script`.
 std::string WithSchema(const SqlEntry &entry, std::string_view script) {
-  return entry.schema.empty() ? std::string(script)
-                              : absl::StrCat(entry.schema, ";", script);
+  return absl::StrCat(entry.pragmas, ";", entry.schema, ";", script);
 }
 
 // A connection of dcfs's schema (and `script`, a mutant of it) with no rows
@@ -1765,6 +1766,9 @@ struct Harness {
         context{.db = conn, .mounts = mounts, .rng = bits} {}
   sqlite3::Connection conn;
   std::string script;  // what makes the schema a mutant's
+  // The schema with no row, which each run of an entry with a database of its
+  // own gets a copy of (ObserveAlone).
+  std::optional<sqlite3::Connection> blank = std::nullopt;
   MountFds mounts = {};
   std::mt19937_64 bits = FixedGenerator();
   Context context;
@@ -1841,15 +1845,30 @@ absl::Status RunAndSee(Harness &h, const Plan &plan, const SqlEntry &entry,
   return absl::OkStatus();
 }
 
+// Makes the database of `to`, a new connection, that of `from`.
+absl::Status Copy(sqlite3::Connection &from, sqlite3::Connection &to) {
+  sqlite3_backup *copy =
+      sqlite3_backup_init(to.Get(), "main", from.Get(), "main");
+  RET_CHECK(copy != nullptr) << sqlite3_errmsg(to.Get());
+  constexpr int kEveryPage = -1;
+  sqlite3_backup_step(copy, kEveryPage);  // its failure is the finish's too
+  return sqlite3::Sqlite3ErrorCodeToStatus(sqlite3_backup_finish(copy));
+}
+
 // Observe, of an entry with a database of its own (SqlEntry::own_database).
-absl::StatusOr<Observed> ObserveAlone(std::string_view script, const Plan &plan,
+absl::StatusOr<Observed> ObserveAlone(Harness &h, const Plan &plan,
                                       const SqlEntry &entry, const SqlDb &db,
                                       std::span<const SqlCell> args,
                                       After after) {
-  ASSIGN_OR_RETURN(sqlite3::Connection conn,
-                   sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
-  RETURN_IF_ERROR(conn.ExecScript(kSchemaSql));
-  RETURN_IF_ERROR(conn.ExecScript(WithSchema(entry, script)));
+  sqlite3::ConnectionFactory in_memory = {.path = ":memory:"};
+  if (!h.blank.has_value()) {
+    ASSIGN_OR_RETURN(h.blank, in_memory.Open());
+    RETURN_IF_ERROR(h.blank->ExecScript(kSchemaSql));
+    RETURN_IF_ERROR(h.blank->ExecScript(WithSchema(entry, h.script)));
+  }
+  ASSIGN_OR_RETURN(sqlite3::Connection conn, in_memory.Open());
+  RETURN_IF_ERROR(Copy(*h.blank, conn));
+  RETURN_IF_ERROR(conn.ExecScript(entry.pragmas));
   Harness own(std::move(conn));
   RETURN_IF_ERROR(Load(own.conn, plan, db, FixedRows::kLoaded));
   Observed seen;
@@ -1865,7 +1884,7 @@ absl::StatusOr<Observed> Observe(Harness &h, const Plan &plan,
                                  std::span<const SqlCell> args,
                                  After after = After::kRead) {
   if (!entry.own_database.empty()) {
-    return ObserveAlone(h.script, plan, entry, db, args, after);
+    return ObserveAlone(h, plan, entry, db, args, after);
   }
   Observed seen;
   absl::Status ended = h.conn.Transaction(
