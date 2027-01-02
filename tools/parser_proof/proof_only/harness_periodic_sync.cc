@@ -141,9 +141,6 @@ template struct Expose<PartTag, &SyncPoint::part_>;
 struct CommittedAtTag {};
 constexpr auto MemberOf(CommittedAtTag);
 template struct Expose<CommittedAtTag, &SyncPoint::committed_at_>;
-struct PointUnprovedTag {};
-constexpr auto MemberOf(PointUnprovedTag);
-template struct Expose<PointUnprovedTag, &SyncPoint::unproved_>;
 
 // What there is before the call: each a run of its own, so that crux knows
 // which points there are. kBeside: one is under way, and another waits.
@@ -283,7 +280,7 @@ void AnyPoints(const Context &ctx, PeriodicSync &sync) {
     std::optional<SyncPoint> &point = sync.*MemberOf(PointTag());
     point.emplace(DirtyBounds{.mutation = Any64("tried-mutation"),
                               .atime = Any64("tried-atime")},
-                  kHasWaiting && Either("knows-it") ? &*waiting : nullptr);
+                  kHasWaiting && Either("knows-it"));
     if (!kHasWaiting) g_before.was_proved = Either("was-proved");
     sync.*MemberOf(WasProvedTag()) = g_before.was_proved;
   }
@@ -499,7 +496,8 @@ void CheckBegunPoint(const SyncPoint *absl_nullable waiting) {
   Check(g_periodic.tried.mutation == g_periodic.old.mutation &&
             g_periodic.tried.atime == g_periodic.old.atime,
         "point-of-other-rows");
-  Check(g_periodic.knew == waiting, "unproved-one-not-known");
+  Check(g_periodic.knew == waiting && g_periodic.beside == (waiting != nullptr),
+        "unproved-one-not-known");
 }
 
 void CheckSteps(const PeriodicSync &sync, const Call &call) {

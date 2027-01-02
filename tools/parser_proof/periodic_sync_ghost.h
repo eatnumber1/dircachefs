@@ -43,9 +43,11 @@ struct PeriodicSyncGhost {
   DirtyBounds old;
   DirtyBounds tried;
   bool some_wait = false;
-  // The earlier point that it knew as it took the step, whether something has
-  // changed since its walk began, and when it committed.
+  // The earlier point that it was given for the step, whether it knew that one
+  // waits, whether something has changed since its walk began, and when it
+  // committed.
   const SyncPoint *absl_nullable knew = nullptr;
+  bool beside = false;
   bool changed = false;
   uint64_t committed_at = 0;
   // The step: whether there is more, whether it then waits for its proof, how

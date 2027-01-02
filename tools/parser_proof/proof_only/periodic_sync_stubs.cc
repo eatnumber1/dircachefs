@@ -50,9 +50,9 @@ template struct Expose<ChangesTag, &SyncPoint::changes_>;
 struct MayBeGoneTag {};
 constexpr auto MemberOf(MayBeGoneTag);
 template struct Expose<MayBeGoneTag, &SyncPoint::may_be_gone_>;
-struct UnprovedTag {};
-constexpr auto MemberOf(UnprovedTag);
-template struct Expose<UnprovedTag, &SyncPoint::unproved_>;
+struct BesideTag {};
+constexpr auto MemberOf(BesideTag);
+template struct Expose<BesideTag, &SyncPoint::beside_unproved_>;
 struct CommittedAtTag {};
 constexpr auto MemberOf(CommittedAtTag);
 template struct Expose<CommittedAtTag, &SyncPoint::committed_at_>;
@@ -89,12 +89,14 @@ void Counted(Context &ctx, CountedBy how) {
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the classes are
 // dcfs's own, whose members these are.
-absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &) {
+absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &,
+                                     const SyncPoint *absl_nullable unproved) {
   ++g_periodic.steps;
   g_periodic.stepped_at = ++g_periodic.events;
   g_periodic.tried = Tried();
-  const SyncPoint *absl_nullable &unproved = this->*MemberOf(UnprovedTag());
+  bool &beside = this->*MemberOf(BesideTag());
   g_periodic.knew = unproved;
+  g_periodic.beside = beside;
   // Rows went, or came.
   AnyFlags(ctx.dirty);
   g_periodic.more = Either("more");
@@ -114,13 +116,13 @@ absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &) {
     (this->*MemberOf(MayBeGoneTag())).push_back(kGoneObject);
   }
   // Its own commit covers what the earlier one waited for.
-  if (Either("committed-it-all")) unproved = nullptr;
+  if (Either("committed-it-all")) beside = false;
   Part &part = this->*MemberOf(PartTag());
   if (absl::Status failed = Any("step-fails", g_periodic.step_failed);
       !failed.ok()) {
     // (One that waits for its proof, or has it, may fail before it goes on.)
     if (Either("fails-as-it-waits")) {
-      unproved = nullptr;
+      beside = false;
       part = Part::kProof;
       (this->*MemberOf(CommittedAtTag())).seq = Any64("had-committed-at");
     } else {
@@ -131,7 +133,7 @@ absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &) {
   }
   part = Part::kEnd;
   if (Either("awaits-proof")) {
-    unproved = nullptr;
+    beside = false;
     part = Part::kProof;
     (this->*MemberOf(CommittedAtTag())).seq = Any64("commits-at");
   }

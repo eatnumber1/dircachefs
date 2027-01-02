@@ -255,10 +255,11 @@ Answer LookOther(SyncPoint &point, void *absl_nonnull, void *absl_nonnull,
 
 // What a point of one commit does, and this one never.
 Answer
-LookToWriteOut(SyncPoint &point, void *absl_nonnull, void *absl_nonnull, const DirtyRow &row) __asm__(
-    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERNS_7RequestERKNS_8DirtyRowE");
+LookToWriteOut(SyncPoint &point, void *absl_nonnull, void *absl_nonnull, const SyncPoint *absl_nullable unproved, const DirtyRow &row) __asm__(
+    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERNS_7RequestEPKS0_RKNS_"
+    "8DirtyRowE");
 Answer LookToWriteOut(SyncPoint &, void *absl_nonnull, void *absl_nonnull,
-                      const DirtyRow &) {
+                      const SyncPoint *absl_nullable, const DirtyRow &) {
   Check(false, "another-scheme");
   return Looked::kPassedOne;
 }

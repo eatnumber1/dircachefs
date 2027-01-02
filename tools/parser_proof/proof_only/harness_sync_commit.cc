@@ -133,7 +133,9 @@ template <typename Part>
   // It begins, passes the row, and finds no other.
   constexpr int kLooks = 3;
   for (int i = 0; i < kLooks && !ran.failed; ++i) {
-    ran.failed = !(point.*Of(LookTag()))(ctx, state, /*most=*/1).ok();
+    ran.failed = !(point.*Of(LookTag()))(ctx, state, /*unproved=*/nullptr,
+                                         /*most=*/1)
+                      .ok();
   }
   if (ran.failed || point.*Of(PartTag()) != commit) return;
   TimePasses();

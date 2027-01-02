@@ -22214,7 +22214,7 @@ SYNC_TABLE_STUBS = [
     "_ZN4dcfs9SyncPoint11LookAtOtherERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
     "_ZN4dcfs9SyncPoint11SyncWrittenERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
     "_ZN4dcfs9SyncPoint15LookAtDirectoryERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
-    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERNS_7RequestERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERNS_7RequestEPKS0_RKNS_8DirtyRowE",
 ]
 
 # The planted mistakes, by the first row that finds them.
@@ -24663,7 +24663,7 @@ PERIODIC_SYNC_STUBS = LOG_STUBS + [
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN7bedrock7sqlite310Connection11MakeDurableEv",
     "_ZN4dcfs9OldEnoughERKNS_7ContextEN4absl12lts_202608174TimeE",
-    "_ZN4dcfs9SyncPoint4StepERNS_7ContextERNS_7RequestE",
+    "_ZN4dcfs9SyncPoint4StepERNS_7ContextERNS_7RequestEPKS0_",
     "_ZNK7bedrock7sqlite310Connection14StorageFailureEv",
     "_ZNK7bedrock7sqlite310Connection21CommittedSinceDurableEv",
     "_ZNK4dcfs9SyncPoint4LeftERNS_7ContextE",
@@ -24833,10 +24833,10 @@ call_proof(
         (
             "a_step_left_out",
             "steps",
-            "    absl::StatusOr<bool> stepped = point.Step(ctx_, request);\n",
+            "    absl::StatusOr<bool> stepped = point.Step(\n",
             "    absl::StatusOr<bool> stepped =\n" +
             "        point_was_proved_ ? absl::StatusOr<bool>(false) : " +
-            "point.Step(ctx_, request);\n",
+            "point.Step(\n",
         ),
         (
             "told_of_a_point_that_goes_on",
@@ -25055,6 +25055,12 @@ call_proof(
             "unproved-one-not-known",
             "unproved_.has_value() ? &*unproved_ : nullptr);\n",
             "nullptr);\n",
+        ),
+        (
+            "not_told_that_an_earlier_one_waits",
+            "unproved-one-not-known",
+            "    sync_point_.emplace(old, unproved_.has_value());\n",
+            "    sync_point_.emplace(old, false);\n",
         ),
     ],
     replaced = PERIODIC_SYNC_STUBS,

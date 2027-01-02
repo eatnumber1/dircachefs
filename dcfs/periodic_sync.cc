@@ -132,7 +132,7 @@ bool PeriodicSync::BeginDueSyncPoint(absl::Time now,
   // With no row due no backing syscall is made, and no row is looked at: the
   // disks may be spun down.
   if (SyncDue(old)) {
-    sync_point_.emplace(old, unproved_.has_value() ? &*unproved_ : nullptr);
+    sync_point_.emplace(old, unproved_.has_value());
   }
   return true;
 }
@@ -176,7 +176,8 @@ void PeriodicSync::SayWhatMayBeGone(std::span<const InodeId> met) {
 bool PeriodicSync::StepSyncPoint(Request &request, absl::Time now) {
   if (sync_point_.has_value()) {
     SyncPoint &point = *sync_point_;
-    absl::StatusOr<bool> stepped = point.Step(ctx_, request);
+    absl::StatusOr<bool> stepped = point.Step(
+        ctx_, request, unproved_.has_value() ? &*unproved_ : nullptr);
     if (stepped.ok() && *stepped) return true;
     EndSyncPoint(now, point, stepped.status());
     if (point.AwaitsProof()) unproved_ = std::move(point);
