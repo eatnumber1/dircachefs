@@ -420,8 +420,6 @@ rules that have one are in
   review](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/one-review.md)
 - [Merge without
   approval](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/merge-without-approval.md)
-- [Little
-  process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/little-process.md)
 
 ## Docs are code
 
@@ -440,8 +438,6 @@ rules that have one are in
 - [Who pushes and publishes](/docs/rules/process/never-push.md)
 - [Confirm
   destructive](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/confirm-destructive.md)
-- [Docker is
-  production](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/docker-is-production.md)
 
 ## Rules for every agent
 

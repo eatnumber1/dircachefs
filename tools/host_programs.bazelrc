@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The build steps and tests that use the shell of the machine that they run on,
 # which bedrock's checks refuse (docs/rules/process/no-host-programs.md). They
-# are older than the check. Take a line out when its target needs it no more, and
-# add none.
+# are older than the check. Take a line out when its target needs it no more,
+# and add none.
 
 # Repositories whose build files are not ours.
 build --@bedrock//checks:host_programs_allowed=@@+http_archive+*

@@ -18,7 +18,7 @@ local_path_override(
 bazel_dep(name = "bedrock")
 git_override(
     module_name = "bedrock",
-    commit = "3449978255b9a2e0c44813617c6bce492fdd8f4e",
+    commit = "6df586ec5ffc2e30ae23ba0d6b4aab3916763048",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
@@ -36,7 +36,7 @@ git_override(
 
 git_override(
     module_name = "ringwork",
-    commit = "ccf309329194cb6bb9909a54db65445827d9745c",
+    commit = "36f415c44da8419601851751fea79786be790865",
     remote = "https://github.com/eatnumber1/ringwork.git",
 )
 
