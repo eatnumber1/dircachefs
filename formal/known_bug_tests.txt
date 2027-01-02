@@ -305,6 +305,11 @@ unmapped: reval_casefold_passed_through
 unmapped: reval_no_recheck
 unmapped: reval_no_write_fd
 unmapped: reval_recheck_if_changed
+reval_exec_asked_only_with_passthrough | planned: F4243
+reval_exec_blind_beside_own_fd | planned: F4243
+reval_exec_not_asked | planned: F4243
+reval_exec_not_counted | planned: F4243
+reval_exec_own_fd_answers | planned: F4243
 reval_shared_fd_writes | //test/qemu:per_open_flags_test_ext4 PerOpenFlagsPathTest.AProgramRunsFromTheBackingUnlessWritten
 reval_write_fd_beside_passthrough | //test/qemu:per_open_flags_test_ext4 PerOpenFlagsPathTest.AProgramRunsFromTheBackingOnceWritten
 unmapped: reval_write_fd_last_writer
