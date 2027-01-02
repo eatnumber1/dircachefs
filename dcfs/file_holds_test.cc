@@ -13,7 +13,7 @@
 #include <cstdarg>
 #include <memory>
 #include <optional>
-#include <string_view>
+#include <string>
 #include <utility>
 
 #include "absl/base/log_severity.h"
@@ -126,7 +126,7 @@ class FileHoldsTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(db_,
-                         sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+                         sqlite3::ConnectionFactory{.path = db_path_}.Open());
     ASSERT_THAT(Migrate(db_, RootIdentity{.backing_ino = 1,
                                           .backing_gen = 0,
                                           .btime = std::nullopt}),
@@ -148,6 +148,7 @@ class FileHoldsTest : public ::testing::Test {
   }
   absl::Status RefuseNoRow() { return db_.Exec("DROP TRIGGER refuse_held"); }
 
+  std::string db_path_ = ":memory:";
   sqlite3::Connection db_;
   MountFds mounts_;
   absl::BitGen bitgen_ = SeededBitGen();
@@ -267,6 +268,10 @@ TEST_F(FileHoldsTest, AChangeThatItsMarkDoesNotNameIsLogged) {
 class MarkOrderTest : public FileHoldsTest {
  protected:
   void SetUp() override {
+    // A cache in memory has no row to make durable, and refuses.
+    db_path_ = absl::StrCat(
+        ::testing::TempDir(), "/",
+        ::testing::UnitTest::GetInstance()->current_test_info()->name(), ".db");
     ASSERT_NO_FATAL_FAILURE(FileHoldsTest::SetUp());
     ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
                          BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
