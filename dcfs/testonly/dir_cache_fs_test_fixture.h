@@ -1427,9 +1427,10 @@ class DirCacheFSTest : public ::testing::Test {
   static constexpr uint32_t kRoomyListingBuffer = 64 * 1024;
   absl::StatusOr<ListingPart> ListPart(InodeId dir, bool plus, off_t offset,
                                        uint32_t size = kRoomyListingBuffer,
-                                       uint64_t fh = 0) {
+                                       uint64_t fh = 0, uint32_t flags = 0) {
     struct fuse_read_in in = {};
     in.fh = fh;
+    in.flags = flags;
     in.size = size;
     in.offset = static_cast<uint64_t>(offset);
     std::string body;

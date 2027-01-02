@@ -4443,9 +4443,15 @@ absl::Status SettleSide(Context &ctx, Request &request, InodeId id)
 }  // namespace
 
 absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
-    Context &ctx, Request &request, InodeId id, off_t off, size_t size) {
-  ASSIGN_OR_RETURN(FileDescriptor dir,
-                   OpenNode(ctx, request, id, O_RDONLY | O_DIRECTORY));
+    Context &ctx, Request &request, InodeId id, off_t off, size_t size,
+    uint32_t flags) {
+  // (By the mount, as in OpenToList: the kernel refuses dcfs the flag for an
+  // owner that SOURCE's mount does not map.)
+  bool quietly = (flags & O_NOATIME) != 0;
+  ASSIGN_OR_RETURN(
+      FileDescriptor dir,
+      OpenNodeBy(ctx, request, id, O_RDONLY | O_DIRECTORY,
+                 quietly ? OpenBy::kHandleQuietly : OpenBy::kHandle));
   BackingCall(ctx, request, "lseek, getdents64");
   RETURN_IF_ERROR(BackingLseek(dir, off, SEEK_SET).status());
   absl::FixedArray<uint64_t> buf(size / sizeof(uint64_t));
