@@ -31,6 +31,10 @@
 #   some_bug | //dcfs:dir_cache_fs_test DirCacheFSTest.SomeCase
 #
 # shrink-only: bars:1 prefix=unmapped:
+sync_error_told_directory | planned: F4257
+sync_error_told_file | planned: F4257
+sync_error_told_file_opened | planned: F4257
+sync_error_told_row_cleared | planned: F4257
 app_sync_fsync_answers_early | //tools/parser_proof:ask_fsync_proof_test | //tools/parser_proof:request_fsyncdir_proof_test
 unmapped: app_sync_remount_skips_sync
 unmapped: app_sync_remount_syncs_before_flip
