@@ -370,6 +370,20 @@ TEST(ModelsTest, TheDailyModelsRunEveryNight) {
       });
 }
 
+// No proof: none was tried, because the claim is about the text of ci.yml,
+// which the check matches as strings.
+TEST(ReleasedTest, EveryGuestTestRunsOnTheReleasesDaemonEveryNight) {
+  ExpectHolds(
+      ReleasedProblems, "released-nightly",
+      {
+          {.old_text = " --//test/qemu:release_daemon", .new_text = ""},
+          {.old_text = "//test/qemu/...", .new_text = "//test/qemu:all"},
+          {.old_text = "//test/qemu/...",
+           .new_text = "//test/qemu/... || true"},
+          {.old_text = "common --config=remote ", .new_text = "common "},
+      });
+}
+
 TEST(ShardTest, EveryShardedJobRunsEveryShard) {
   for (std::string_view variable : {kCi, kRotation, kBackfill}) {
     EXPECT_THAT(ShardProblems(WorkflowOf(variable)), IsEmpty()) << variable;
