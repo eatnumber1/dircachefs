@@ -74,11 +74,7 @@ void SpinupMonitor::Begins(ClockReading now) {
 bool SpinupMonitor::NeedsDisks(const ProtocolRequest &request) {
   if (request.op == Op::kLookup) return true;
   uint8_t asks = Asks(request.op);
-  if (asks == 0) return false;
-  uint8_t &asked = asked_[request.ino];
-  bool first = (asked & asks) == 0;
-  asked |= asks;
-  return first;
+  return asks != 0 && asked_.FirstTime(request.ino, asks);
 }
 
 void SpinupMonitor::Answered(const ProtocolRequest &request,

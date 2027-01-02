@@ -259,7 +259,6 @@ dcfs::SessionLoop::unanswered_|written|holds for all requests: it needs a guard
 dcfs::SessionLoop::unique_out_|pointer|the session loop's own
 dcfs::SessionLoop::work_left_|written|the session loop's own
 dcfs::SillyRenames::count_|written|holds for all requests: it needs a guard
-dcfs::SpinupMonitor::asked_|written|holds for all requests: it needs a guard
 dcfs::SpinupMonitor::read_ios_|callable|it reads counters of the kernel and writes nothing of dcfs
 dcfs::SqlRenumber::but|pointer|to a literal or a table that is never written
 dcfs::SqlRenumber::set|pointer|to a literal or a table that is never written

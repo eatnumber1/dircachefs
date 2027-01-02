@@ -904,6 +904,7 @@ exports_files(
         "atimes_not_due.h",
         "as_caller.cc",
         "as_caller_test.cc",
+        "asked_of.cc",
         "backing.cc",
         "cache_mark.cc",
         "device_id.cc",
@@ -1587,19 +1588,34 @@ cc_library(
     hdrs = ["spinup_monitor.h"],
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
+        ":asked_of",
         ":disk_counters",
         ":protocol_events",
         ":shared_estimate",
         ":spinup_estimate",
         ":tried_lock",
         "@absl//absl/base:core_headers",
-        "@absl//absl/container:flat_hash_map",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:clock_reading",
         "@bedrock//bedrock:syscalls_process",
+    ],
+)
+
+# What the kernel has asked of each object that it holds. Of its own for its
+# mutexes, as shared_estimate below.
+cc_library(
+    name = "asked_of",
+    srcs = ["asked_of.cc"],
+    hdrs = ["asked_of.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        ":lifetime",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/synchronization",
+        "@bedrock//bedrock:sharded",
     ],
 )
 
