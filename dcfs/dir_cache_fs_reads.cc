@@ -62,6 +62,31 @@ constexpr std::string_view kAclXattrPrefix = "system.posix_acl_";
 
 }  // namespace
 
+std::optional<EntryReply> DirCacheFS::AttrsFromCache(Request &request,
+                                                     InodeId id) const {
+  // A removed object has no row, unless a resolve gave it one back, and then
+  // OwesNothingFor says no until SettleReinstated has ended its record.
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+  // No error is lost here: whoever serves the whole request asks all this
+  // again, and answers what fails then. (A stub has no such row.)
+  if (!row.ok() || !row->valid) return std::nullopt;
+  absl::StatusOr<EntryReply> entry =
+      EntryOf(request, id, ReplyAttr{.attr = *row});
+  return entry.ok() ? std::optional(*entry) : std::nullopt;
+}
+
+absl::Status DirCacheFS::ReplyAttrsFromCache(FuseRequest &req,
+                                             const EntryReply &entry) {
+  auto id = static_cast<InodeId>(entry.nodeid);
+  {
+    // Model: a getattr's first step (GAFrom), served, as in FreshAttr.
+    Scope scope(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
+                &ProtocolEvents::GetattrEnd, id, true);
+  }
+  absl::Cleanup settle = [&] { SettlePlaceholder(id); };
+  return req.ReplyAttr(entry.attr, entry.attr_timeout);
+}
+
 absl::Status DirCacheFS::Getattr(Request &request, FuseRequest &req,
                                  InodeId id) {
   if (removed_.Contains(id)) {

@@ -76,6 +76,21 @@ uint64_t Number(int value) { return static_cast<uint32_t>(value); }
 absl::Status DirCacheFS::Getattr(Request &, FuseRequest &req, InodeId id) {
   return KeepAndAnswer(req, {.op = Op::kGetattr, .node = id});
 }
+// The first half of it, which only asks.
+std::optional<EntryReply> DirCacheFS::AttrsFromCache(Request &,
+                                                     InodeId id) const {
+  Check(g_dispatch.owes_nothing, "asked-the-cache-too-soon");
+  if (!Either("in-the-cache")) return std::nullopt;
+  g_dispatch.from_cache = true;
+  EntryReply entry;
+  entry.nodeid = static_cast<uint64_t>(id);
+  return entry;
+}
+absl::Status DirCacheFS::ReplyAttrsFromCache(FuseRequest &req,
+                                             const EntryReply &entry) {
+  return KeepAndAnswer(req, {.op = Op::kGetattr,
+                             .node = static_cast<InodeId>(entry.nodeid)});
+}
 absl::Status DirCacheFS::Setattr(Request &, FuseRequest &req, InodeId id,
                                  const SetattrRequest &request) {
   return KeepAndAnswer(req,
@@ -282,6 +297,9 @@ absl::Status DirCacheFS::SyncNow(Request &) {
 bool DirCacheFS::IsUnnamedTmpfile(InodeId) const { return g_dispatch.unnamed; }
 
 // What stands before a method, as the harness has it.
+bool DirCacheFS::OwesNothingFor(const ProtocolRequest &) const {
+  return g_dispatch.owes_nothing;
+}
 std::optional<std::string> DirCacheFS::MountpointOf(
     const ProtocolRequest &) const {
   if (!g_dispatch.mountpoint) return std::nullopt;
@@ -332,7 +350,7 @@ void AppendNothing(std::string *absl_nonnull, const absl::AlphaNum &) {}
 void DirCacheFS::LookAtSides(Request &, const ProtocolRequest &) {
   ++g_dispatch.looks;
 }
-bool DirCacheFS::HasReinstated() { return g_dispatch.reinstated; }
+bool DirCacheFS::HasReinstated() const { return g_dispatch.reinstated; }
 bool DirCacheFS::SettleReinstated(Request &) {
   ++g_dispatch.settled;
   return !g_dispatch.unsettled;

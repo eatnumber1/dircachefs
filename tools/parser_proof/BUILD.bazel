@@ -36323,12 +36323,13 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS14TakeFailedMakeERKNS_11FuseRequestERKNS_15Protocol" +
     "RequestE",
     "_ZN4dcfs10DirCacheFS15RunDueSyncPointERNS_7RequestE",
-    "_ZN4dcfs10DirCacheFS13HasReinstatedEv",
     "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_7RequestERNS_11FuseRequestERK" +
     "NS_15ProtocolRequestENSt3__117basic_string_viewIcNS8_11char_traitsIcEEE" +
     "ENS_7DiskRefIFN4absl12lts_202608176StatusEvEEE",
     "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17ReconcileUnmarkedEv",
+    "_ZN4dcfs10DirCacheFS19ReplyAttrsFromCacheERNS_11FuseRequestERKNS_10Entry" +
+    "ReplyE",
     "_ZN4dcfs10DirCacheFS33FollowOverflowIdsOfIdmappedSourceEv",
     "_ZN4dcfs10DirCacheFS4InitERKNS_9InitOfferE",
     "_ZN4dcfs10DirCacheFS4LinkERNS_7RequestERNS_11FuseRequestEllNSt3__117bas" +
@@ -36394,6 +36395,9 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN7bedrock12FileClockNowEv",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZNK4dcfs10DirCacheFS12MountpointOfERKNS_15ProtocolRequestE",
+    "_ZNK4dcfs10DirCacheFS13HasReinstatedEv",
+    "_ZNK4dcfs10DirCacheFS14AttrsFromCacheERNS_7RequestEl",
+    "_ZNK4dcfs10DirCacheFS14OwesNothingForERKNS_15ProtocolRequestE",
     "_ZNK4dcfs10DirCacheFS16IsUnnamedTmpfileEl",
 ]
 
@@ -36421,14 +36425,16 @@ DISPATCH_PLANTS = {
         (
             "a_request_begins_unseen",
             "disks-not-looked-at",
-            "  fs.spinups().Begins(arrived);\n",
+            "    in.fs.spinups().Begins(arrived);\n",
             "",
         ),
         (
             "an_answer_not_counted",
             "not-one-answer-counted",
-            "    fs.spinups().Answered(request, state.backing_calls != 0,\n" +
-            "                          state.kernel_has_name, errnum, arrived);\n",
+            "  fs.spinups().Answered(frame.request, " +
+            "frame.state.backing_calls != 0,\n" +
+            "                        frame.state.kernel_has_name, errnum, " +
+            "frame.arrived);\n",
             "    static_cast<void>(errnum);\n",
         ),
         (
@@ -36532,7 +36538,7 @@ DISPATCH_PLANTS = {
         (
             "no_answer_to_a_failure",
             "another-errno",
-            "    fr.ReplyFailureAndLogIfNotOk(status);\n",
+            "  frame.fr.ReplyFailureAndLogIfNotOk(status);\n",
             "",
         ),
         (
@@ -36582,7 +36588,9 @@ DISPATCH_PLANTS = {
             "a_frame_without_its_unique",
             "told-another-unique",
             "RequestScope scope(*ctx.events, ctx, request);",
-            "RequestScope scope(*ctx.events, ctx, unnumbered);",
+            "ProtocolRequest unnumbered = request;\n" +
+            "    unnumbered.unique = 0;\n" +
+            "    RequestScope scope(*ctx.events, ctx, unnumbered);",
         ),
         (
             "an_end_without_its_unique",
@@ -36590,12 +36598,13 @@ DISPATCH_PLANTS = {
             "  state.interrupts->End();\n" +
             "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);",
             "  state.interrupts->End();\n" +
-            "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), unnumbered);",
+            "  request.unique = 0;\n" +
+            "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);",
         ),
         (
             "the_errno_not_told",
             "told-another-errno",
-            "fr.replied() ? fr.errno_sent() : kNotReplied",
+            "frame.fr.replied() ? frame.fr.errno_sent() : kNotReplied",
             "kNotReplied",
         ),
         (
@@ -36736,6 +36745,36 @@ DISPATCH_PLANTS = {
             "no-error",
             "[&](const DestroyRequest &) { NotDispatched(in); }",
             "[&](const DestroyRequest &) {}",
+        ),
+        (
+            "answered_though_something_is_owed",
+            "asked-the-cache-too-soon",
+            "  if (!fs.OwesNothingFor(frame.request)) return false;\n",
+            "",
+        ),
+        (
+            "a_miss_told_before_it_is_served",
+            "not-one-frame",
+            "  if (!answer.has_value()) return false;\n" +
+            "  Context &ctx = fs.context();\n" +
+            "  ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), " +
+            "frame.request);\n",
+            "  Context &ctx = fs.context();\n" +
+            "  ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), " +
+            "frame.request);\n" +
+            "  if (!answer.has_value()) return false;\n",
+        ),
+        (
+            "served_from_the_cache_and_again",
+            "not-one-frame",
+            "  if (served) return;\n",
+            "  static_cast<void>(served);\n",
+        ),
+        (
+            "attributes_of_another",
+            "another-node",
+            "fs.AttrsFromCache(state, in.node())",
+            "fs.AttrsFromCache(state, in.node() ^ 1)",
         ),
     ],
     4: [

@@ -109,6 +109,61 @@ Request Begun(const Incoming &in) {
           .interrupts = in.fs.context().interrupts};
 }
 
+// A request that is being served, before its first half (ServeFromCache) and in
+// its second (Serve).
+struct Frame {
+  Frame(const Incoming &incoming, const ProtocolRequest &unnumbered)
+      : in(incoming),
+        fr(incoming.sink, incoming.request),
+        state(Begun(incoming)),
+        request(unnumbered),
+        arrived(incoming.fs.context().now()) {
+    request.unique = state.unique;
+    in.fs.spinups().Begins(arrived);
+  }
+
+  const Incoming &in;
+  FuseRequest fr;
+  Request state;
+  ProtocolRequest request;
+  ClockReading arrived;
+};
+
+// The end of `frame`, whose handler gave `status`: the reply, if that is still
+// to be sent, and who hears of it.
+void EndFrame(Frame &frame, const absl::Status &status) {
+  DirCacheFS &fs = frame.in.fs;
+  LogRequest(fs, frame.request, status, frame.state);
+  frame.fr.ReplyFailureAndLogIfNotOk(status);
+  int errnum = frame.fr.replied() ? frame.fr.errno_sent() : kNotReplied;
+  fs.context().events->Replied(fs.context(), errnum);
+  fs.spinups().Answered(frame.request, frame.state.backing_calls != 0,
+                        frame.state.kernel_has_name, errnum, frame.arrived);
+}
+
+// The first half of a request: answers it if the cache has the whole answer,
+// with the same events as Serve, and says whether it did. It may not wait for a
+// disk of the source, so clang refuses it whatever could. If it did not, it
+// changed nothing and no observer heard of the request: Serve serves it whole.
+//
+// `find(fs, state)` gives the answer, or nothing, and only reads;
+// `send(fs, fr, answer)` replies it and returns the status.
+template <typename Find, typename Send>
+bool ServeFromCache(Frame &frame, Find find, Send send) {
+  DirCacheFS &fs = frame.in.fs;
+  if (!fs.OwesNothingFor(frame.request)) return false;
+  auto answer = find(fs, frame.state);
+  if (!answer.has_value()) return false;
+  Context &ctx = fs.context();
+  ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), frame.request);
+  {
+    RequestScope scope(*ctx.events, ctx, frame.request);
+    EndFrame(frame, scope.Finish(send(fs, frame.fr, *answer)));
+  }
+  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), frame.request);
+  return true;
+}
+
 // Serves one request as one frame of the protocol events (see
 // dcfs/protocol_events.h), which ends after the reply; a periodic sync
 // point after it is a frame of its own (AfterRequest).
@@ -118,17 +173,11 @@ Request Begun(const Incoming &in) {
 // (ProtocolEvents::CheckRequestBegin), around the protocol-event frame: its end
 // comes after the reply has been sent.
 template <typename Handler>
-void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
-           Handler handler) {
-  in.no_lock.AssertMayWaitForDisk();
-  FuseRequest fr(in.sink, in.request);
+void Serve(Frame &frame, Handler handler) {
+  frame.in.no_lock.AssertMayWaitForDisk();
+  auto &[in, fr, state, request, arrived] = frame;
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
-  Request state = Begun(in);
-  ProtocolRequest request = unnumbered;
-  request.unique = state.unique;
-  ClockReading arrived = ctx.now();
-  fs.spinups().Begins(arrived);
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   // The request interruption points ask about (dcfs/interrupts.h).
   state.interrupts->Begin(state.unique, fr.caller_thread());
@@ -161,15 +210,18 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     // checks read it.
     fs.SettleReinstated(state);
     fs.ReconcileUnmarked();
-    LogRequest(fs, request, status, state);
-    fr.ReplyFailureAndLogIfNotOk(status);
-    int errnum = fr.replied() ? fr.errno_sent() : kNotReplied;
-    ctx.events->Replied(ctx, errnum);
-    fs.spinups().Answered(request, state.backing_calls != 0,
-                          state.kernel_has_name, errnum, arrived);
+    EndFrame(frame, status);
   }
   state.interrupts->End();
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
+}
+
+// One that has no first half yet.
+template <typename Handler>
+void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
+           Handler handler) {
+  Frame frame(in, unnumbered);
+  Serve(frame, handler);
 }
 
 void Lookup(const Incoming &in, const LookupRequest &r) {
@@ -219,7 +271,17 @@ void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
 }
 
 void Getattr(const Incoming &in, const GetattrRequest & /*r*/) {
-  Serve(in, {.op = Op::kGetattr, .ino = in.ino()},
+  Frame frame(in, {.op = Op::kGetattr, .ino = in.ino()});
+  bool served = ServeFromCache(
+      frame,
+      [&](DirCacheFS &fs, Request &state) {
+        return fs.AttrsFromCache(state, in.node());
+      },
+      [](DirCacheFS &fs, FuseRequest &fr, const EntryReply &entry) {
+        return fs.ReplyAttrsFromCache(fr, entry);
+      });
+  if (served) return;
+  Serve(frame,
         [&](DirCacheFS &fs, Request &state, FuseRequest &fr)
             ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
               return fs.Getattr(state, fr, in.node());

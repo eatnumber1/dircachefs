@@ -2029,6 +2029,14 @@ against state that has no locking. dcfs does not request
 readdirs per directory, except a lookup that revalidates a positive cached
 entry (row F1076).
 
+A GETATTR has two halves in `fuse_dispatch.cc`. The first, `ServeFromCache`,
+answers it if the cache has the whole answer and nothing else is due
+(`DirCacheFS::OwesNothingFor`). It lacks `kMayWaitForDisk`, so clang proves
+that it waits for no disk of SOURCE. If it has no answer it has changed
+nothing, and the second half, `Serve`, serves the whole request. Both run one
+after the other on the one thread. On the ring, the first is to run on the
+ring's own thread, which must not wait for SOURCE.
+
 Within one thread, nothing can interleave with a request, so today every
 request sees the cache in a consistent state between its own steps. dcfs
 starts no other thread: what a dead connection of an earlier run needs is

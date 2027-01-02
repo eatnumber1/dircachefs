@@ -76,6 +76,7 @@ class RemovedFiles {
   // may evict an unlinked file, which is I/O). For a destructor: no mark.
   void EraseInOrder();
   RemovedIdentities &identities() { return identities_; }
+  const RemovedIdentities &identities() const { return identities_; }
 
  private:
   // Erase's work.

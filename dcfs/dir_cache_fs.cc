@@ -504,11 +504,19 @@ void DirCacheFS::ReconcileUnmarked() {
   RemakeMark();
 }
 
-void DirCacheFS::RemakeMark() {
-  if (ctx_.mark == nullptr || !ctx_.mark->IsMissing()) return;
+bool DirCacheFS::MayRemakeMark() const {
   // A dead mount's programs may still read what the start could not know of
   // (formal/known_bugs/full_cache_mark_with_dead_reader).
-  if (holds_.AnyUnmarked() || dead_connections_.Tracked()) return;
+  return ctx_.mark != nullptr && ctx_.mark->IsMissing() &&
+         !holds_.AnyUnmarked() && !dead_connections_.Tracked();
+}
+
+bool DirCacheFS::HasUnmarked() const {
+  return holds_.AnyUnmarked() || MayRemakeMark();
+}
+
+void DirCacheFS::RemakeMark() {
+  if (!MayRemakeMark()) return;
   // The rows first: with the mark there, a power loss that took them would
   // leave nothing to say that they are missing.
   absl::Status made = MakeCacheDurable(ctx_);
@@ -1219,6 +1227,22 @@ std::optional<std::string> DirCacheFS::MountpointOf(
   return std::nullopt;
 }
 
+bool DirCacheFS::OwesNothingFor(const ProtocolRequest &request) const {
+  // In the order of Serve. TakeFailedMake has nothing for a GETATTR, the only
+  // one that is asked about yet.
+  if (MountpointOf(request).has_value()) return false;
+  bool sides_are_known = absl::c_all_of(
+      std::array{request.ino, request.newparent},
+      [&](Ino id) { return NeedsNoLookAtSide(ctx_, id); });
+  if (!sides_are_known) return false;
+  if (MeansAnotherObject(request)) return false;
+  if (ctx_.mounts.source_is_idmapped()) {
+    absl::StatusOr<OverflowIds> now = opts_.proc_dir.ReadOverflowIds();
+    if (!now.ok() || *now != ctx_.overflow_ids) return false;
+  }
+  return !HasReinstated() && !HasUnmarked();
+}
+
 absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
   absl::StatusOr<OverflowIds> now = opts_.proc_dir.ReadOverflowIds();
   if (!now.ok()) {
@@ -1505,7 +1529,11 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryForAttr(
   ASSIGN_OR_RETURN(
       ReplyAttr reply,
       FreshAttr(request, id, ReplyAttr{.attr = attr}, interruption_point));
+  return EntryOf(request, id, reply);
+}
 
+absl::StatusOr<EntryReply> DirCacheFS::EntryOf(Request &request, InodeId id,
+                                               const ReplyAttr &reply) const {
   EntryReply entry{};
   entry.nodeid = static_cast<uint64_t>(id);
   entry.generation = reply.attr.fuse_gen;
@@ -1632,14 +1660,7 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryAfterPhase2(
   if (fetched.stx_mask != 0) {
     // What phase 3 read, whether or not it could record it.
     ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
-    ReplyAttr reply = WithStatxLogged(id, row, fetched);
-    EntryReply entry{};
-    entry.nodeid = static_cast<uint64_t>(id);
-    entry.generation = reply.attr.fuse_gen;
-    ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
-    entry.attr_timeout = ReplyTimeoutFor(request, id, reply);
-    entry.entry_timeout = kKernelCacheTimeout;
-    return entry;
+    return EntryOf(request, id, WithStatxLogged(id, row, fetched));
   }
   absl::StatusOr<EntryReply> entry = EntryFor(request, id);
   if (entry.ok()) return *entry;
@@ -2268,7 +2289,7 @@ void DirCacheFS::RefreshAfterFailure(Request &request,
   }
 }
 
-bool DirCacheFS::HasReinstated() {
+bool DirCacheFS::HasReinstated() const {
   return removed_.identities().AnyReinstated();
 }
 

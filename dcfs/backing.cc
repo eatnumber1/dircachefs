@@ -4464,6 +4464,15 @@ absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
   return names;
 }
 
+bool NeedsNoLookAtSide(Context &ctx, InodeId id) {
+  const MountpointNames &mountpoints = ctx.mountpoints;
+  if (!mountpoints.MarksFirstRecords()) return true;
+  if (mountpoints.unsettled.contains(id)) return false;
+  if (mountpoints.Below(id)) return true;
+  absl::StatusOr<std::optional<mode_t>> mode = ModeIfNotKnownOutside(ctx, id);
+  return mode.ok() && (!mode->has_value() || !S_ISDIR(**mode));
+}
+
 absl::Status LookAtSide(Context &ctx, Request &request, InodeId id) {
   MountpointNames &mountpoints = ctx.mountpoints;
   if (!mountpoints.MarksFirstRecords() ||
