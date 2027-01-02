@@ -13,6 +13,7 @@
 // WUNTRACED: include-cleaner attributes the POSIX macros to this C header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro is defined here.
 #include <stdlib.h>
+#include <sys/poll.h>
 #include <sys/types.h>
 
 #include <array>
@@ -20,6 +21,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,6 +31,7 @@
 #include <vector>
 
 #include "absl/functional/any_invocable.h"
+#include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -56,6 +59,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::Eq;
@@ -91,6 +95,12 @@ class FakeHandler final : public RequestHandler {
     return UnimplementedErrorBuilder() << "No INIT comes over a ring";
   }
   void Destroy() override {}
+  // RingWork::end_check: fails once it has passed `good_checks` times.
+  absl::Status Check() {
+    if (good_checks == 0) return DataLossErrorBuilder() << "fsync";
+    --good_checks;
+    return absl::OkStatus();
+  }
 
   // The reply: an errno, or else a text.
   int error = 0;
@@ -98,6 +108,7 @@ class FakeHandler final : public RequestHandler {
   bool forgets_first = false;
   // How many pieces of its own work it has.
   int work = 0;
+  int good_checks = std::numeric_limits<int>::max();
   // Called in each Serve, and in each AfterRequest.
   absl::AnyInvocable<void()> while_serving = [] {};
   absl::AnyInvocable<void()> after_reply = [] {};
@@ -182,14 +193,34 @@ class LookupComes final : public co::Io {
   co::Inbox inbox_{[] {}};
 };
 
+FileDescriptor NewEventFd() {
+  absl::StatusOr<FileDescriptor> fd = syscalls::eventfd(0);
+  CHECK_OK(fd);
+  return *std::move(fd);
+}
+
+bool IsReadable(const FileDescriptor &fd) {
+  absl::StatusOr<int16_t> events = syscalls::poll(fd, POLLIN, 0);
+  CHECK_OK(events);
+  return *events != 0;
+}
+
 class RingDispatchTest : public ::testing::Test {
  protected:
   using Answering = co::Request<absl::StatusOr<size_t>>;
 
+  // Where FakeIo has the wait of the one watch and that for the stop, and then
+  // the call of a turn.
+  static constexpr size_t kWatch = 0;
+  static constexpr size_t kStop = 1;
+  static constexpr size_t kWaits = 2;
+  static constexpr size_t kCall = kWaits;
+
   void SetUp() override { work_.Start(); }
   void TearDown() override {
+    if (work_.result().has_value()) return;
     work_.Cancel();
-    RunThread();
+    EndWaits();
     EXPECT_THAT(work_.result(), Optional(ResultOf(StatusToErrno, ECANCELED)));
   }
 
@@ -197,9 +228,35 @@ class RingDispatchTest : public ::testing::Test {
   void RunThread() {
     while (std::exchange(woken_, false)) io_.inbox().FinishAnswered();
   }
+  // How many calls the pool has been given: all but the waits for descriptors,
+  // which began before.
+  size_t calls() const { return io_.in_flight() - kWaits; }
   // Has the pool make the one call that it was given.
   void MakeTurn() {
+    ASSERT_THAT(calls(), Eq(1));
+    io_.Finish(kCall);
+    RunThread();
+  }
+  // Has the wait at `index` find its descriptor, `fd`, readable.
+  void MakeReadable(const FileDescriptor &fd, size_t index) {
+    ASSERT_THAT(syscalls::eventfd_write(fd, 1), IsOk());
+    io_.Finish(index);
+    RunThread();
+  }
+  // Has the waits end that were cancelled.
+  void EndWaits() {
+    while (io_.in_flight() > 0 && io_.cancelled(0)) {
+      io_.FinishWith(0, -ECANCELED);
+      RunThread();
+    }
+  }
+  // Has Work end once its turns are over.
+  void EndWork() {
+    EndWaits();
+    // What is left is the one that shows that the replies are out.
     ASSERT_THAT(io_.in_flight(), Eq(1));
+    EXPECT_FALSE(IsReadable(stopped_));
+    EXPECT_FALSE(work_.result().has_value());
     io_.Finish(0);
     RunThread();
   }
@@ -210,6 +267,18 @@ class RingDispatchTest : public ::testing::Test {
     RunThread();
     MakeTurn();
     return answering.result().value_or(absl::InternalError("It waits"));
+  }
+
+  RingWork Beside() {
+    return {.watches = {{{.fd = &watched_,
+                          .on_readable = [this] { OnWatched(); }}}},
+            .end_check = [this] { return handler_.Check(); },
+            .stop = stop_,
+            .stopped = stopped_};
+  }
+  void OnWatched() {
+    handler_.log += 'w';
+    EXPECT_THAT(syscalls::eventfd_read(watched_), IsOk());
   }
 
   std::array<char, kRoom> out_ = {};
@@ -223,7 +292,10 @@ class RingDispatchTest : public ::testing::Test {
   // Each call waits in `io_` until the test has it made.
   bool woken_ = false;
   co::FakeIo io_{[this] { woken_ = true; }};
-  RingDispatch dispatch_{handler_, interrupts_};
+  FileDescriptor watched_ = NewEventFd();
+  FileDescriptor stop_ = NewEventFd();
+  FileDescriptor stopped_ = NewEventFd();
+  RingDispatch dispatch_{handler_, interrupts_, Beside()};
   co::Request<absl::Status> work_{io_, dispatch_.Work()};
 };
 
@@ -276,8 +348,8 @@ TEST_F(RingDispatchTest, AnInterruptedHandlerHearsItAndGoesOn) {
   waits.Cancel();
   RunThread();
   for (Answering *each : {&served, &waits, &other}) {
-    ASSERT_THAT(io_.in_flight(), Eq(1));
-    EXPECT_FALSE(io_.cancelled(0));
+    ASSERT_THAT(calls(), Eq(1));
+    EXPECT_FALSE(io_.cancelled(kCall));
     MakeTurn();
     EXPECT_THAT(each->result(), Optional(IsOkAndHolds(handler_.text.size())));
   }
@@ -299,7 +371,7 @@ TEST_F(RingDispatchTest, TheReplyGoesOutBeforeTheHandlersOwnWork) {
   MakeTurn();
   // No work is left, so none goes on.
   EXPECT_EQ(handler_.log, "a.");
-  EXPECT_THAT(io_.in_flight(), Eq(0));
+  EXPECT_THAT(calls(), Eq(0));
 }
 
 TEST_F(RingDispatchTest, WorkThatIsLeftGoesOnAndLetsARequestPass) {
@@ -315,7 +387,7 @@ TEST_F(RingDispatchTest, WorkThatIsLeftGoesOnAndLetsARequestPass) {
   MakeTurn();
   EXPECT_EQ(handler_.log, "a..b.");
   EXPECT_THAT(answering.result(), Optional(IsOk()));
-  EXPECT_THAT(io_.in_flight(), Eq(0));
+  EXPECT_THAT(calls(), Eq(0));
 }
 
 // The one that is served when the connection ends is served to its end, and no
@@ -346,15 +418,15 @@ TEST_F(RingDispatchTest, ThePoolMayDropTheHandlersOwnWork) {
   handler_.work = 2;
   EXPECT_THAT(AnswerNow(LookupOf("a")), IsOk());
   work_.Cancel();
-  ASSERT_THAT(io_.in_flight(), Eq(1));
-  io_.FinishWith(0, -ECANCELED);
+  ASSERT_THAT(calls(), Eq(1));
+  io_.FinishWith(kCall, -ECANCELED);
   RunThread();
   EXPECT_EQ(handler_.log, "a.");
 }
 
 // Then nothing would ever make the turn.
 TEST_F(RingDispatchTest, AConnectionThatEndsBeforeWorkBeginsLeavesNoRequest) {
-  RingDispatch dispatch(handler_, interrupts_);
+  RingDispatch dispatch(handler_, interrupts_, Beside());
   DecodedRequest request = LookupOf("a");
   Answering answering(io_, dispatch.Answer(request, out_));
   answering.Start();
@@ -387,7 +459,7 @@ TEST_F(RingDispatchTest, WhatCannotBeDecodedIsRefusedWithoutTheHandler) {
     RunThread();
     EXPECT_THAT(answering.result(), Optional(ResultOf(ErrnoOf, EIO)));
   }
-  EXPECT_THAT(io_.in_flight(), Eq(0));
+  EXPECT_THAT(calls(), Eq(0));
   EXPECT_THAT(handler_.heard, IsEmpty());
 }
 
@@ -433,6 +505,187 @@ TEST(RingInterruptsTest, ACallerThatASignalEndsIsKilled) {
   ASSERT_THAT(syscalls::kill(child, SIGKILL), IsOk());
   ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOk());
   EXPECT_FALSE(IsKilled(interrupts, child, true));
+}
+
+TEST_F(RingDispatchTest, AWatchedDescriptorTakesATurnEachTime) {
+  MakeReadable(watched_, kWatch);
+  EXPECT_EQ(handler_.log, "");
+  // The wait for the stop is the first now, and then the call. In its place
+  // comes a new wait.
+  ASSERT_THAT(io_.in_flight(), Eq(2));
+  io_.Finish(1);
+  RunThread();
+  EXPECT_EQ(handler_.log, "w.");
+  ASSERT_THAT(io_.in_flight(), Eq(2));
+  MakeReadable(watched_, 1);
+  io_.Finish(1);
+  RunThread();
+  EXPECT_EQ(handler_.log, "w.w.");
+}
+
+// A program must not hear of a change that was made that the connection ended.
+TEST_F(RingDispatchTest, AStopInAChangeLetsItsReplyOutFirst) {
+  handler_.text = "made";
+  // The thread of the ring hears of it while the change is made.
+  handler_.while_serving = [this] { MakeReadable(stop_, kStop); };
+  DecodedRequest request = LookupOf("a");
+  Answering changing(io_, dispatch_.Answer(request, out_));
+  Answering waits(io_, dispatch_.Answer(request, out_));
+  changing.Start();
+  waits.Start();
+  RunThread();
+  ASSERT_THAT(calls(), Eq(1));
+  io_.Finish(kCall);
+  RunThread();
+  EXPECT_THAT(changing.result(), Optional(IsOkAndHolds(handler_.text.size())));
+  EXPECT_THAT(waits.result(), Optional(ResultOf(ErrnoOf, ECONNABORTED)));
+  // No dot: a stop waits for no disk.
+  EXPECT_EQ(handler_.log, "a");
+  EndWork();
+  EXPECT_TRUE(IsReadable(stopped_));
+  EXPECT_THAT(work_.result(), Optional(IsOk()));
+}
+
+TEST_F(RingDispatchTest, AStopEndsTheWorkThatWaitsForARequest) {
+  MakeReadable(stop_, kStop);
+  EndWork();
+  EXPECT_TRUE(IsReadable(stopped_));
+  EXPECT_THAT(work_.result(), Optional(IsOk()));
+}
+
+// It comes back: the descriptor stays readable for the next run.
+TEST_F(RingDispatchTest, AStopLeavesWhatAWatchHasFound) {
+  DecodedRequest request = LookupOf("a");
+  Answering changing(io_, dispatch_.Answer(request, out_));
+  changing.Start();
+  RunThread();
+  MakeReadable(watched_, kWatch);
+  // Without the watch's wait the one for the stop is the first.
+  MakeReadable(stop_, 0);
+  ASSERT_THAT(io_.in_flight(), Eq(1));
+  io_.Finish(0);
+  RunThread();
+  EXPECT_EQ(handler_.log, "a");
+  EndWork();
+  EXPECT_THAT(work_.result(), Optional(IsOk()));
+}
+
+// Without a watch, whose wait has to end first, the turns are over before the
+// requests have taken their answers.
+class RingDispatchUnwatchedTest : public RingDispatchTest {
+ protected:
+  // After the waits of the fixture's.
+  static constexpr size_t kOwnStop = kWaits;
+
+  // Stops it while a turn is with the pool, which then makes that.
+  void StopInATurn() {
+    unwatched_work_.Start();
+    answering_.Start();
+    RunThread();
+    MakeReadable(stop_, kOwnStop);
+    ASSERT_THAT(calls(), Eq(1));
+    io_.Finish(kCall);
+    // It waits for the answer before it does more.
+    EXPECT_THAT(calls(), Eq(0));
+    EXPECT_FALSE(answering_.result().has_value());
+  }
+  RingWork Unwatched() {
+    RingWork work = Beside();
+    work.watches = {};
+    return work;
+  }
+
+  DecodedRequest request_ = LookupOf("a");
+  RingDispatch unwatched_{handler_, interrupts_, Unwatched()};
+  co::Request<absl::Status> unwatched_work_{io_, unwatched_.Work()};
+  Answering answering_{io_, unwatched_.Answer(request_, out_)};
+};
+
+TEST_F(RingDispatchUnwatchedTest, AStopWaitsForTheAnswers) {
+  StopInATurn();
+  RunThread();
+  EXPECT_THAT(answering_.result(), Optional(IsOk()));
+  ASSERT_THAT(calls(), Eq(1));
+  EXPECT_FALSE(IsReadable(stopped_));
+  io_.Finish(kCall);
+  RunThread();
+  EXPECT_TRUE(IsReadable(stopped_));
+  EXPECT_THAT(unwatched_work_.result(), Optional(IsOk()));
+}
+
+TEST_F(RingDispatchUnwatchedTest, AConnectionThatEndsMeanwhileEndsTheWait) {
+  StopInATurn();
+  unwatched_work_.Cancel();
+  RunThread();
+  EXPECT_THAT(unwatched_work_.result(),
+              Optional(ResultOf(StatusToErrno, ECANCELED)));
+}
+
+// The next piece has been given to the pool, which has not begun with it.
+TEST_F(RingDispatchTest, AStopLeavesTheHandlersOwnWork) {
+  handler_.work = 2;
+  EXPECT_THAT(AnswerNow(LookupOf("a")), IsOk());
+  MakeReadable(stop_, kStop);
+  ASSERT_THAT(io_.in_flight(), Eq(2));
+  io_.Finish(1);
+  RunThread();
+  EXPECT_EQ(handler_.log, "a.");
+  EndWork();
+  EXPECT_THAT(work_.result(), Optional(IsOk()));
+}
+
+// The cache's storage may fail in a turn or, as an earlier run's files go,
+// before one.
+class RingDispatchCheckTest : public RingDispatchTest,
+                              public ::testing::WithParamInterface<int> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RingDispatchCheckTest, AFailureEndsTheWorkAfterTheReply) {
+  handler_.good_checks = GetParam();
+  bool serves = GetParam() > 0;
+  DecodedRequest request = LookupOf("a");
+  Answering asks(io_, dispatch_.Answer(request, out_));
+  Answering waits(io_, dispatch_.Answer(request, out_));
+  asks.Start();
+  waits.Start();
+  RunThread();
+  MakeTurn();
+  EXPECT_EQ(handler_.log, serves ? "a." : "");
+  EXPECT_THAT(asks.result(),
+              Optional(ResultOf(ErrnoOf, serves ? 0 : ECONNABORTED)));
+  EXPECT_THAT(waits.result(), Optional(ResultOf(ErrnoOf, ECONNABORTED)));
+  EndWork();
+  EXPECT_THAT(work_.result(), Optional(StatusIs(absl::StatusCode::kDataLoss)));
+  // It did not stop: the connection ends because of the failure.
+  EXPECT_FALSE(IsReadable(stopped_));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro code
+INSTANTIATE_TEST_SUITE_P(BeforeAndAfter, RingDispatchCheckTest,
+                         ::testing::Values(0, 1));
+
+// As when an earlier run's connection ends, and its files go.
+TEST_F(RingDispatchTest, AFailureInTheWorkOfAWatchEndsTheWork) {
+  handler_.good_checks = 1;
+  MakeReadable(watched_, kWatch);
+  DecodedRequest request = LookupOf("a");
+  Answering waits(io_, dispatch_.Answer(request, out_));
+  waits.Start();
+  RunThread();
+  ASSERT_THAT(io_.in_flight(), Eq(2));
+  io_.Finish(1);
+  RunThread();
+  EXPECT_EQ(handler_.log, "w.");
+  EXPECT_THAT(waits.result(), Optional(ResultOf(ErrnoOf, ECONNABORTED)));
+  EndWork();
+  EXPECT_THAT(work_.result(), Optional(StatusIs(absl::StatusCode::kDataLoss)));
+}
+
+TEST_F(RingDispatchTest, AWaitThatFailsEndsTheWork) {
+  io_.FinishWith(kWatch, -ENOMEM);
+  RunThread();
+  EndWork();
+  EXPECT_THAT(work_.result(), Optional(ResultOf(StatusToErrno, ENOMEM)));
 }
 
 }  // namespace

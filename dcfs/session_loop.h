@@ -56,6 +56,7 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/termination_signals.h"
+#include "dcfs/device_kernel_cache.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
@@ -209,16 +210,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   bool Interrupted() override;
   bool Killed() override;
 
-  // FUSE_NOTIFY_INVAL_INODE with a negative offset: the attributes only. It
-  // takes no lock a request being served holds (fc->killsb shared,
-  // fi->lock; no i_rwsem: fs/fuse/notify.c:fuse_notify_inval_inode,
-  // fs/fuse/inode.c:fuse_reverse_inval_inode (Linux v7.3-rc7)), so it may be
-  // sent from a handler of a request on `ino`. An inode the kernel does not
-  // hold: OK. Fails with the write's errno: EINVAL of an aborted connection,
-  // from Linux 7.2 on, or ENOMEM, which also ends Run (NotTaken).
-  // Pinned: FuseInvalInodeFactsTest.ItIsTakenWhileARequestOnTheInodeIsServed
-  // Pinned: FuseInvalInodeFactsTest.AnInodeNotHeldIsEnoent
-  // Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
+  // DeviceKernelCache's. Its ENOMEM also ends Run (NotTaken).
   absl::Status DropAttributes(uint64_t ino) override;
 
  private:
@@ -269,6 +261,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   MessageSource &source_;
   uint64_t &unique_out_;
   ReplySink &sink_;
+  DeviceKernelCache kernel_cache_;
   RequestHandler &handler_;
   TerminationFlag &termination_;
   // Whether a read found the device gone (ENODEV, ECONNABORTED): DeviceGone.
