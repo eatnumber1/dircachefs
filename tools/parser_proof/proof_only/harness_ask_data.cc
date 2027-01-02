@@ -22,6 +22,8 @@
 // - an fsync is told done only if one of the kind that was asked for succeeded,
 //   no earlier write's failure was told, and all that the cache has committed
 //   is on the disk; a failed one is kept for the other opens;
+// - what an open was owed of earlier failures before an fsync, the fsync tells,
+//   also if that open is closed amid it;
 // - none looks for the request's interrupt;
 // - each errno is told as it is;
 // - what an open was told of the failures of its file's writes is kept for that
@@ -137,8 +139,9 @@ void CheckFsync(int told, bool datasync) {
     Check(told == g_data.sync_error, "another-errno-of-the-sync");
     return;
   }
-  if (g_data.told != 0) {
-    Check(told == g_data.told, "an-earlier-failure-not-told");
+  if (int earlier = g_data.told != 0 ? g_data.told : g_data.owed;
+      earlier != 0) {
+    Check(told == earlier, "an-earlier-failure-not-told");
     return;
   }
   Check(told == g_data.cache_error, "another-errno-of-the-cache");

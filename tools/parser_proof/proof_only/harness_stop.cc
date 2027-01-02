@@ -164,7 +164,7 @@ void AnyStop(World &world) {
   g_found.own_fd = Either("own-descriptor");
   if (g_found.own_fd) {
     g_stop.own_fd = uint32_t{1} << static_cast<unsigned>(g_open.kernel.next_fd);
-    open.own_fd = NewDescriptor(world.ctx());
+    open.own_fd = HeldFd(NewDescriptor(world.ctx()));
   }
   Opens(fs).emplace(kHandle, std::move(open));
   if (Either("known-to-the-kernel")) LookupCounts(fs).emplace(kId, 1);

@@ -23,8 +23,11 @@ class WriteError {
   // What an open made now starts from (errseq_sample).
   uint64_t Sample() const { return told_ ? count_ : 0; }
 
-  // What the fsync of an open that has got as far as `seen` is told, 0 if
-  // nothing; it has got to the end then (errseq_check_and_advance).
+  // What the fsync of an open that has got as far as `seen` would be told now.
+  int Owed(uint64_t seen) const { return seen == count_ ? 0 : error_; }
+
+  // What it is told, 0 if nothing; it has got to the end then
+  // (errseq_check_and_advance).
   int Tell(uint64_t &seen) {
     if (seen == count_) return 0;
     seen = count_;

@@ -10,7 +10,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1778,7 +1777,8 @@ class DirCacheFS : private Bookkeeping {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Open() of a file that is not a boundary stub.
   absl::Status OpenInode(Request &state, FuseRequest &req, InodeId id,
-                         const OpenRequest &request)
+                         const OpenRequest &request,
+                         std::optional<SharedFd> &opened_file)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Whether no program has `file`, `id`'s, open: none once the mount is gone;
@@ -1823,19 +1823,18 @@ class DirCacheFS : private Bookkeeping {
                            int sync_flags)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
-  // The descriptor a declined READ or WRITE of `open` goes through, given
+  // The descriptor a declined READ or WRITE of `found` goes through, given
   // the request's flags (fi.flags, the file's f_flags then). With none of
   // kOwnFdFlags, the inode's shared descriptor (write_fd for a write); with
-  // some, `open`'s own, reopened from the shared one with them, the request's
+  // some, the open's own, reopened from the shared one with them, the request's
   // access mode and O_APPEND, as the kernel opens its backing file on the
   // passthrough path (fs/fuse/passthrough.c:fuse_passthrough_open, Linux
   // v7.3-rc7), and again when an F_SETFL changed them. The reopen is at the
   // request, so a backing that refuses it fails the READ or WRITE, not the
   // open (docs/plan/notes/per-open-flags.md, "A reopen the backing refuses").
   // Pinned: FuseRequestFactsTest.AReadOrWriteCarriesTheFlagsTheFileHasThen
-  absl::StatusOr<std::reference_wrapper<const FileDescriptor>> IoFd(
-      Request &request, OpenFile &open, const BackingFile &backing,
-      int request_flags, bool write)
+  absl::StatusOr<HeldFd> IoFd(Request &request, const OpenFiles::Found &found,
+                              int request_flags, bool write)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Opens a fresh shared backing descriptor for `id` (not yet in
@@ -1897,18 +1896,26 @@ class DirCacheFS : private Bookkeeping {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // For a writable OPEN with `flags`: whether the backing filesystem allows it
-  // now. The descriptor that says so becomes the inode's write descriptor if
-  // one is kept (KeepsWriteFd) and there is none yet, or the one there
-  // appends and this one does not. (On a filesystem without the flags that
-  // could refuse a later one, only the first asks:
+  // now. Returns the descriptor that says so, for the file's (AddWriter), if
+  // one is kept (KeepsWriteFd). (On a filesystem without the flags that could
+  // refuse a later one, only the first asks, and a later one has the first's:
   // BackingFilesystem::has_inode_flags.)
-  absl::Status ReopenToWrite(Request &request, InodeId id, BackingFile &shared,
-                             int flags)
+  absl::StatusOr<WriteDescriptor> ReopenToWrite(Request &request,
+                                                const BackingFile &shared,
+                                                int flags)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
-  // One more open of `file` writes; the first notes what the file was before
+  // One more open of `id`, whose file is `file`, writes, and brought `brought`
+  // (BackingFile::CountWriter). Hears what the close of a descriptor that goes
+  // would say.
+  void AddWriter(Request &request, InodeId id, BackingFile &file,
+                 WriteDescriptor brought)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+
+  // AddWriter; the first notes what the file was before
   // (BackingFile::before_writes).
-  void CountWriter(Request &request, InodeId id, BackingFile &file)
+  void CountWriter(Request &request, InodeId id, BackingFile &file,
+                   WriteDescriptor brought)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // A CREATE of `id` with `flags`, after RecordNewChild: a new shared

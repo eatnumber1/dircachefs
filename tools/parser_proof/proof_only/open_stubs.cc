@@ -243,6 +243,13 @@ RawFd Reopen(const int &fd, int flags) {
   }
   return OpenedWith(raw, flags);
 }
+// Another number for the same open file.
+RawFd DupFd(const int &fd) __asm__(
+    "_ZN7bedrock8syscalls3dupERKNS_14FileDescriptorE");
+RawFd DupFd(const int &fd) {
+  CheckIsOpen(fd);
+  return NewFd("dup");
+}
 // Its argument stops owning the number (bedrock/syscalls.h).
 absl::Status CloseFd(int &fd) __asm__(
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");

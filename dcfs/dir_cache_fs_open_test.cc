@@ -1805,6 +1805,30 @@ TEST_F(DirCacheFSTest, AnOpenForWritingAsksWhereAClosesErrorCounts) {
   EXPECT_EQ(Release(f, other).error, 0);
 }
 
+// While such an open waits for the close of the descriptor that it replaced,
+// the writer whose that was closes. The open writes through its own. No proof:
+// none was tried, as the open's (open_beside_others, tools/parser_proof) has
+// one request, and nothing else changes its tables while it waits.
+TEST_F(DirCacheFSTest, TheLastWritersCloseLeavesAnOpenItsWriteDescriptor) {
+  WriteFile(Path("f"), "abc");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ctx_.filesystem.flushes_at_close = true;
+  auto [appends, appender] = Open(f, O_WRONLY | O_APPEND);
+  ASSERT_EQ(appends.error, 0);
+  AtBackingCall amid("Close", [&, fh = appender](int call) {
+    if (call == 1) EXPECT_EQ(Release(f, fh).error, 0);
+  });
+  observers_->Add(&amid);
+  auto [writes, writer] = Open(f, O_WRONLY);
+  observers_->Remove(&amid);
+  ASSERT_GE(amid.count(), 1);
+  ASSERT_EQ(writes.error, 0);
+  EXPECT_EQ(Write(f, writer, "x", 0, 0, 0, 0, O_WRONLY).error, 0);
+  EXPECT_EQ(Release(f, writer).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("f")), "xbc");
+}
+
 // ... and no error but the close's: with one descriptor left, which the asking
 // open takes, nothing says that data was lost.
 TEST_F(DirCacheFSTest, AnOpenForWritingWithTheLastDescriptorLosesNoData) {

@@ -17589,6 +17589,7 @@ OPEN_DEPS = [
 
 # The symbols that log_stubs.cc and open_stubs' files define.
 OPEN_STUBS = [
+    "_ZN7bedrock8syscalls3dupERKNS_14FileDescriptorE",
     "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
     "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
     "LNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
@@ -17873,7 +17874,7 @@ call_proof(
             "  if (!ctx_.filesystem.has_inode_flags) {\n" +
             "    // Nothing set",
             "  if (!ctx_.filesystem.has_inode_flags || " +
-            "shared.write_fd.has_value()) {\n" +
+            "shared.write_fd != nullptr) {\n" +
             "    // Nothing set",
         ),
         (
@@ -17923,8 +17924,8 @@ call_proof(
         (
             "none_kept_though_a_close_tells",
             "no-write-descriptor",
-            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
-            "  if (shared.backing_id.has_value()) return absl::OkStatus();\n",
+            "  if (!KeepsWriteFd(shared)) return WriteDescriptor{};\n",
+            "  if (shared.backing_id.has_value()) return WriteDescriptor{};\n",
         ),
         (
             "phase_1_made_twice",
@@ -17936,8 +17937,8 @@ call_proof(
         (
             "another_descriptor_beside_a_writer",
             "opened-beside-a-writer",
-            "    if (shared.write_fd.has_value()) return absl::OkStatus();\n",
-            "",
+            "    if (shared.write_fd != nullptr) {\n",
+            "    if (shared.write_fd != nullptr && shared.write_fd_appends) {\n",
         ),
         (
             "a_writers_hold_written_twice",
@@ -17958,8 +17959,8 @@ call_proof(
         (
             "writer_not_counted",
             "writable-refs",
-            "    CountWriter(state, id, *file);\n",
-            "    if (!shared) CountWriter(state, id, *file);\n",
+            "    CountWriter(state, id, *file, std::move(brought));\n",
+            "    if (!shared) CountWriter(state, id, *file, std::move(brought));\n",
         ),
         (
             "failed_open_counted",
@@ -17979,9 +17980,11 @@ call_proof(
         (
             "descriptor_lost",
             "descriptors",
-            "  if (goes.has_value() && ctx_.filesystem.flushes_at_close) {",
-            "  if (goes.has_value()) std::move(*goes).Leak();\n" +
-            "  if (goes.has_value() && ctx_.filesystem.flushes_at_close) {",
+            "  if (goes == nullptr || !ctx_.filesystem.flushes_at_close) " +
+            "return;\n",
+            "  new HeldFd(goes);\n" +
+            "  if (goes == nullptr || !ctx_.filesystem.flushes_at_close) " +
+            "return;\n",
         ),
         (
             "missing_hold_not_written",
@@ -18025,11 +18028,11 @@ call_proof(
             "               .sync_flags = open_flags & O_SYNC,\n" +
             "               .write_errors_seen = SampleWriteError(ctx_, id)});\n" +
             "\n" +
-            "  return req.ReplyOpen(opened);\n",
+            "  // Before the reply",
             "               .sync_flags = open_flags & O_SYNC,\n" +
             "               .write_errors_seen = 0});\n" +
             "\n" +
-            "  return req.ReplyOpen(opened);\n",
+            "  // Before the reply",
         ),
         (
             "declined_one_not_flushed",
@@ -18154,10 +18157,10 @@ call_proof(
             "mark_taken_for_a_writer",
             "a-writer-takes-the-mark",
             "  if (writable) {\n" +
-            "    CountWriter(state, id, *file);\n",
+            "    CountWriter(state, id, *file, std::move(brought));\n",
             "  if (writable) {\n" +
             "    ctx_.mark->Remove().IgnoreError();\n" +
-            "    CountWriter(state, id, *file);\n",
+            "    CountWriter(state, id, *file, std::move(brought));\n",
         ),
         (
             "another_inode_told",
@@ -18179,9 +18182,9 @@ call_proof(
         (
             "another_line_told",
             "another-line",
-            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
+            "  if (!KeepsWriteFd(shared)) return WriteDescriptor{};\n",
             "  LOG(WARNING) << \"opened\";\n" +
-            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
+            "  if (!KeepsWriteFd(shared)) return WriteDescriptor{};\n",
         ),
         (
             "uncompared_open_not_told",
@@ -20523,7 +20526,7 @@ call_proof(
         (
             "writer_not_counted",
             "writable-refs",
-            "  if (writable) ++file->writable_refs;\n" +
+            "  if (writable) AddWriter(request, id, *file, std::move(brought));\n" +
             "  return IdOf(*file);",
             "  return IdOf(*file);",
         ),
@@ -20767,9 +20770,9 @@ call_proof(
         (
             "write_descriptor_lost",
             "descriptors",
-            "  if (KeepsWriteFd(made)) made.write_fd = std::move(fd);\n" +
+            "  if (KeepsWriteFd(made)) made.write_fd = HeldFd(std::move(fd));\n" +
             "  // Closed before",
-            "  if (KeepsWriteFd(made)) made.write_fd = std::move(fd);\n" +
+            "  if (KeepsWriteFd(made)) made.write_fd = HeldFd(std::move(fd));\n" +
             "  std::move(fd).Leak();\n" +
             "  // Closed before",
         ),
@@ -28256,14 +28259,14 @@ call_proof(
             "another_errno_told",
             "another-errno",
             "  ASSIGN_OR_RETURN(size_t n, WriteFile(mutation, caller, " +
-            "fd.get(), request.data,\n" +
+            "fd, request.data,\n" +
             "                                       static_cast<off_t>(request.offset),\n" +
             "                                       request.cache ? " +
             "FileIo::kWriteback\n" +
             "                                                     : " +
             "FileIoOf(open_flags)));\n",
             "  absl::StatusOr<size_t> wrote = WriteFile(\n" +
-            "      mutation, caller, fd.get(), request.data, " +
+            "      mutation, caller, fd, request.data, " +
             "static_cast<off_t>(request.offset),\n" +
             "      request.cache ? FileIo::kWriteback : " +
             "FileIoOf(open_flags));\n" +
@@ -28279,9 +28282,10 @@ call_proof(
         (
             "descriptor_of_other_flags",
             "another-kind-of-write",
-            "if (!open.own_fd.has_value() || open.own_fd_flags != own) " +
-            "{",
-            "if (!open.own_fd.has_value()) {",
+            "  if (open == opens_.end() || open->second.own_fd_flags != " +
+            "flags) return {};\n",
+            "  if (open == opens_.end()) return {};\n",
+            "open_files.cc",
         ),
         (
             "writeback_cut_short",
@@ -28318,7 +28322,7 @@ call_proof(
             "FileIoOf(open_flags)));\n" +
             "  if (n < request.data.size()) {\n" +
             "    ASSIGN_OR_RETURN(n, WriteFile(mutation, caller, " +
-            "fd.get(), request.data,\n" +
+            "fd, request.data,\n" +
             "                                  static_cast<off_t>(request.offset),\n" +
             "                                  FileIoOf(open_flags)));\n" +
             "  }\n" +
@@ -28342,10 +28346,10 @@ call_proof(
         (
             "opened_beside_a_writer",
             "opened-beside-a-writer",
-            "  if (!KeepsWriteFd(*found.file)) {\n" +
-            "    ASSIGN_OR_RETURN(for_this_call,",
-            "  if (found.file->backing_id.has_value()) {\n" +
-            "    ASSIGN_OR_RETURN(for_this_call,",
+            "  if (KeepsWriteFd(*found.file)) {\n" +
+            "    fd =",
+            "  if (!found.file->backing_id.has_value()) {\n" +
+            "    fd =",
         ),
         (
             "known_before_the_call",
@@ -28497,7 +28501,7 @@ call_proof(
             "descriptor_kept_for_the_reply",
             "reply-with-a-descriptor-to-write",
             "  // program from starting (KeepsWriteFd).\n" +
-            "  for_this_call.reset();\n",
+            "  fd = HeldFd();\n",
             "  // program from starting (KeepsWriteFd).\n",
         ),
         (
@@ -28657,10 +28661,9 @@ call_proof(
         (
             "opens_errno_lost",
             "another-errno-of-a-refusal",
-            "    ASSIGN_OR_RETURN(for_this_call, std::move(opened));\n",
+            "    RETURN_IF_ERROR(opened.status());\n",
             "    if (!opened.ok()) return ErrnoToStatus(EIO, " +
-            "\"open\");\n" +
-            "    for_this_call = *std::move(opened);\n",
+            "\"open\");\n",
         ),
         (
             "to_the_appenders_descriptor",
@@ -28759,19 +28762,20 @@ call_proof(
         (
             "descriptor_of_other_flags",
             "another-kind-of-read",
-            "if (!open.own_fd.has_value() || open.own_fd_flags != own) " +
-            "{",
-            "if (!open.own_fd.has_value()) {",
+            "  if (open == opens_.end() || open->second.own_fd_flags != " +
+            "flags) return {};\n",
+            "  if (open == opens_.end()) return {};\n",
+            "open_files.cc",
         ),
         (
             "from_the_start",
             "another-read",
-            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd, " +
             "request.size,\n" +
             "                                             static_cast<off_t>(request.offset),\n" +
             "                                             FileIoOf(open_flags)));\n" +
             "  return req.ReplyBuf(buf);\n",
-            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd, " +
             "request.size,\n" +
             "                                             static_cast<off_t>(0),\n" +
             "                                             FileIoOf(open_flags)));\n" +
@@ -28780,12 +28784,12 @@ call_proof(
         (
             "direct_one_buffered",
             "another-way-to-read",
-            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd, " +
             "request.size,\n" +
             "                                             static_cast<off_t>(request.offset),\n" +
             "                                             FileIoOf(open_flags)));\n" +
             "  return req.ReplyBuf(buf);\n",
-            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd, " +
             "request.size,\n" +
             "                                             static_cast<off_t>(request.offset),\n" +
             "                                             FileIo::kBuffered));\n" +
@@ -28794,13 +28798,13 @@ call_proof(
         (
             "another_errno_told",
             "another-errno",
-            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd, " +
             "request.size,\n" +
             "                                             static_cast<off_t>(request.offset),\n" +
             "                                             FileIoOf(open_flags)));\n" +
             "  return req.ReplyBuf(buf);\n",
             "  absl::StatusOr<std::string> read =\n" +
-            "      ReadFile(fd.get(), request.size, " +
+            "      ReadFile(fd, request.size, " +
             "static_cast<off_t>(request.offset),\n" +
             "               FileIoOf(open_flags));\n" +
             "  if (!read.ok()) return ErrnoToStatus(EIO, \"read\");\n" +
@@ -28810,12 +28814,12 @@ call_proof(
         (
             "other_bytes_told",
             "other-bytes",
-            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd, " +
             "request.size,\n" +
             "                                             static_cast<off_t>(request.offset),\n" +
             "                                             FileIoOf(open_flags)));\n" +
             "  return req.ReplyBuf(buf);\n",
-            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd, " +
             "request.size,\n" +
             "                                             static_cast<off_t>(request.offset),\n" +
             "                                             FileIoOf(open_flags)));\n" +
@@ -28828,7 +28832,7 @@ call_proof(
             "  return req.ReplyBuf(buf);\n",
             "                                             FileIoOf(open_flags)));\n" +
             "  RefreshAttrsFromFd(ctx_, state, found.open.ino, " +
-            "fd.get()).IgnoreError();\n" +
+            "fd).IgnoreError();\n" +
             "  return req.ReplyBuf(buf);\n",
         ),
     ],
@@ -29005,22 +29009,24 @@ call_proof(
         (
             "failure_told_again_later",
             "not-asked-what-to-tell",
-            "  int told = TellWriteError(ctx_, id, " +
-            "found.open.write_errors_seen);\n" +
-            "  RETURN_IF_ERROR(synced);\n",
+            "  uint64_t *seen_now = open_files_.WriteErrorsSeenOf(" +
+            "found.handle);\n",
             "  RETURN_IF_ERROR(synced);\n" +
-            "  int told = TellWriteError(ctx_, id, " +
-            "found.open.write_errors_seen);\n",
+            "  uint64_t *seen_now = open_files_.WriteErrorsSeenOf(" +
+            "found.handle);\n",
         ),
         (
             "told_not_kept_for_the_open",
             "another-opens-seen",
-            "  int told = TellWriteError(ctx_, id, " +
-            "found.open.write_errors_seen);\n" +
-            "  RETURN_IF_ERROR(synced);\n",
-            "  uint64_t seen = found.open.write_errors_seen;\n" +
-            "  int told = TellWriteError(ctx_, id, seen);\n" +
-            "  RETURN_IF_ERROR(synced);\n",
+            "  int told = TellWriteError(ctx_, id, seen_now == nullptr ? seen " +
+            ": *seen_now);\n",
+            "  int told = TellWriteError(ctx_, id, seen);\n",
+        ),
+        (
+            "what_a_closed_open_was_owed_lost",
+            "an-earlier-failure-not-told",
+            "  if (told == 0 && seen_now == nullptr) told = owed;\n",
+            "",
         ),
     ],
     replaced = DATA_STUBS,

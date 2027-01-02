@@ -191,13 +191,12 @@ bool IsTruncateByPath(const SetattrRequest &request,
 
 // The write descriptor that `file`, if it is open, has for an ftruncate(2),
 // which `request` is if it sets a size and says a handle.
-absl::optional_ref<const FileDescriptor> WriterFor(
-    const SetattrRequest &request, const BackingFile *absl_nullable file) {
-  if (!request.changes.size || !request.fh.has_value() || file == nullptr ||
-      !file->write_fd.has_value()) {
-    return std::nullopt;
+HeldFd WriterFor(const SetattrRequest &request,
+                 const BackingFile *absl_nullable file) {
+  if (!request.changes.size || !request.fh.has_value() || file == nullptr) {
+    return {};
   }
-  return *file->write_fd;
+  return file->write_fd;
 }
 
 // A SETATTR that removes privilege (AttrUpdate::kill_priv) clears what
@@ -290,13 +289,14 @@ absl::Status DirCacheFS::Setattr(Request &state, FuseRequest &req, InodeId id,
                                  const SetattrRequest &request) {
   if (IsStub(id)) return RefuseStub(req, id, "setattr");
   Held<BackingFile> file = open_files_.FileOf(id);
+  HeldFd writer = WriterFor(request, file.get());
   AttrUpdate update{
       .request = request,
       .filesystem_checks_caller = ctx_.filesystem.checks_the_requester,
       .truncates_by_path =
           IsTruncateByPath(request, ctx_.filesystem.checks_the_requester,
                            /*is_open=*/file != nullptr),
-      .writer = WriterFor(request, file.get())};
+      .writer = writer};
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   // Whether the REMOVEXATTR of security.capability came right before this
   // SETATTR (BackingFile::capability_removed): consumed by this SETATTR,

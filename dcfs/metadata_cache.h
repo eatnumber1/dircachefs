@@ -1226,6 +1226,8 @@ absl::Status MarkDirectoriesFailed(Context &ctx);
 // after a restart is; a crash of the daemon between the two can lose that.
 uint64_t SampleWriteError(const Context &ctx, InodeId id);
 int TellWriteError(Context &ctx, InodeId id, uint64_t &seen);
+// What TellWriteError would say now. Nobody has been told by it.
+int OwedWriteError(const Context &ctx, InodeId id, uint64_t seen);
 // MarkSyncFailed's part for the opens alone: of a file with no name left, whose
 // row goes with its last open.
 void NoteWriteError(Context &ctx, InodeId id, int error);

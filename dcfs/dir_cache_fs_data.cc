@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -79,23 +78,25 @@ absl::StatusOr<Mutation> BeginDataChange(Context &ctx, InodeId id, bool removed,
 
 }  // namespace
 
-absl::StatusOr<std::reference_wrapper<const FileDescriptor>> DirCacheFS::IoFd(
-    Request &request, OpenFile &open, const BackingFile &backing,
-    int request_flags, bool write) {
+absl::StatusOr<HeldFd> DirCacheFS::IoFd(Request &request,
+                                        const OpenFiles::Found &found,
+                                        int request_flags, bool write) {
   if ((request_flags & kOwnFdFlags) == 0) {
-    return std::cref(write ? backing.WriteFd() : backing.fd);
+    return write ? found.file->WriteFd() : found.file->fd;
   }
   // O_APPEND too, because an F_SETFL may turn it off while O_DIRECT stays:
   // a descriptor kept with it would append a write the kernel placed.
   int own = request_flags & (O_ACCMODE | O_APPEND | kOwnFdFlags);
-  if (!open.own_fd.has_value() || open.own_fd_flags != own) {
+  HeldFd fd = open_files_.OwnFdOf(found.handle, own);
+  if (fd == nullptr) {
     BackingCall(request, "ReopenFd");
     ASSIGN_OR_RETURN(
-        open.own_fd,
-        ReopenFd(backing.fd, own | O_CLOEXEC | O_NOCTTY | O_NONBLOCK));
-    open.own_fd_flags = own;
+        FileDescriptor opened,
+        ReopenFd(found.file->fd, own | O_CLOEXEC | O_NOCTTY | O_NONBLOCK));
+    fd = HeldFd(std::move(opened));
+    open_files_.KeepOwnFd(found.handle, own, fd);
   }
-  return std::cref(*open.own_fd);
+  return fd;
 }
 
 absl::Status DirCacheFS::Read(Request &state, FuseRequest &req, InodeId /*ino*/,
@@ -119,11 +120,9 @@ absl::Status DirCacheFS::Read(Request &state, FuseRequest &req, InodeId /*ino*/,
   }
   // The declined path: Open() did not get passthrough for this inode.
   int open_flags = static_cast<int>(request.flags);
-  ASSIGN_OR_RETURN(
-      std::reference_wrapper<const FileDescriptor> fd,
-      IoFd(state, found.open, *found.file, open_flags, /*write=*/false));
+  ASSIGN_OR_RETURN(HeldFd fd, IoFd(state, found, open_flags, /*write=*/false));
   BackingCall(state, "ReadFile");
-  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), request.size,
+  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd, request.size,
                                              static_cast<off_t>(request.offset),
                                              FileIoOf(open_flags)));
   return req.ReplyBuf(buf);
@@ -151,11 +150,9 @@ absl::Status DirCacheFS::Write(Request &state, FuseRequest &req,
   // Phase 2: through the write descriptor, which is there while a file without
   // passthrough is open for writing (KeepsWriteFd), or the open's own (IoFd).
   int open_flags = static_cast<int>(request.flags);
-  ASSIGN_OR_RETURN(
-      std::reference_wrapper<const FileDescriptor> fd,
-      IoFd(state, found.open, *found.file, open_flags, /*write=*/true));
+  ASSIGN_OR_RETURN(HeldFd fd, IoFd(state, found, open_flags, /*write=*/true));
   BackingCall(state, "WriteFile");
-  ASSIGN_OR_RETURN(size_t n, WriteFile(mutation, caller, fd.get(), request.data,
+  ASSIGN_OR_RETURN(size_t n, WriteFile(mutation, caller, fd, request.data,
                                        static_cast<off_t>(request.offset),
                                        request.cache ? FileIo::kWriteback
                                                      : FileIoOf(open_flags)));
@@ -199,6 +196,12 @@ absl::Status DirCacheFS::SyncOpenFile(Request &request,
                                       const OpenFiles::Found &found,
                                       bool datasync) {
   InodeId id = found.open.ino;
+  // As it is before the wait, for an open that is gone after it: its error is
+  // told all the same, and the last close of the file forgets what it was
+  // (EndWriteErrors).
+  const uint64_t *seen_before = open_files_.WriteErrorsSeenOf(found.handle);
+  uint64_t seen = seen_before == nullptr ? 0 : *seen_before;
+  int owed = OwedWriteError(ctx_, id, seen);
   BackingCall(request, "FsyncFd");
   absl::Status synced = FsyncFd(found.file->fd, datasync);
   if (!synced.ok() && removed_.Contains(id)) {
@@ -214,7 +217,9 @@ absl::Status DirCacheFS::SyncOpenFile(Request &request,
   }
   // To each open its own: the descriptor that was told is that of all of them,
   // or a sync point's.
-  int told = TellWriteError(ctx_, id, found.open.write_errors_seen);
+  uint64_t *seen_now = open_files_.WriteErrorsSeenOf(found.handle);
+  int told = TellWriteError(ctx_, id, seen_now == nullptr ? seen : *seen_now);
+  if (told == 0 && seen_now == nullptr) told = owed;
   RETURN_IF_ERROR(synced);
   if (told != 0) {
     return ErrnoToStatus(told, "an earlier write of the file's data failed");
@@ -287,13 +292,14 @@ absl::Status DirCacheFS::Fallocate(Request &state, FuseRequest &req, InodeId id,
   // no other open, and an fallocate through the program's own would be served
   // (fs/open.c:vfs_fallocate looks at no O_APPEND, Linux v7.3-rc7).
   // Pinned: WritableOpenFactsTest.AnOpenKeepsItsRightsWhenTheFlagsChange
-  std::optional<FileDescriptor> for_this_call;
-  if (!KeepsWriteFd(*found.file)) {
-    ASSIGN_OR_RETURN(for_this_call,
+  HeldFd fd;
+  if (KeepsWriteFd(*found.file)) {
+    fd = found.file->WriteFd();
+  } else {
+    ASSIGN_OR_RETURN(FileDescriptor for_this_call,
                      OpenToWrite(state, *found.file, O_WRONLY | O_APPEND));
+    fd = HeldFd(std::move(for_this_call));
   }
-  const FileDescriptor &fd =
-      for_this_call.has_value() ? *for_this_call : found.file->WriteFd();
 
   // Phase 1.
   const bool removed = removed_.Contains(id);
@@ -332,7 +338,7 @@ absl::Status DirCacheFS::Fallocate(Request &state, FuseRequest &req, InodeId id,
   }
   // Before the reply: from then on only the program's own open may keep a
   // program from starting (KeepsWriteFd).
-  for_this_call.reset();
+  fd = HeldFd();
   RETURN_IF_ERROR(SyncIfAsked(state, found, found.open.sync_flags));
   return req.ReplyErrno(0);
 }
@@ -420,7 +426,7 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
   ASSIGN_OR_RETURN(OpenFiles::Found to, open_files_.Find(request.fh_out));
   const InodeId out = to.open.ino;
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  std::optional<FileDescriptor> for_this_call;
+  HeldFd out_fd = to.file->WriteFd();
   // No copy may go to a descriptor with O_APPEND. The program's own has it no
   // more: the kernel would have refused the copy itself, before any request
   // (fs/read_write.c:generic_copy_file_checks, Linux v7.3-rc7). It was opened
@@ -440,10 +446,9 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
       return ErrnoToStatus(EOPNOTSUPP,
                            "a copy to a file made append-only since its open");
     }
-    ASSIGN_OR_RETURN(for_this_call, std::move(opened));
+    RETURN_IF_ERROR(opened.status());
+    out_fd = HeldFd(*std::move(opened));
   }
-  const FileDescriptor &out_fd =
-      for_this_call.has_value() ? *for_this_call : to.file->WriteFd();
 
   // Phase 1, as a declined Write: the destination's attributes and the
   // xattrs a write removes. The destination is open for writing, so its
@@ -478,7 +483,7 @@ absl::Status DirCacheFS::CopyFileRange(Request &state, FuseRequest &req,
   if (!removed) {
     AttrChangePhase3(state, mutation, out, out_fd, read_back, "CopyFileRange");
   }
-  for_this_call.reset();  // before the reply, as Fallocate's
+  out_fd = HeldFd();  // before the reply, as Fallocate's
   // At the source's end there was nothing to copy, and nothing is synced
   // (fs/read_write.c:vfs_copy_file_range, Linux v6.12, v6.18): a disk may
   // sleep.

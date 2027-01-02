@@ -290,7 +290,10 @@ Found FindOpen(const void *absl_nonnull, const uint64_t &handle) __asm__(
     "FlatHashMapPolicyImN4dcfs8OpenFileEEEJEE4findImEENS7_8"
     "iteratorERKm");
 Found FindOpen(const void *absl_nonnull, const uint64_t &handle) {
-  if (handle == kDataHandle) return {.control = &kFull, .slot = g_data.open};
+  if (handle == kDataHandle) {
+    if (g_data.closed_amid) return {};
+    return {.control = &kFull, .slot = g_data.open};
+  }
   Check(handle == kOtherHandle && g_data.other_open != nullptr, "find-open");
   return {.control = &kFull, .slot = g_data.other_open};
 }
@@ -579,6 +582,8 @@ absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {
   Check(g_data.synced_at < 0, "fsync-twice");
   g_data.synced_at = g_data.changes;
   g_data.synced_data_alone = datasync;
+  // The kernel closes none that a request names. If one is, its error is told.
+  g_data.closed_amid = Either("closed-amid");
   if (!Fails("fsync")) return absl::OkStatus();
   absl::Status failed = AnyErrno();
   g_data.sync_error = CarriedErrno(failed);
@@ -705,14 +710,27 @@ absl::Status Connection::MakeDurable() {
 
 namespace dcfs {
 
+int OwedWriteError(const Context &, InodeId id, uint64_t seen) {
+  Check(id == kDataFile, "owed-of-another");
+  Check(g_data.synced_at < 0, "owed-after-the-fsync");
+  Check(seen == g_data.seen_before, "another-opens-owed");
+  if (Either("owed")) g_data.owed = *GetErrnoFromStatus(AnyErrno());
+  return g_data.owed;
+}
+
 // An errno, or 0: of this failure, if it is kept, or of an earlier one.
 int TellWriteError(Context &, InodeId id, uint64_t &seen) {
   Check(id == kDataFile, "told-of-another");
   Check(g_data.synced_at >= 0, "told-before-the-fsync");
-  Check(&seen == g_data.seen, "another-opens-seen");
+  Check((&seen == g_data.seen) == !g_data.closed_amid, "another-opens-seen");
+  Check(seen == g_data.seen_before, "another-opens-seen");
   ++g_data.times_told;
   seen = Any64("seen");
-  if (Either("nothing-to-tell")) return 0;
+  // (What an open is owed is kept until it is told, or closed: the file's last
+  // close forgets it, if another open was told: EndWriteErrors.)
+  if ((g_data.owed == 0 || g_data.closed_amid) && Either("nothing-to-tell")) {
+    return 0;
+  }
   g_data.told = *GetErrnoFromStatus(AnyErrno());
   return g_data.told;
 }

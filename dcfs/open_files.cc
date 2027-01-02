@@ -45,10 +45,33 @@ uint64_t OpenFiles::Open(OpenFile open) {
 absl::StatusOr<OpenFiles::Found> OpenFiles::Find(uint64_t handle) {
   auto open = opens_.find(handle);
   RET_CHECK(open != opens_.end()) << "unknown handle " << handle;
-  auto file = files_.find(open->second.ino);
+  const OpenFile &is = open->second;
+  auto file = files_.find(is.ino);
   RET_CHECK(file != files_.end())
-      << "inode " << open->second.ino << " with no BackingFile";
-  return Found{.open = open->second, .file = file->second};
+      << "inode " << is.ino << " with no BackingFile";
+  return Found{.handle = handle,
+               .open = {.ino = is.ino,
+                        .writable = is.writable,
+                        .sync_flags = is.sync_flags},
+               .file = file->second};
+}
+
+HeldFd OpenFiles::OwnFdOf(uint64_t handle, int flags) const {
+  auto open = opens_.find(handle);
+  if (open == opens_.end() || open->second.own_fd_flags != flags) return {};
+  return open->second.own_fd;
+}
+
+void OpenFiles::KeepOwnFd(uint64_t handle, int flags, HeldFd fd) {
+  auto open = opens_.find(handle);
+  if (open == opens_.end()) return;
+  open->second.own_fd = std::move(fd);
+  open->second.own_fd_flags = flags;
+}
+
+uint64_t *absl_nullable OpenFiles::WriteErrorsSeenOf(uint64_t handle) {
+  auto open = opens_.find(handle);
+  return open == opens_.end() ? nullptr : &open->second.write_errors_seen;
 }
 
 absl::Status OpenFiles::Close(uint64_t handle) {

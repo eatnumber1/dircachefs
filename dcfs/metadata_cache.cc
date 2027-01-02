@@ -3089,6 +3089,11 @@ uint64_t SampleWriteError(const Context &ctx, InodeId id) {
   return error == ctx.dirty.write_errors.end() ? 0 : error->second.Sample();
 }
 
+int OwedWriteError(const Context &ctx, InodeId id, uint64_t seen) {
+  auto error = ctx.dirty.write_errors.find(id);
+  return error == ctx.dirty.write_errors.end() ? 0 : error->second.Owed(seen);
+}
+
 int TellWriteError(Context &ctx, InodeId id, uint64_t &seen) {
   auto error = ctx.dirty.write_errors.find(id);
   if (error == ctx.dirty.write_errors.end()) return 0;

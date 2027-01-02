@@ -171,7 +171,7 @@ class World {
     bool keeps_one =
         !file.backing_id.has_value() || ctx_.value.filesystem.flushes_at_close;
     if (writes && keeps_one) {
-      file.write_fd = NewDescriptor(kWriterFd, O_WRONLY);
+      file.write_fd = HeldFd(NewDescriptor(kWriterFd, O_WRONLY));
       file.write_fd_appends = Either("appends");
       if (file.write_fd_appends) g_fd_flags[kWriterFd] |= O_APPEND;
     }
@@ -188,11 +188,12 @@ class World {
     if (reads_or_writes_ && Either("has-its-own")) {
       open.own_fd_flags = static_cast<int>(Any32("own-flags")) &
                           (O_ACCMODE | O_APPEND | O_DIRECT | O_NOATIME);
-      open.own_fd = NewDescriptor(kOldOwnFd, open.own_fd_flags);
+      open.own_fd = HeldFd(NewDescriptor(kOldOwnFd, open.own_fd_flags));
     }
     new (&open_.value) OpenSlot(kDataHandle, std::move(open));
     g_data.open = &open_.value;
     g_data.seen = &open_.value.second.write_errors_seen;
+    *g_data.seen = g_data.seen_before = Any64("seen-before");
   }
 
   void MakeOther() {

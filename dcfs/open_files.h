@@ -49,9 +49,21 @@ class HeldFd {
     return *fd_;
   }
   bool operator==(std::nullptr_t) const { return fd_ == nullptr; }
+  // Whether both are the same open descriptor.
+  bool operator==(const HeldFd &other) const = default;
 
  private:
   Held<const FileDescriptor> fd_;
+};
+
+// What an open that may write brings its file, for what dcfs writes itself.
+struct WriteDescriptor {
+  HeldFd fd;
+  // O_APPEND.
+  bool appends = false;
+  // Not one of access mode 3 (include/linux/fs.h:OPEN_FMODE).
+  // Pinned: WritableOpenFactsTest.AnOpenOfModeThreeNeitherReadsNorWrites
+  bool may_write = true;
 };
 
 // The one backing descriptor and passthrough registration of an inode that is
@@ -101,7 +113,7 @@ struct BackingFile {
   // an open, for what dcfs writes itself (review L1). The first one's,
   // unless it was opened O_APPEND and a later one was not (review L-a);
   // dropped when writable_refs reaches 0.
-  std::optional<FileDescriptor> write_fd = std::nullopt;
+  HeldFd write_fd = {};
   bool write_fd_appends = false;
   // Whether the last REMOVEXATTR of this inode while writable_refs > 0
   // was of security.capability and did not fail, and no SETATTR came since
@@ -114,15 +126,35 @@ struct BackingFile {
   // whether they have stored anything (Release).
   std::optional<struct statx> before_writes = std::nullopt;
   // The descriptor for what dcfs writes for an open that may write, where
-  // KeepsWriteFd: a reference into this entry, valid until its map next
-  // changes. (`fd`, which a write answers EBADF, for any other: the kernel
+  // KeepsWriteFd. (`fd`, which a write answers EBADF, for any other: the kernel
   // sends no write of one.)
-  const FileDescriptor &WriteFd() const {
-    return write_fd.has_value() ? *write_fd : *fd;
+  HeldFd WriteFd() const { return write_fd == nullptr ? fd : write_fd; }
+  // One more open may write, and brought `brought`, if it has one. In one step:
+  // another's close before it, which was the last writer's, took the file's
+  // write descriptor with it, and one after it leaves it. Returns the
+  // descriptor that has no use in the file any more, this one or the one that
+  // it replaces, if there is one; a request may still use it.
+  HeldFd CountWriter(WriteDescriptor brought) {
+    ++writable_refs;
+    if (brought.fd == write_fd) return {};
+    // The first writer's descriptor stays, unless it was opened O_APPEND and
+    // this one was not (review L-a): copy_file_range refuses an O_APPEND
+    // destination, so the first writer must not lose its descriptor to a later
+    // appending one. A write lands at the kernel's offset through either kind
+    // (backing::WriteFile writes with RWF_NOAPPEND, F3065). (A file that is
+    // append-only allows only O_APPEND descriptors: a write at its end
+    // appends, and one anywhere else is refused with EPERM, as natively.)
+    bool replaces =
+        write_fd == nullptr || (write_fd_appends && !brought.appends);
+    if (brought.fd == nullptr || !brought.may_write || !replaces) {
+      return std::move(brought.fd);
+    }
+    write_fd_appends = brought.appends;
+    return std::exchange(write_fd, std::move(brought.fd));
   }
   // writable_refs reached 0: what only writers use goes.
   void DropWriterState() {
-    write_fd.reset();
+    write_fd = HeldFd();
     write_fd_appends = false;
     capability_removed = false;
   }
@@ -139,7 +171,7 @@ struct OpenFile {
   // The open's own backing descriptor, made by IoFd for a declined READ
   // or WRITE whose flags carry one of kOwnFdFlags, and the request flags
   // it was opened with.
-  std::optional<FileDescriptor> own_fd = std::nullopt;
+  HeldFd own_fd = {};
   int own_fd_flags = 0;
   // O_SYNC or O_DSYNC if the program asked for it: no F_SETFL changes that
   // (fs/fcntl.c:setfl).
@@ -167,15 +199,20 @@ struct OpenDirectory {
 
 // What the kernel has open through dcfs: the files, each with the backing
 // descriptor that its opens share, and the opens of them and of directories, by
-// handle. A reference to an open holds until the next change of the table of
-// the opens, and a file as long as somebody has it: a request that names the
-// inode may use it while the kernel ends the last open of it (Held). Not
-// thread-safe.
+// handle. A request gets a copy of what it may keep of an open, and a file as
+// long as it has it: it may use either while the kernel ends the open (Held).
+// Not thread-safe.
 class OpenFiles {
  public:
   // An open, and the file it is of.
   struct Found {
-    OpenFile &open;
+    uint64_t handle;
+    // What no request changes of it (OpenFile).
+    struct {
+      InodeId ino;
+      bool writable;
+      int sync_flags;
+    } open;
     Held<BackingFile> file;
   };
 
@@ -208,6 +245,13 @@ class OpenFiles {
   // The open with `handle`. A failed RET_CHECK if there is none, or if its
   // file is gone.
   absl::StatusOr<Found> Find(uint64_t handle);
+  // The own descriptor of the open with `handle`, if it has one of `flags`.
+  HeldFd OwnFdOf(uint64_t handle, int flags) const;
+  // `fd`, of `flags`, is its own from now on, if it is open yet.
+  void KeepOwnFd(uint64_t handle, int flags, HeldFd fd);
+  // How far it has been told of writes that failed, if it is open. To be used
+  // at once: the next change of the table may move it.
+  uint64_t *absl_nullable WriteErrorsSeenOf(uint64_t handle);
   // Ends the open with `handle` and counts it off its file, which stays, for
   // the caller to let go of after the last one (Erase). What only writers use
   // goes with the last of those. A failed RET_CHECK as Find, or if the file

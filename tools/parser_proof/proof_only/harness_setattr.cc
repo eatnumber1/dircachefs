@@ -542,10 +542,8 @@ void ProveRequest(const Case &c) {
   file.refs = 1;
   file.writable_refs = IsWriter(c) ? 1 : 0;
   file.capability_removed = c.capability_removed;
-  if (c.write_fd) {
-    std::optional<FileDescriptor> &write_fd = file.write_fd;
-    *reinterpret_cast<int *>(&write_fd.emplace()) = kRequestWriteFd;
-  }
+  RawHeldFd writer = {.fd = kRequestWriteFd};
+  if (c.write_fd) *reinterpret_cast<RawHeldFd **>(&file.write_fd) = &writer;
   OpenFileSlot slot = {
       .id = kRequestInode,
       .file = reinterpret_cast<RawOpenFile *>(&open_file.value)};

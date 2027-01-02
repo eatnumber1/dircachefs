@@ -263,7 +263,7 @@ inline void OpenAlready(Context &ctx, DirCacheFS &fs,
                    .refs = before.refs};
   bool writes = before.writable_refs > 0;
   if (writes && Either("has-write-fd")) {
-    file.write_fd = NewDescriptor(ctx);
+    file.write_fd = HeldFd(NewDescriptor(ctx));
     file.write_fd_appends = Either("appends");
   }
   BackingFiles(fs).emplace(kId, Held<BackingFile>(std::move(file)));

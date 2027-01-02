@@ -179,7 +179,8 @@ Released AnyOpen(World &world, Before &before, const Case &which) {
     Assume(before.refs > before.writable_refs);
   }
   OpenFile file{.ino = kId, .writable = open.writable};
-  if (Either("own-descriptor")) file.own_fd = NewDescriptor(world.ctx());
+  if (Either("own-descriptor"))
+    file.own_fd = HeldFd(NewDescriptor(world.ctx()));
   Opens(fs).emplace(kHandle, std::move(file));
   std::optional<struct statx> &before_writes =
       BackingFiles(fs).find(kId)->second->before_writes;

@@ -123,8 +123,13 @@ struct DataGhost {
   bool failure_kept = false;
   // What the open has been told of (OpenFile::write_errors_seen), and how often
   // it was asked whether there is more.
-  const uint64_t *absl_nullable seen = nullptr;
+  uint64_t *absl_nullable seen = nullptr;
   int times_told = 0;
+  // What it had been told of before the fsync, and the errno that it was owed
+  // then, or 0; whether it was closed amid the fsync.
+  uint64_t seen_before = 0;
+  int owed = 0;
+  bool closed_amid = false;
 
   // A read or a seek: whether it is at the end, the byte that is read, the
   // file's size, what the last seek was asked and answered, and whether the
