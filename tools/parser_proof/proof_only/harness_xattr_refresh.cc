@@ -55,6 +55,7 @@
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
@@ -254,7 +255,11 @@ void CheckCalls(const Case &c) {
         "not-the-clients-room");
 }
 
+// A case, which begins from an object of its own.
 void ProveRead(const Case &c) {
+#ifdef PART
+  if (!IsOfPart<PART, PARTS>()) return;
+#endif
   AnObject(c);
   StoredXattr first = g_xattr.xattrs[0];
 

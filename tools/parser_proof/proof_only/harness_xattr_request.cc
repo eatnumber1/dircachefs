@@ -79,6 +79,7 @@
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/noted_opens.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
@@ -251,9 +252,10 @@ void AnObject(const Case &c, const ShortBytes &value) {
   g_request.other_after = {.name = {},
                            .value = AnyLongValue(c.gone ? 0 : kLonger),
                            .gone = c.gone ? 1U : 0U};
-  if (kTellsOfRows && c.object != Object::kStub) {
-    AnyRowsOf(TheObjectOf(c.object));
-  }
+  ObjectState object = TheObjectOf(c.object);
+  // (What decides whether its attributes are recorded.)
+  g_request.rows.links = object.links;
+  if (kTellsOfRows && c.object != Object::kStub) AnyRowsOf(object);
 #if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
   // (That there are such rows is all that these ask of them.)
   g_request.has_rows = false;
@@ -353,7 +355,9 @@ void CheckAllIsRecorded(const Case &c) {
   }
 }
 
+// A case, which begins from an object and a DirCacheFS of its own.
 void ProveRequest(const Case &c) {
+  if (!IsOfPart<PART, PARTS>()) return;
   AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
