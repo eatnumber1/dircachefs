@@ -38,7 +38,7 @@ TEST(ModelSpecsTest, EveryRunPassesTheChecks) {
   EXPECT_THAT(lines, IsEmpty());
   EXPECT_EQ(read.runs.size(), runs.size());
   EXPECT_THAT(SubsumedRuns(read.runs), IsEmpty());
-  EXPECT_THAT(ViewsWithoutEpochProperty(read.runs), IsEmpty());
+  EXPECT_THAT(ViewsWithoutTheirCheck(read.runs), IsEmpty());
 }
 
 }  // namespace

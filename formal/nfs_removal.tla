@@ -187,7 +187,7 @@
 (* has dropped the file's dentry finds the file in no other                *)
 (* (fs/exportfs/expfs.c:exportfs_decode_fh_raw); on any export the server  *)
 (* says ESTALE too when it cannot read the inode                           *)
-(* (fs/nfsd/nfsfh.c:nfsd_set_fh_dentry). `handle` is file 1's. (Rule 5     *)
+(* (fs/nfsd/nfsfh.c:nfsd_set_fh_dentry): SaysStale. (Rule 5                *)
 (* takes it for the end of a directory that it noted. If that is there after*)
 (* all, a hidden name in it holds its space, and counts one link too many, *)
 (* until the directory is listed.)                                         *)
@@ -444,10 +444,6 @@ VARIABLES
               \* of D here is of its parent from then on, which shows
               \* nothing; "gone": and that was removed too
     moved,    \* the entries whose hidden name is in D's parent
-    handle,   \* the handle that dcfs has of file 1: "home" (it was read in
-              \* D), "moved" (read in another directory before the file was
-              \* moved to D), "stale" (moved, and the server has forgotten
-              \* the file's dentry)
     asked,    \* file 1 was read while a REMOVE was on its way: the client,
               \* which forgets the link count as it sends that, has it back
               \* (fs/nfs/dir.c:nfs_dentry_iput)
@@ -495,14 +491,17 @@ VARIABLES
     disk,     \* the commit of it that a power loss leaves
     (* The run's bound, and what the checks look at.                       *)
     downs,    \* crashes and power losses so far
-    excused,  \* "b" may be missing: "gone": it was unlinked; "yes": a
+    excused,  \* (only if HasSource)
+              \* "b" may be missing: "gone": it was unlinked; "yes": a
               \* program holds the file by it, or did until a moment ago, and
               \* NFS itself has the gap; "hid": the same, but dcfs hides it
               \* first and mends the gap, rule 4; "ours": so it does, where
               \* NFS has none; "other": dcfs's file is on "b" for a program
               \* that has it by another name, or that has closed it, and is
-              \* not hidden
-    off,      \* the entries that a program asked to remove or replace
+              \* not hidden. ("no" again once "b" is there and no request
+              \* or note is about it)
+    off,      \* the entries that a program asked to remove or replace (not
+              \* of a request that was cut off and left the name: a start)
     set,      \* "no"; "set": D has the times that a program gave it;
               \* "held": a program had a file then by a name that was
               \* removed from D, and NFS moves D's times at its end; "dead":
@@ -522,13 +521,14 @@ VARIABLES
     misled,   \* a stat was told a link count that is not the names'
     plain,    \* a plain unlink or rename took a file's last name while a
               \* program had it by an O_PATH descriptor alone
-    aged,     \* the hidden names that a power loss left
-    raised,   \* the entries that an rmdir has moved to a parent
+    aged,     \* the hidden names that a power loss left, while they are
+    raised,   \* the entries that an rmdir has moved to a parent (only if
+              \* SetsTimes)
     blind     \* a crash inside a replacement left a hidden name whose
               \* directory dcfs could not note, and the cache was deleted
 
 marks == <<begun, earlier, noted, synced, before, intent>>
-serverVars == <<name, late, reading, dir, moved, handle, asked, old>>
+serverVars == <<name, late, reading, dir, moved, asked, old>>
 holderVars == <<ust, uat, by, known, used, ending, serving, held,
                 connected>>
 kernelVars == <<kdir, kfile>>
@@ -571,7 +571,6 @@ TypeOK ==
     /\ connected \in BOOLEAN
     /\ dir \in {"there", "parent", "gone"}
     /\ moved \subseteq Entries /\ raised \subseteq Entries
-    /\ handle \in {"home", "moved", "stale"}
     /\ {asked, old, known, ending, begun, earlier} \subseteq BOOLEAN
     /\ {noted, synced, before} \subseteq SUBSET Dirs /\ synced \subseteq noted
     /\ intent \in {"no", "yes", "cleared"}
@@ -600,7 +599,7 @@ TypeOK ==
                 "parent", "dead", "killed"}
     /\ mtime \in {"own", "owed", "moved", "cut", "lapsed"}
     /\ lied \in {"no", "refused", "mapped", "torn", "yes"}
-    /\ aged \subseteq Entries
+    /\ aged \subseteq {e \in Entries : name[e] = "hidden"}
     /\ excused \in {"no", "yes", "hid", "ours", "other", "gone"}
     /\ {misled, plain, blind} \subseteq BOOLEAN
 
@@ -618,7 +617,6 @@ Init ==
                    [] OTHER -> "none"]
     /\ late = {} /\ reading = {} /\ connected = FALSE
     /\ dir = "there" /\ moved = {}
-    /\ handle \in {"home"} \cup IF SubtreeCheck THEN {"moved"} ELSE {}
     /\ asked = FALSE /\ old = FALSE
     /\ ust = [u \in Users |-> "none"]
     /\ uat = [u \in Users |-> Nowhere]
@@ -671,8 +669,10 @@ Marked(d) ==
     [FileUnknown(d) EXCEPT !.attr = "unknown", !.list = Unknown,
                            !.dirty = TRUE]
 
-(* What a read of file 1 by its handle says: the server's answer.          *)
-SaysStale == handle = "stale" \/ ~Exists1
+(* Whether a read of file 1 by its handle says ESTALE. With subtree_check  *)
+(* the server may have forgotten the file's dentry, and may have it again  *)
+(* by the next read, whoever asked for a name of the file.                 *)
+SaysStale == IF Exists1 THEN {FALSE} \cup {SubtreeCheck} ELSE {TRUE}
 
 (* The dentries that something holds: a program's own file, an open's with *)
 (* passthrough only, and dcfs's descriptors.                               *)
@@ -802,7 +802,7 @@ Begin(e, step) ==
 BeginUnlink(e) ==
     /\ ReadyToChange /\ dir # "gone" /\ name[e] \in Served
     /\ Begin(e, "u_hold")
-    /\ excused' = IF name[e] = "b" THEN "gone" ELSE excused
+    /\ excused' = IF HasSource /\ name[e] = "b" THEN "gone" ELSE excused
 
 (* rename(a, b).                                                           *)
 Links == HasLinks /\ ~BugNoLink
@@ -837,7 +837,7 @@ Hold ==
                     [] pc = "r_hold" /\ ~HideFirst ->
                           IF HeldByName THEN "yes"
                           ELSE IF BusyByUser(Target) THEN "other" ELSE "no"
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, known, used, ending,
+    /\ UNCHANGED <<name, dir, moved, asked, old, known, used, ending,
                    connected, kernelVars, cur, mine, prior, waits, suspect,
                    unsearched, marks, db, disk, downs, off, set, mtime, lied,
                    ghostVars>>
@@ -876,7 +876,7 @@ Link ==
     /\ mine' = mine \cup {Extra} /\ prior' = prior
     /\ Note(Where(Extra), TRUE)
     /\ pc' = "r_rename" /\ mtime' = Moves
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    cur, waits, suspect, unsearched, begun, earlier,
                    intent, downs, excused, off, set, lied, ghostVars>>
 Hide ==
@@ -885,7 +885,7 @@ Hide ==
     /\ mine' = mine \cup {cur} /\ prior' = prior
     /\ Note(Where(cur), Linked(cur))
     /\ pc' = "record" /\ mtime' = IF InD(cur) THEN Moves ELSE mtime
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    cur, waits, suspect, unsearched, begun, earlier,
                    intent, downs, excused, off, set, lied, ghostVars>>
 (* Rule 4, for a file that is hidden first. If the note cannot be written  *)
@@ -898,7 +898,7 @@ HideTarget ==
     /\ before' = before /\ intent' = IF BugNoIntent THEN "no" ELSE "yes"
     /\ UNCHANGED excused
     /\ pc' = "r_rename" /\ mtime' = Moves
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    cur, waits, suspect, unsearched, begun, earlier, downs,
                    off, set, lied, ghostVars>>
 Cleared == IF BugIntentNotSynced /\ intent = "yes" THEN "cleared" ELSE "no"
@@ -918,7 +918,7 @@ PutBack ==
           /\ kdir' = Aged(kdir, TRUE) /\ kfile' = Aged(kfile, TRUE)
           /\ UNCHANGED <<mine, intent>>
     /\ prior' = prior \cap mine' /\ waits' = waits \cap mine'
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    cur, suspect, unsearched, begun, earlier, noted,
                    synced, before, runVars>>
 (* A call that the server did and said had failed is, by rule 3, the same  *)
@@ -931,7 +931,7 @@ Misheard ==
        \/ /\ BugErrorTrusted
           /\ pc = "u_plain" /\ name[cur] = "hidden" /\ pc' = "failed"
           /\ UNCHANGED <<name, db, disk, kdir, kfile>>
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    cur, mine, prior, waits, suspect, unsearched, marks,
                    runVars>>
 (* The call failed, or the server did it, and dcfs cannot find out: the    *)
@@ -948,7 +948,7 @@ LookFails ==
              /\ Note(Where(e), pc = "r_link" \/ Linked(cur))
              /\ mtime' = IF now = "hidden" /\ InD(e) THEN Moves ELSE mtime
     /\ pc' = "failed"
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    cur, waits, suspect, unsearched, begun, earlier,
                    intent, downs, excused, off, set, lied, ghostVars>>
 (* The plain calls' answer is the program's: "failed", though it is done.  *)
@@ -958,7 +958,7 @@ PlainUnlink ==
     /\ LET nm == [name EXCEPT ![cur] = Unlinked(cur)]
        IN ServerNames(nm) /\ Asked(nm) /\ PlainLoses(nm)
     /\ pc' \in Answers
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, uat, by,
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, uat, by,
                    known, used, ending, serving, held, connected, cur, mine,
                    prior, waits, unsearched, marks, downs, excused, off, set,
                    mtime, lied, misled, aged, raised, blind>>
@@ -979,7 +979,7 @@ ReplaceSyscall ==
     IN /\ pc \in {"r_rename", "r_rename2"}
        /\ ServerNames(nm) /\ Asked(nm) /\ PlainLoses(nm)
        /\ pc' \in IF first THEN {"r_rename2"} ELSE Answers
-       /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, uat, by,
+       /\ UNCHANGED <<late, reading, dir, moved, asked, old, uat, by,
                       known, used, ending, serving, held, connected, cur, mine,
                       prior, waits, unsearched, marks, downs, off, set, mtime,
                       lied, misled, aged, raised, blind>>
@@ -1087,7 +1087,7 @@ ReapWith(e, kept) ==
        /\ mine' = IF kept THEN mine ELSE mine \ {e}
        /\ prior' = prior \cap mine'
        /\ waits' = IF kept THEN waits \cup {e} ELSE waits \ {e}
-       /\ Asked(nm)
+       /\ Asked(nm) /\ aged' = aged \ {e}
        /\ lied' = IF torn THEN "torn" ELSE lied
        /\ Renote(mine', unsearched)
        /\ set' = CASE ~InD(e) -> set
@@ -1107,10 +1107,10 @@ ReapWith(e, kept) ==
                    [] set = "race" -> "raced"
                    [] OTHER -> set
        /\ mtime' = IF InD(e) /\ pc # "record" THEN Moves ELSE mtime
-       /\ UNCHANGED <<late, dir, moved, handle, asked, old, ust, uat, by,
+       /\ UNCHANGED <<late, dir, moved, asked, old, ust, uat, by,
                       known, used, ending, serving, connected, pc, cur,
                       unsearched, begun, earlier, intent, downs, excused,
-                      off, ghostVars>>
+                      off, misled, plain, raised, blind>>
 
 (* Rule 7: what is left for dcfs to do before it tells of D's times. The   *)
 (* server may refuse.                                                      *)
@@ -1147,21 +1147,25 @@ ReapWaiting(e) ==
 (* it stays; a directory that was never listed as a whole stays so. File 1 *)
 (* is read by its handle; if that answers ESTALE, its attributes stay      *)
 (* unknown.                                                                *)
-FileAfter(d, n) ==
+FileAfter(d, n, stale) ==
     LET less == CountOff(d)
-    IN IF BugStaleRetires /\ SaysStale /\ serving = Nowhere
+    IN IF BugStaleRetires /\ stale /\ serving = Nowhere
        THEN [less EXCEPT !.file = "retired"]
-       ELSE Retired(IF SaysStale \/ less.count = 0 THEN less
+       ELSE Retired(IF stale \/ less.count = 0 THEN less
                     ELSE FileRead(less, n), serving)
 (* Rule 9: what a read says, and whether it asks the server.               *)
 Forced == db.count = Doubted /\ ~BugCountCached
 Reads == IF Forced THEN {AtServer} ELSE Said
 
+(* What allowed "b" to be missing is over with it: the next gap needs a    *)
+(* reason of its own.                                                      *)
+Excusing == IF There /\ intent' = "no" THEN "no" ELSE excused
+
 Record ==
     /\ pc = "record"
     /\ \E list \in {Unknown} \cup IF db.listed THEN {Content(name)} ELSE {},
-          n \in Reads :
-           LET d == IF File(cur) = 1 THEN FileAfter(db, n) ELSE db
+          n \in Reads, stale \in SaysStale :
+           LET d == IF File(cur) = 1 THEN FileAfter(db, n, stale) ELSE db
            IN Commit(IF ~DirKept THEN d
                      ELSE [d EXCEPT !.attr = IF Settled = "owed" THEN @
                                              ELSE "good", !.list = list],
@@ -1171,10 +1175,11 @@ Record ==
     /\ pc' = "idle" /\ cur' = Target /\ ending' = TRUE
     /\ Asking(Forced)
     /\ Renote(mine, unsearched) /\ intent' = Cleared /\ mtime' = Settled
-    /\ UNCHANGED <<name, late, reading, dir, moved, handle, ust, uat, by,
+    /\ excused' = Excusing
+    /\ UNCHANGED <<name, late, reading, dir, moved, ust, uat, by,
                    known, used, serving, connected, mine, prior, waits,
-                   suspect, unsearched, begun, earlier, downs, excused,
-                   off, set, lied, ghostVars>>
+                   suspect, unsearched, begun, earlier, downs, off, set,
+                   lied, ghostVars>>
 
 (* A call that failed: dcfs looks the name up (ReresolveAfterFailure). If  *)
 (* it is gone, the file has lost it all the same. A hidden name that was   *)
@@ -1196,12 +1201,13 @@ RecordFailure ==
     /\ HeldAfter(db')
     /\ kdir' = "none" /\ kfile' = "none"
     /\ pc' = "idle" /\ cur' = Target /\ ending' = TRUE
+    /\ excused' = Excusing
     /\ prior' = prior \cap mine' /\ waits' = waits \cap mine'
     /\ Renote(mine', unsearched)
     /\ off' = IF name[cur] \in Served THEN off \ {cur} ELSE off
     /\ UNCHANGED <<serverVars, ust, uat, by, known, used, serving, connected,
-                   suspect, unsearched, begun, earlier, downs,
-                   excused, set, lied, ghostVars>>
+                   suspect, unsearched, begun, earlier, downs, set,
+                   lied, ghostVars>>
 
 Return ==
     /\ ending /\ ending' = FALSE
@@ -1244,7 +1250,7 @@ RmdirMove(e) ==
     /\ pc' = IF pc \in {"over", "over_moved"} THEN "over_moved"
              ELSE "rmdir_moved"
     /\ moved' = moved \cup {e} /\ mine' = mine \cup {e} /\ prior' = prior
-    /\ raised' = raised \cup {e}
+    /\ raised' = IF SetsTimes THEN raised \cup {e} ELSE raised
     /\ \/ /\ noted' = noted \cup {"P"}
           /\ synced' = IF Linked(e) THEN synced \cup {"P"} ELSE synced
        \/ /\ BugMoveNotNoted \/ "note" \in Refusals
@@ -1258,7 +1264,7 @@ RmdirMove(e) ==
                 ELSE AgedDb(d, FALSE, File(e) = 1)
     /\ disk' = AgedDb(disk, TRUE, File(e) = 1)
     /\ mtime' = Moves
-    /\ UNCHANGED <<name, late, reading, dir, handle, asked, old, holderVars,
+    /\ UNCHANGED <<name, late, reading, dir, asked, old, holderVars,
                    cur, waits, suspect, unsearched, begun, earlier,
                    before, intent, downs, excused, off, set, lied, misled,
                    plain, aged, blind>>
@@ -1328,7 +1334,7 @@ Rmdir ==
                               ELSE IF Refusals # {} /\ lied # "yes"
                               THEN "refused" ELSE "yes"
     /\ mtime' = IF HiddenInD \cup ClientsInD = {} THEN "own" ELSE mtime
-    /\ UNCHANGED <<name, late, reading, handle, asked, old, holderVars, kfile,
+    /\ UNCHANGED <<name, late, reading, asked, old, holderVars, kfile,
                    cur, mine, prior, waits, begun, earlier, intent,
                    downs, excused, off, set, ghostVars>>
 
@@ -1383,7 +1389,7 @@ GetattrFile ==
                   [] db'.file = "good" /\ db'.count # Shown1 -> "stale"
                   [] OTHER -> db'.file
     /\ known' = TRUE /\ used' = used
-    /\ UNCHANGED <<name, late, reading, dir, moved, handle, ust, uat, by,
+    /\ UNCHANGED <<name, late, reading, dir, moved, ust, uat, by,
                    ending, serving, held, kdir, pc, cur, mine, prior, waits,
                    suspect, unsearched, marks, downs, excused, off, set, mtime,
                    lied, plain, aged, raised, blind, connected>>
@@ -1435,7 +1441,7 @@ List(x) ==
 RemoveUnfit(e) ==
     /\ BugRemovesUnfit /\ Ready /\ Shows(name, e)
     /\ ServerNames([name EXCEPT ![e] = "none"])
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    pc, cur, mine, prior, waits, suspect, unsearched, marks,
                    runVars>>
 
@@ -1464,7 +1470,7 @@ Open(u) ==
              /\ used' = used
           \/ OpenOn(u, n, IF BugOpenByHandle THEN ByHandle ELSE ByName)
     /\ known' = TRUE
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, ending, kernelVars,
+    /\ UNCHANGED <<name, dir, moved, asked, old, ending, kernelVars,
                    dcfsVars, runVars, connected>>
 
 (* It opens what its O_PATH descriptor is on, which may have no name left  *)
@@ -1475,7 +1481,7 @@ Reopens == CASE db.file = "retired" -> held
 Reopen(u) ==
     /\ Ready /\ ust[u] = "path"
     /\ OpenOn(u, by[u], Reopens)
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, known, ending,
+    /\ UNCHANGED <<name, dir, moved, asked, old, known, ending,
                    kernelVars, dcfsVars, runVars, connected>>
 
 (* A mapping of a passthrough file outlives the descriptor and its RELEASE *)
@@ -1485,14 +1491,14 @@ Reopen(u) ==
 CloseButMapped(u) ==
     /\ Passthrough /\ ust[u] = "open"
     /\ Holders([ust EXCEPT ![u] = "map"], uat, serving, held)
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, known, used, ending,
+    /\ UNCHANGED <<name, dir, moved, asked, old, known, used, ending,
                    kernelVars, dcfsVars, runVars, connected>>
 
 EndUse(u) ==
     /\ ust[u] # "none"
     /\ Holders([ust EXCEPT ![u] = "none"], [uat EXCEPT ![u] = Nowhere],
                serving, held)
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, known, used, ending,
+    /\ UNCHANGED <<name, dir, moved, asked, old, known, used, ending,
                    kernelVars, dcfsVars, runVars, connected>>
 
 (* The last RELEASE is served. A written file keeps a descriptor until its *)
@@ -1507,7 +1513,7 @@ Release ==
              /\ Holders(ust, uat, Nowhere, held)
           \/ \E e \in keep : Holders(ust, uat, Nowhere, held \cup {e})
     /\ Commit(IF BugRowsLeft THEN db ELSE Retired(db, Nowhere), FALSE)
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, known, used, ending,
+    /\ UNCHANGED <<name, dir, moved, asked, old, known, used, ending,
                    kernelVars, pc, cur, mine, prior, waits, suspect,
                    unsearched, marks, runVars, connected>>
 
@@ -1519,15 +1525,8 @@ Forget ==
     /\ Served1 \/ ~ending
     /\ known' = FALSE /\ used' = {}
     /\ Holders(ust, uat, serving, {})
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, ending, kernelVars,
+    /\ UNCHANGED <<name, dir, moved, asked, old, ending, kernelVars,
                    dcfsVars, runVars, connected>>
-
-(* The server drops what it has cached of file 1 (a restart, or memory     *)
-(* pressure): a handle read in another directory finds the file no more.   *)
-ServerForgets ==
-    /\ handle = "moved" /\ handle' = "stale"
-    /\ UNCHANGED <<name, late, reading, dir, moved, asked, old, holderVars,
-                   kernelVars, dcfsVars, runVars>>
 
 (* The client's REMOVE of its own name arrives.                            *)
 LateRemove(e) ==
@@ -1535,7 +1534,7 @@ LateRemove(e) ==
     /\ late' = late \ {e}
     /\ ServerNames([name EXCEPT ![e] = "none"])
     /\ old' = (old \/ asked) /\ asked' = FALSE
-    /\ UNCHANGED <<reading, dir, moved, handle, holderVars, pc, cur, mine,
+    /\ UNCHANGED <<reading, dir, moved, holderVars, pc, cur, mine,
                    prior, waits, suspect, unsearched, marks, runVars>>
 
 (* A READ or a WRITE of the client's ends, and lets go of its dentry.      *)
@@ -1543,7 +1542,7 @@ ReadEnds(e) ==
     /\ e \in reading /\ reading' = reading \ {e}
     /\ late' = late \cup (({e} \cap Clients)
                             \ HeldBy(ust, uat, serving, held))
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, holderVars,
+    /\ UNCHANGED <<name, dir, moved, asked, old, holderVars,
                    kernelVars, dcfsVars, runVars>>
 
 (* The dead mount is unmounted wherever it was, and no program is left.    *)
@@ -1579,7 +1578,7 @@ Crash ==
     /\ DcfsEnds /\ connected' = (connected \/ MountStays)
     /\ mtime' = CutOff
     /\ UNCHANGED <<begun, noted, synced, before, intent, name, dir,
-                   moved, handle, asked, old, db, disk, off, set, aged, raised,
+                   moved, asked, old, db, disk, off, set, aged, raised,
                    blind>>
 (* A stop on purpose. The hidden names go, but for those that wait, or if a *)
 (* program of this mount lives on: a later run has them in the notes.     *)
@@ -1590,7 +1589,7 @@ Stop ==
     /\ DcfsEnds
     /\ \E stays \in {TRUE, (\E u \in Users : ust'[u] = "dead")} :
           connected' = (connected \/ (MountStays /\ stays))
-    /\ UNCHANGED <<name, dir, moved, handle, asked, old, kernelVars, cur,
+    /\ UNCHANGED <<name, dir, moved, asked, old, kernelVars, cur,
                    mine, prior, waits, suspect, unsearched, marks, db, disk,
                    runVars>>
 AtStop == {e \in Reapable : ~Connected \/ BugStopRemoves}
@@ -1601,7 +1600,7 @@ Stopping ==
     /\ mtime # "owed"
     /\ Stopped
     /\ begun' = (suspect # {})
-    /\ UNCHANGED <<name, late, reading, dir, moved, handle, asked, old, ust,
+    /\ UNCHANGED <<name, late, reading, dir, moved, asked, old, ust,
                    uat, by, serving, held, noted, synced, before, intent,
                    db, disk, off, set, mtime, aged, raised, blind, connected>>
 
@@ -1621,10 +1620,11 @@ Copy ==
     /\ Copies /\ pc = "down" /\ name[Source] = "hidden"
     /\ \E new \in {"copy", "reused"} :
           ServerNames([name EXCEPT ![Source] = new])
-    /\ off' = off \ {Source}
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ off' = off \ {Source} /\ aged' = aged \ {Source}
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    pc, cur, mine, prior, waits, suspect, unsearched, marks,
-                   downs, excused, set, mtime, lied, ghostVars>>
+                   downs, excused, set, mtime, lied, misled, plain, raised,
+                   blind>>
 
 (* A replacement left the hidden name of rule 4's link in a directory that *)
 (* dcfs could not note: a cache made later does not know of it.            *)
@@ -1656,7 +1656,7 @@ PowerLoss ==
     /\ set' = IF set \in {"held", "dead"} THEN "set" ELSE set
     /\ mtime' = CutOff
     /\ db' = [disk EXCEPT !.doubts = FALSE] /\ disk' = db'
-    /\ UNCHANGED <<dir, moved, handle>>
+    /\ UNCHANGED <<dir, moved>>
 
 (* A start makes what is dirty unknown, which is read when somebody asks,  *)
 (* as it could be at once, and deletes the row of a file with no link      *)
@@ -1674,8 +1674,9 @@ Start ==
                 made == [attr |-> "unknown", file |-> "unknown",
                          count |-> Doubted, list |-> Unknown, dirty |-> FALSE,
                          listed |-> FALSE, doubts |-> seen]
-            IN /\ IF lost THEN Become("hidden", "left")
-                  ELSE UNCHANGED <<name, off>>
+            IN /\ IF lost THEN Become("hidden", "left") /\ aged' = {}
+                  ELSE /\ off' = {e \in off : ~Shows(name, e)}
+                       /\ UNCHANGED <<name, aged>>
                /\ IF empty THEN Commit(made, TRUE)
                   ELSE db' = new(db) /\ disk' = new(disk)
                /\ noted' = kept(noted) /\ synced' = kept(synced)
@@ -1693,10 +1694,10 @@ Start ==
                            THEN {Where(e) : e \in Entries} \cup {"D"} ELSE {}
                /\ earlier' = (seen /\ unsearched' # {})
                /\ blind' = (blind \/ (empty /\ Unnoted))
-    /\ begun' = TRUE
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ begun' = TRUE /\ excused' = Excusing
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    kernelVars, cur, mine, prior, waits, suspect, downs,
-                   excused, set, mtime, lied, misled, plain, aged, raised>>
+                   set, mtime, lied, misled, plain, raised>>
 
 (* The start brings "b" back where a replacement was cut off after rule    *)
 (* 4's rename of it, and so does dcfs later, if it could not then: it asks *)
@@ -1730,9 +1731,10 @@ Restore ==
           /\ UNCHANGED <<name, db, disk, kdir, kfile, mine, off, set, mtime>>
     /\ prior' = prior \cap mine' /\ waits' = waits \cap mine'
     /\ Renote(mine', unsearched)
-    /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
+    /\ aged' = IF name'[Target] = "b" THEN aged \ {Target} ELSE aged
+    /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
                    cur, suspect, unsearched, begun, earlier, downs,
-                   excused, lied, ghostVars>>
+                   excused, lied, misled, plain, raised, blind>>
 
 (* The database's write-back: any commit may reach the disk at any time,   *)
 (* and only the durable ones must.                                         *)
@@ -1773,11 +1775,49 @@ Next ==
     \/ PutTimeBack \/ Unmounted \/ GetattrDir \/ SetTimes \/ GetattrFile
     \/ \E x \in Dirs : List(x)
     \/ \E u \in Users : Open(u) \/ Reopen(u) \/ CloseButMapped(u) \/ EndUse(u)
-    \/ Release \/ Forget \/ ServerForgets
+    \/ Release \/ Forget
     \/ Crash \/ PowerLoss \/ Copy \/ Stop \/ Stopping \/ Start
     \/ Flush \/ SyncPoint \/ Over
 
 Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+(* The states that TLC takes for one in the configurations that are large  *)
+(* without this (VIEW): they differ only in what no later step and no      *)
+(* invariant reads, so the same can follow on them. No configuration that  *)
+(* has a VIEW checks a temporal property. README.md, "What the large       *)
+(* configurations leave out", has the proof that it is exact.              *)
+
+(* No crash and no power loss can come any more, and no start: `downs` is  *)
+(* spent, and only these three (Stopped, Start) read what is for the next  *)
+(* run. They are PowerLoss's `disk`, `synced` and `before`, and Start's    *)
+(* `begun`, `noted` and `before`.                                          *)
+LastRun == downs = MaxDowns /\ pc # "down"
+
+(* All that an invariant reads of `disk`: CountIsABound, LeftoverIsMarked. *)
+Bound(d) == <<d.count, d.dirty, d.file = "retired">>
+(* A row that the next thing to read is a start, which makes all of it     *)
+(* unknown if it is dirty (Recovered), but for these. Until then the       *)
+(* invariants of a row's values ask nothing (Runs), or read Bound.         *)
+Row(d) == IF d.dirty /\ ~BugCountKept THEN <<Bound(d), d.listed, d.doubts>>
+          ELSE <<d>>
+
+View ==
+    <<name, late, reading, dir, asked, old, ust, uat, by, known, ending,
+      serving, held, connected, kernelVars, pc, cur, mine, waits, suspect,
+      unsearched, downs, excused, off, set, mtime, lied, ghostVars,
+      \* Where a name was that is gone: a start lists that directory.
+      IF LastRun THEN {e \in moved : name[e] # "none"} ELSE moved,
+      \* Used is asked of a name that is shown or hidden. One that is gone or
+      \* the client's becomes neither again before a FORGET empties this.
+      {e \in used : e # Nameless /\ name[e] \in Served \cup {"hidden"}},
+      \* Free and RemovedIsGone read it with Connected, which only the end of
+      \* a run makes true; and ReapWith reads it for `set`.
+      IF LastRun /\ ~Connected /\ ~SetsTimes THEN {} ELSE prior,
+      \* List reads `noted` of the directories that are yet to be listed.
+      IF LastRun THEN <<earlier, intent, noted \cap unsearched>> ELSE marks,
+      IF pc = "down" THEN Row(db) ELSE <<db>>,
+      IF downs = MaxDowns THEN Bound(disk) ELSE Row(disk)>>
 
 (* The programs are alike (every property is an invariant).                *)
 UsersAlike == Permutations(Users)

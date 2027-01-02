@@ -3734,18 +3734,9 @@ SUBVOL_PINS_KNOWN_BUGS = {
     tlc_test(
         name = "nfs_removal%s_test" % variant,
         size = "medium",
-        # Those of 6 to 8 minutes could run out of "long" on a loaded
-        # executor, as one of 10 did (2026-12-26).
-        # On a runner of CI "_note_replace" took 803 s, "_replace_apart" 747 s,
-        # and "_path_replace" was stopped at 900 s (run 51998646401); "_twice"
-        # took 579 s and "_restore_refused" 568 s (2026-12-26).
-        timeout = "eternal" if variant in [
-            "_note_replace",
-            "_path_replace",
-            "_replace_apart",
-            "_restore_refused",
-            "_twice",
-        ] else "long",
+        # The longest takes 152 s on a remote executor (2027-01-02), and a
+        # runner of CI took up to 4 times that (2026-12-26).
+        timeout = "long",
         config = "MC_nfs_removal%s.cfg" % variant,
         resources = "default",
         spec = "nfs_removal.tla",
