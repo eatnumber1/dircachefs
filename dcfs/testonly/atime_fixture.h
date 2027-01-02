@@ -175,7 +175,7 @@ class DeadConnectionTest : public AtimeTest {
                     std::vector<DeadConnection> connections) {
     EndSession(se_);
     se_ = nullptr;
-    FinishRun(ctx_).IgnoreError();  // Not clean with writers left.
+    EndRun().IgnoreError();  // Not clean with writers left.
     fs_.reset();
     if (ctx_.mark != nullptr) ASSERT_NO_FATAL_FAILURE(NewMark());
     if (between_runs_) std::exchange(between_runs_, {})();

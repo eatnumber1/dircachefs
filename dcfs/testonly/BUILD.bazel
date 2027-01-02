@@ -952,6 +952,7 @@ cc_library(
     ],
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":assert_may_wait_for_disk",
         ":cache_rows",
         ":capabilities",
         ":cost_counter",
