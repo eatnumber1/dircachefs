@@ -1864,7 +1864,8 @@ class DirCacheFS : private Bookkeeping {
   // would end a copy at a signal (BackingFilesystem::copy_ends_at_a_signal), in
   // pieces. Ends as the filesystem does: with what was copied before the
   // signal, the failure or the source's end.
-  absl::StatusOr<size_t> CopyPieces(Request &state, const Credentials &caller,
+  absl::StatusOr<size_t> CopyPieces(Request &state, const Mutation &mutation,
+                                    const Credentials &caller,
                                     const FileDescriptor &from,
                                     const FileDescriptor &to,
                                     const CopyFileRangeRequest &request) const

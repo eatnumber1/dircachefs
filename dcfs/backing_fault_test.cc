@@ -955,9 +955,10 @@ TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
     SCOPED_TRACE(fallocate ? "fallocate" : "chown");
     st.capset_effective.clear();
     st.capget_calls = 0;
-    EXPECT_THAT(fallocate ? FallocateFd(caller, file_fd_, 0, 0, 1)
-                          : SetAttrFd(none_.mutation, caller, file_fd_,
-                                      /*update=*/{}, NoNamespace),
+    EXPECT_THAT(fallocate
+                    ? FallocateFd(none_.mutation, caller, file_fd_, 0, 0, 1)
+                    : SetAttrFd(none_.mutation, caller, file_fd_,
+                                /*update=*/{}, NoNamespace),
                 IsOk());
     EXPECT_EQ(st.capget_calls, 1);
     ASSERT_EQ(st.capset_effective.size(), 2u);

@@ -35,9 +35,11 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/metadata_cache.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "fusewire/init_choice.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 
 namespace dcfs {
 namespace {
@@ -86,8 +88,10 @@ void ProveWriteOf(std::span<const char> data) {
   g_io.caller = &caller;
   FileDescriptor fd;
 
+  // (Only passed on here. Which one it is: the proof of the request.)
+  Storage<Mutation> mutation;
   absl::StatusOr<size_t> answer =
-      WriteFile(caller, fd, g_io.data, g_io.offset, kIo);
+      WriteFile(mutation.value, caller, fd, g_io.data, g_io.offset, kIo);
 
   if (kIo == FileIo::kWriteback) {
     if (answer.ok()) Check(g_io.taken == size, "lost-data");

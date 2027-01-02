@@ -10,7 +10,8 @@
 // through or not:
 // - the call is made once at most, as the caller, for what the request says,
 //   whether it was interrupted or not (nothing looks); before it, phase 1 has
-//   marked the attributes and the capability unknown;
+//   marked the attributes and the capability unknown; it is given the Mutation
+//   of the file, a removed one's too, which has not ended;
 // - where the filesystem ends a copy at a signal, a copy may be two calls: the
 //   second is for what the first left, and is made only after a whole piece and
 //   with no signal; a failure of it is not told;

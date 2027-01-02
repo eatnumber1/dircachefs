@@ -127,9 +127,11 @@ absl::Status ProveCopy(const Credentials &caller, const FileDescriptor &from,
                        const FileDescriptor &to) {
   AssertMayWaitForDisk();
   g_calls.size = Any64("size");
+  // (Only passed on here. Which one it is: the proof of the request.)
+  Storage<Mutation> mutation;
   absl::StatusOr<size_t> copied =
-      CopyFileRangeFd(caller, from, g_calls.offset, to, g_calls.offset_out,
-                      g_calls.size, g_calls.flags);
+      CopyFileRangeFd(mutation.value, caller, from, g_calls.offset, to,
+                      g_calls.offset_out, g_calls.size, g_calls.flags);
   CheckFailure(copied.status());
   if (copied.ok()) Check(*copied == g_calls.count, "another-count-told");
   return copied.status();
@@ -139,9 +141,11 @@ absl::Status ProveFallocate(const Credentials &caller,
                             const FileDescriptor &fd) {
   AssertMayWaitForDisk();
   g_calls.size = Any64("size");
+  // (Only passed on here. Which one it is: the proof of the request.)
+  Storage<Mutation> mutation;
   absl::Status told =
-      FallocateFd(caller, fd, static_cast<int>(g_calls.flags), g_calls.offset,
-                  static_cast<off_t>(g_calls.size));
+      FallocateFd(mutation.value, caller, fd, static_cast<int>(g_calls.flags),
+                  g_calls.offset, static_cast<off_t>(g_calls.size));
   CheckFailure(told);
   return told;
 }
