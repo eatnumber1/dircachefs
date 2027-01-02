@@ -1,0 +1,278 @@
+# What two requests share in dcfs, of which at least one writes it: PAIR OWNER.
+# Each thread asks for a file or a directory of its own, and what it asks for
+# is cached. `create` is the change. See bedrock's README.
+#
+# It is of two threads that are each on a CPU of its own. Two requests on one
+# CPU also share what dcfs keeps for each CPU, which is not here: the counts
+# and the times of the answers, the time of the last look at the disks, and
+# their mutex (SharedEstimate::answers_).
+#
+# dcfs has one thread today, so its requests take turns. The mutexes that a
+# cached one takes are of its CPU or of its object, so no two here want the
+# same. One that step 8 adds gets its row then.
+# shrink-only: lines
+
+# The one connection to the cache, with which SQLite does one thing at a
+# time. All of it goes when each thread has its own (step 8). SQLite's memory
+# has no type, and its words say nothing: a row without one is for all that the
+# function got. Only SQLite's memory has such rows.
+getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.db_.savepoint_depth_
+getattr+create memory of growOpArray
+getattr+create memory of openDatabase
+getattr+create memory of pcache1Alloc
+getattr+create memory of pcache1Create
+getattr+create memory of pcache1InitBulk
+getattr+create memory of setupLookaside
+getattr+create memory of sqlite3BtreeOpen
+getattr+create memory of sqlite3PagerOpen
+getattr+create memory of sqlite3VdbeCreate
+getattr+create memory of sqlite3VdbeMakeReady
+getattr+create memory of sqlite3WalOpen
+getattr+create memory of walIndexPageRealloc
+getattr+getattr memory of growOpArray
+getattr+getattr memory of openDatabase
+getattr+getattr memory of pcache1Create
+getattr+getattr memory of pcache1InitBulk
+getattr+getattr memory of setupLookaside
+getattr+getattr memory of sqlite3BtreeOpen
+getattr+getattr memory of sqlite3PagerOpen
+getattr+getattr memory of sqlite3VdbeCreate
+getattr+getattr memory of sqlite3VdbeMakeReady
+getattr+getattr memory of sqlite3WalOpen
+getattr+lookup memory of growOpArray
+getattr+lookup memory of openDatabase
+getattr+lookup memory of pcache1Create
+getattr+lookup memory of pcache1InitBulk
+getattr+lookup memory of setupLookaside
+getattr+lookup memory of sqlite3BtreeOpen
+getattr+lookup memory of sqlite3PagerOpen
+getattr+lookup memory of sqlite3VdbeCreate
+getattr+lookup memory of sqlite3VdbeMakeReady
+getattr+lookup memory of sqlite3WalOpen
+getattr+readdirplus memory of growOpArray
+getattr+readdirplus memory of openDatabase
+getattr+readdirplus memory of pcache1Create
+getattr+readdirplus memory of pcache1InitBulk
+getattr+readdirplus memory of setupLookaside
+getattr+readdirplus memory of sqlite3BtreeOpen
+getattr+readdirplus memory of sqlite3PagerOpen
+getattr+readdirplus memory of sqlite3VdbeCreate
+getattr+readdirplus memory of sqlite3VdbeMakeReady
+getattr+readdirplus memory of sqlite3WalOpen
+lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.db_.savepoint_depth_
+lookup+create memory of growOpArray
+lookup+create memory of openDatabase
+lookup+create memory of pcache1Alloc
+lookup+create memory of pcache1Create
+lookup+create memory of pcache1InitBulk
+lookup+create memory of setupLookaside
+lookup+create memory of sqlite3BtreeOpen
+lookup+create memory of sqlite3PagerOpen
+lookup+create memory of sqlite3VdbeCreate
+lookup+create memory of sqlite3VdbeMakeReady
+lookup+create memory of sqlite3WalOpen
+lookup+create memory of walIndexPageRealloc
+lookup+lookup memory of growOpArray
+lookup+lookup memory of openDatabase
+lookup+lookup memory of pcache1Create
+lookup+lookup memory of pcache1InitBulk
+lookup+lookup memory of setupLookaside
+lookup+lookup memory of sqlite3BtreeOpen
+lookup+lookup memory of sqlite3PagerOpen
+lookup+lookup memory of sqlite3VdbeCreate
+lookup+lookup memory of sqlite3VdbeMakeReady
+lookup+lookup memory of sqlite3WalOpen
+lookup+readdirplus memory of growOpArray
+lookup+readdirplus memory of openDatabase
+lookup+readdirplus memory of pcache1Create
+lookup+readdirplus memory of pcache1InitBulk
+lookup+readdirplus memory of setupLookaside
+lookup+readdirplus memory of sqlite3BtreeOpen
+lookup+readdirplus memory of sqlite3PagerOpen
+lookup+readdirplus memory of sqlite3VdbeCreate
+lookup+readdirplus memory of sqlite3VdbeMakeReady
+lookup+readdirplus memory of sqlite3WalOpen
+opendir+opendir memory of growOpArray
+opendir+opendir memory of openDatabase
+opendir+opendir memory of pcache1Create
+opendir+opendir memory of pcache1InitBulk
+opendir+opendir memory of setupLookaside
+opendir+opendir memory of sqlite3BtreeOpen
+opendir+opendir memory of sqlite3PagerOpen
+opendir+opendir memory of sqlite3VdbeCreate
+opendir+opendir memory of sqlite3VdbeMakeReady
+opendir+opendir memory of sqlite3WalOpen
+readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.db_.savepoint_depth_
+readdirplus+create memory of growOpArray
+readdirplus+create memory of openDatabase
+readdirplus+create memory of pcache1Alloc
+readdirplus+create memory of pcache1Create
+readdirplus+create memory of pcache1InitBulk
+readdirplus+create memory of setupLookaside
+readdirplus+create memory of sqlite3BtreeOpen
+readdirplus+create memory of sqlite3PagerOpen
+readdirplus+create memory of sqlite3VdbeCreate
+readdirplus+create memory of sqlite3VdbeMakeReady
+readdirplus+create memory of sqlite3WalOpen
+readdirplus+create memory of walIndexPageRealloc
+readdirplus+readdirplus memory of growOpArray
+readdirplus+readdirplus memory of openDatabase
+readdirplus+readdirplus memory of pcache1Create
+readdirplus+readdirplus memory of pcache1InitBulk
+readdirplus+readdirplus memory of setupLookaside
+readdirplus+readdirplus memory of sqlite3BtreeOpen
+readdirplus+readdirplus memory of sqlite3PagerOpen
+readdirplus+readdirplus memory of sqlite3VdbeCreate
+readdirplus+readdirplus memory of sqlite3VdbeMakeReady
+readdirplus+readdirplus memory of sqlite3WalOpen
+
+# The statistics of spin-ups. A CREATE looks at the disks' counters, and
+# takes from each CPU what its answers left since the last look, if any did.
+getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.backing_calls
+getattr+create dcfs::DirCacheFS.spinups_.backing_calls_
+lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.backing_calls
+lookup+create dcfs::DirCacheFS.spinups_.backing_calls_
+lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].mutex
+lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].value.from_cache
+lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].value.last_look
+lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].value.spared
+lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].value.spared.first
+lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].value.spared.last
+lookup+create dcfs::DirCacheFS.spinups_.estimate_.noted_
+readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.backing_calls
+readdirplus+create dcfs::DirCacheFS.spinups_.backing_calls_
+
+# What a CREATE leaves for the next sync point, which each request asks for.
+getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.any
+getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.moved_seq
+getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.proved_at
+getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.seq
+lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.any
+lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.moved_seq
+lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.proved_at
+lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.seq
+readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.any
+readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.moved_seq
+readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.proved_at
+readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.seq
+
+# The loop, which has one request at a time. Goes when each thread has a loop.
+getattr+create dcfs::(anonymous namespace)::Session.loop.serving_
+getattr+create dcfs::(anonymous namespace)::Session.loop.unanswered_
+getattr+create dcfs::(anonymous namespace)::Session.loop.work_left_
+getattr+create dcfs::(anonymous namespace)::Session.served_unique
+getattr+create dcfs::SessionLoop::Served
+getattr+create dcfs::SessionLoop::Served.caller
+getattr+create dcfs::SessionLoop::Served.unique
+getattr+create memory of dcfs::SessionLoop::ServeMessage+0
+getattr+create memory of dcfs::SessionLoop::ServeMessage+8
+getattr+getattr dcfs::(anonymous namespace)::Session.loop.serving_
+getattr+getattr dcfs::(anonymous namespace)::Session.loop.unanswered_
+getattr+getattr dcfs::(anonymous namespace)::Session.loop.work_left_
+getattr+getattr dcfs::(anonymous namespace)::Session.served_unique
+getattr+getattr dcfs::SessionLoop::Served
+getattr+getattr dcfs::SessionLoop::Served.caller
+getattr+getattr dcfs::SessionLoop::Served.unique
+getattr+getattr memory of dcfs::SessionLoop::ServeMessage+0
+getattr+getattr memory of dcfs::SessionLoop::ServeMessage+8
+getattr+lookup dcfs::(anonymous namespace)::Session.loop.serving_
+getattr+lookup dcfs::(anonymous namespace)::Session.loop.unanswered_
+getattr+lookup dcfs::(anonymous namespace)::Session.loop.work_left_
+getattr+lookup dcfs::(anonymous namespace)::Session.served_unique
+getattr+lookup dcfs::SessionLoop::Served
+getattr+lookup dcfs::SessionLoop::Served.caller
+getattr+lookup dcfs::SessionLoop::Served.unique
+getattr+lookup memory of dcfs::SessionLoop::ServeMessage+0
+getattr+lookup memory of dcfs::SessionLoop::ServeMessage+8
+getattr+readdirplus dcfs::(anonymous namespace)::Session.loop.serving_
+getattr+readdirplus dcfs::(anonymous namespace)::Session.loop.unanswered_
+getattr+readdirplus dcfs::(anonymous namespace)::Session.loop.work_left_
+getattr+readdirplus dcfs::(anonymous namespace)::Session.served_unique
+getattr+readdirplus dcfs::SessionLoop::Served
+getattr+readdirplus dcfs::SessionLoop::Served.caller
+getattr+readdirplus dcfs::SessionLoop::Served.unique
+getattr+readdirplus memory of dcfs::SessionLoop::ServeMessage+0
+getattr+readdirplus memory of dcfs::SessionLoop::ServeMessage+8
+lookup+create dcfs::(anonymous namespace)::Session.loop.serving_
+lookup+create dcfs::(anonymous namespace)::Session.loop.unanswered_
+lookup+create dcfs::(anonymous namespace)::Session.loop.work_left_
+lookup+create dcfs::(anonymous namespace)::Session.served_unique
+lookup+create dcfs::SessionLoop::Served
+lookup+create dcfs::SessionLoop::Served.caller
+lookup+create dcfs::SessionLoop::Served.unique
+lookup+create memory of dcfs::SessionLoop::ServeMessage+0
+lookup+create memory of dcfs::SessionLoop::ServeMessage+8
+lookup+lookup dcfs::(anonymous namespace)::Session.loop.serving_
+lookup+lookup dcfs::(anonymous namespace)::Session.loop.unanswered_
+lookup+lookup dcfs::(anonymous namespace)::Session.loop.work_left_
+lookup+lookup dcfs::(anonymous namespace)::Session.served_unique
+lookup+lookup dcfs::SessionLoop::Served
+lookup+lookup dcfs::SessionLoop::Served.caller
+lookup+lookup dcfs::SessionLoop::Served.unique
+lookup+lookup memory of dcfs::SessionLoop::ServeMessage+0
+lookup+lookup memory of dcfs::SessionLoop::ServeMessage+8
+lookup+readdirplus dcfs::(anonymous namespace)::Session.loop.serving_
+lookup+readdirplus dcfs::(anonymous namespace)::Session.loop.unanswered_
+lookup+readdirplus dcfs::(anonymous namespace)::Session.loop.work_left_
+lookup+readdirplus dcfs::(anonymous namespace)::Session.served_unique
+lookup+readdirplus dcfs::SessionLoop::Served
+lookup+readdirplus dcfs::SessionLoop::Served.caller
+lookup+readdirplus dcfs::SessionLoop::Served.unique
+lookup+readdirplus memory of dcfs::SessionLoop::ServeMessage+0
+lookup+readdirplus memory of dcfs::SessionLoop::ServeMessage+8
+opendir+opendir dcfs::(anonymous namespace)::Session.loop.serving_
+opendir+opendir dcfs::(anonymous namespace)::Session.loop.unanswered_
+opendir+opendir dcfs::(anonymous namespace)::Session.loop.work_left_
+opendir+opendir dcfs::(anonymous namespace)::Session.served_unique
+opendir+opendir dcfs::SessionLoop::Served
+opendir+opendir dcfs::SessionLoop::Served.caller
+opendir+opendir dcfs::SessionLoop::Served.unique
+opendir+opendir memory of dcfs::SessionLoop::ServeMessage+0
+opendir+opendir memory of dcfs::SessionLoop::ServeMessage+8
+readdirplus+create dcfs::(anonymous namespace)::Session.loop.serving_
+readdirplus+create dcfs::(anonymous namespace)::Session.loop.unanswered_
+readdirplus+create dcfs::(anonymous namespace)::Session.loop.work_left_
+readdirplus+create dcfs::(anonymous namespace)::Session.served_unique
+readdirplus+create dcfs::SessionLoop::Served
+readdirplus+create dcfs::SessionLoop::Served.caller
+readdirplus+create dcfs::SessionLoop::Served.unique
+readdirplus+create memory of dcfs::SessionLoop::ServeMessage+0
+readdirplus+create memory of dcfs::SessionLoop::ServeMessage+8
+readdirplus+readdirplus dcfs::(anonymous namespace)::Session.loop.serving_
+readdirplus+readdirplus dcfs::(anonymous namespace)::Session.loop.unanswered_
+readdirplus+readdirplus dcfs::(anonymous namespace)::Session.loop.work_left_
+readdirplus+readdirplus dcfs::(anonymous namespace)::Session.served_unique
+readdirplus+readdirplus dcfs::SessionLoop::Served
+readdirplus+readdirplus dcfs::SessionLoop::Served.caller
+readdirplus+readdirplus dcfs::SessionLoop::Served.unique
+readdirplus+readdirplus memory of dcfs::SessionLoop::ServeMessage+0
+readdirplus+readdirplus memory of dcfs::SessionLoop::ServeMessage+8
+
+# What is open, and what the kernel looked up. An OPENDIR and a CREATE change
+# it, and the other request changes it too or asks for it.
+# (AlignedType is a node of the table directories_.)
+getattr+create control bytes of the table of absl::container_internal::map_slot_type<long, unsigned long>
+getattr+create dcfs::DirCacheFS.holds_.writing_
+getattr+create dcfs::DirCacheFS.lookups_.lookups_
+getattr+create dcfs::DirCacheFS.written_.entries_
+getattr+create memory of dcfs::FileHolds::BeginWriting+0
+getattr+create memory of dcfs::FileHolds::BeginWriting+8
+getattr+create memory of dcfs::WrittenFiles::Add+0
+getattr+create memory of dcfs::WrittenFiles::Add+8
+getattr+create table of absl::container_internal::map_slot_type<long, unsigned long>.value (if the second is before)
+lookup+create control bytes of the table of absl::container_internal::map_slot_type<long, unsigned long>
+lookup+create dcfs::DirCacheFS.holds_.writing_
+lookup+create dcfs::DirCacheFS.lookups_.lookups_
+lookup+create dcfs::DirCacheFS.written_.entries_
+lookup+create memory of dcfs::FileHolds::BeginWriting+8
+lookup+create memory of dcfs::WrittenFiles::Add+8
+opendir+opendir absl::container_internal::AlignedType<8ul>.pointer
+opendir+opendir dcfs::DirCacheFS.open_files_.directories_
+opendir+opendir dcfs::DirCacheFS.open_files_.next_handle_
+readdirplus+create control bytes of the table of absl::container_internal::map_slot_type<long, unsigned long>
+readdirplus+create dcfs::DirCacheFS.holds_.writing_
+readdirplus+create dcfs::DirCacheFS.lookups_.lookups_
+readdirplus+create dcfs::DirCacheFS.written_.entries_
+readdirplus+create memory of dcfs::FileHolds::BeginWriting+8
+readdirplus+create memory of dcfs::WrittenFiles::Add+0
+readdirplus+create memory of dcfs::WrittenFiles::Add+8

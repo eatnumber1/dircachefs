@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//bedrock/testonly:shared_memory_guest.bzl", "shared_memory_guest_test")
 load("@bedrock//test/qemu:unit_initramfs.bzl", "unit_initramfs")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools/shared_state:shared_state.bzl", "shared_state_test")
@@ -3343,6 +3344,35 @@ wrapped_qemu_cc_test(
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@valgrind//:callgrind_h",
     ],
+)
+
+shared_memory_guest_test(
+    name = "shared_memory_test",
+    srcs = ["shared_memory_guest_test.cc"],
+    disks = [("vda", "ext4", "256M")],
+    # The fixture's faults wrap nothing here: what a wrapper would call is the
+    # function itself.
+    linkopts = [
+        "-Wl,--defsym=__real_{0}={0}".format(wrap.removeprefix("-Wl,--wrap="))
+        for wrap in DIR_CACHE_FS_TEST_WRAPS
+    ] + [
+        # The section of the counters of the wrappers, of which none is called.
+        "-Wl,-z,nostart-stop-gc",
+    ],
+    list = "shared_memory.txt",
+    pairs = [
+        "getattr+getattr",
+        "getattr+lookup",
+        "getattr+readdirplus",
+        "getattr+create",
+        "lookup+lookup",
+        "lookup+readdirplus",
+        "lookup+create",
+        "readdirplus+readdirplus",
+        "readdirplus+create",
+        "opendir+opendir",
+    ],
+    deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
 # A credential switch that cannot be undone ends the process (FailedRestoreTest
