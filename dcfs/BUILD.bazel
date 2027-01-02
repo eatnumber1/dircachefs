@@ -904,6 +904,7 @@ exports_files(
         "atimes_not_due.h",
         "as_caller.cc",
         "as_caller_test.cc",
+        "asked_of.cc",
         "backing.cc",
         "cache_mark.cc",
         "device_id.cc",
@@ -941,6 +942,7 @@ exports_files(
         "rename_plan.cc",
         "rename_plan_test.cc",
         "said_once.h",
+        "shared_estimate.cc",
         "spinup_estimate.cc",
         "spinup_monitor.cc",
         "spinup_estimate_test.cc",
@@ -1488,6 +1490,7 @@ cc_test(
         "//tools/parser_proof:spinup_estimate_after_30_minutes_named",
         "//tools/parser_proof:spinup_estimate_after_5_minutes_named",
         "//tools/parser_proof:spinup_estimate_after_60_minutes_named",
+        "//tools/parser_proof:spinup_estimate_between_answers_named",
         "//tools/parser_proof:spinup_estimate_start_named",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
@@ -1585,15 +1588,52 @@ cc_library(
     hdrs = ["spinup_monitor.h"],
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
+        ":asked_of",
         ":disk_counters",
         ":protocol_events",
+        ":shared_estimate",
         ":spinup_estimate",
-        "@absl//absl/container:flat_hash_map",
+        ":tried_lock",
+        "@absl//absl/base:core_headers",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:clock_reading",
+        "@bedrock//bedrock:syscalls_process",
+    ],
+)
+
+# What the kernel has asked of each object that it holds. Of its own for its
+# mutexes, as shared_estimate below.
+cc_library(
+    name = "asked_of",
+    srcs = ["asked_of.cc"],
+    hdrs = ["asked_of.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        ":lifetime",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/synchronization",
+        "@bedrock//bedrock:sharded",
+    ],
+)
+
+# The estimate of the spin-ups, for requests that are answered at once. A
+# library of its own, as what has a mutex reaches no system call
+# (mutex_users.txt).
+cc_library(
+    name = "shared_estimate",
+    srcs = ["shared_estimate.cc"],
+    hdrs = ["shared_estimate.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        ":spinup_estimate",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+        "@absl//absl/time",
+        "@bedrock//bedrock:not_held",
+        "@bedrock//bedrock:sharded",
     ],
 )
 
@@ -2583,10 +2623,10 @@ cc_library(
         ":metadata_cache",
         ":migrate",
         ":protocol_events",
+        ":said_once",
         ":sorted_keys",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
-        "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
         "@absl//absl/log",
         "@absl//absl/status",

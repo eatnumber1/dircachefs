@@ -8,13 +8,13 @@
 
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
-#include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/said_once.h"
 
 namespace dcfs {
 
@@ -75,7 +75,7 @@ class DeadConnections {
   FileDescriptor events_;
   // The kept inodes whose late close at the going has failed and been
   // logged: a failure again is not (each end check tries it again).
-  absl::flat_hash_set<int64_t> late_close_warned_;
+  SaidOnce<InodeId> late_close_warned_;
 };
 
 }  // namespace dcfs

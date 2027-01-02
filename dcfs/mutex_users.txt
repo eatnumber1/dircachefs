@@ -29,6 +29,17 @@ bedrock+//bedrock:sqlite
 # what the lines about failed sync points go by: held for a few assignments
 //dcfs:sync_failures
 
+# what `dcfs stats` counts: held for arithmetic, by a CPU for its own counts,
+# and for the estimate by who has looked at the disks' counters
+//dcfs:shared_estimate
+
+# what the kernel has asked of an object: held for one lookup in memory
+//dcfs:asked_of
+
+# the parts of a table, each with a mutex, of the two above: has no function
+# that takes one
+bedrock+//bedrock:sharded
+
 # no wait: only ever tried, so its holder may wait for a disk. tried_lock.cc
 # asserts that it has nothing to wait for it by.
 //dcfs:tried_lock
