@@ -1042,10 +1042,12 @@ struct BackingDirent {
   off_t next = 0;   // the offset after it
 };
 // The names in directory `id` from offset `off` on, "." and ".." among them, as
-// many as one getdents64 into `size` bytes gives; none at the end.
+// many as one getdents64 into `size` bytes gives; none at the end. That is a
+// program's listing for the source's access time too, but for one whose open
+// `flags` have O_NOATIME.
 absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
-    Context &ctx, Request &request, InodeId id, off_t off, size_t size)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+    Context &ctx, Request &request, InodeId id, off_t off, size_t size,
+    uint32_t flags) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Before anything of directory `id` is served or recorded for a request: if
 // nothing is known yet, finds out whether it is at or below a name of

@@ -130,6 +130,31 @@ absl::StatusOr<std::string> PartsThatMove(const std::string &dir) {
   return moved;
 }
 
+// Of four listings of `dir`, which move its access time: one as opened, one
+// opened with O_NOATIME, one that F_SETFL gave it, and one that it took it
+// from.
+absl::StatusOr<std::string> ListingsThatMove(const std::string &dir) {
+  constexpr size_t kRoom = 4096;  // chosen: all of an empty directory
+  RETURN_IF_ERROR(Mkdir(dir));
+  std::string moved;
+  for (auto [opened, then] :
+       {std::pair(0, 0), std::pair(O_NOATIME, O_NOATIME),
+        std::pair(0, O_NOATIME), std::pair(O_NOATIME, 0)}) {
+    ASSIGN_OR_RETURN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY | opened));
+    RETURN_IF_ERROR(syscalls::fcntl<F_SETFL>(fd, then));
+    RETURN_IF_ERROR(NextTick().status());
+    ASSIGN_OR_RETURN(Times before, TimesOf(dir));
+    std::array<char, kRoom> records{};
+    RETURN_IF_ERROR(
+        BackingGetdents64(fd, records.data(), records.size()).status());
+    ASSIGN_OR_RETURN(Times after, TimesOf(dir));
+    moved += after.atime > before.atime ? '+' : '-';
+  }
+  return moved;
+}
+
 // The kernel's default of kernel.overflowuid and kernel.overflowgid
 // (include/linux/highuid.h, Linux v6.18).
 constexpr uid_t kDefaultOverflowId = 65534;
@@ -525,6 +550,23 @@ TEST_F(MountRuleTest, AnUnmappedOwnerFollowsAChangeOfTheIdsShownForIt) {
       }
     }
     ASSERT_THAT(End(), IsOk());
+  }
+}
+
+// A listing by a descriptor with O_NOATIME leaves the access time alone,
+// whether the open gave it the flag or F_SETFL. Who may set it, the kernel has
+// asked before (fs/namei.c:may_open, fs/fcntl.c:setfl, Linux v6.18).
+// No proof: crux-llvm was tried, and shows that dcfs goes by the flags of the
+// request (tools/parser_proof, stamp_listing and list_*), and not that the
+// kernel sends those that the descriptor has then.
+TEST_F(MountRuleTest, AListingWithoutAccessTimeStampsAsNatively) {
+  ASSERT_THAT(Begin(), IsOk());
+  ASSERT_THAT(MountDisk(MOUNT_ATTR_STRICTATIME), IsOk());
+  ASSERT_THAT(StartDcfs(), IsOk());
+  for (const std::string &dir :
+       {absl::StrCat(source_, "/native"), absl::StrCat(mnt_, "/dcfs")}) {
+    SCOPED_TRACE(dir);
+    EXPECT_THAT(ListingsThatMove(dir), IsOkAndHolds("+--+"));
   }
 }
 

@@ -287,8 +287,8 @@ void Fill(LinkRequest &body, Expected &expected) {
 }
 template <typename Body>
 void FillListing(Body &body, Expected &expected) {
-  body = {.fh = AnyLong(), .offset = AnyLong(), .size = Any()};
-  expected.call.numbers = {body.fh, body.size, body.offset};
+  body = {.fh = AnyLong(), .offset = AnyLong(), .size = Any(), .flags = Any()};
+  expected.call.numbers = {body.fh, body.size, body.offset, body.flags};
   expected.told.offset = static_cast<int64_t>(body.offset);
 }
 void Fill(ReaddirRequest &body, Expected &expected) {
