@@ -7291,13 +7291,23 @@ contract rules out.
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
-| `MC_names_below.cfg` | `names_below_test` (default) | two names, two changes, three starts; level 2 | 31,306,028 |
-| `MC_names_below_links.cfg` | `names_below_links_test` (default) | one name, a file with two links below, two changes, three starts | 10,000,442 |
-| `MC_names_below_counts.cfg` | `names_below_counts_test` (default) | the same with three changes and two starts | 19,058,496 |
-| `MC_names_below_starts.cfg` | `names_below_starts_test` (default) | one name, one link below, two changes, four starts; the cache may be deleted | 12,105,156 |
-| `MC_names_below_update.cfg` | `names_below_update_test` (default) | two names, one link below, two changes, three starts, the first of which may be an update from v0.3.0; level 2 | 37,841,952 |
-| `MC_names_below_untold.cfg` | `names_below_untold_test` (default) | any write may fail with dcfs not told; level 3 | 6,210,409 |
-| `MC_names_below_hears.cfg` | `names_below_hears_test` (default) | a write of data may fail with only a native program told, but a sync point also asks the whole filesystem (`syncfs`), which dcfs does not do; level 2 | 11,302,393 |
+| `MC_names_below.cfg` | `names_below_test` (default) | two names, two changes, three starts; level 2 | 8,659,862 |
+| `MC_names_below_links.cfg` | `names_below_links_test` (default) | one name, a file with two links below, two changes, three starts | 2,966,823 |
+| `MC_names_below_counts.cfg` | `names_below_counts_test` (default) | the same with three changes and two starts | 2,904,421 |
+| `MC_names_below_starts.cfg` | `names_below_starts_test` (default) | one name, one link below, two changes, four starts; the cache may be deleted | 4,763,490 |
+| `MC_names_below_update.cfg` | `names_below_update_test` (default) | two names, one link below, two changes, three starts, the first of which may be an update from v0.3.0; level 2 | 12,862,415 |
+| `MC_names_below_untold.cfg` | `names_below_untold_test` (default) | any write may fail with dcfs not told; level 3 | 1,621,206 |
+| `MC_names_below_hears.cfg` | `names_below_hears_test` (default) | a write of data may fail with only a native program told, but a sync point also asks the whole filesystem (`syncfs`), which dcfs does not do; level 2 | 3,131,015 |
+
+The steps keep nothing that is not read again. A value that is not known is 0;
+and in the last run that `MaxStarts` allows (`LastRun`), after which no power
+loss and no start comes, what only these read is one fixed value: what they
+would leave of the backing and of the database, writes that failed, and the
+marks. That run has no end either. Before (2027-01-02) these went on
+multiplying the states, to 37.8 million. What the properties ask of is the same:
+the earlier model's states, with these values put in their place and but for
+the ends of the last run, are as many as the states there are now. (Counted in
+each configuration, without `SYMMETRY`.)
 
 **Limitation** (`limitations/names_below_untold_data`): with level 2 and no
 such question, `ServedIsTrue` is violated. A native program's write below a
