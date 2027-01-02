@@ -269,6 +269,14 @@ void DirCacheFSTest::SetUp() {
   ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
 }
 
+void DirCacheFSTest::StopChecking() {
+  if (db_.Get() != nullptr) Observe(ctx_, &NoProtocolEvents());
+  ctx_.events = &NoProtocolEvents();
+  observers_.reset();
+  checker_.reset();
+  HarnessDb() = nullptr;
+}
+
 void DirCacheFSTest::TearDown() {
   // The trace ends here (TearDown's DESTROY is not the test's); the
   // checks go on through it.
@@ -320,11 +328,7 @@ void DirCacheFSTest::TearDown() {
   sessions_.clear();
   dispatches_.clear();
   fs_.reset();
-  if (db_.Get() != nullptr) Observe(ctx_, &NoProtocolEvents());
-  ctx_.events = &NoProtocolEvents();
-  observers_.reset();
-  checker_.reset();
-  HarnessDb() = nullptr;
+  StopChecking();
   // The cache database Start() made (its last close removed its WAL and
   // shared-memory files), so that the tests' databases do not fill the
   // guest's TEST_TMPDIR; best effort, as the source tree's.
