@@ -17,7 +17,12 @@ load("@bedrock//test/qemu:host_sh.bzl", "host_sh_test")
 load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
-load("@bedrock//tools/banned_symbols:banned_symbols_test.bzl", "NO_TIMERS", "banned_symbols_test")
+load(
+    "@bedrock//tools/banned_symbols:banned_symbols_test.bzl",
+    "NO_NEW_HANDLER",
+    "NO_TIMERS",
+    "banned_symbols_test",
+)
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//dcfs/testonly:io_counts_wraps.bzl", "RELEASED_WRAPS")
 load("//test/qemu:cc_test.bzl", "cc_test")
@@ -201,7 +206,10 @@ banned_symbols_test(
     timeout = "moderate",
     binary = "//dcfs:main",
     deny_list = "banned_symbols.txt",
-    shared_lists = [NO_TIMERS],
+    shared_lists = [
+        NO_NEW_HANDLER,
+        NO_TIMERS,
+    ],
 )
 
 cc_library(
