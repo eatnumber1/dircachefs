@@ -410,7 +410,7 @@ class DirCacheFS : private Bookkeeping {
   // At every request's end, after SettleReinstated: writes the held_inodes
   // rows that could not be written (FileHolds::WriteUnmarked); once none is
   // left, RemakeMark. Nothing to do, and no query, if none is.
-  void ReconcileUnmarked();
+  void ReconcileUnmarked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The syscall of `mutation` has returned `status`; `journaled` as NoteProof
   // wants it: one that succeeds did so over a working journal, if there is one.
   // Not a setattr (Linux v6.18's ext4_dirty_inode ignores a refused handle).
@@ -1522,7 +1522,7 @@ class DirCacheFS : private Bookkeeping {
   // durable first, and no dead mount may read what nothing recorded
   // (formal/full_cache.tla, SpellOver to MarkSynced). If it cannot be made, the
   // next request's end tries again.
-  void RemakeMark();
+  void RemakeMark() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // A REMOVEXATTR of `name` from `id` succeeded, or was put off to the change
   // that it comes before: if it was security.capability and `id` is open for
@@ -1946,7 +1946,8 @@ class DirCacheFS : private Bookkeeping {
   // The hold of that create's open: phase 1 of a writable one's writes
   // (BeginWriting), or a read-only one's hold, new (HoldInode) or joined.
   absl::Status HoldCreatedOpen(const AnswerMark &mark, InodeId id,
-                               bool writable, bool joins);
+                               bool writable, bool joins)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Whether a failing open may have written its hold's held_inodes row:
   // a CREATE may (a read-only one's HoldInode, after its reference was

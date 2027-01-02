@@ -62,3 +62,14 @@ bedrock+//bedrock:not_held
 # the thread that takes them. dcfs gives it none (InlineIo in
 # dcfs/inline_io.cc). One that it gives must not wait for SQL or a disk.
 ringwork+//ringwork:inbox
+
+# an order that coroutines wait for: its mutex is held while one is added to
+# those that wait, or the first of them is told that it has its turn. The order
+# itself may be held over SQL and a disk
+# (docs/rules/design/coroutine-ready-rules.md)
+ringwork+//ringwork:mutex
+
+# something that coroutines wait for: held while one is added, or those that
+# wait are handed to their inboxes. With it held it calls an inbox's function
+# that wakes a thread, of which the lines above say what it may do.
+ringwork+//ringwork:event
