@@ -185,6 +185,26 @@ void UseBuffer(void *absl_nullable buf) {
   }
 }
 
+// The same of a get of the label: a filesystem writes as many bytes as it
+// likes, any at all, and leaves the others as they are. The second call may
+// find another label.
+void UseLabel(void *absl_nullable buf) {
+  std::span<char> all = SpanOf(static_cast<char *>(buf), FSLABEL_MAX);
+  Check(g_calls.calls <= 2, "asked-thrice");
+  bool again = g_calls.calls == 2;
+  WrittenLabel &written = again ? g_calls.labels[1] : g_calls.labels[0];
+  g_calls.label_stays = again && Either("label-stays");
+  if (g_calls.label_stays) {
+    written = g_calls.labels[0];
+  } else {
+    written.size = Any32UpTo("written", FSLABEL_MAX);
+    for (char &byte : written.bytes) byte = static_cast<char>(Any32("byte"));
+  }
+  for (size_t i = 0; i < kLabelRoom; ++i) {
+    if (i < written.size) all[i] = written.bytes.at(i);
+  }
+}
+
 void UseFlag(const uint32_t *absl_nullable flag) {
   Check((flag == nullptr) == g_calls.null_argument, "another-address");
   if (flag != nullptr) Check(*flag == g_calls.flags, "another-flag");
@@ -200,6 +220,8 @@ int Ioctl(int fd, uint64_t request, void *absl_nullable argument) {
   ++g_calls.calls;
   if (g_calls.on_flag) {
     UseFlag(static_cast<const uint32_t *>(argument));
+  } else if (g_calls.on_label) {
+    UseLabel(argument);
   } else {
     UseBuffer(argument);
   }

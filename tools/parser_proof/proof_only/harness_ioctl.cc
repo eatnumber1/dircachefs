@@ -31,16 +31,13 @@
 // Not covered: a boundary stub (RefuseStub); the root directory with no row,
 // which is told another errno than ESTALE (RequireAttr); inputs but of 4 bytes
 // and none; outputs but of those, of 8 for FS_IOC_GETVERSION and of 20 for a
-// label; how many bytes of a label a filesystem other than ext4, xfs and btrfs
-// writes, which no claim has (CountWritten takes all of them); that each stub
-// is what its function does (harness_calls.cc proves those of
-// dcfs/backing.cc's); that a stop ends what it should. The caller is known by
-// its uid alone, and by the capabilities that /proc shows where dcfs asks for
-// them.
+// label; that each stub is what its function does (harness_calls.cc proves
+// those of dcfs/backing.cc's); that a stop ends what it should. The caller is
+// known by its uid alone, and by the capabilities that /proc shows where dcfs
+// asks for them.
 
 #include <linux/fs.h>
 #include <linux/fuse.h>
-#include <linux/magic.h>
 
 #include <bit>
 #include <cerrno>
@@ -52,7 +49,6 @@
 #include "absl/status/status.h"
 #include "bedrock/ioctl_requests.h"
 #include "bedrock/status.h"
-#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fuse_request.h"
@@ -206,22 +202,6 @@ void ChooseSizes() {
   }
 }
 
-// The filesystem, as dcfs knows it by its type, of which only the label's
-// length is taken: the rest is World's.
-void ChooseFilesystem(BackingFilesystem &filesystem) {
-  auto choose = [&](LabelOf which, int64_t f_type) {
-    g_ioctl.label_of = which;
-    filesystem.label_bytes = BackingFilesystemFor(f_type, "7.4").label_bytes;
-  };
-  if (Either("ext4")) {
-    choose(LabelOf::kExt4, EXT4_SUPER_MAGIC);
-  } else if (Either("xfs")) {
-    choose(LabelOf::kXfs, XFS_SUPER_MAGIC);
-  } else if (Either("btrfs")) {
-    choose(LabelOf::kBtrfs, BTRFS_SUPER_MAGIC);
-  }
-}
-
 void Prove() {
   AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
@@ -237,9 +217,6 @@ void Prove() {
   g_ioctl.arg = Any64("arg");
   for (char &byte : g_ioctl.input) byte = static_cast<char>(Any32("input"));
   ChooseSizes();
-  if (kKind == Kind::kFilesystem) {
-    ChooseFilesystem(world.context().filesystem);
-  }
   g_ioctl.sys_admin = Either("sys-admin");
   g_ioctl.current_flags = static_cast<int>(Any32("current"));
   g_ioctl.flag = Any32("flag");

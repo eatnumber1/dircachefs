@@ -43,11 +43,6 @@ IoctlGhost g_ioctl;
 
 namespace {
 
-// What ext4 writes of a label, with its NUL
-// (fs/ext4/ioctl.c:ext4_ioctl_getlabel: EXT4_LABEL_MAX + 1, Linux v7.3-rc7).
-constexpr size_t kLabelOfExt4 = 17;
-// The same of xfs: fs/xfs/xfs_ioctl.c:xfs_ioc_getlabel, XFSLABEL_MAX + 1.
-constexpr size_t kLabelOfXfs = 13;
 constexpr int kMaxErrno = 4095;  // include/linux/err.h:MAX_ERRNO (Linux v6.18)
 
 // Before any call on the object.
@@ -75,37 +70,25 @@ void CheckHasItsCapabilities(const Credentials &caller) {
 }
 
 // How many bytes of its output the ioctl writes. These numbers are the
-// kernel's, not dcfs's. FS_IOC_GETVERSION's and the labels' are of the claims
-// getversion_sets_an_int_{ext4,xfs,btrfs}, label_sets_17_ext4,
-// label_sets_13_xfs and label_sets_its_text_btrfs (fusewire's kernel/claims,
-// proved of Linux v7.4 and not on its main yet). A version is an int of f2fs
-// and nilfs2 too, and FS_IOC_GETFLAGS, FS_IOC_FSGETXATTR and FITRIM write all
-// that they are asked for: read, with no claim (fs/file_attr.c:ioctl_getflags,
-// copy_fsxattr_to_user, fs/ext4/ioctl.c, Linux v7.3-rc7).
+// kernel's, not dcfs's. FS_IOC_GETVERSION's is of the claims
+// getversion_sets_an_int_{ext4,xfs,btrfs} (fusewire's kernel/claims, proved of
+// Linux v7.4 and not on its main yet); it is an int of f2fs and nilfs2 too, and
+// FS_IOC_GETFLAGS, FS_IOC_FSGETXATTR and FITRIM write all that they are asked
+// for: read, with no claim (fs/file_attr.c:ioctl_getflags,
+// copy_fsxattr_to_user, fs/ext4/ioctl.c, Linux v7.3-rc7). Of a label it is any
+// number.
 size_t CountWritten() {
   if (g_ioctl.cmd == FS_IOC_GETVERSION) return sizeof(int);
-  if (g_ioctl.cmd != FS_IOC_GETFSLABEL) return g_ioctl.out_size;
-  switch (g_ioctl.label_of) {
-    case LabelOf::kExt4:
-      return kLabelOfExt4;
-    case LabelOf::kXfs:
-      return kLabelOfXfs;
-    case LabelOf::kBtrfs:
-      // The text alone, and never the last byte.
-      return Any32UpTo("label", kLabelSize - 1);
-    case LabelOf::kAnother:
-      // Not known: no claim has it. All of it, as dcfs takes it.
-      return g_ioctl.out_size;
-  }
+  if (g_ioctl.cmd == FS_IOC_GETFSLABEL) return Any32UpTo("label", kLabelSize);
+  return g_ioctl.out_size;
 }
 
 // The buffer, which comes zeroed (dcfs/backing.cc's IoctlBuffer), with what the
-// ioctl writes into it.
+// ioctl writes into it; of a label only what it writes (harness_calls.cc proves
+// that of FilesystemIoctlFd).
 std::string AnyOutput() {
   if (g_ioctl.out_size == 0) return {};
   g_ioctl.written = CountWritten();
-  bool is_text =
-      g_ioctl.cmd == FS_IOC_GETFSLABEL && g_ioctl.label_of == LabelOf::kBtrfs;
   // Each byte that a string holds in itself is set: of one that is not, crux
   // can read no word where strings of two lengths meet.
   std::string out;
@@ -113,12 +96,11 @@ std::string AnyOutput() {
   static_assert(kLabelSize <= sizeof(std::string) - 2);
   for (size_t i = 0; i < kLabelSize; ++i) {
     char byte = static_cast<char>(Any32("output"));
-    bool is_written = i < g_ioctl.written;
-    Assume(!is_text || !is_written || byte != 0);
-    g_ioctl.output[i] = is_written ? byte : '\0';
+    g_ioctl.output[i] = i < g_ioctl.written ? byte : '\0';
     out[i] = g_ioctl.output[i];
   }
-  out.resize(g_ioctl.out_size);
+  bool is_label = g_ioctl.cmd == FS_IOC_GETFSLABEL;
+  out.resize(is_label ? g_ioctl.written : g_ioctl.out_size);
   return out;
 }
 
