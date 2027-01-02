@@ -67,6 +67,7 @@
 #include "dcfs/session_loop.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/testonly/cache_rows.h"
+#include "dcfs/testonly/connection_watch.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
@@ -911,7 +912,7 @@ TEST_F(ListingPartsTest, AnUnrecordedAbsenceIsLeftOutToo) {
   // A look for the unknown rows that fails is an error, the one behind it too.
   int looks = 0;
   for (bool failed = true; failed; ++looks) {
-    FailsAStatement failure(db_, looks + 1, {kSqlUnknownRows});
+    FailsAStatement failure(watch_, looks + 1, {kSqlUnknownRows});
     absl::Status listed = List(d_, false).status();
     failed = failure.failed();
     EXPECT_EQ(listed.ok(), !failed) << looks;
@@ -1065,6 +1066,7 @@ struct FailNthStatx {
 TEST_F(ListingPartsTest, AFailedStatementIsNoEnd) {
   Build();
   struct Fault {
+    bool Now() { return ++seen == at; }
     int at = 0;
     int seen = 0;
   };
@@ -1077,24 +1079,10 @@ TEST_F(ListingPartsTest, AFailedStatementIsNoEnd) {
       Lose({Name(1)});
       ASSERT_THAT(MarkDirComplete(ctx_, d_, listed), IsOk());
       fault.seen = 0;
-      ASSERT_EQ(sqlite3_trace_v2(
-                    db_.Get(), SQLITE_TRACE_STMT,
-                    [](unsigned /*event*/, void *absl_nonnull armed,
-                       void *absl_nullable /*statement*/,
-                       void *absl_nullable /*sql*/) {
-                      Fault &round = *static_cast<Fault *>(armed);
-                      if (++round.seen == round.at) {
-                        sqlite3_interrupt(HarnessDb());
-                      }
-                      return 0;
-                    },
-                    &fault),
-                SQLITE_OK);
+      std::optional<AtEachStatement> each;
+      each.emplace(watch_, [&](std::string_view) { return fault.Now(); });
       // (What follows the reply is not the listing's.)
-      after_reply_ = [] {
-        EXPECT_EQ(sqlite3_trace_v2(HarnessDb(), 0, nullptr, nullptr),
-                  SQLITE_OK);
-      };
+      after_reply_ = [&each] { each.reset(); };
       absl::StatusOr<ListingPart> part = ListPart(d_, false, kDots);
       if (part.ok()) {
         EXPECT_THAT(part->names, Not(IsEmpty()));
@@ -1526,7 +1514,7 @@ TEST_F(ListingPartsTest, APartWhoseUnknownRowsCannotBeReadFails) {
   int runs = 0;
   for (bool failed = true; failed; ++runs) {
     Lose({Name(0)});
-    FailsAStatement failure(db_, runs + 1, {kSqlUnknownRows});
+    FailsAStatement failure(watch_, runs + 1, {kSqlUnknownRows});
     absl::Status part = PartOfNames(false, kDots + 1).status();
     failed = failure.failed();
     EXPECT_EQ(part.ok(), !failed) << runs;
@@ -2143,32 +2131,16 @@ TEST_F(DirCacheFSTest, AnInterruptedReaddirOfAnEmptyDirectoryIsWhole) {
 // Counts how often a name is given an unknown row, or found to have a row.
 class CountRowsAskedFor {
  public:
-  explicit CountRowsAskedFor(sqlite3::Connection &db) : db_(db) {
-    EXPECT_EQ(
-        sqlite3_trace_v2(
-            db_.Get(), SQLITE_TRACE_STMT,
-            [](unsigned /*event*/, void *absl_nonnull self,
-               void *absl_nullable /*statement*/, void *absl_nullable sql) {
-              if (static_cast<const char *>(sql) == kSqlPutDentry) {
-                ++static_cast<CountRowsAskedFor *>(self)->count_;
-              }
-              return 0;
-            },
-            this),
-        SQLITE_OK);
-  }
-  CountRowsAskedFor(const CountRowsAskedFor &) = delete;
-  CountRowsAskedFor(CountRowsAskedFor &&) = delete;
-  CountRowsAskedFor &operator=(const CountRowsAskedFor &) = delete;
-  CountRowsAskedFor &operator=(CountRowsAskedFor &&) = delete;
-  ~CountRowsAskedFor() {
-    EXPECT_EQ(sqlite3_trace_v2(db_.Get(), 0, nullptr, nullptr), SQLITE_OK);
-  }
+  explicit CountRowsAskedFor(ConnectionWatch &watch)
+      : each_(watch, [this](std::string_view sql) {
+          if (sql == kSqlPutDentry) ++count_;
+          return false;
+        }) {}
   int64_t count() const { return count_; }
 
  private:
-  sqlite3::Connection &db_;
   int64_t count_ = 0;
+  AtEachStatement each_;
 };
 
 // A directory of more names than two getdents64 buffers, whose reading takes
@@ -2302,7 +2274,7 @@ TEST_F(ReadingInPartsTest, AReadingOfTwoRequestsEndsTheSuspicion) {
 // an open directory.
 TEST_F(ReadingInPartsTest, EachRequestGoesOnWithIt) {
   Build();
-  CountRowsAskedFor rows(db_);
+  CountRowsAskedFor rows(watch_);
   for (int read = 1; read <= kWaits; ++read) {
     ReadAPart(d_);
     EXPECT_EQ(reads_.count, read);
@@ -2602,7 +2574,7 @@ TEST_F(ReadingInPartsTest, EachReadTellsOfTheNamesBeforeToo) {
 // SQLite's rows after two requests.
 TEST_F(ReadingInPartsTest, APartNotRecordedIsRecordedLater) {
   Build();
-  CountRowsAskedFor rows(db_);
+  CountRowsAskedFor rows(watch_);
   ReadAPartAmidAChange();
   EXPECT_EQ(rows.count(), 0);
   ReadAPart(d_);

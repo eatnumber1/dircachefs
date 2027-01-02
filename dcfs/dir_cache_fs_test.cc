@@ -3734,9 +3734,7 @@ TEST_F(DirCacheFSTest, AForgetEndsLikeAnyRequest) {
   ASSERT_EQ(lookup.error, 0);
   counter_.Reset();
   Forget(static_cast<InodeId>(entry.nodeid), 1);
-  auto ended = counter_.counts().ended.find("FORGET");
-  ASSERT_NE(ended, counter_.counts().ended.end());
-  EXPECT_EQ(ended->second, 1);
+  EXPECT_THAT(counter_.counts().ended, Contains(::testing::Pair("FORGET", 1)));
 }
 
 // A crash between an unlink's backing syscall and its phase 3 (here: phase
