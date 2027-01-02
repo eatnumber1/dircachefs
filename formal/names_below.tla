@@ -162,9 +162,22 @@ Below(set, out) == "A" \in set /\ ~out
 \* The places of f whose links native programs reach.
 Native(set) == IF Below(set, disk.out) THEN In ELSE {}
 
-Commit(d, sync) ==
-    /\ db' = d
-    /\ dbs' \in IF sync THEN {d} ELSE {d, dbs}
+\* The last run that the bound allows: no power loss comes, and no start. So
+\* nothing reads what is for these, and each is one fixed value from that start
+\* on: `held` and `dbs` are as the disk and the database, no write is stuck or
+\* has failed, and nothing is marked. No property asks of them.
+LastRun == starts = MaxStarts
+\* d without what nothing reads: a value that is not known, and if `last` what
+\* rule C has.
+Kept(d, last) ==
+    [d EXCEPT !.f.val = IF d.f.known THEN @ ELSE 0,
+              !.s.val = IF d.s.known THEN @ ELSE 0,
+              !.mark = IF last THEN [o \in Objects |-> 0] ELSE @,
+              !.since = @ /\ ~last, !.heard = @ /\ ~last]
+CommitFor(d, sync, last) ==
+    LET now == Kept(d, last)
+    IN db' = now /\ dbs' \in IF sync \/ last THEN {now} ELSE {now, dbs}
+Commit(d, sync) == CommitFor(d, sync, LastRun)
 Symmetry == Permutations(In)
 \* b with what is never written left as the disk has it.
 Written(b, st) ==
@@ -174,9 +187,9 @@ Written(b, st) ==
               !.s = IF "s" \in st THEN held.s ELSE @]
 Change(b, st) ==
     /\ changes < MaxChanges /\ changes' = changes + 1
-    /\ disk' = b /\ stuck' = st
-    /\ err' = (err \/ (Hears /\ st \ stuck # {}))
-    /\ held' \in {Written(b, st), held}
+    /\ disk' = b /\ stuck' = IF LastRun THEN {} ELSE st
+    /\ err' = (~LastRun /\ (err \/ (Hears /\ st \ stuck # {})))
+    /\ held' \in IF LastRun THEN {b} ELSE {Written(b, st), held}
 
 -----------------------------------------------------------------------------
 \* Whether an object is known to be outside.
@@ -415,7 +428,7 @@ RaceOut ==
 \* the directory itself is.) If it hears of a failed write, no mark goes until a
 \* reboot (dirty.needs = 3).
 Sync ==
-    /\ Up /\ \E o \in Objects : db.mark[o] \in {1, 2}
+    /\ Up /\ ~LastRun /\ \E o \in Objects : db.mark[o] \in {1, 2}
     /\ LET goes == {o \in Objects : db.mark[o] \in {1, 2}}
            data == /\ "f" \in goes
                    /\ db.mark["f"] = 2 \/ ~CommitLeavesData
@@ -469,21 +482,24 @@ DeleteCache ==
                    changes, starts, op>>
 
 -----------------------------------------------------------------------------
-(* The end of a run, and the start.                                        *)
+(* The end of a run, and the start. (LastRun has no end: nothing but the   *)
+(* option and the cache may change after it, and no property but TypeOK    *)
+(* asks anything of a dcfs that is down.)                                  *)
 
 Stop ==
-    /\ Up /\ run' = "down" /\ clean' = TRUE /\ kept' = {}
+    /\ Up /\ ~LastRun /\ run' = "down" /\ clean' = TRUE /\ kept' = {}
     /\ Commit(db, TRUE)
     /\ UNCHANGED <<disk, held, stuck, err, option, rebooted, changes, starts,
                    op>>
 \* A sync point may have heard of a failed write, and recorded nothing yet.
 Crash ==
-    /\ run = "up" /\ run' = "down" /\ clean' = FALSE /\ err' \in {err, FALSE}
+    /\ run = "up" /\ ~LastRun
+    /\ run' = "down" /\ clean' = FALSE /\ err' \in {err, FALSE}
     /\ kept' = {} /\ op' = NoMove
     /\ UNCHANGED <<disk, held, stuck, db, dbs, option, rebooted, changes,
                    starts>>
 PowerLoss ==
-    /\ starts < MaxStarts
+    /\ ~LastRun
     /\ run' = "down" /\ clean' = FALSE /\ rebooted' = TRUE
     /\ disk' = held /\ held' = held /\ stuck' = {} /\ err' = FALSE
     /\ kept' = {} /\ op' = NoMove
@@ -521,10 +537,11 @@ Forgotten(d, set) ==
 \* the source is read-only. Then a change from before may be in memory alone,
 \* with nothing to say so: it is as if a name had been taken out.
 Start == \E synced \in {TRUE} \cup (IF db.old THEN {FALSE} ELSE {}) :
-    /\ run = "down" /\ starts < MaxStarts /\ starts' = starts + 1
+    /\ run = "down" /\ ~LastRun /\ starts' = starts + 1
     /\ run' = "up" /\ clean' = FALSE /\ rebooted' = FALSE
     /\ LET recovers == ~clean \/ rebooted
            past == option \cup db.set
+           last == starts + 1 = MaxStarts
            d == [Recovered(db) EXCEPT
                    !.heard = Hears /\ ~rebooted /\ (@ \/ ~clean),
                    !.set = option, !.owed = FALSE,
@@ -533,11 +550,14 @@ Start == \E synced \in {TRUE} \cup (IF db.old THEN {FALSE} ELSE {}) :
                              \/ ~synced /\ ~BugUpdateUnsynced
                              \/ @ /\ ~rebooted /\ ~BugReleaseForgotten]
            doubts == recovers /\ \E o \in Objects : db.mark[o] > 0
-       IN Commit(IF \/ option \ db.set # {} \/ db.old
-                    \/ doubts /\ past # {} /\ ~BugNotAtRecovery
-                 THEN Forgotten(d, past) ELSE d, TRUE)
-    /\ held' = IF db.owed \/ (db.old /\ synced) THEN disk ELSE held
-    /\ UNCHANGED <<disk, stuck, err, kept, option, changes, op>>
+       IN /\ CommitFor(IF \/ option \ db.set # {} \/ db.old
+                          \/ doubts /\ past # {} /\ ~BugNotAtRecovery
+                       THEN Forgotten(d, past) ELSE d, TRUE, last)
+          /\ held' = IF last \/ db.owed \/ (db.old /\ synced) THEN disk
+                     ELSE held
+          /\ stuck' = IF last THEN {} ELSE stuck
+          /\ err' = (err /\ ~last)
+    /\ UNCHANGED <<disk, kept, option, changes, op>>
 
 Next ==
     \/ LookupS
