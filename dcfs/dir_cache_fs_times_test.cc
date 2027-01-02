@@ -3925,7 +3925,7 @@ TEST_F(KeptAtimeTest, AfterASetThatFailedOnceItHadChangedTheMode) {
   };
   StartWithBothRead();
   EXPECT_EQ(set_both(kOtherMode), -EROFS);
-  EXPECT_EQ(Getattr(d_).second.attr.mode, S_IFDIR | kOtherMode);
+  EXPECT_EQ(Getattr(d_).second.mode, S_IFDIR | kOtherMode);
   EXPECT_EQ(Served(d_), read_at_);
   RemoveBoth();
   EXPECT_EQ(set_both(0711), -EROFS);
