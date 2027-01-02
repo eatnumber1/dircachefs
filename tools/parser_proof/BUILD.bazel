@@ -2445,9 +2445,9 @@ call_proof(
             "buffer_not_zeroed",
             "another-input",
             "      std::max<size_t>({in.size(), out_size, " +
-            "FSLABEL_MAX}), '\\0');\n",
+            "FSLABEL_MAX}), fill);\n",
             "      std::max<size_t>({in.size(), out_size, " +
-            "FSLABEL_MAX}), ' ');\n",
+            "FSLABEL_MAX}), static_cast<char>(fill + 1));\n",
         ),
         (
             "zeros_told",
@@ -2571,27 +2571,65 @@ call_proof(
         (
             "failure_told_as_done",
             "another-result",
-            "            .result = done.ok() ? 0 : " +
+            "              .result = done.ok() ? 0 : " +
             "-StatusToErrno(done.status()),\n" +
-            "            .out = std::string(buf.data(), out_size)};\n",
-            "            .result = done.ok() ? 0 : 0,\n" +
-            "            .out = std::string(buf.data(), out_size)};\n",
+            "              .out = std::string(buf.data(), out_size)};\n",
+            "              .result = done.ok() ? 0 : 0,\n" +
+            "              .out = std::string(buf.data(), out_size)};\n",
         ),
         (
             "input_told",
             "other-bytes",
-            "            .out = std::string(buf.data(), out_size)};\n",
-            "            .out = std::string(in.data(), out_size)};\n",
+            "              .out = std::string(buf.data(), out_size)};\n",
+            "              .out = std::string(in.data(), out_size)};\n",
         ),
         (
             "zeros_told",
             "other-bytes",
-            "            .result = done.ok() ? 0 : " +
+            "              .result = done.ok() ? 0 : " +
             "-StatusToErrno(done.status()),\n" +
-            "            .out = std::string(buf.data(), out_size)};\n",
-            "            .result = done.ok() ? 0 : " +
+            "              .out = std::string(buf.data(), out_size)};\n",
+            "              .result = done.ok() ? 0 : " +
             "-StatusToErrno(done.status()),\n" +
-            "            .out = std::string(out_size, '\\0')};\n",
+            "              .out = std::string(out_size, '\\0')};\n",
+        ),
+    ],
+    replaced = CALLS_STUBS,
+    source = "proof_only/harness_calls.cc",
+    stubs = [":calls_stubs"],
+    deps = CALLS_DEPS,
+)
+
+call_proof(
+    name = "call_get_label",
+    src = "backing.cc",
+    defines = ["CALL=kLabel"],
+    plants = [
+        # As dcfs did until 2027-01-01 (F4195).
+        (
+            "whole_buffer_told",
+            "more-than-was-written",
+            "        first.out.resize(written);\n",
+            "",
+        ),
+        (
+            "text_alone_told",
+            "less-than-was-written",
+            "        first.out.resize(written);\n",
+            "        first.out.resize(std::min(written, " +
+            "first.out.find('\\0')));\n",
+        ),
+        (
+            "filled_with_the_same",
+            "more-than-was-written",
+            "ask('\\1');\n",
+            "ask('\\0');\n",
+        ),
+        (
+            "second_failure_passed_over",
+            "another-result",
+            "        if (second.result != 0) return second;\n",
+            "",
         ),
     ],
     replaced = CALLS_STUBS,
@@ -28511,8 +28549,8 @@ call_proof(
         (
             "a_versions_zeros_told",
             "more-than-was-written",
-            "    out.resize(BytesWritten(ctx_.filesystem, cmd, out));\n",
-            "",
+            "    out.resize(ReadByIoctl(cmd, out.size()));\n",
+            "    if (arg == 0) out.resize(ReadByIoctl(cmd, out.size()));\n",
         ),
     ],
     replaced = DATA_STUBS + IOCTL_STUBS,
@@ -28524,7 +28562,6 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
-        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28634,7 +28671,6 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
-        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28708,7 +28744,6 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
-        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28717,8 +28752,6 @@ call_proof(
     name = "ioctl_of_filesystem",
     src = "dir_cache_fs.cc",
     defines = ["KIND=kFilesystem"],
-    # A label ends at its first NUL.
-    last = [":exact_memory_stubs"],
     plants = [
         (
             "zeros_over_the_callers",
@@ -28767,12 +28800,14 @@ call_proof(
         (
             "a_labels_zeros_told",
             "more-than-was-written",
-            "    answer.out.resize(BytesWritten(ctx_.filesystem, cmd, " +
-            "answer.out));\n",
-            "",
+            "    if (answer.result != 0 &&\n" +
+            "        (in.size() < out_size ||",
+            "    answer.out.resize(out_size);\n" +
+            "    if (answer.result != 0 &&\n" +
+            "        (in.size() < out_size ||",
         ),
     ],
-    replaced = DATA_STUBS + IOCTL_STUBS + [SORTED_STRINGS],
+    replaced = DATA_STUBS + IOCTL_STUBS,
     source = "proof_only/harness_ioctl.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
@@ -28781,7 +28816,6 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
-        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28849,7 +28883,6 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
-        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28881,7 +28914,6 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
-        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
