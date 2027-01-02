@@ -25,18 +25,10 @@
 #include "absl/time/time.h"
 #include "bedrock/termination_signals.h"
 #include "dcfs/context.h"
+#include "dcfs/mutex_not_held.h"
 #include "dcfs/protocol_events.h"
 
 namespace dcfs {
-
-// clang's -Wthread-safety-negative reads `!mutex_` in an annotation through an
-// operator! that answers the mutex itself, which absl::Mutex lacks (clang's
-// thread safety analysis documentation, "Negative capabilities").
-inline const absl::Mutex &operator!(const absl::Mutex &mutex) {
-  // The analysis wants the mutex itself back, not a copy.
-  // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
-  return mutex;
-}
 
 // What the serving thread has done, for the test to wait on: the requests
 // begun (every one, FORGET included), the value of that count at the last time

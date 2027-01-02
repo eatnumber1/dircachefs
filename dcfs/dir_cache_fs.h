@@ -55,6 +55,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/removed_files.h"
 #include "dcfs/rename_plan.h"
+#include "dcfs/said_once.h"
 #include "dcfs/spinup_monitor.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_wire.h"
@@ -2017,9 +2018,9 @@ class DirCacheFS : private Bookkeeping {
   // The kernel's walks to what is below a mountpoint name.
   HandleWalks walks_;
   // The mountpoint names ServeMountpoint has logged in this run.
-  absl::flat_hash_set<std::string> mountpoints_logged_;
+  SaidOnce<std::string> mountpoints_logged_;
   // The stubs whose refusal RefuseStub has logged in this run.
-  absl::flat_hash_set<InodeId> stubs_logged_;
+  SaidOnce<InodeId> stubs_logged_;
   // F1442: whether StopBacking has said, in this run, that the kernel has no
   // process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH), once.
   std::atomic<bool> no_process_vm_readv_logged_ = false;
