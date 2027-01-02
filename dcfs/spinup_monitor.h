@@ -21,11 +21,11 @@
 #include <optional>
 
 #include "absl/base/thread_annotations.h"
-#include "absl/container/flat_hash_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/clock_reading.h"
+#include "dcfs/asked_of.h"
 #include "dcfs/disk_counters.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/shared_estimate.h"
@@ -70,7 +70,7 @@ class SpinupMonitor {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(!look_);
   // The kernel holds `id` no more, whose descriptors dcfs may have closed.
   void Forgot(Ino id) {
-    asked_.erase(id);
+    asked_.Forget(id);
     let_go_.store(true, std::memory_order_relaxed);
   }
 
@@ -104,9 +104,9 @@ class SpinupMonitor {
   // asked, and whether an object was let go since.
   std::atomic<uint64_t> backing_calls_ = 0;
   std::atomic<bool> let_go_ = false;
-  // Of the objects the kernel holds, what it has asked of each (kListing and
-  // the others), so this grows with the kernel's inode cache at most.
-  absl::flat_hash_map<Ino, uint8_t> asked_;
+  // kListing and the others. A lookup or a request for attributes, which is
+  // most of them, asks for none of it.
+  AskedOf asked_;
 };
 
 }  // namespace dcfs

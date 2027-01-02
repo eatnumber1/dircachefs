@@ -64,7 +64,7 @@ template struct Expose<WantedTag, &SpinupMonitor::wanted_>;
 // chosen: a time of today
 constexpr absl::Time kStart = absl::FromUnixSeconds(1'800'000'000);
 constexpr Ino kObject = 7;  // chosen: any
-constexpr Ino kOther = 8;   // chosen: another
+constexpr Ino kOther = 62;  // chosen: another, in the same part of AskedOf
 
 // A quarter of a second each: the shortest time that matters is a half.
 absl::Time AnyTime() {
