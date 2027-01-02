@@ -77,6 +77,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/stats.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/atime_fixture.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
@@ -1836,13 +1837,13 @@ TEST_F(SyncPointTest, AFileWhoseDataFailedKeepsItsRow) {
   Forget(f, 1);
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "another boot", kMountId), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
 }
@@ -1914,6 +1915,7 @@ TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
                                 std::string_view boot,
                                 uint64_t mount_id =
                                     kMountId) -> absl::StatusOr<int> {
+    AssertMayWaitForDisk();
     RETURN_IF_ERROR(FinishRun(ctx));
     RETURN_IF_ERROR(StartRun(ctx, request_, boot, mount_id).status());
     uint64_t seen = SampleWriteError(ctx, f);
@@ -2014,10 +2016,10 @@ TEST_F(SyncPointTest, AStartAfterADeathDoubtsEveryWrittenFile) {
   Forget(f, 1);
   ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
 
@@ -2048,7 +2050,7 @@ TEST_F(SyncPointTest, AFailureTheCacheCannotRecordIsNotForgotten) {
   Watch();
   EXPECT_THAT(SyncDirty(ctx_), Not(IsOk()));
   EXPECT_THAT(TakeSynced(), IsEmpty());
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(EndRun(), Not(IsOk()));
   // A failed syncfs's too.
   InodeId g = Look("g");
   OpenAndRelease(g, O_WRONLY);
@@ -2136,7 +2138,7 @@ TEST_F(SyncPointTest, AStopBetweenTwoFsyncsLeavesTheOtherRows) {
   EXPECT_THAT(Dirty(), UnorderedElementsAre(d, f));
   EndSession(se_);
   EXPECT_THAT(TakeSynced(), IsEmpty()) << "a stop syncs nothing";
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(Dirty(), UnorderedElementsAre(d, f));
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
@@ -2462,7 +2464,7 @@ TEST_F(SyncTimerTest, ItWakesNoSleepingDisk) {
   ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   ASSERT_EQ(Chmod(kRootInode, 0700).error, 0);
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   ASSERT_THAT(Dirty(), ElementsAre(kRootInode));
   Idle(kAfterAChange);  // (The timer of the run before.)

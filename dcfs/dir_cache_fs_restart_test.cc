@@ -127,7 +127,7 @@ TEST_F(DeadConnectionTest, TheRowKeptForAConnectionEndsTheCleanShutdown) {
   ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
   EndSession(se_);  // DESTROY: the hold stays.
   se_ = nullptr;
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_boot BEFORE UPDATE OF "
                        "boot_id ON cache_state BEGIN SELECT RAISE(FAIL, "
@@ -156,7 +156,7 @@ TEST_F(DeadConnectionTest, ARowIsNotKeptWithTheDatabaseStillClean) {
   ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
   EndSession(se_);  // DESTROY: the hold stays.
   se_ = nullptr;
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_unclean BEFORE UPDATE OF "
                        "clean_shutdown ON cache_state BEGIN SELECT RAISE("
                        "FAIL, 'refused'); END"),
@@ -524,7 +524,7 @@ TEST_F(DeadConnectionTest, TheStopKeepsAWritersRow) {
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
   EndSession(se_);
   se_ = nullptr;
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(EndRun(), Not(IsOk()));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
 }
@@ -540,7 +540,7 @@ TEST_F(DeadConnectionTest, TheStopKeepsAMarkedReadersRow) {
   ASSERT_EQ(Chmod(f, 0600).error, 0);
   EndSession(se_);
   se_ = nullptr;
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(EndRun(), Not(IsOk()));
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
 }
 
@@ -640,7 +640,7 @@ TEST_F(StopStartTest, AStartKeepsNoDirectorysAccessTimeFlag) {
 TEST_F(StopStartTest, TheStopMakesNoBackingCallAndKeepsTheDirtySet) {
   BackingCalls stop;
   ctx_.events = &stop;
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ctx_.events = &NoProtocolEvents();
   EXPECT_THAT(stop.calls, testing::IsEmpty());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
@@ -652,7 +652,7 @@ TEST_F(StopStartTest, TheStopMakesNoBackingCallAndKeepsTheDirtySet) {
 // carries the dirty rows as they are, probes nothing and makes no backing
 // call (formal/dcfs_steps.tla, StartTrusts).
 TEST_F(StopStartTest, TheSameBootAndInstanceCarryTheDirtyRows) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   BackingCalls start;
   ctx_.events = &start;
   absl::StatusOr<RowsToRecover> recovered =
@@ -668,7 +668,7 @@ TEST_F(StopStartTest, TheSameBootAndInstanceCarryTheDirtyRows) {
 // recovered as after a crash: the stop's machine may have lost what they
 // stand for (known_bugs/start_trusts_after_reboot).
 TEST_F(StopStartTest, ANewBootRecoversTheCarriedRows) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   EXPECT_THAT(StartRun(ctx_, request_, "boot2", kMountId),
               Recovers(Contains(kRootInode)));
   EXPECT_FALSE(NewIsKnown());
@@ -679,7 +679,7 @@ TEST_F(StopStartTest, ANewBootRecoversTheCarriedRows) {
 // it was unmounted and mounted again, perhaps after it failed) the carried
 // rows are recovered too (known_bugs/start_trusts_new_instance).
 TEST_F(StopStartTest, AnotherInstanceRecoversTheCarriedRows) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId + 1),
               Recovers(Contains(kRootInode)));
   EXPECT_FALSE(NewIsKnown());
@@ -691,7 +691,7 @@ TEST_F(StopStartTest, AnotherInstanceRecoversTheCarriedRows) {
 // the first requests after it read nothing from the backing (russ's
 // standing order to minimise spin-ups: a lazy later read is a spin-up).
 TEST_F(StopStartTest, ARecoveringStartRereadsWhatItForgot) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   mount_id_ = kMountId + 1;
   ASSERT_THAT(Restart("boot"), IsOk());
   // The database the new process left, read through ctx_.
@@ -709,7 +709,7 @@ TEST_F(StopStartTest, ARecoveringStartRereadsWhatItForgot) {
 // nothing: no listing reaches the backing (its zero device requests are
 // the spin-up ratchet's w38 to w41).
 TEST_F(StopStartTest, ATrustingStartRereadsNothing) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   BackingCalls start;
   observers_->Add(&start);
   ASSERT_THAT(Restart("boot"), IsOk());
@@ -724,7 +724,7 @@ TEST_F(StopStartTest, ATrustingStartRereadsNothing) {
 // leaves that part unknown, as the recovery left it, and the rest is read
 // ("new"'s own attributes and listing); nothing is tried again.
 TEST_F(StopStartTest, ARereadThatFailsLeavesThatPartUnknown) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   mount_id_ = kMountId + 1;
   FailTheFirstStatxAfterTheProbe fail;
   observers_->Add(&fail);
@@ -749,7 +749,7 @@ TEST_F(StopStartTest, ARereadThatFailsLeavesThatPartUnknown) {
 // what its users did). A user's readdir through dcfs is not one of these:
 // AtimeTest.
 TEST_F(StopStartTest, ARecoveringStartsRereadMovesNoAccessTime) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   // Access times older than the modification times, which a listing moves
   // under relatime as under strictatime (fs/inode.c:relatime_need_update,
   // Linux v7.3-rc7). That a listing does here is checked on "probe" first.
@@ -821,7 +821,7 @@ class RereadTest : public DirCacheFSTest {
   void StartAgainOverAnotherInstance() {
     EndSession(se_);
     se_ = nullptr;
-    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    ASSERT_THAT(EndRun(), IsOk());
     fs_.reset();
     // A new process's MountFds is empty (Startup sets the source's).
     ctx_.mounts = MountFds();
@@ -1437,7 +1437,7 @@ TEST_F(RereadTest, AnAccessTimesRowBesideAMutationsIsReadToo) {
 // make (the ratchet's start-recovery-carried window; formal/dcfs_steps.tla,
 // CarriedAcross).
 TEST_F(StopStartTest, ACrashOfARunThatWroteNothingRecoversNothing) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   std::vector<InodeId> carried = Dirty();
   ASSERT_THAT(carried, Contains(kRootInode));
@@ -1457,7 +1457,7 @@ TEST_F(StopStartTest, ACrashOfARunThatWroteNothingRecoversNothing) {
 TEST_F(StopStartTest, ACrashRecoversTheCarriedRowsItsRunTouched) {
   InodeId made[] = {new_};
   ASSERT_THAT(MarkDirty(ctx_, made), IsOk());
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   ASSERT_THAT(Dirty(), testing::IsSupersetOf({kRootInode, new_}));
   ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, new_));
@@ -1482,7 +1482,7 @@ TEST_F(StopStartTest, ACrashedRunsRowsAreRecoveredByEveryStart) {
         << "crash " << crash;
   }
   // An orderly stop carries them.
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId), Recovers(IsEmpty()));
   EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId), Recovers(IsEmpty()));
 }
@@ -1504,7 +1504,7 @@ TEST_F(StopStartTest, ACrashOnAnotherBootOrInstanceCarriesNothing) {
         absl::StrCat(other.boot, " ", other.mount, " ", other.dead_connection));
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
-    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    ASSERT_THAT(EndRun(), IsOk());
     ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId),
                 Recovers(IsEmpty()));
     EXPECT_THAT(StartRun(ctx_, request_, other.boot, other.mount,
@@ -1518,7 +1518,7 @@ TEST_F(StopStartTest, ACrashOnAnotherBootOrInstanceCarriesNothing) {
 // A dead connection of this cache alive at the start: the start recovers
 // (what the dead mount may still change is not told row by row).
 TEST_F(StopStartTest, ALiveDeadConnectionRecoversTheCarriedRows) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   EXPECT_THAT(StartRun(ctx_, request_, "boot", kMountId,
                        /*dead_connection_lives=*/true),
               Recovers(Contains(kRootInode)));
@@ -1529,7 +1529,7 @@ TEST_F(StopStartTest, ALiveDeadConnectionRecoversTheCarriedRows) {
 // keeps (RecountDirty); if the cache cannot be read then, it fails. The clock,
 // which the first count asks as its last step, takes the table away.
 TEST_F(StopStartTest, AStartThatCannotCountItsRowsAgainFails) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   auto now = std::exchange(ctx_.now, [&db = db_] {
     EXPECT_THAT(db.Exec("ALTER TABLE dirty RENAME TO taken"), IsOk());
     return absl::UnixEpoch();
@@ -1548,7 +1548,7 @@ TEST_F(StopStartTest, StopsAndStartsKeepTheDirtySetAsItWas) {
   constexpr int kCycles = 5;
   std::vector<InodeId> dirtied = Dirty();
   for (int i = 0; i < kCycles; ++i) {
-    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    ASSERT_THAT(EndRun(), IsOk());
     ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
     EXPECT_THAT(Dirty(), testing::UnorderedElementsAreArray(dirtied))
         << "cycle " << i;
@@ -1563,7 +1563,7 @@ TEST_F(StopStartTest, StopsAndStartsKeepTheDirtySetAsItWas) {
 // rows of those changes stay, for the start after a power loss. A program's
 // sync is answered as the source answers it.
 TEST_F(StopStartTest, AReadOnlySourcesSyncKeepsTheRowsOfTheRunBefore) {
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   StatvfsReadOnly() = true;
   auto sync = [this](Context &ctx) {
     ASSERT_TRUE(ctx.source_read_only_at_start);
@@ -2288,7 +2288,7 @@ TEST_F(StopEndsHoldsTest, AnOpenWithNoRoomToAskStaysHeld) {
                                       "NoOpenFileLeft", "statx"));
   EXPECT_THAT(HeldRow(not_asked), IsHeldRow(true));
   EXPECT_THAT(HeldRow(asked), IsOkAndHolds(testing::Eq(std::nullopt)));
-  EXPECT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(EndRun(), IsOk());
 }
 
 // Two files go in one transaction, each read by one statx through its held
@@ -2343,7 +2343,7 @@ TEST_F(StopEndsHoldsTest, AnUnreadReleaseHidesNoFailedWrite) {
     UnheardErrorAtCall() = call;
     ASSERT_NO_FATAL_FAILURE(Destroy());
     EXPECT_EQ(UnheardErrorAtCall(), 0);
-    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    ASSERT_THAT(EndRun(), IsOk());
     EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
     ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
     EXPECT_THAT(NeedsIn(db_, id), IsOkAndHolds(Optional(DirtyNeeds::kFailed)));
@@ -2402,7 +2402,7 @@ TEST_P(StopCrashTest, TheNextStartServesTheTruth) {
   if (reached == StopReached::kCheckpoint) {
     ASSERT_THAT(db_.Checkpoint(), IsOk());
   }
-  if (reached == StopReached::kCleanFlag) ASSERT_THAT(FinishRun(ctx_), IsOk());
+  if (reached == StopReached::kCleanFlag) ASSERT_THAT(EndRun(), IsOk());
 
   AttrsAtTheProbesEnd f_probed(f_);
   AttrsAtTheProbesEnd g_probed(g_);

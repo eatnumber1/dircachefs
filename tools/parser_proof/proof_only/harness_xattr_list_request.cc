@@ -168,7 +168,7 @@ void ProveTrusted() {
   for (TrustedNamesListedTo trusted :
        {TrustedNamesListedTo::kAnyone, TrustedNamesListedTo::kCapSysAdmin,
         TrustedNamesListedTo::kUnknown}) {
-    for (Cache cache : {Cache::kKnows, Cache::kDoesNot}) {
+    for (CacheSays cache : {CacheSays::kKnows, CacheSays::kDoesNot}) {
       ReadCase c = {.cache = cache, .trusted = trusted};
       ForEachRoom(c, ProveRequest);
       c.shows_trusted = true;
@@ -190,7 +190,7 @@ void ProveServer() {
     for (bool gone : {false, true}) {
       ReadCase c = {.gone = gone, .symlink = symlink, .made_acl = true};
       ForEachRoom(c, ProveRequest);
-      c.cache = Cache::kDoesNot;
+      c.cache = CacheSays::kDoesNot;
       ForEachRoom(c, ProveRequest);
     }
   }
@@ -200,24 +200,24 @@ void ProveServer() {
 
 void ProveAnswers() {
   for (Object object : {Object::kClosed, Object::kOpen, Object::kRemoved}) {
-    for (Cache cache : {Cache::kKnows, Cache::kDoesNot}) {
+    for (CacheSays cache : {CacheSays::kKnows, CacheSays::kDoesNot}) {
       ForEachRoom({.object = object, .cache = cache}, ProveRequest);
     }
   }
-  for (Cache cache : {Cache::kKnows, Cache::kDoesNot}) {
+  for (CacheSays cache : {CacheSays::kKnows, CacheSays::kDoesNot}) {
     ForEachRoom({.cache = cache, .gone = true}, ProveRequest);
   }
-  ProveRequest({.cache = Cache::kRaced});
+  ProveRequest({.cache = CacheSays::kRaced});
   ForEachRoom({.object = Object::kStub}, ProveRequest);
-  ForEachRoom({.cache = Cache::kDoesNot, .unread = true}, ProveRequest);
+  ForEachRoom({.cache = CacheSays::kDoesNot, .unread = true}, ProveRequest);
   if (kName == Name::kTrusted) ProveTrusted();
   if (kName == Name::kOfServer) ProveServer();
 }
 
 void ProveFailures() {
-  ForEachFailure({.cache = Cache::kKnows}, ProveRequest);
-  ForEachFailure({.cache = Cache::kDoesNot}, ProveRequest);
-  ForEachFailure({.cache = Cache::kDoesNot, .unread = true}, ProveRequest);
+  ForEachFailure({.cache = CacheSays::kKnows}, ProveRequest);
+  ForEachFailure({.cache = CacheSays::kDoesNot}, ProveRequest);
+  ForEachFailure({.cache = CacheSays::kDoesNot, .unread = true}, ProveRequest);
 }
 
 void Prove() {

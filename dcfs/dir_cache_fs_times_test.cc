@@ -445,7 +445,7 @@ TEST_F(AtimeTest, AHoldWithNoRowKeepsItsDirtyRowThroughTheStop) {
   ASSERT_EQ(Release(f, rw_fh).error, 0);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   // Not clean: a hold outlives the stop (FinishRun says so).
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(EndRun(), Not(IsOk()));
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
   EXPECT_THAT(Dirty(), Contains(f));
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
@@ -1140,7 +1140,7 @@ TEST_F(AtimeTest, ALateCloseThatMarksTheRowEndsTheCleanShutdown) {
   ASSERT_EQ(open.error, 0);
   EndSession(se_);  // DESTROY: the hold stays.
   se_ = nullptr;
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   ReadBacking(Path("f"));
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_boot BEFORE UPDATE OF "
@@ -3947,7 +3947,7 @@ TEST_F(ClockTest, CarriedRowsWaitForTheNextChange) {
   };
   ASSERT_EQ(Mkdir(d, "carried").first.error, 0);
   std::vector<InodeId> carried = Dirty();
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   ASSERT_EQ(Dirty(), carried);
   clock_.AdvanceTime(kNoPeriodInATest);

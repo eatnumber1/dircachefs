@@ -1561,6 +1561,7 @@ cc_library(
         "-verify-ignore-unexpected=note",
     ],
     deps = [
+        ":cache",
         ":context",
         ":disk_wait",
         ":inline_io",
@@ -4376,6 +4377,17 @@ cc_library(
 )
 
 cc_library(
+    name = "cache",
+    hdrs = ["cache.h"],
+    deps = [
+        ":disk_wait",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+        "@bedrock//bedrock:sqlite",
+    ],
+)
+
+cc_library(
     name = "context",
     hdrs = ["context.h"],
     visibility = [
@@ -4386,6 +4398,7 @@ cc_library(
     ],
     deps = [
         ":backing_filesystem",
+        ":cache",
         ":change_clock",
         ":dirty_ages",
         ":disk_wait",
@@ -4633,6 +4646,7 @@ cc_library(
     deps = [
         ":as_caller",
         ":backing_filesystem",
+        ":cache",
         ":cache_mark",
         ":change_clock",
         ":context",

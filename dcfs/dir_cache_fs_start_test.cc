@@ -564,7 +564,7 @@ TEST_F(DirCacheFSTest, CleanStartSweepsTheRowOfAFileOpenAtDestroy) {
   // clean.
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(EndRun(), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   ASSERT_THAT(StartRun(ctx_, request_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f).status(),
