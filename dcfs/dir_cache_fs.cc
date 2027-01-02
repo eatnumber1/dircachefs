@@ -509,18 +509,17 @@ void DirCacheFS::RemakeMark() {
   // A dead mount's programs may still read what the start could not know of
   // (formal/known_bugs/full_cache_mark_with_dead_reader).
   if (holds_.AnyUnmarked() || dead_connections_.Tracked()) return;
-  // The rows first: with the mark there, a power loss that took them would
-  // leave nothing to say that they are missing.
-  absl::Status made = MakeCacheDurable(ctx_);
-  if (made.ok()) made = ctx_.mark->Make();
+  InlineIo io;
+  co::Request<absl::StatusOr<bool>> run(io, holds_.MakeMark());
+  absl::StatusOr<bool> made = AnswerAtOnce(io, run);
   if (!made.ok()) {
     LOG_EVERY_N_SEC(WARNING, 60)
         << "the cache cannot say yet that every open file is recorded (each "
            "request tries again): "
-        << made;
+        << made.status();
     return;
   }
-  LOG(INFO) << "every open file is recorded in the cache again";
+  LOG_IF(INFO, *made) << "every open file is recorded in the cache again";
 }
 
 void DirCacheFS::KeepForDeadConnections(Request &request,

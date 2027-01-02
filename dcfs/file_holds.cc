@@ -10,8 +10,12 @@
 #include "dcfs/cache_mark.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/periodic_sync.h"
 #include "dcfs/sorted_keys.h"
+#include "ringwork/co.h"
+#include "ringwork/status_macros.h"
 
 namespace dcfs {
 
@@ -112,20 +116,37 @@ absl::Status FileHolds::HoldForReading(const AnswerMark &mark, InodeId id,
     unmarked_.insert(id);
     return absl::OkStatus();
   }
-  bool first = !ctx_.mark->IsGone();
+  const bool first = !ctx_.mark->IsGone();
+  InlineIo io;
+  co::Request<absl::StatusOr<bool>> run(io, OpenUnmarked(id));
+  ASSIGN_OR_RETURN(bool opened, AnswerAtOnce(io, run));
+  if (!opened) return held;
+  LOG_IF(WARNING, first)
+      << "the cache cannot record that a file is open for reading (" << held
+      << "): such files are opened all the same, and if dcfs ends before it "
+         "can, the next start reads every file's attributes again";
+  return absl::OkStatus();
+}
+
+co::Co<absl::StatusOr<bool>> FileHolds::OpenUnmarked(InodeId id) {
   if (absl::Status removed = ctx_.mark->Remove(); !removed.ok()) {
     LOG_EVERY_N_SEC(WARNING, 60)
         << "a file is not opened, as the cache can neither record that it is "
            "open nor that this is missing: "
         << removed;
-    return held;
+    co_return false;
   }
-  LOG_IF(WARNING, first)
-      << "the cache cannot record that a file is open for reading (" << held
-      << "): such files are opened all the same, and if dcfs ends before it "
-         "can, the next start reads every file's attributes again";
   unmarked_.insert(id);
-  return absl::OkStatus();
+  co_return true;
+}
+
+co::Co<absl::StatusOr<bool>> FileHolds::MakeMark() {
+  if (AnyUnmarked()) co_return false;
+  // The rows first: with the mark there, a power loss that took them would
+  // leave nothing to say that they are missing.
+  CO_RETURN_IF_ERROR(MakeCacheDurable(ctx_));
+  CO_RETURN_IF_ERROR(ctx_.mark->Make());
+  co_return true;
 }
 
 absl::Status FileHolds::ReconcileRow(InodeId id) {
