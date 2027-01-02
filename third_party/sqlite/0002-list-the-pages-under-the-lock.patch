@@ -1,0 +1,35 @@
+diff --git a/sqlite3.c b/sqlite3.c
+--- a/sqlite3.c
++++ b/sqlite3.c
+@@ -69770,13 +69770,7 @@
+       }
+     }
+ 
+-    /* Allocate the iterator */
+-    if( AtomicLoad(&pInfo->nBackfill)<mxSafeFrame ){
+-      rc = walIteratorInit(pWal, AtomicLoad(&pInfo->nBackfill), &pIter);
+-      assert( rc==SQLITE_OK || pIter==0 );
+-    }
+-
+-    if( pIter
++    if( AtomicLoad(&pInfo->nBackfill)<mxSafeFrame
+      && (rc = walBusyLock(pWal,xBusy,pBusyArg,WAL_READ_LOCK(0),1))==SQLITE_OK
+     ){
+       u32 nBackfill = AtomicLoad(&pInfo->nBackfill);
+@@ -69790,7 +69784,16 @@
+       ** the wal file. It would also be dangerous to proceed, as there may be
+       ** fewer than pWal->hdr.mxFrame valid frames in the wal file.  */
+       int bChg = memcmp(pLive->aSalt, pWal->hdr.aSalt, sizeof(pWal->hdr.aSalt));
++
++      /* Allocate the iterator, now that no writer can wrap the wal. One that
++      ** did so while walMergesort() compares the page numbers in the hash
++      ** tables would change them. That is a data race, and the iterator might
++      ** then be out of order, so that the assert()s in walMerge() fail. */
+       if( 0==bChg ){
++        rc = walIteratorInit(pWal, nBackfill, &pIter);
++        assert( rc==SQLITE_OK || pIter==0 );
++      }
++      if( pIter ){
+         AtomicStore(&pInfo->nBackfillAttempted, mxSafeFrame); SEH_INJECT_FAULT;
+ 
+         /* Sync the WAL to disk */

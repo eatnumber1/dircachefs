@@ -24,7 +24,14 @@ SQLITE_COPTS = [
     "-disable-llvm-passes",
     "-gline-tables-only",
     "-w",
+    # Where sqlite3.c's own headers are, for a planted copy of it.
+    "-iquote",
+    Label("@sqlite//:sqlite3.c").workspace_root,
 ]
+
+# The header that the patches of SQLite add (third_party/sqlite) and that
+# sqlite3.c includes.
+SQLITE_HEADERS = ["@sqlite//:sqlite3_wal_header.h"]
 
 # A loop of a stand-in is no call of the function that it stands for, and it
 # compares no two addresses to see if it can take many bytes at a time.
@@ -401,6 +408,7 @@ def snapshot_proof(
             cc_library(
                 name = run + "_plant_lib",
                 srcs = [run + "_plant.c"],
+                textual_hdrs = SQLITE_HEADERS,
                 copts = SQLITE_COPTS,
                 tags = NOT_BUILT_NATIVELY,
                 target_compatible_with = HOST_ONLY_COMPATIBLE,

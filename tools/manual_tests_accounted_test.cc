@@ -160,8 +160,8 @@ bool Runs(const absl::btree_set<std::string> &daily, const std::string &label,
 }
 
 // Whether `label` is a proof with one of the mistakes that bedrock's
-// //tools/own_mistakes plants, which alone runs it, and the proof itself runs
-// (bedrock/proof/verdict_test.bzl makes both).
+// //tools/redundant_tests plants, which alone runs it, and the proof itself
+// runs (bedrock/proof/verdict_test.bzl makes both).
 bool IsPlantedProof(const absl::btree_map<std::string, GuestRule> &rules,
                     const absl::btree_set<std::string> &daily,
                     std::string_view label, const GuestRule &rule,
