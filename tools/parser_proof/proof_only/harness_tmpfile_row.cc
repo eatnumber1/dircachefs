@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The whole request TMPFILE (dcfs/dir_cache_fs.cc, as it is, with RecordTmpfile
-// and the entry that is replied), for crux-llvm, over the stubs of the
-// database, the backing filesystem and the reply (names_stubs.cc,
+// The whole request TMPFILE (dcfs/dir_cache_fs_opens.cc, as it is, with
+// RecordTmpfile and the entry that is replied), for crux-llvm, over the stubs
+// of the database, the backing filesystem and the reply (names_stubs.cc,
 // entry_stubs.cc, making_stubs.cc, opening_stubs.cc, tmpfile_stubs.cc).
 
 // Proved, whatever fails:

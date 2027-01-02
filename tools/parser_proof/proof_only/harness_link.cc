@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole request: LINK (dcfs/dir_cache_fs.cc:Link, as it is, with what it
-// calls there, RecordNewLink, and the entry that is replied), for crux-llvm,
+// A whole request: LINK (dcfs/dir_cache_fs_names.cc:Link, as it is, with what
+// it calls there, RecordNewLink, and the entry that is replied), for crux-llvm,
 // over the stubs of the database, the backing filesystem and the reply
 // (names_stubs.cc, entry_stubs.cc).
 

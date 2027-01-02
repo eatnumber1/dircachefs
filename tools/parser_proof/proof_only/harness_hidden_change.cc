@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What dcfs does around a change of a hidden name (dcfs/dir_cache_fs.cc:
+// What dcfs does around a change of a hidden name (//dcfs:dir_cache_fs:
 // RemoveHiddenName, RemoveHiddenNames, GiveWay, EmptyOfHiddenNames,
 // EndPriorHiddenNames and LeaveHiddenNames, as they are, with
 // ChangeHiddenName and AskForNameOfClient), for crux-llvm, over two hidden

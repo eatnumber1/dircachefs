@@ -912,6 +912,12 @@ exports_files(
         "cache_mark.cc",
         "device_id.cc",
         "dir_cache_fs.cc",
+        "dir_cache_fs_attributes.cc",
+        "dir_cache_fs_data.cc",
+        "dir_cache_fs_lookup.cc",
+        "dir_cache_fs_names.cc",
+        "dir_cache_fs_opens.cc",
+        "dir_cache_fs_reads.cc",
         "dirty_ages.cc",
         "dirty_ages_test.cc",
         "disk_counters.cc",
@@ -2859,7 +2865,16 @@ qemu_cc_test(
 
 cc_library(
     name = "dir_cache_fs",
-    srcs = ["dir_cache_fs.cc"],
+    srcs = [
+        "dir_cache_fs.cc",
+        "dir_cache_fs_attributes.cc",
+        "dir_cache_fs_data.cc",
+        "dir_cache_fs_internal.h",
+        "dir_cache_fs_lookup.cc",
+        "dir_cache_fs_names.cc",
+        "dir_cache_fs_opens.cc",
+        "dir_cache_fs_reads.cc",
+    ],
     hdrs = ["dir_cache_fs.h"],
     visibility = [
         "//dcfs/testonly:__pkg__",

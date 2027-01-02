@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A whole request: READLINK, STATFS, OPENDIR, FSYNCDIR and ACCESS
-// (dcfs/dir_cache_fs.cc, as they are, with RequireAttr, RequireAttrOrRemoved,
+// (//dcfs:dir_cache_fs, as they are, with RequireAttr, RequireAttrOrRemoved,
 // AskToRead and AskAsCaller there), for crux-llvm, over the stubs of the
 // database, the backing filesystem, the server's decision and the reply
 // (read_request_stubs.cc, xattr_read_stubs.cc, xattr_request_stubs.cc).

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a FORGET of a file's inode does (dcfs/dir_cache_fs.cc: Forget, or
+// What a FORGET of a file's inode does (dcfs/dir_cache_fs_opens.cc: Forget, or
 // ForgetMulti with two entries of the one inode, as they are, with DropLookups,
 // ForgetRecord, RecordNamedRow, ReconcileWritten and WrittenFiles), for
 // crux-llvm, over the stubs of the count of lookups, of the descriptors and of

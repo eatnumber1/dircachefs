@@ -3,9 +3,9 @@
 // the kernel's attribute and dentry caches go stale across (formal/
 // README.md, "The gaps, and the proposed fixes"): each must show what the
 // backing has. dcfs's attribute and entry timeouts never end
-// (dcfs/dir_cache_fs.cc:kKernelCacheTimeout), so anything the kernel cached
-// before the change is still unexpired when the test looks: a stale field
-// is served, not asked for. The daemon is //dcfs:main_static_hold
+// (dcfs/dir_cache_fs_internal.h:kKernelCacheTimeout), so anything the kernel
+// cached before the change is still unexpired when the test looks: a stale
+// field is served, not asked for. The daemon is //dcfs:main_static_hold
 // (dcfs/testonly/hold_hooks.cc), whose backing calls fail on request for
 // the error cases:
 //  - a store through a writable MAP_SHARED mapping (map_store; the fix is

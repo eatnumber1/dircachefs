@@ -13,7 +13,7 @@ run the same pinned clang as a Bazel data dependency.
 
 `scope.txt` names the files and, per file, the functions:
 `dcfs/metadata_cache.cc` and `dcfs/backing.cc` (every function), the
-protocol paths of `dcfs/dir_cache_fs.cc` (every function that calls a
+protocol paths of `dcfs/dir_cache_fs*.cc` (every function that calls a
 `Begin*`/`End*`/`Mark*` function, plus the named Forget, ForgetRemoved,
 Release, the sync and reconcile helpers) and `dcfs/fuse_dispatch.cc` (the
 request handlers with frames of their own). The sites come from clang's own AST

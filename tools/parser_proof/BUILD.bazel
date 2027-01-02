@@ -3852,7 +3852,7 @@ REMOVAL_DEPS = [
 
 call_proof(
     name = "remove_file",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_names.cc",
     lines = True,
     plants = [
         (
@@ -3861,6 +3861,7 @@ call_proof(
             "    caller.capabilities.Add(CAP_DAC_OVERRIDE);\n  }\n" +
             "  return caller;",
             "  }\n  return caller;",
+            "dir_cache_fs.cc",
         ),
         (
             "a_known_caller_let_by",
@@ -3869,6 +3870,7 @@ call_proof(
             "      !ctx_.filesystem.checks_the_requester) {",
             "  if (caller.uid != 0 &&\n" +
             "      !ctx_.filesystem.checks_the_requester) {",
+            "dir_cache_fs.cc",
         ),
         (
             "a_servers_judgement_passed_by",
@@ -3876,6 +3878,7 @@ call_proof(
             "  if (caller.groups_unknown && caller.uid != 0 &&\n" +
             "      !ctx_.filesystem.checks_the_requester) {",
             "  if (caller.groups_unknown && caller.uid != 0) {",
+            "dir_cache_fs.cc",
         ),
         (
             "name_not_owned",
@@ -3967,6 +3970,7 @@ call_proof(
             "    attr = ErrnoToStatus(ESTALE, " +
             "absl::StrCat(\"No cached row for nodeid \", id));\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "an_absent_name_told_as_stale",
@@ -4010,6 +4014,7 @@ call_proof(
             "    DropKernelAttrs(mutation.Ids(), " +
             "absl::StrCat(\"a change (\", status, \")\"));\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "an_open_files_row",
@@ -4087,7 +4092,7 @@ call_proof(
 
 call_proof(
     name = "remove_dir",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_names.cc",
     defines = ["RMDIR"],
     plants = [
         (
@@ -4183,6 +4188,7 @@ NFS_REMOVE_FILE_PLANTS = [
         "not-marked",
         "  suspected.push_back(directory);\n",
         "",
+        "dir_cache_fs.cc",
     ),
     (
         "a_closed_file_not_hidden",
@@ -4220,6 +4226,7 @@ NFS_REMOVE_FILE_PLANTS = [
         "      VLOG(1) << hidden.ino;\n" +
         "    }\n" +
         "    RETURN_IF_ERROR(GiveWay",
+        "dir_cache_fs.cc",
     ),
     (
         "an_old_time",
@@ -4240,6 +4247,7 @@ NFS_REMOVE_FILE_PLANTS = [
         "  ctx_.interrupted_readings.Drop(directory);\n" +
         "  LogIfFailed(MarkDir",
         "  LogIfFailed(MarkDir",
+        "dir_cache_fs.cc",
     ),
     (
         "hidden_for_ever",
@@ -4247,6 +4255,7 @@ NFS_REMOVE_FILE_PLANTS = [
         "  RemoveHiddenNames(request, row->backing_ino);\n" +
         "}",
         "  static_cast<void>(request);\n}",
+        "dir_cache_fs.cc",
     ),
     (
         "kept_and_removed",
@@ -4258,6 +4267,7 @@ NFS_REMOVE_FILE_PLANTS = [
         ".fd = std::move(held)});\n" +
         "  }\n" +
         "  NoteHeldGeneration",
+        "dir_cache_fs.cc",
     ),
     (
         "a_removal_that_failed_is_told_as_none",
@@ -4371,7 +4381,7 @@ NFS_REMOVE_DIR_PLANTS = [
 [
     call_proof(
         name = "remove_%s_on_nfs" % name,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_names.cc",
         asserts = False,
         defines = ["NFS"] + defines,
         not_inlined = ANSWER_MARK_STUBS + NFS_REMOVAL_MEMBERS,
@@ -9886,7 +9896,7 @@ XATTR_REQUEST_DEPS = [
 
 call_proof(
     name = "xattr_set_acl",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["NAME=Name::kAcl"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -9912,6 +9922,7 @@ call_proof(
             "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n" +
             "    RETURN_IF_ERROR(RecordAttrs(mutation, reads, op));\n",
             "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_failed_read_back_recorded_as_none",
@@ -9972,6 +9983,7 @@ call_proof(
             "statement-after-the-end",
             "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
             "    if (!own().ok()) RETURN_IF_ERROR(own());\n",
+            "dir_cache_fs.cc",
         ),
     ],
     replaced = XATTR_REQUEST_REPLACED,
@@ -9982,7 +9994,7 @@ call_proof(
 
 call_proof(
     name = "xattr_set_acl_of_two_names",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["NAME=Name::kAclOfTwoNames"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -10002,6 +10014,7 @@ call_proof(
             "      NoteXattrReadFailure(op, id, name, value.status());\n" +
             "      values.push_back({.name = name, .value = std::nullopt});\n" +
             "      continue;\n",
+            "dir_cache_fs.cc",
         ),
     ],
     replaced = XATTR_REQUEST_REPLACED,
@@ -10045,7 +10058,7 @@ call_proof(
 
 call_proof(
     name = "xattr_set_derived",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["NAME=Name::kDerived"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -10068,7 +10081,7 @@ call_proof(
 
 call_proof(
     name = "xattr_set_other",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["NAME=Name::kOther"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -10996,7 +11009,7 @@ SETATTR_SHOWN_IN = {
 [
     call_proof(
         name = "setattr_" + name,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_attributes.cc",
         defines = ["WHAT=" + what] + defines,
         last = [
             ":exact_memory_stubs",
@@ -11118,6 +11131,7 @@ SETATTR_SHOWN_IN = {
                     "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a " +
                     "change (\", status, \")\"));\n",
                     "",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "a_removed_ones_ended_before_the_syscall",
@@ -11144,6 +11158,7 @@ SETATTR_SHOWN_IN = {
                     "op));\n" +
                     "    for (const XattrRead &read : values) {\n",
                     "    for (const XattrRead &read : values) {\n",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "the_acl_not_recorded",
@@ -11197,6 +11212,7 @@ SETATTR_SHOWN_IN = {
                     "unread-not-said",
                     "  LogUncachedReply(\"reply\", entry.status());\n",
                     "",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "another_failure_told",
@@ -11204,6 +11220,7 @@ SETATTR_SHOWN_IN = {
                     "  LogUncachedReply(\"reply\", entry.status());\n",
                     "  LogUncachedReply(\"reply\", " +
                     "absl::InternalError(\"\"));\n",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "no_answer_not_dropped",
@@ -11220,6 +11237,7 @@ SETATTR_SHOWN_IN = {
                     "    EntryReply entry{};\n",
                     "    ReplyAttr reply = ReplyAttr{.attr = row};\n" +
                     "    EntryReply entry{};\n",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "never_kept",
@@ -11231,6 +11249,7 @@ SETATTR_SHOWN_IN = {
                     "    entry.attr_timeout = absl::ZeroDuration();\n" +
                     "    entry.entry_timeout = kKernelCacheTimeout;\n" +
                     "    return entry;\n",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "what_was_not_read_kept",
@@ -11239,6 +11258,7 @@ SETATTR_SHOWN_IN = {
                     "  entry.attr_timeout = absl::ZeroDuration();\n",
                     "  ASSIGN_OR_RETURN(entry.attr, StatOf(reply));\n" +
                     "  entry.attr_timeout = kKernelCacheTimeout;\n",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "no_time_kept",
@@ -11246,6 +11266,7 @@ SETATTR_SHOWN_IN = {
                     "  if (reply.raw_times.has_value()) return " +
                     "absl::ZeroDuration();\n",
                     "",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "another_owner_kept",
@@ -11253,6 +11274,7 @@ SETATTR_SHOWN_IN = {
                     "  if (OwnerMayShowOtherwise(request, reply.attr)) " +
                     "return absl::ZeroDuration();\n",
                     "  static_cast<void>(request);\n",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "a_removed_one_kept",
@@ -11260,6 +11282,7 @@ SETATTR_SHOWN_IN = {
                     "  if (KernelMayWrite(id) || removed_.Contains(id) || " +
                     "!IsKnownOutside(id) ||\n",
                     "  if (KernelMayWrite(id) || !IsKnownOutside(id) ||\n",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "a_written_one_kept",
@@ -11267,6 +11290,7 @@ SETATTR_SHOWN_IN = {
                     "  if (KernelMayWrite(id) || removed_.Contains(id) || " +
                     "!IsKnownOutside(id) ||\n",
                     "  if (removed_.Contains(id) || !IsKnownOutside(id) ||\n",
+                    "dir_cache_fs.cc",
                 ),
             ],
         ),
@@ -11281,6 +11305,7 @@ SETATTR_SHOWN_IN = {
                     "      EndReadAttrs(ctx_, request, std::move(question), " +
                     "std::move(answer));\n",
                     "      StatNode(ctx_, request, id);\n",
+                    "dir_cache_fs.cc",
                 ),
                 (
                     "a_failed_cap_fsetid_passed_over",
@@ -11612,7 +11637,7 @@ SETATTR_SHOWN_IN = {
 [
     call_proof(
         name = "setattr_%s_on_nfs" % name,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_attributes.cc",
         defines = [
             "ON_NFS",
             "WHAT=" + what,
@@ -11742,7 +11767,7 @@ call_proof(
 
 call_proof(
     name = "xattr_remove_acl_of_two_names",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = [
         "REMOVE",
         "NAME=Name::kAclOfTwoNames",
@@ -11766,7 +11791,7 @@ call_proof(
 
 call_proof(
     name = "xattr_remove_capability",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = [
         "REMOVE",
         "NAME=Name::kCapability",
@@ -11783,6 +11808,7 @@ call_proof(
             "  // Nothing read: stx_mask 0.\n",
             "  LogPhase3Failure(op, recorded);\n" +
             "  // Nothing read: stx_mask 0.\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_removal_without_cap_setfcap_made",
@@ -11841,7 +11867,7 @@ call_proof(
 
 call_proof(
     name = "xattr_remove_derived",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = [
         "REMOVE",
         "NAME=Name::kDerived",
@@ -11867,7 +11893,7 @@ call_proof(
 
 call_proof(
     name = "xattr_remove_other",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = [
         "REMOVE",
         "NAME=Name::kOther",
@@ -12146,7 +12172,7 @@ XATTR_READ_DEPS = XATTR_REQUEST_DEPS + [
 
 call_proof(
     name = "xattr_get_default_acl",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     defines = ["NAME=Name::kDefaultAcl"],
@@ -12171,7 +12197,7 @@ call_proof(
 
 call_proof(
     name = "xattr_get_acl",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     defines = ["NAME=Name::kAcl"],
@@ -12189,6 +12215,7 @@ call_proof(
             "not-dropped",
             "  return known.ok() && *known;\n",
             "  return !known.ok() || *known;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "always_dropped",
@@ -12207,7 +12234,7 @@ call_proof(
 
 call_proof(
     name = "xattr_get_made_acl",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     defines = ["NAME=Name::kMadeAcl"],
@@ -12260,6 +12287,7 @@ call_proof(
             "known.status();\n",
             "  if (!known.ok() && !absl::IsNotFound(known.status())) return " +
             "\"\";\n",
+            "dir_cache_fs.cc",
         ),
         (
             "read_again",
@@ -12267,6 +12295,7 @@ call_proof(
             "  if (known.ok() && known->has_value()) return " +
             "*std::move(*known);\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "by_another_mode",
@@ -12302,6 +12331,7 @@ call_proof(
             "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
             "  }\n",
             "",
+            "dir_cache_fs_reads.cc",
         ),
         (
             "old_attributes_trusted",
@@ -12364,7 +12394,7 @@ call_proof(
 
 call_proof(
     name = "xattr_get_unsupported",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     defines = ["NAME=Name::kUnsupported"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -12390,7 +12420,7 @@ call_proof(
 
 call_proof(
     name = "xattr_get_derived",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     defines = ["NAME=Name::kDerived"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -12435,7 +12465,7 @@ call_proof(
 
 call_proof(
     name = "xattr_get_other",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     defines = ["NAME=Name::kOther"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -12455,6 +12485,7 @@ call_proof(
             "stub for nodeid \",",
             "      return ErrnoToStatus(ENOENT, absl::StrCat(\"No boundary " +
             "stub for nodeid \",",
+            "dir_cache_fs.cc",
         ),
         (
             "another_error_told",
@@ -12573,7 +12604,7 @@ call_proof(
 
 call_proof(
     name = "xattr_list_local",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     defines = ["NAME=Name::kLocal"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -12685,7 +12716,7 @@ call_proof(
 
 call_proof(
     name = "xattr_list_local_failures",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     defines = [
         "FAILURES",
         "NAME=Name::kLocal",
@@ -12730,7 +12761,7 @@ call_proof(
 
 call_proof(
     name = "xattr_list_of_server_failures",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     defines = [
         "FAILURES",
         "NAME=Name::kOfServer",
@@ -12757,7 +12788,7 @@ call_proof(
 
 call_proof(
     name = "xattr_list_trusted",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     defines = ["NAME=Name::kTrusted"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -12812,7 +12843,7 @@ call_proof(
 
 call_proof(
     name = "xattr_list_of_server",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     defines = ["NAME=Name::kOfServer"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
@@ -13158,6 +13189,7 @@ call_proof(
             "    return entry.status();\n" +
             "  }\n" +
             "  return req.ReplyAttr(entry->attr, entry->attr_timeout);\n",
+            "dir_cache_fs_reads.cc",
         ),
         (
             "a_read_error_told_as_eio",
@@ -13443,7 +13475,7 @@ LOOKUP_NOT_INLINED = [
 
 call_proof(
     name = "request_lookup",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_lookup.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     last = [":exact_memory_stubs"],
@@ -13529,6 +13561,7 @@ call_proof(
             "  bool may_move = !S_ISDIR(entry.attr.st_mode) || " +
             "ctx_.mountpoints.Below(dir);\n",
             "  bool may_move = ctx_.mountpoints.Below(dir);\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_name_of_the_unrecorded_kept",
@@ -13536,6 +13569,7 @@ call_proof(
             "  if (!searched_rightly || IsNeverRecorded(ctx_, dir)) " +
             "{\n",
             "  if (!searched_rightly) {\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_name_that_the_server_guards_kept",
@@ -13544,6 +13578,7 @@ call_proof(
             "{\n",
             "  if ((!searched_rightly && dir == 0) || " +
             "IsNeverRecorded(ctx_, dir)) {\n",
+            "dir_cache_fs.cc",
         ),
         (
             "counted_before_the_reply",
@@ -13552,6 +13587,7 @@ call_proof(
             "  CountLookup(static_cast<InodeId>(entry.nodeid));\n",
             "  CountLookup(static_cast<InodeId>(entry.nodeid));\n" +
             "  RETURN_IF_ERROR(req.ReplyEntry(entry));\n",
+            "dir_cache_fs.cc",
         ),
         (
             "not_counted",
@@ -13563,6 +13599,7 @@ call_proof(
             "  NoteLifetime(static_cast<InodeId>(entry.nodeid), " +
             "LifetimeStep::kLookup);\n" +
             "  return absl::OkStatus();\n",
+            "dir_cache_fs.cc",
         ),
         (
             "no_row_for_a_handles_object",
@@ -13644,12 +13681,14 @@ call_proof(
             "answer",
             "  return err != EINTR && err != ENOMEM;\n",
             "  return err != ENOMEM;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "one_that_is_gone_answered",
             "answer",
             "  if (err == ESTALE) return MayBeGone(unread);\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "an_unread_file_answered",
@@ -13657,6 +13696,7 @@ call_proof(
             "  if (!S_ISDIR(row.st.st_mode) || " +
             "!row.times.has_value()) return unread;\n",
             "  if (!row.times.has_value()) return unread;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_row_without_times_answered",
@@ -13664,6 +13704,7 @@ call_proof(
             "  if (!S_ISDIR(row.st.st_mode) || " +
             "!row.times.has_value()) return unread;\n",
             "  if (!S_ISDIR(row.st.st_mode)) return unread;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "old_attributes_kept",
@@ -13682,6 +13723,7 @@ call_proof(
             "\n" +
             "absl::StatusOr<EntryReply> " +
             "DirCacheFS::EntryOfKnownDirectory",
+            "dir_cache_fs.cc",
         ),
         (
             "another_errno_than_the_resolvers",
@@ -13725,6 +13767,7 @@ call_proof(
             "    InodeId id, const ReplyAttr &reply) {\n" +
             "  EntryReply entry{};\n" +
             "  entry.nodeid = static_cast<uint64_t>(id);\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_covered_unread_one_shown",
@@ -13739,6 +13782,7 @@ call_proof(
             "                                                      " +
             "CachedAttr row) const {\n" +
             "  if (ctx_.mountpoints.Covers(0)) {\n",
+            "dir_cache_fs.cc",
         ),
         (
             "an_unread_row_recorded",
@@ -13753,6 +13797,7 @@ call_proof(
             "                 .mtime = absl::UnixEpoch(),\n" +
             "                 .ctime = absl::UnixEpoch()};\n",
             "",
+            "dir_cache_fs.cc",
         ),
     ],
     replaced = (LOOKUP_NOT_INLINED + LOG_STUBS + SMALL_TABLE_STUB +
@@ -14191,7 +14236,7 @@ LISTING_PLANTS = {
 [
     call_proof(
         name = name,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_lookup.cc",
         asserts = False,
         defines = defines,
         flags = MOVED_STRINGS_FLAGS,
@@ -15223,7 +15268,7 @@ LISTING_PLANTS = {
 
 call_proof(
     name = "request_readlink",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     defines = ["REQUEST=Handler::kReadlink"],
@@ -15362,7 +15407,7 @@ call_proof(
 
 call_proof(
     name = "request_statfs",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     defines = ["REQUEST=Handler::kStatfs"],
@@ -15406,6 +15451,7 @@ call_proof(
             "stub for nodeid \",",
             "      return ErrnoToStatus(ENOENT, absl::StrCat(\"No boundary " +
             "stub for nodeid \",",
+            "dir_cache_fs.cc",
         ),
     ],
     replaced = READ_REQUEST_REPLACED,
@@ -15416,7 +15462,7 @@ call_proof(
 
 call_proof(
     name = "request_opendir",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_lookup.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     defines = ["REQUEST=Handler::kOpendir"],
@@ -15479,6 +15525,7 @@ call_proof(
             "    attr = ErrnoToStatus(ESTALE, absl::StrCat(\"No cached row " +
             "for nodeid \", id));\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "a_listing_kept",
@@ -15505,7 +15552,7 @@ call_proof(
 
 call_proof(
     name = "request_fsyncdir",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     defines = ["REQUEST=Handler::kFsyncdir"],
@@ -15517,6 +15564,7 @@ call_proof(
             "told-from-elsewhere",
             "      .ino = id, .write_errors_seen = SampleWriteError(ctx_, id)});\n",
             "      .ino = id, .write_errors_seen = SampleWriteError(ctx_, id) + 1});\n",
+            "dir_cache_fs_lookup.cc",
         ),
         (
             "another_errno_than_the_syncs",
@@ -15557,12 +15605,12 @@ call_proof(
             "  return req.ReplyErrno(0);\n" +
             "}\n" +
             "\n" +
-            "absl::Status DirCacheFS::Statfs(",
+            "absl::Status DirCacheFS::Fallocate(",
             "  RETURN_IF_ERROR(synced);\n" +
             "  return req.ReplyErrno(0);\n" +
             "}\n" +
             "\n" +
-            "absl::Status DirCacheFS::Statfs(",
+            "absl::Status DirCacheFS::Fallocate(",
         ),
         (
             "a_removed_one_not_durable",
@@ -15625,7 +15673,7 @@ call_proof(
 
 call_proof(
     name = "request_access",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     defines = ["REQUEST=Handler::kAccess"],
@@ -17583,7 +17631,7 @@ OPEN_STUBS = [
 
 call_proof(
     name = "open_first",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["OTHERS=false"],
     last = [":log_ghost_stubs"],
     # Not of an open to write a removed object: the report alone, which judges
@@ -17788,7 +17836,7 @@ call_proof(
 
 call_proof(
     name = "open_beside_others",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["OTHERS=true"],
     last = [":log_ghost_stubs"],
     lines = [2],
@@ -17826,6 +17874,7 @@ call_proof(
             "another-line",
             "    if (!last) NoteWriteError(ctx_, id, error);\n",
             "    if (last) NoteWriteError(ctx_, id, error);\n",
+            "dir_cache_fs.cc",
         ),
         (
             "unwritten_hold_not_told",
@@ -17847,6 +17896,7 @@ call_proof(
             "unheard-not-said",
             "  LOG(WARNING) << \"data of inode \"",
             "  LOG(INFO) << \"data of inode \"",
+            "dir_cache_fs.cc",
         ),
         (
             "none_kept_though_a_close_tells",
@@ -18070,6 +18120,7 @@ call_proof(
             "another-access",
             "(flags & (O_ACCMODE | O_APPEND | O_NONBLOCK)) | O_CLOEXEC",
             "(flags & (O_ACCMODE | O_APPEND)) | O_CLOEXEC",
+            "dir_cache_fs.cc",
         ),
         (
             "appends_where_no_flag_asks_for_it",
@@ -18092,6 +18143,7 @@ call_proof(
             "      LOG(ERROR) << op << \": the drop of inode \" << id\n",
             "      LOG(ERROR) << op << \": the drop of inode \" << id " +
             "+ 1\n",
+            "dir_cache_fs.cc",
         ),
         (
             "another_failure_told",
@@ -18100,6 +18152,7 @@ call_proof(
             "<< dropped\n",
             "                 << \"'s cached attributes failed with \" " +
             "<< absl::OkStatus()\n",
+            "dir_cache_fs.cc",
         ),
         (
             "another_line_told",
@@ -18125,17 +18178,19 @@ call_proof(
             "  return opened;\n" +
             "}\n" +
             "\n" +
-            "absl::Status DirCacheFS::NameRefusingFlag",
+            "bool DirCacheFS::StampAtime(",
             "  return opened;\n" +
             "}\n" +
             "\n" +
-            "absl::Status DirCacheFS::NameRefusingFlag",
+            "bool DirCacheFS::StampAtime(",
+            "dir_cache_fs.cc",
         ),
         (
             "attributes_kept_untold",
             "undropped-not-said",
             "      LOG(ERROR) << op << \": the drop of inode \"",
             "      LOG(INFO) << op << \": the drop of inode \"",
+            "dir_cache_fs.cc",
         ),
         (
             "handle_of_a_reader",
@@ -18246,7 +18301,7 @@ call_proof(
 
 call_proof(
     name = "open_on_the_boundary",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = [
         "ON_THE_BOUNDARY",
         "OTHERS=false",
@@ -18518,7 +18573,7 @@ RELEASE_FILE_STUBS = [
 
 call_proof(
     name = "release_file",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     last = [":log_ghost_stubs"],
     parts = 9,
     plants = [
@@ -18528,6 +18583,7 @@ call_proof(
             "      holds_.Hold(mark, id);\n" +
             "      LOG(WARNING) << \"Release: could not end",
             "      LOG(WARNING) << \"Release: could not end",
+            "dir_cache_fs.cc",
         ),
         (
             "a_failed_records_hold_let_go",
@@ -18535,6 +18591,7 @@ call_proof(
             "      holds_.Hold(mark, id);\n" +
             "      LOG(WARNING) << \"Release: could not record the attr",
             "      LOG(WARNING) << \"Release: could not record the attr",
+            "dir_cache_fs.cc",
         ),
         (
             "unwritten_hold_told_each_time",
@@ -18581,6 +18638,7 @@ call_proof(
             "attributes of inode \"",
             "      LOG(INFO) << \"Release: could not record the " +
             "attributes of inode \"",
+            "dir_cache_fs.cc",
         ),
         (
             "unrecorded_xattrs_not_told",
@@ -18619,6 +18677,7 @@ call_proof(
             "data-unwritten-not-said",
             "  LOG(WARNING) << \"data of inode \"",
             "  LOG(INFO) << \"data of inode \"",
+            "dir_cache_fs.cc",
         ),
         (
             "a_readers_hold_not_told",
@@ -18635,6 +18694,7 @@ call_proof(
             "inode \"",
             "      LOG(INFO) << \"Release: could not end the hold of " +
             "inode \"",
+            "dir_cache_fs.cc",
         ),
         (
             "unheld_file_not_told",
@@ -18642,12 +18702,14 @@ call_proof(
             "    LOG(WARNING) << \"Release: could not hold written inode " +
             "\"",
             "    LOG(INFO) << \"Release: could not hold written inode \"",
+            "dir_cache_fs.cc",
         ),
         (
             "no_room_not_told",
             "no-room-not-said",
             "      LOG(WARNING) << \"Release: \" << written_.held()",
             "      LOG(INFO) << \"Release: \" << written_.held()",
+            "dir_cache_fs.cc",
         ),
         (
             "written_file_forgotten_with_its_hold_left",
@@ -18655,6 +18717,7 @@ call_proof(
             "  if (recorded && released.stx_mask != 0) {\n",
             "  if (writes) written_.Take(AnswerMark(ctx_.answers, id), id);\n" +
             "  if (recorded && released.stx_mask != 0) {\n",
+            "dir_cache_fs.cc",
         ),
         (
             "note_of_a_row_given_back_lost",
@@ -18662,6 +18725,7 @@ call_proof(
             "  if (recorded && released.stx_mask != 0) {\n",
             "  removed_.identities().Settled(mark, id);\n" +
             "  if (recorded && released.stx_mask != 0) {\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_written_files_row_written_again",
@@ -18707,6 +18771,7 @@ call_proof(
             "released-and-not-owed",
             "    recorded = !holds_.Holds(id);\n",
             "    recorded = true;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "open_not_counted_off",
@@ -18885,6 +18950,7 @@ call_proof(
             "  deletes_.Drop(id);\n" +
             "  // Its held descriptor",
             "  // Its held descriptor",
+            "dir_cache_fs.cc",
         ),
         (
             "removed_object_still_registered",
@@ -18915,6 +18981,7 @@ call_proof(
             "    // At cap 0",
             "  if (written_.held() > 0) {\n" +
             "    // At cap 0",
+            "dir_cache_fs.cc",
         ),
         (
             "others_let_go_for_room",
@@ -18924,6 +18991,7 @@ call_proof(
             "  if (!written_.HasRoom()) {\n" +
             "    written_.Clear(AnswerMark(ctx_.answers, id));\n" +
             "    // At cap 0",
+            "dir_cache_fs.cc",
         ),
         (
             "entry_left_at_the_last",
@@ -18940,6 +19008,7 @@ call_proof(
             "  // A row that was already gone",
             "  (void)mark;\n" +
             "  // A row that was already gone",
+            "dir_cache_fs.cc",
         ),
         (
             "others_hold_ended",
@@ -18978,6 +19047,7 @@ call_proof(
             "    if (!last) NoteWriteError(ctx_, id, error);\n",
             "    if (!last || error != 0) NoteWriteError(ctx_, id, " +
             "error);\n",
+            "dir_cache_fs.cc",
         ),
         (
             "removed_object_read",
@@ -19070,6 +19140,7 @@ call_proof(
             "    delete_row = released.stx_nlink == 0 || has_no_name;\n",
             "    delete_row = released.stx_nlink == 0 ||\n" +
             "                 (has_no_name && released.stx_nlink == 0);\n",
+            "dir_cache_fs_opens.cc",
         ),
         (
             "closed_after_its_names",
@@ -19146,7 +19217,7 @@ cc_library(
 
 call_proof(
     name = "flush_file",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     plants = [
         (
             "hold_ended",
@@ -19221,12 +19292,12 @@ call_proof(
             "  return req.ReplyErrno(0);\n" +
             "}\n" +
             "\n" +
-            "void DirCacheFS::EndLastOpen(",
+            "absl::Status DirCacheFS::SyncOpenFile(",
             "  static_cast<void>(req);\n" +
             "  return absl::OkStatus();\n" +
             "}\n" +
             "\n" +
-            "void DirCacheFS::EndLastOpen(",
+            "absl::Status DirCacheFS::SyncOpenFile(",
         ),
         (
             "readers_close_refused",
@@ -19241,12 +19312,12 @@ call_proof(
             "  return req.ReplyErrno(0);\n" +
             "}\n" +
             "\n" +
-            "void DirCacheFS::EndLastOpen(",
+            "absl::Status DirCacheFS::SyncOpenFile(",
             "  open_files_.Close(request.fh).IgnoreError();\n" +
             "  return req.ReplyErrno(0);\n" +
             "}\n" +
             "\n" +
-            "void DirCacheFS::EndLastOpen(",
+            "absl::Status DirCacheFS::SyncOpenFile(",
         ),
         (
             "registration_ended",
@@ -20146,7 +20217,7 @@ GIVE_BACK_STUB = [
 # The undo of a create's open, where nobody else has the file open.
 call_proof(
     name = "give_back",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     lines = True,
     plants = [
         (
@@ -20220,7 +20291,7 @@ call_proof(
 
 call_proof(
     name = "create_first",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["OTHERS=false"],
     # Not of a file that is there already: that report alone, which judges
     # nothing, can take most of crux's 900 s, and the two others have its lines.
@@ -20299,7 +20370,7 @@ call_proof(
 
 call_proof(
     name = "create_beside_others",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["OTHERS=true"],
     plants = [
         (
@@ -20490,7 +20561,7 @@ call_proof(
 
 call_proof(
     name = "unnamed_file",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     lines = True,
     plants = [
         (
@@ -20765,7 +20836,7 @@ FORGET_STUBS = [
 
 call_proof(
     name = "forget_less",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["GIVES=kLess"],
     last = [":log_ghost_stubs"],
     plants = [
@@ -20946,6 +21017,7 @@ call_proof(
             "    ReconcileWritten(request, ids);\n" +
             "    bad_time_warned_.erase(id);\n",
             "    ReconcileWritten(request, ids);\n",
+            "dir_cache_fs_opens.cc",
         ),
         (
             "unseen_store_not_owed",
@@ -20961,6 +21033,7 @@ call_proof(
             "    walks_",
             "    placeholders_.erase(id);\n" +
             "    walks_",
+            "dir_cache_fs_opens.cc",
         ),
         (
             "refused_deletes_descriptor_left",
@@ -20996,6 +21069,7 @@ call_proof(
             "    bad_time",
             "    ReconcileWritten(request, std::span(ids).first(0));\n" +
             "    bad_time",
+            "dir_cache_fs_opens.cc",
         ),
         (
             "guard_not_advanced",
@@ -21355,7 +21429,7 @@ call_proof(
 
 call_proof(
     name = "forget_too_many",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["GIVES=kTooMany"],
     last = [":log_ghost_stubs"],
     plants = [
@@ -21397,7 +21471,7 @@ call_proof(
 
 call_proof(
     name = "forget_uncounted",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["GIVES=kUncounted"],
     last = [":log_ghost_stubs"],
     plants = [
@@ -21436,7 +21510,7 @@ call_proof(
 
 call_proof(
     name = "forget_the_rest_again",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["GIVES=kTheRestAgain"],
     last = [":log_ghost_stubs"],
     plants = [
@@ -21485,7 +21559,7 @@ call_proof(
 [
     call_proof(
         name = "forget_%s_on_nfs" % name,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_opens.cc",
         defines = [
             "GIVES=" + gives,
             "NFS",
@@ -28076,7 +28150,7 @@ DATA_STUBS = [
 
 call_proof(
     name = "change_write",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     defines = ["CHANGE=kWrite"],
     plants = [
         (
@@ -28206,7 +28280,7 @@ call_proof(
 
 call_proof(
     name = "change_fallocate",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     defines = ["CHANGE=kFallocate"],
     plants = [
         (
@@ -28321,12 +28395,14 @@ call_proof(
             "capability-old",
             ".value = *std::move(value)}",
             ".value = std::string(\"c\")}",
+            "dir_cache_fs.cc",
         ),
         (
             "a_capability_passed_over",
             "capability-missed",
             ".value = *std::move(value)}",
             ".value = std::nullopt}",
+            "dir_cache_fs.cc",
         ),
         (
             "mutation_not_ended",
@@ -28336,6 +28412,7 @@ call_proof(
             "  // Nothing",
             "  LogPhase3Failure(op, recorded);\n" +
             "  // Nothing",
+            "dir_cache_fs.cc",
         ),
         (
             "phase_3s_failure_told",
@@ -28421,7 +28498,7 @@ call_proof(
 
 call_proof(
     name = "change_copy",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     defines = ["CHANGE=kCopy"],
     plants = [
         (
@@ -28547,7 +28624,7 @@ call_proof(
 
 call_proof(
     name = "change_copy_two_files",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     defines = [
         "CHANGE=kCopy",
         "TWO_FILES",
@@ -28577,7 +28654,7 @@ call_proof(
 
 call_proof(
     name = "ask_read",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     defines = ["ASK=kRead"],
     plants = [
         (
@@ -28710,7 +28787,7 @@ call_proof(
 
 call_proof(
     name = "ask_lseek",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     defines = ["ASK=kLseek"],
     plants = [
         (
@@ -28783,7 +28860,7 @@ call_proof(
 
 call_proof(
     name = "ask_fsync",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_data.cc",
     defines = ["ASK=kFsync"],
     lines = True,
     plants = [
@@ -28956,7 +29033,7 @@ IOCTL_STUBS = [
 
 call_proof(
     name = "ioctl_that_reads",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["KIND=kReads"],
     plants = [
         (
@@ -29005,7 +29082,7 @@ call_proof(
 
 call_proof(
     name = "ioctl_set_flags",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["KIND=kSetsFlags"],
     lines = True,
     plants = [
@@ -29114,7 +29191,7 @@ call_proof(
 
 call_proof(
     name = "ioctl_set_xflags",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["KIND=kSetsXflags"],
     plants = [
         (
@@ -29130,6 +29207,7 @@ call_proof(
             "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a " +
             "change (\", status, \")\"));\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "refreshed_in_flight",
@@ -29187,7 +29265,7 @@ call_proof(
 
 call_proof(
     name = "ioctl_of_filesystem",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["KIND=kFilesystem"],
     plants = [
         (
@@ -29259,7 +29337,7 @@ call_proof(
 
 call_proof(
     name = "ioctl_that_stops",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["KIND=kStops"],
     plants = [
         (
@@ -29326,7 +29404,7 @@ call_proof(
 
 call_proof(
     name = "ioctl_not_listed",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_attributes.cc",
     defines = ["KIND=kNone"],
     plants = [
         (
@@ -29849,6 +29927,7 @@ RENAME_PLANTS = {
             "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a change " +
             "(\", status, \")\"));\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "a_failure_told_done",
@@ -30035,6 +30114,7 @@ RENAME_PLANTS = {
             "another-errno",
             "    return req.ReplyErrno(ESTALE);",
             "    return req.ReplyErrno(ENOENT);",
+            "dir_cache_fs.cc",
         ),
         (
             "a_failed_lookup_told_as_absent",
@@ -30247,7 +30327,7 @@ RENAME_MORE = {
 [
     call_proof(
         name = name,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_names.cc",
         defines = defines + (
             ["HELD"] if name in RENAME_SPLIT else []
         ),
@@ -30533,6 +30613,7 @@ LINK_PLANTS = {
             "lookup-not-counted",
             "  CountLookup(static_cast<InodeId>(entry.nodeid));\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "kept_though_written",
@@ -30540,12 +30621,14 @@ LINK_PLANTS = {
             "  if (KernelMayWrite(id) || removed_.Contains(id) || " +
             "!IsKnownOutside(id) ||",
             "  if (removed_.Contains(id) || !IsKnownOutside(id) ||",
+            "dir_cache_fs.cc",
         ),
         (
             "kept_though_no_time",
             "kept-though-no-time",
             "  if (reply.raw_times.has_value()) return absl::ZeroDuration();",
             "  if (reply.raw_times.has_value()) return kKernelCacheTimeout;",
+            "dir_cache_fs.cc",
         ),
         (
             "kept_though_another_owner",
@@ -30553,6 +30636,7 @@ LINK_PLANTS = {
             "  if (OwnerMayShowOtherwise(request, reply.attr)) return " +
             "absl::ZeroDuration();\n",
             "  static_cast<void>(request);\n",
+            "dir_cache_fs.cc",
         ),
         (
             "kept_though_not_read",
@@ -30563,6 +30647,7 @@ LINK_PLANTS = {
             "  ASSIGN_OR_RETURN(entry.attr, StatOf(reply));\n" +
             "  entry.attr_timeout = kKernelCacheTimeout;\n" +
             "  entry.entry_timeout = kKernelCacheTimeout;\n  return entry;",
+            "dir_cache_fs.cc",
         ),
         (
             "name_not_owned",
@@ -30647,12 +30732,14 @@ LINK_PLANTS = {
             "another-errno",
             "  if (absent) return failed;\n",
             "  if (absent && asked_again == nullptr) return failed;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_taken_name_asked_for_again",
             "another-errno",
             "if (error == EEXIST || error == ENOENT) return failed;",
             "if (error == ENOENT) return failed;",
+            "dir_cache_fs.cc",
         ),
     ],
     "link_file_that_fails_but_changes": [
@@ -30661,6 +30748,7 @@ LINK_PLANTS = {
             "denied-though-made",
             "  if (!req.CallerIsShownAProgram(opts_.proc_dir)) return failed;\n",
             "  if (req.CallerIsShownAProgram(opts_.proc_dir)) return failed;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "nobody_sent_back",
@@ -30676,6 +30764,7 @@ LINK_PLANTS = {
             "  if (absent) return failed;\n",
             "  if (!now.ok()) return now.status();\n" +
             "  if (absent) return failed;\n",
+            "dir_cache_fs.cc",
         ),
     ],
     "link_file_on_the_boundary": [
@@ -30698,7 +30787,7 @@ LINK_PLANTS = {
 [
     call_proof(
         name = name,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_names.cc",
         defines = defines,
         not_inlined = ENTRY_NOT_INLINED,
         plants = LINK_PLANTS.get(name, []),
@@ -30782,7 +30871,7 @@ LINK_REMOVED_NOT_INLINED = [
 
 call_proof(
     name = "link_removed",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_names.cc",
     not_inlined = LINK_REMOVED_NOT_INLINED,
     plants = [
         (
@@ -31073,6 +31162,7 @@ NFS_LINK_PLANTS = {
             "src));\n" +
             "  ASSIGN_OR_RETURN(Mutation",
             "  ASSIGN_OR_RETURN(Mutation",
+            "dir_cache_fs_names.cc",
         ),
         (
             "an_old_time",
@@ -31080,6 +31170,7 @@ NFS_LINK_PLANTS = {
             "  NamesChanged({newparent});\n\n" +
             "  // Phase 3, one transaction (row F1513): the new dentry,",
             "  // Phase 3, one transaction (row F1513): the new dentry,",
+            "dir_cache_fs_names.cc",
         ),
         (
             "kept_though_suspect",
@@ -31225,6 +31316,7 @@ MAKE_PLANTS = {
             "\n" +
             "// Unlink, Rmdir and Rename never call " +
             "fuse_lowlevel_notify_inval_entry():\n",
+            "dir_cache_fs_names.cc",
         ),
         (
             "complete_though_overlapped",
@@ -31251,6 +31343,7 @@ MAKE_PLANTS = {
             "}\n" +
             "\n" +
             "absl::Status DirCacheFS::Mkdir(",
+            "dir_cache_fs_names.cc",
         ),
         (
             "an_interrupt_looked_for",
@@ -31261,24 +31354,28 @@ MAKE_PLANTS = {
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the op-specific backing syscall, " +
             "against a parent fd opened\n",
+            "dir_cache_fs.cc",
         ),
         (
             "directory_not_dropped",
             "not-dropped",
             "  DropKernelAttrs(std::to_array({parent}), \"create\");\n",
             "",
+            "dir_cache_fs.cc",
         ),
         (
             "made_but_another_error",
             "answer",
             "    return CreatedButNotCompleted(parent, name, child.status());",
             "    return child.status();",
+            "dir_cache_fs.cc",
         ),
         (
             "any_probe_as_if_gone",
             "answer",
             "    if (!probed && CarriedErrno(child.status()) == ENOENT) {",
             "    if (!probed) {",
+            "dir_cache_fs.cc",
         ),
         (
             "ended_before_it_is_recorded",
@@ -31289,6 +31386,7 @@ MAKE_PLANTS = {
             "  bool probed = false;\n  mutation.End();\n" +
             "  absl::StatusOr<NewChild> child =\n" +
             "      RecordNewChild(",
+            "dir_cache_fs.cc",
         ),
         (
             "name_not_owned",
@@ -31311,6 +31409,7 @@ MAKE_PLANTS = {
             "make-caller",
             "return MknodAt(ctx_, request, mutation, caller, parent_fd,",
             "return MknodAt(ctx_, request, mutation, Credentials{}, parent_fd,",
+            "dir_cache_fs_names.cc",
         ),
         (
             "ended_before_the_make",
@@ -31318,18 +31417,21 @@ MAKE_PLANTS = {
             "  absl::Status created = do_create(mutation, parent_fd);\n",
             "  mutation.End();\n" +
             "  absl::Status created = do_create(mutation, parent_fd);\n",
+            "dir_cache_fs.cc",
         ),
         (
             "made_with_another_mode",
             "make-mode",
             "name, mode, rdev);",
             "name, S_IFREG, rdev);",
+            "dir_cache_fs_names.cc",
         ),
         (
             "made_with_another_device",
             "make-device",
             "name, mode, rdev);",
             "name, mode, rdev + 1);",
+            "dir_cache_fs_names.cc",
         ),
         (
             "object_not_recorded",
@@ -31418,12 +31520,14 @@ MAKE_PLANTS = {
             "denied-though-made",
             "  if (!req.CallerIsShownAProgram(opts_.proc_dir)) return failed;\n",
             "  if (req.CallerIsShownAProgram(opts_.proc_dir)) return failed;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "not_sent_back_of_a_name_found",
             "denied-though-made",
             "now.ok() && now->kind == LookupResult::Kind::kNegative;",
             "now.ok() && now->kind != LookupResult::Kind::kUnknown;",
+            "dir_cache_fs.cc",
         ),
     ],
     "make_symlink": [
@@ -31443,6 +31547,7 @@ MAKE_PLANTS = {
             "}\n" +
             "\n" +
             "namespace {\n",
+            "dir_cache_fs_names.cc",
         ),
         (
             "another_target",
@@ -31599,6 +31704,7 @@ MAKE_PLANTS = {
             "row for nodeid \", id));",
             "    attr = ErrnoToStatus(ENOENT, absl::StrCat(\"No cached " +
             "row for nodeid \", id));",
+            "dir_cache_fs.cc",
         ),
         (
             "a_failed_look_taken_as_absent",
@@ -31607,6 +31713,7 @@ MAKE_PLANTS = {
             "LookupResult::Kind::kNegative;",
             "bool absent = !now.ok() || now->kind == " +
             "LookupResult::Kind::kNegative;",
+            "dir_cache_fs.cc",
         ),
         (
             "failed_but_taken_as_made",
@@ -31618,12 +31725,14 @@ MAKE_PLANTS = {
             "                              std::move(created));\n" +
             "  }\n",
             "  static_cast<void>(asked_again);\n",
+            "dir_cache_fs.cc",
         ),
         (
             "an_absent_directory_asked_for_again",
             "another-errno",
             "if (error == EEXIST || error == ENOENT) return failed;",
             "if (error == EEXIST) return failed;",
+            "dir_cache_fs.cc",
         ),
         (
             "told_as_there_though_it_failed",
@@ -31631,6 +31740,7 @@ MAKE_PLANTS = {
             "  if (absent) return failed;\n",
             "  if (absent) return ErrnoToStatus(EEXIST, \"a make " +
             "failed\");\n",
+            "dir_cache_fs.cc",
         ),
     ],
     "make_dir_that_fails_but_changes": [
@@ -31640,6 +31750,7 @@ MAKE_PLANTS = {
             "    DropKernelAttrs(mutation.Ids(), " +
             "absl::StrCat(\"a change (\", status, \")\"));\n",
             "",
+            "dir_cache_fs.cc",
         ),
     ],
     "make_node_not_opened": [
@@ -31658,6 +31769,7 @@ MAKE_PLANTS = {
             "  FileDescriptor parent_fd = *std::move(opened);\n" +
             "  ctx_.events->MutationSyscallStarting(ctx_);\n" +
             "  absl::Status created",
+            "dir_cache_fs.cc",
         ),
     ],
     "make_dir_that_fails": [
@@ -31671,6 +31783,7 @@ MAKE_PLANTS = {
             "name,\n" +
             "                              ErrnoToStatus(EIO, \"a make " +
             "failed\"));",
+            "dir_cache_fs.cc",
         ),
     ],
     "make_dir_on_the_boundary": [
@@ -31679,6 +31792,7 @@ MAKE_PLANTS = {
             "another-errno",
             "return RefuseStub(req, parent, \"mkdir\");",
             "return RefuseStub(req, parent, \"mkdir\", EXDEV);",
+            "dir_cache_fs_names.cc",
         ),
     ],
     "make_node_on_the_boundary": [
@@ -31687,6 +31801,7 @@ MAKE_PLANTS = {
             "another-errno",
             "return RefuseStub(req, parent, \"mknod\");",
             "return RefuseStub(req, parent, \"mknod\", EXDEV);",
+            "dir_cache_fs_names.cc",
         ),
     ],
     "make_symlink_on_the_boundary": [
@@ -31695,6 +31810,7 @@ MAKE_PLANTS = {
             "another-errno",
             "return RefuseStub(req, parent, \"symlink\");",
             "return RefuseStub(req, parent, \"symlink\", EXDEV);",
+            "dir_cache_fs_names.cc",
         ),
     ],
 }
@@ -31715,7 +31831,7 @@ MAKE_RUNS = {
 [
     call_proof(
         name = name + end,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_opens.cc",
         defines = defines + end_defines,
         not_inlined = ENTRY_NOT_INLINED,
         # The canary of a symlink's target takes over 15 minutes in all states.
@@ -31865,6 +31981,7 @@ NFS_RENAME_PLANTS = {
             "times-will-move",
             "  if (!is_kept && !is_taken) return;\n",
             "  if (!is_kept || !is_taken) return;\n",
+            "dir_cache_fs.cc",
         ),
         (
             "a_refused_one_not_told_to_the_kernel",
@@ -31872,6 +31989,7 @@ NFS_RENAME_PLANTS = {
             "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a change (\", " +
             "status, \")\"));\n",
             "",
+            "dir_cache_fs.cc",
         ),
     ],
     "rename_onto_itself": [
@@ -32151,7 +32269,7 @@ NFS_RENAME_OVER = [
 [
     call_proof(
         name = name + "_on_nfs",
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_names.cc",
         defines = ["NFS"] + defines + NFS_RENAME_CASE.get(name, []),
         not_inlined = ANSWER_MARK_STUBS + NFS_NAMES_MEMBERS +
                       NFS_RENAME_MEMBERS + [PREPARE_NAMES],
@@ -34397,6 +34515,7 @@ HIDDEN_CHANGES = {
                 "answer",
                 "  if (!names.has_value()) return false;\n",
                 "  if (!names.has_value()) return true;\n",
+                "dir_cache_fs_names.cc",
             ),
             (
                 "moved_within_the_directory",
@@ -34407,6 +34526,7 @@ HIDDEN_CHANGES = {
                 "            : MoveHiddenTo(ctx_, request, mutation, " +
                 "hidden_files, hidden,\n" +
                 "                           directory.id);\n",
+                "dir_cache_fs_names.cc",
             ),
             (
                 "the_other_time_not_kept",
@@ -34415,6 +34535,7 @@ HIDDEN_CHANGES = {
                 "      KeepTimeOf(ctx_, request, hidden_files, parent, " +
                 "directory.directory));\n",
                 "",
+                "dir_cache_fs_names.cc",
             ),
             (
                 "the_client_not_asked_after_an_error",
@@ -34423,6 +34544,7 @@ HIDDEN_CHANGES = {
                 "    RETURN_IF_ERROR(changed);\n",
                 "    RETURN_IF_ERROR(changed);\n" +
                 "    AskForNameOfClient(directory.id, mutation.Ids());\n",
+                "dir_cache_fs_names.cc",
             ),
         ],
     ),
@@ -34441,6 +34563,7 @@ HIDDEN_CHANGES = {
                 "            ?",
                 "        !waiting.empty()\n" +
                 "            ?",
+                "dir_cache_fs_names.cc",
             ),
         ],
     ),
@@ -34454,6 +34577,7 @@ HIDDEN_CHANGES = {
                 "moved-first",
                 "    return absl::c_linear_search(waiting, name);\n",
                 "    return !absl::c_linear_search(waiting, name);\n",
+                "dir_cache_fs_names.cc",
             ),
         ],
     ),
@@ -34523,7 +34647,7 @@ TMPFILE_STUBS = [
 
 call_proof(
     name = "make_tmpfile",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     not_inlined = ENTRY_NOT_INLINED,
     plants = [
         (
@@ -34725,7 +34849,7 @@ call_proof(
 
 call_proof(
     name = "make_tmpfile_on_the_boundary",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_opens.cc",
     defines = ["ON_THE_BOUNDARY"],
     not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
     plants = [
@@ -36836,7 +36960,7 @@ READLINK_WAIT_CASES = ATTRIBUTES_WAIT_CASES | {
 # which always-merge cannot follow.
 call_proof(
     name = "readlink",
-    src = "dir_cache_fs.cc",
+    src = "dir_cache_fs_reads.cc",
     not_inlined = READLINK_NOT_INLINED + [READ_ATTR],
     plants = [
         (
@@ -36905,7 +37029,7 @@ call_proof(
 [
     call_proof(
         name = "readlink" + case,
-        src = "dir_cache_fs.cc",
+        src = "dir_cache_fs_reads.cc",
         defines = defines,
         not_inlined = READLINK_NOT_INLINED + [READ_ATTR],
         plants = [

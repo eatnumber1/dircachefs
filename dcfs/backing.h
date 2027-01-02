@@ -47,7 +47,7 @@
 #include "ringwork/co.h"
 
 // The backing layer: the layering rule is that the cache (metadata_cache.h)
-// and the FUSE-op layer (dir_cache_fs.cc) never touch the backing
+// and the FUSE-op layer (dir_cache_fs*.cc) never touch the backing
 // filesystem directly -- they call backing.h and read the cache. This file
 // is where the population policy lives, and where ctx.mounts is used for
 // I/O; it does its I/O first and then records the result in ONE short

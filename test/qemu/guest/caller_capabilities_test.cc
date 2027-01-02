@@ -2530,8 +2530,8 @@ TEST(CallerCapabilitiesTest,
 // rule 3): ext4 and xfs list trusted.* names only to a holder of
 // CAP_SYS_ADMIN (TrustedXattrNamesAreListedAsNatively's sources). Root
 // without it is listed user.k alone natively, but trusted.k too through dcfs
-// (dcfs/dir_cache_fs.cc:ListsTrustedXattrs takes uid 0 as enough), since an
-// overlayfs copy-up lists with its mounter's credentials inside the calling
+// (dcfs/dir_cache_fs_reads.cc:ListsTrustedXattrs takes uid 0 as enough), since
+// an overlayfs copy-up lists with its mounter's credentials inside the calling
 // task (ALowerOnDcfsTrustedXattrIsCopiedUpAsOnTheDisk). Only names: the kernel
 // refuses a trusted.* value's get without CAP_SYS_ADMIN before dcfs is asked
 // (fs/xattr.c:xattr_permission (Linux v7.3-rc7)).

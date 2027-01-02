@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The edge of dcfs for the proof of a CREATE (harness_make.cc), beside
 // making_stubs.cc: its syscall, what dcfs has in memory of an open file, and
-// the reply. How an open is counted, held and given back (dcfs/dir_cache_fs.cc,
+// the reply. How an open is counted, held and given back (//dcfs:dir_cache_fs,
 // CountCreatedOpen, BeginWriting, GiveBackFailedOpen) is not followed: each
 // does what it says, or fails. (harness_open_file.cc is of the last two.)
 #include <fcntl.h>
@@ -109,8 +109,8 @@ RawCounted CountOpen(const void *absl_nonnull, Request &, InodeId id, int flags,
 namespace {
 
 // The database says that it knows nothing of the new file for as long as it is
-// open. (dcfs/dir_cache_fs.cc, HoldCreatedOpen, asks one or the other of the
-// two below, and is so small that the compiler puts it into Create.)
+// open. (dcfs/dir_cache_fs_opens.cc, HoldCreatedOpen, asks one or the other of
+// the two below, and is so small that the compiler puts it into Create.)
 absl::Status Hold(InodeId id, bool writable) {
   Check(id == kIds[kDestination] && Made().open && !Made().held, "hold-inode");
   Check(writable == ((g_names.flags & O_ACCMODE) != O_RDONLY), "hold-writable");

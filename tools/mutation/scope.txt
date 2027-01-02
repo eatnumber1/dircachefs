@@ -16,7 +16,28 @@ file dcfs/metadata_cache.cc //dcfs:metadata_cache
 
 file dcfs/dir_cache_fs.cc //dcfs:dir_cache_fs
   calls ^(Begin|End|Mark)[A-Za-z]*$
-  names Forget ForgetRemoved Release ReconcileWritten Fsync Fsyncdir HoldForRemoval RetireRemoved RefreshAttrsOf TakeWritten
+  names ForgetRemoved ReconcileWritten RetireRemoved RefreshAttrsOf
+
+file dcfs/dir_cache_fs_attributes.cc //dcfs:dir_cache_fs
+  calls ^(Begin|End|Mark)[A-Za-z]*$
+
+file dcfs/dir_cache_fs_data.cc //dcfs:dir_cache_fs
+  calls ^(Begin|End|Mark)[A-Za-z]*$
+  names Fsync Fsyncdir
+
+file dcfs/dir_cache_fs_lookup.cc //dcfs:dir_cache_fs
+  calls ^(Begin|End|Mark)[A-Za-z]*$
+
+file dcfs/dir_cache_fs_names.cc //dcfs:dir_cache_fs
+  calls ^(Begin|End|Mark)[A-Za-z]*$
+  names HoldForRemoval
+
+file dcfs/dir_cache_fs_opens.cc //dcfs:dir_cache_fs
+  calls ^(Begin|End|Mark)[A-Za-z]*$
+  names Forget Release
+
+file dcfs/dir_cache_fs_reads.cc //dcfs:dir_cache_fs
+  calls ^(Begin|End|Mark)[A-Za-z]*$
 
 file dcfs/periodic_sync.cc //dcfs:periodic_sync
   calls ^(Begin|End|Mark)[A-Za-z]*$

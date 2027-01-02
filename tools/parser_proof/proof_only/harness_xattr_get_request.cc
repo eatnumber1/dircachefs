@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole request: GETXATTR (dcfs/dir_cache_fs.cc: Getxattr, as it is, with
-// ReplyAcl, ReplyDerivedXattr, ReadKnownXattr, AskToRead, AskAsCaller, AclOf
-// and what they call there), for crux-llvm, over the stubs of the database, the
-// backing filesystem, the server's decision and the reply
+// A whole request: GETXATTR (dcfs/dir_cache_fs_reads.cc: Getxattr, as it is,
+// with ReplyAcl, ReplyDerivedXattr, ReadKnownXattr, AskToRead, AskAsCaller,
+// AclOf and what they call there), for crux-llvm, over the stubs of the
+// database, the backing filesystem, the server's decision and the reply
 // (xattr_read_stubs.cc, xattr_request_stubs.cc).
 //
 // Proved, for each of the two ACLs, the ACL that dcfs makes on NFS, a user.*

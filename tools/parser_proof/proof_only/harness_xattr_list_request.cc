@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole request: LISTXATTR (dcfs/dir_cache_fs.cc: Listxattr, as it is, with
-// RefreshedXattrNames, TrustedNamesListedToCaller, AskToRead, AskAsCaller and
-// what they call there, and dcfs/backing.cc: XattrListBytes), for crux-llvm,
-// over the stubs of the database, the backing filesystem, the server's decision
-// and the reply (xattr_read_stubs.cc, xattr_request_stubs.cc).
+// A whole request: LISTXATTR (dcfs/dir_cache_fs_reads.cc: Listxattr, as it is,
+// with RefreshedXattrNames, TrustedNamesListedToCaller, AskToRead, AskAsCaller
+// and what they call there, and dcfs/backing.cc: XattrListBytes), for
+// crux-llvm, over the stubs of the database, the backing filesystem, the
+// server's decision and the reply (xattr_read_stubs.cc,
+// xattr_request_stubs.cc).
 //
 // Proved, for a local filesystem, for one that lists its trusted.* names to
 // anyone, to CAP_SYS_ADMIN alone or as dcfs does not know, and for one whose

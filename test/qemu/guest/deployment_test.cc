@@ -444,7 +444,7 @@ void RunPass(Layout &l, Submount submount) {
 
   // The bind. Its path walk costs no request: ExpectCoveredServed looked
   // `sub` up, and the kernel keeps that entry, which never expires
-  // (dcfs/dir_cache_fs.cc:kKernelCacheTimeout).
+  // (dcfs/dir_cache_fs_internal.h:kKernelCacheTimeout).
   absl::StatusOr<Costs> made = CostsOf(l, [&] {
     return BackingMount(l.Below().c_str(), l.BindTarget(), nullptr, MS_BIND,
                         nullptr);

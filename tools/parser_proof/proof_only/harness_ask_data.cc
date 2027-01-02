@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The requests on an open file's data that change nothing of it
-// (dcfs/dir_cache_fs.cc: Read, Lseek and Fsync, as they are, with IoFd,
+// (dcfs/dir_cache_fs_data.cc: Read, Lseek and Fsync, as they are, with IoFd,
 // SyncOpenFile, dcfs/open_files.cc and dcfs/periodic_sync.cc's
 // MakeCacheDurable), for crux-llvm, over the stubs of the calls on the file, of
 // the metadata cache and of the reply (data_stubs.cc). One proof for each, by
