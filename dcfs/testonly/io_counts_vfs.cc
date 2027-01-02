@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The cache database's share of io_counts.h: a shim over SQLite's default VFS
-// that counts what SQLite asks of its files (xRead, xWrite, xSync, xTruncate)
-// and mutes the libc counting of the calls the real VFS makes to do it, so that
-// the backing's counts are not SQLite's. It is made the default VFS before
-// main, only in the testonly checking daemon (this file is linked with the
-// --wrap list, dcfs/BUILD.bazel).
+// The cache database's share of io_counts.h: a shim over each VFS of SQLite
+// that the daemon opens a database by (Install), which counts what SQLite asks
+// of its files (xRead, xWrite, xSync, xTruncate) and mutes the libc counting of
+// the calls the real VFS makes to do it, so that the backing's counts are not
+// SQLite's. They are registered before main, only in the testonly checking
+// daemon (this file is linked with the --wrap list, dcfs/BUILD.bazel).
 #include <sqlite3.h>
 
 #include <cstddef>
 #include <span>
 
+#include "absl/base/nullability.h"
 #include "bedrock/span_of.h"
 #include "dcfs/testonly/io_counts.h"
 #include "dcfs/testonly/io_counts_internal.h"
@@ -23,7 +24,10 @@ struct CountedFile {
   sqlite3_file *real;
 };
 
-sqlite3_vfs *g_real = nullptr;
+// The VFS that `shim` counts for.
+sqlite3_vfs *absl_nonnull RealVfs(const sqlite3_vfs *absl_nonnull shim) {
+  return static_cast<sqlite3_vfs *>(shim->pAppData);
+}
 
 sqlite3_file *Real(sqlite3_file *file) {
   return reinterpret_cast<CountedFile *>(file)->real;
@@ -33,7 +37,9 @@ int Close(sqlite3_file *file) {
   IoCountsMute mute;
   CountedFile *counted = reinterpret_cast<CountedFile *>(file);
   int rc = counted->real->pMethods->xClose(counted->real);
-  if (rc == SQLITE_OK) counted->base.pMethods = nullptr;
+  if (rc == SQLITE_OK) {
+    counted->base.pMethods = nullptr;
+  }
   return rc;
 }
 
@@ -150,51 +156,62 @@ const sqlite3_io_methods kMethods = {
 // A template over SQLite's file name type, which the xOpen signature fixes as
 // `const char *` and this code only passes on.
 template <typename FileName>
-int Open(sqlite3_vfs * /*vfs*/, FileName name, sqlite3_file *file, int flags,
+int Open(sqlite3_vfs *vfs, FileName name, sqlite3_file *file, int flags,
          int *out_flags) {
   IoCountsMute mute;
+  sqlite3_vfs *real = RealVfs(vfs);
   CountedFile *counted = reinterpret_cast<CountedFile *>(file);
   // SQLite hands over the shim's szOsFile bytes (Install).
   std::span<char> room =
       SpanOf(reinterpret_cast<char *>(file),
-             sizeof(CountedFile) + static_cast<size_t>(g_real->szOsFile));
+             sizeof(CountedFile) + static_cast<size_t>(real->szOsFile));
   void *after_counted = room.subspan(sizeof(CountedFile)).data();
   counted->real = static_cast<sqlite3_file *>(after_counted);
   counted->base.pMethods = nullptr;
-  int rc = g_real->xOpen(g_real, name, counted->real, flags, out_flags);
-  if (rc == SQLITE_OK) counted->base.pMethods = &kMethods;
+  int rc = real->xOpen(real, name, counted->real, flags, out_flags);
+  if (rc == SQLITE_OK) {
+    counted->base.pMethods = &kMethods;
+  }
   return rc;
 }
 
 // Deleting a file may sync its directory (synchronous=EXTRA): SQLite's, not the
 // backing's.
 template <typename FileName>
-int Delete(sqlite3_vfs * /*vfs*/, FileName name, int sync_directory) {
+int Delete(sqlite3_vfs *vfs, FileName name, int sync_directory) {
   IoCountsMute mute;
-  return g_real->xDelete(g_real, name, sync_directory);
+  return RealVfs(vfs)->xDelete(RealVfs(vfs), name, sync_directory);
 }
 
-// Installs the shim as the default VFS, before main. This runs
-// sqlite3_initialize (sqlite3_vfs_find) before main, so a sqlite3_config of
-// dcfs would fail in this daemon only. A constructor, since the daemon's main
-// is the shipped one, which knows no shim.
+// Registers `shim` under the name of `real`, which it counts for, in front of
+// it.
+void Count(sqlite3_vfs *absl_nullable real, bool is_default,
+           sqlite3_vfs &shim) {
+  if (real == nullptr) {
+    return;
+  }
+  shim = *real;
+  shim.pNext = nullptr;
+  shim.pAppData = real;
+  shim.szOsFile = static_cast<int>(sizeof(CountedFile)) + real->szOsFile;
+  shim.xOpen = Open<sqlite3_filename>;
+  shim.xDelete = Delete<sqlite3_filename>;
+  sqlite3_vfs_register(&shim, is_default ? 1 : 0);
+}
+
+// Installs the shims before main: for the default VFS, and for the one that
+// bedrock's Database names. This runs sqlite3_initialize (sqlite3_vfs_find)
+// before main, so a sqlite3_config of dcfs would fail in this daemon only. A
+// constructor, since the daemon's main is the shipped one, which knows no shim.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wglobal-constructors"
 [[gnu::constructor]] void Install();
 #pragma clang diagnostic pop
 void Install() {
-  g_real = sqlite3_vfs_find(nullptr);
-  if (g_real == nullptr) return;
-  static sqlite3_vfs shim;
-  shim = *g_real;
-  shim.zName = "counted";
-  shim.pNext = nullptr;
-  shim.pAppData = nullptr;
-  shim.szOsFile = static_cast<int>(sizeof(CountedFile)) + g_real->szOsFile;
-  shim.xOpen = Open<sqlite3_filename>;
-  shim.xDelete = Delete<sqlite3_filename>;
-  shim.xDelete = Delete<sqlite3_filename>;
-  sqlite3_vfs_register(&shim, 1);
+  static sqlite3_vfs default_shim;
+  static sqlite3_vfs exclusive_shim;
+  Count(sqlite3_vfs_find(nullptr), /*is_default=*/true, default_shim);
+  Count(sqlite3_vfs_find("unix-excl"), /*is_default=*/false, exclusive_shim);
 }
 
 }  // namespace
