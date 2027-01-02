@@ -283,7 +283,8 @@ shard; neither is done until a `cold` run measures the shards.
   restore. The `cold` input skips both. See `tools/disk_cache_artifact.h`.
 - **Cold runs.** Caches are evicted (10 GB per repository, seven days idle)
   and a lock-file change starts from nothing, so every job's limit covers
-  the cold path. Measured on this 4-core machine at load 18 (2026-10-07):
+  the cold path, except that of `presubmit` (the `cold` input says what its
+  shards take). Measured on this 4-core machine at load 18 (2026-10-07):
   fetching every repository with empty caches took 24 minutes (2.4 GB
   downloaded, 13 GB extracted, the LLVM tarball being 1.9 GB of it), the C++
   build about 20 minutes, a `//dcfs:main` build alone 6 to 10; the
