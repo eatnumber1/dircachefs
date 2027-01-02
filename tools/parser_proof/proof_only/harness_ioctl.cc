@@ -244,10 +244,10 @@ void Prove() {
     CheckRefusal(told);
   }
 #ifdef VACUITY_ACCEPT
-  if (told == 0 || kKind == Kind::kNone) Check(false, "vacuity-accept");
+  Check(told != 0 && kKind != Kind::kNone, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (told != 0) Check(false, "vacuity-refuse");
+  Check(told == 0, "vacuity-refuse");
 #endif
 }
 

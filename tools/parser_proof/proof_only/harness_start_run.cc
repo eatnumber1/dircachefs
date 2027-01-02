@@ -323,6 +323,18 @@ void CheckTheStart(const Context &ctx, const RowsToRecover &rows,
   }
 }
 
+void CheckEnds([[maybe_unused]] bool is_ok) {
+#ifdef VACUITY_ACCEPT
+  if (is_ok) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  // As late as it can be.
+  if (!is_ok && !g_start.db.clean && g_start.db.boot == LastSeen::kThis) {
+    Check(false, "vacuity-refuse");
+  }
+#endif
+}
+
 void Prove() {
   AssertMayWaitForDisk();
   Request state;
@@ -398,15 +410,7 @@ void Prove() {
   }
   Check(rows.ok() || g_start.failed, "refused-though-nothing-failed");
   if (rows.ok()) CheckTheStart(ctx.value, *rows, before);
-#ifdef VACUITY_ACCEPT
-  if (rows.ok()) Check(false, "vacuity-accept");
-#endif
-#ifdef VACUITY_REFUSE
-  // As late as it can be.
-  if (!rows.ok() && !g_start.db.clean && g_start.db.boot == LastSeen::kThis) {
-    Check(false, "vacuity-refuse");
-  }
-#endif
+  CheckEnds(rows.ok());
 }
 
 }  // namespace

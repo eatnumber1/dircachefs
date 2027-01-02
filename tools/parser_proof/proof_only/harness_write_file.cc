@@ -105,10 +105,10 @@ void ProveWriteOf(std::span<const char> data) {
   Check(StatusToErrno(answer.status()) == g_io.error, "another-errno");
   Check(g_io.refused || g_io.asked, "no-write");
 #ifdef VACUITY_ACCEPT
-  if (answer.ok()) Check(false, "vacuity-accept");
+  Check(!answer.ok(), "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!answer.ok()) Check(false, "vacuity-refuse");
+  Check(answer.ok(), "vacuity-refuse");
 #endif
 }
 

@@ -107,10 +107,10 @@ void Prove() {
   if (answer.ok()) Check(!g.owed && g.recorded, "started-with-the-debt");
   if (g.told_of_unkept_names) Check(!answer.ok(), "started-with-unkept-names");
 #ifdef VACUITY_ACCEPT
-  if (answer.ok() && owed) Check(false, "vacuity-accept");
+  Check(!answer.ok() || !owed, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!answer.ok() && owed && !g.owed) Check(false, "vacuity-refuse");
+  Check(answer.ok() || !owed || g.owed, "vacuity-refuse");
 #endif
 }
 

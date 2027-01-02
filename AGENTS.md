@@ -18,15 +18,15 @@ cloud threads.
 
 ## What protects the product
 
-- [Proofs instead of tests](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/style/proofs-instead-of-tests.md):
+- [Proofs instead of tests](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/style/proofs-instead-of-tests.md):
   When a proof is possible, an author must write the proof instead of a test.
   When a proof is impossible, an author may write a test. The comment of the
   test must state each attempted proof and the reason. When a proof subsumes a
   test, an author must delete the test. A failing proof is a failing test.
-- [Test first](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/style/test-first.md):
+- [Test first](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/style/test-first.md):
   When an author changes behaviour, the author must first write a failing test.
   A commit that changes behaviour must quote the failure of the test.
-- [Test weakening](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/test-weakening.md):
+- [Test weakening](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/test-weakening.md):
   An author must not weaken a test for speed or a pass. When a commit weakens a
   test, the commit must carry a `Weakens` line. A reviewer must judge each
   `Weakens` line. A reviewer must judge each `Grows` line. An author must not
@@ -40,33 +40,33 @@ cloud threads.
   history gate, the `Weakens` line must name the replacement, the deleted
   subject or the ruling of russ. When a commit grows a shrink-only list, the
   commit must carry a `Grows` line.
-- [Never lower the coverage baseline](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/style/never-lower-coverage.md):
+- [Never lower the coverage baseline](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/style/never-lower-coverage.md):
   A commit must not lower the coverage baseline. When a commit raises the
   coverage baseline, the commit must cite a coverage run. A test must cover each
   new line.
-- [Warnings are errors](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/style/warnings-are-errors.md):
+- [Warnings are errors](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/style/warnings-are-errors.md):
   A build must treat each warning as an error. A suppression must carry a
   comment.
-- [Everything goes through Bazel](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/style/everything-through-bazel.md):
+- [Everything goes through Bazel](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/style/everything-through-bazel.md):
   Each build step, tool, image and test must be a Bazel target. A check must not
   contain a fallback outside Bazel.
-- [No host programs](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/no-host-programs.md):
+- [No host programs](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/no-host-programs.md):
   A build step must not use a host tool. A test must not use a host tool.
-- [Bazel with KVM](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/bazel-kvm.md):
+- [Bazel with KVM](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/bazel-kvm.md):
   When a machine has KVM, an agent must run Bazel with KVM. When a Bazel server
   lacks KVM, the agent must stop the Bazel server.
-- [Build on BuildBuddy](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/build-on-buildbuddy.md):
+- [Build on BuildBuddy](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/build-on-buildbuddy.md):
   An agent must run Bazel with BuildBuddy. When a machine lacks the credential
   of BuildBuddy, an agent may run Bazel without BuildBuddy. The `.bazelrc` of a
   project must have a `remote` configuration. A cloud thread must limit the jobs
   of the cloud thread to `64` jobs.
-- [No timers](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/style/no-timers.md):
+- [No timers](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/style/no-timers.md):
   Code must wait for an event instead of a time. When an event does not send a
   signal, code may use a timeout. A timeout must carry a comment. Only russ may
   approve a timer of dcfs. The correctness of a design must not depend on a time
   bound. The efficiency of a design may depend on a time bound. A hang guard may
   use a timer. The correctness of a program must not depend on a hang guard.
-- [Test each behaviour one way](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/style/test-each-behaviour-one-way.md):
+- [Test each behaviour one way](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/style/test-each-behaviour-one-way.md):
   A test that lacks an own claim is a duplicate test. An author must not write a
   duplicate test. When a new test lacks an own planted mistake, the commit must
   carry a `Catches` line. When `redundant_tests` lacks the kind of a named
@@ -81,25 +81,25 @@ cloud threads.
 
 ## What protects the machine
 
-- [Docker is production](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/docker-is-production.md):
+- [Docker is production](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/docker-is-production.md):
   An agent must not use a foreign container. An agent must not change a foreign
   Docker image, Docker volume or Docker network. An agent must not run a Docker
   prune. An agent must not change the configuration of the Docker daemon.
-- [Keys stay on this machine](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/keys-stay-on-this-machine.md):
+- [Keys stay on this machine](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/keys-stay-on-this-machine.md):
   An agent must not print, log, copy or commit a credential. An agent must not
   send a credential. A tool may send a credential to the service of the
   credential. Only the tool of an installed credential may read the installed
   credential.
-- [Kill only your own processes](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/kill-only-your-own.md):
+- [Kill only your own processes](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/kill-only-your-own.md):
   An agent must not signal a foreign process. An agent may signal an orphan
   process. An agent must signal a process by the PID of the process.
-- [No pkill of yourself](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/agents/no-pkill-self.md):
+- [No pkill of yourself](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/agents/no-pkill-self.md):
   An agent must not select a process by a self-matching pattern.
-- [No polling loops](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/agents/no-polling-loops.md):
+- [No polling loops](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/agents/no-polling-loops.md):
   Checked-in code must not contain a polling loop. An agent may run a polling
   loop. The polling loop of an agent must check whether the awaited process
   exists.
-- [Git worktrees](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/worktrees.md):
+- [Git worktrees](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/worktrees.md):
   An agent must work in a linked worktree of the agent. An agent must not work
   in the main checkout. An agent must run a command only in the worktree of the
   agent. An agent must not write a file outside the worktree of the agent. When
@@ -108,54 +108,54 @@ cloud threads.
   worktree of a change for each review fix. After a change lands, the agent must
   remove the worktree of the change. An agent must not move or delete a foreign
   branch.
-- [Output bases](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/bazel-output-bases.md):
+- [Output bases](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/bazel-output-bases.md):
   Before an agent removes a worktree, the agent must stop the Bazel server of
   the worktree. An agent must not delete the output base of a live worktree.
   When a run uses an output base, an agent must not delete the output base.
 
 ## How a change lands
 
-- [One review](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/one-review.md):
+- [One review](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/one-review.md):
   A reviewer must read each code change once. A reviewer must report each defect
   of behaviour or a test. A reviewer must not report a defect of wording. A
   reviewer must check whether each behaviour change has a failing test. When an
   author fixes a finding, the reviewer must read the fix alone. An author may
   land a document or a follow-up row without a review.
-- [Merge without approval](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/merge-without-approval.md):
+- [Merge without approval](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/merge-without-approval.md):
   An agent may merge a pull request without the approval of russ.
-- [Coauthor trailer](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/coauthor-trailer.md):
+- [Coauthor trailer](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/coauthor-trailer.md):
   A commit must carry a `Co-Authored-By` line. The `Co-Authored-By` line must
   name the model of the author.
-- [Move the pin](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/move-the-pin.md):
+- [Move the pin](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/move-the-pin.md):
   When an agent lands a rule or a new check in `groundrules`, the agent must
   move the pin of each project.
-- [The main checkout](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/main-checkout-never-dirty.md):
+- [The main checkout](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/main-checkout-never-dirty.md):
   An agent must not edit a file in the main checkout. An agent may move the main
   checkout only by fast-forward. An agent may move the main checkout only to the
   main of GitHub.
 
 ## How we stay fast
 
-- [Little process](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/little-process.md):
+- [Little process](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/little-process.md):
   Before an author adds a procedure, the author must delete an old procedure.
   Work on dcfs, a test or a model should come before work on a tool. A worker
   must not coordinate another agent.
-- [The cheapest capable model](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/agents/choose-the-model.md):
+- [The cheapest capable model](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/agents/choose-the-model.md):
   When an agent starts a worker, the agent must choose the cheapest capable
   model. Before an agent chooses a model, the agent must read the published
   price of the model. An agent must check each claim of a small model. A small
   model must not accept a code change. A rule file must not contain a published
   price.
-- [Mechanize every rule you can](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/style/mechanize-rules.md):
+- [Mechanize every rule you can](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/style/mechanize-rules.md):
   An author must propose a rule with a check. When a check covers a rule, the
   rule must name the check.
-- [Repository tools](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/process/repository-tools.md):
+- [Repository tools](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/process/repository-tools.md):
   A scratch script must not change the repository. When no reviewed tool fits,
   an agent must file a follow-up. An agent must not write a parallel tool.
 
 ## The other shared rules
 
-[The index](https://github.com/eatnumber1/bedrock/blob/2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee/docs/rules/index.md)
+[The index](https://github.com/eatnumber1/bedrock/blob/3449978255b9a2e0c44813617c6bce492fdd8f4e/docs/rules/index.md)
 has every shared rule, also those that are not on this page. Look there for the
 rules of what you are about to do.
 

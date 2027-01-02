@@ -25,6 +25,7 @@ bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sql
 bedrock::sqlite3::Connection::db_|opaque|set before or after all requests: it could be const
 bedrock::sqlite3::Connection::db_|written|set before or after all requests: it could be const
 bedrock::sqlite3::Connection::durable_version_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Connection::in_use_|written|the statements that a write took, let go of as it ends, which only who has the connection writes: it needs a guard
 bedrock::sqlite3::Connection::savepoint_depth_|written|holds for all requests: it needs a guard
 bedrock::sqlite3::Connection::state_|written|set before or after all requests: it could be const
 bedrock::sqlite3::Connection::statement_cache_|written|holds for all requests: it needs a guard
@@ -35,10 +36,13 @@ bedrock::sqlite3::ConnectionState::connection|written|set before or after all re
 bedrock::sqlite3::ConnectionState::ended_in_body|written|of the connection's ConnectionState, which holds for all requests: it needs a guard
 bedrock::sqlite3::ConnectionState::observer|written|set before or after all requests: it could be const
 bedrock::sqlite3::Statement::has_secret_|written|holds for all requests: it needs a guard
+bedrock::sqlite3::Statement::is_in_use_|written|whether it is in its connection's list of those that a write took, which only who has the connection writes: it needs a guard
+bedrock::sqlite3::Statement::next_in_use_|written|the next in that list of its connection, which only who has the connection writes: it needs a guard
 bedrock::sqlite3::Statement::state_|written|holds for all requests: it needs a guard
 bedrock::sqlite3::Statement::stmt_|opaque|holds for all requests: it needs a guard
 bedrock::sqlite3::Statement::stmt_|written|holds for all requests: it needs a guard
 bedrock::sqlite3::WalState::autocheckpoint_frames|written|set before or after all requests: it could be const
+bedrock::sqlite3::WalState::committed_since_durable|written|of the WalState of the connection's log, which holds for all requests: it needs a guard
 bedrock::sqlite3::WalState::failure|written|holds for all requests: it needs a guard
 bedrock::sqlite3::WalState::is_due|written|of the WalState of the connection's log, which holds for all requests: it needs a guard
 bedrock::sqlite3::WalState::is_left|written|of the WalState of the connection's log, which holds for all requests: it needs a guard

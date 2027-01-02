@@ -437,6 +437,19 @@ void CheckIsTheSame(const AttributeObject &one, const AttributeObject &other) {
   Check(one.has_capability == other.has_capability, "capability");
 }
 
+// The answers that the proof has to come to.
+void CheckTheEnds([[maybe_unused]] int64_t answer,
+                  [[maybe_unused]] bool keeps_mode) {
+#ifdef VACUITY_ACCEPT
+  Check(answer != 0, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  // The removal before a write is never refused here: that it takes a bit away.
+  Check(kCall != Call::kWrite || keeps_mode, "vacuity-refuse");
+  Check(answer == 0, "vacuity-refuse");
+#endif
+}
+
 void Prove() {
   AssertMayWaitForDisk();
   AttributeWorld &world = g_attributes;
@@ -472,7 +485,7 @@ void Prove() {
     Assume(!GivesToAnothersGroup(world.object, caller, request));
   }
   AttributeObject native = world.object;
-  [[maybe_unused]] uint32_t before = native.mode;
+  uint32_t before = native.mode;
   int64_t answer = Native(native, caller, request);
 
   // (Only passed on here. Which one it is: the proof of the request.)
@@ -489,14 +502,7 @@ void Prove() {
   Check(of_dcfs == answer, "answer");
   CheckIsTheSame(world.object, native);
   Check(kCall == Call::kWrite || world.changes <= 1, "in-two-changes");
-#ifdef VACUITY_ACCEPT
-  Check(answer != 0, "vacuity-accept");
-#endif
-#ifdef VACUITY_REFUSE
-  // The removal before a write is never refused here: that it takes a bit away.
-  Check(kCall != Call::kWrite || native.mode == before, "vacuity-refuse");
-  Check(answer == 0, "vacuity-refuse");
-#endif
+  CheckTheEnds(answer, /*keeps_mode=*/native.mode == before);
 }
 
 }  // namespace

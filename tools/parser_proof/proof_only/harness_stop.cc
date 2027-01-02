@@ -296,9 +296,8 @@ void Prove() {
   if (g_stop.none_left && writes && !now.held) Check(false, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (g_stop.asked && now.held && has_write_fd == false && writes) {
-    Check(false, "vacuity-refuse");
-  }
+  bool found_refuse = g_stop.asked && now.held && !has_write_fd && writes;
+  Check(!found_refuse, "vacuity-refuse");
 #endif
 }
 
