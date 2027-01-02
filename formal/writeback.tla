@@ -622,7 +622,8 @@ Phase1 ==
 Proofs == {"D", "E", "rename", "create", "setxattr", "move", "link", "unlink"}
 \* (Nor a rename of one name of F to another, which the VFS answers itself:
 \* fs/namei.c:vfs_rename.)
-\* What dcfs takes as a proof. known_bugs/writeback_chmod_proves adds chmod.
+\* What dcfs takes as a proof. known_bugs/writeback_chmod_proves adds chmod,
+\* and writeback_open_proves an open (also of a create whose name is there).
 TakenAsProof == Proofs
 
 \* A read moves F's access time, which a lazytime mount keeps in memory.

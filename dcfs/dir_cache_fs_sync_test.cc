@@ -2932,8 +2932,9 @@ TEST_F(Ext4SyncPointTest, OneFsyncForAllAndTheNextChangeProvesIt) {
 }
 
 // Which changes prove it: those that must start a journal handle. A chmod need
-// not (known_bugs/writeback_chmod_proves), nor any setattr; and a rename
-// between two names of one inode never reaches the filesystem.
+// not (known_bugs/writeback_chmod_proves), nor any setattr; a rename between
+// two names of one inode never reaches the filesystem; and a create whose name
+// is there is an open (known_bugs/writeback_open_proves).
 TEST_F(Ext4SyncPointTest, OnlyAChangeThatNeedsTheJournalProvesIt) {
   MakeOldFile();
   StartOnExt4();
@@ -2953,6 +2954,14 @@ TEST_F(Ext4SyncPointTest, OnlyAChangeThatNeedsTheJournalProvesIt) {
                        OpenAndRelease(f, O_WRONLY);
                        return 0;
                      }});
+  changes.push_back(
+      {.what = "create of what is there", .proves = false, .make = [&] {
+         request_pid_ = 0;  // nfsd's: no program is asked again.
+         Created there = Create(kRootInode, "f", O_RDONLY);
+         request_pid_ = std::nullopt;
+         EXPECT_EQ(Release(there.id, there.fh).error, 0);
+         return there.reply.error;
+       }});
   changes.push_back({.what = "rename to itself", .proves = false, .make = [&] {
                        return Rename(kRootInode, "f", kRootInode, "same").error;
                      }});

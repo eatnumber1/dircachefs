@@ -2591,6 +2591,7 @@ tlc_test(
     for module, config in [
         ("clears_at_fsync", "clears_at_fsync"),
         ("chmod_proves", "chmod_proves"),
+        ("open_proves", "open_proves"),
         ("old_proof", "old_proof"),
         ("signal_before", "signal_before"),
         ("signal_before", "signal_before_ext4"),

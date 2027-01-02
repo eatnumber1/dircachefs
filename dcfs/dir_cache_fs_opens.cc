@@ -794,6 +794,28 @@ absl::Status DirCacheFS::Release(Request &state, FuseRequest &req,
   return req.ReplyErrno(0);
 }
 
+absl::StatusOr<NameWas> DirCacheFS::CreateOrOpen(
+    Request &state, FuseRequest &req, const Mutation &mutation,
+    const Credentials &caller, const FileDescriptor &parent_fd,
+    const CreateRequest &request) {
+  int open_flags = static_cast<int>(request.flags);
+  absl::Status status = CreateAt(ctx_, state, mutation, caller, parent_fd,
+                                 request.name, open_flags, request.mode)
+                            .status();
+  if (status.ok()) return NameWas::kAbsent;
+  bool may_be_there = (open_flags & O_EXCL) == 0;
+  if (!may_be_there || StatusToErrno(status) != EEXIST) {
+    return status;
+  }
+  if (req.CallerIsShownAProgram(opts_.proc_dir)) {
+    return ErrnoToStatus(ELOOP, "The name to create is there");
+  }
+  RETURN_IF_ERROR(OpenFileAt(ctx_, state, mutation, caller, parent_fd,
+                             request.name, open_flags, request.kill_suidgid)
+                      .status());
+  return NameWas::kThere;
+}
+
 absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
                                 InodeId parent, const CreateRequest &request) {
   if (IsStub(parent)) return RefuseStub(req, parent, "create");
@@ -825,23 +847,13 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
   ASSIGN_OR_RETURN(Credentials caller, CallerTheKernelJudged(req));
   absl::StatusOr<NewChild> made = CreateChild(
       state, parent, name,
-      DiskRef<absl::Status(const Mutation &, const FileDescriptor &)>(
+      DiskRef<absl::StatusOr<NameWas>(const Mutation &,
+                                      const FileDescriptor &)>(
           [&](const Mutation &mutation, const FileDescriptor &parent_fd)
-              ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) -> absl::Status {
-                absl::Status status =
-                    CreateAt(ctx_, state, mutation, caller, parent_fd, name,
-                             open_flags, request.mode)
-                        .status();
-                bool may_be_there = (open_flags & O_EXCL) == 0;
-                if (!may_be_there || StatusToErrno(status) != EEXIST) {
-                  return status;
-                }
-                if (req.CallerIsShownAProgram(opts_.proc_dir)) {
-                  return ErrnoToStatus(ELOOP, "The name to create is there");
-                }
-                return OpenFileAt(ctx_, state, mutation, caller, parent_fd,
-                                  name, open_flags, request.kill_suidgid)
-                    .status();
+              ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                  kMayWaitForDisk) -> absl::StatusOr<NameWas> {
+                return CreateOrOpen(state, req, mutation, caller, parent_fd,
+                                    request);
               }),
       &req, writable);
   // ELOOP: the kernel took the name for absent, and something is there. A

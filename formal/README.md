@@ -5179,6 +5179,7 @@ one phase catches.
 |---|---|---|
 | `clears_at_fsync` | ext4: the rows go at the root's `fsync`'s 0 | the journal's own commit fails with nothing running; the `fsync` finds no transaction |
 | `chmod_proves` | ext4: a chmod is taken as the proof | the same, then a chmod, which returns 0 the first time |
+| `open_proves` | ext4: an open is taken as the proof, as of a create whose name is there (F4237) | the same, then an open, which starts no handle |
 | `old_proof` | ext4: a change that began before the `fsync` returned is taken as the proof | its handle starts, then the commit fails |
 | `signal_before`, `signal_before_ext4` | 24.8's order: the signal read before the `fsync`s | the signal, the failed commit, a directory's `fsync` returning 0 |
 | `dir_covers_file` | xfs: a directory's `fsync` covers a file's row (the log is one order) | the file's size is logged at its writeback, after the directory's last change |
