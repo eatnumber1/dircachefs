@@ -23,7 +23,6 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/dirents.h"
 #include "bedrock/escape.h"
@@ -73,21 +72,38 @@ absl::StatusOr<std::vector<std::string>> NamesIn(DirFd parent,
   }
 }
 
+// The digits of the next number of `text`, which begins after them then; none
+// if a number is not next. By hand, as each request that has used the source
+// has the counters read (dcfs/instruction_counts.txt, `look`).
+std::string_view TakeNumber(std::string_view &text) {
+  while (text.starts_with(' ')) text.remove_prefix(1);
+  size_t digits = 0;
+  while (digits < text.size() &&
+         absl::ascii_isdigit(static_cast<unsigned char>(text[digits]))) {
+    ++digits;
+  }
+  std::string_view number = text.substr(0, digits);
+  text.remove_prefix(digits);
+  bool ends = text.empty() || text.front() == ' ';
+  return ends ? number : std::string_view();
+}
+
 }  // namespace
 
 absl::StatusOr<DiskIos> ParseDiskStat(std::string_view text) {
   DiskIos ios;
+  std::string_view rest = text;
   size_t field = 0;
-  for (std::string_view word :
-       absl::StrSplit(text, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
+  for (; field <= kFlushes; ++field) {
+    std::string_view number = TakeNumber(rest);
+    if (number.empty()) break;
+    bool completed = field == kReads || field == kWrites ||
+                     field == kDiscards || field == kFlushes;
+    if (!completed && field != kInFlight) continue;
     uint64_t value = 0;
-    if (!absl::SimpleAtoi(word, &value)) break;
-    if (field == kReads || field == kWrites || field == kDiscards ||
-        field == kFlushes) {
-      ios.completed += value;
-    }
+    if (!absl::SimpleAtoi(number, &value)) break;
+    if (completed) ios.completed += value;
     if (field == kInFlight) ios.in_flight = value != 0;
-    ++field;
   }
   if (field > kFlushes) return ios;
   return InvalidArgumentErrorBuilder()

@@ -10,6 +10,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
 #include <sys/personality.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 
 #include <array>
@@ -40,6 +41,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/string_view.h"
+#include "absl/strings/strip.h"
+#include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
@@ -49,6 +52,7 @@
 #include "bedrock/testonly/syscalls_extra.h"
 #include "callgrind.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_counters.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
@@ -64,6 +68,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::AnyOf;
 using ::testing::IsEmpty;
 
 // --- The pinned instruction counts of dcfs's operations (row F1640) ----------
@@ -77,10 +82,37 @@ using ::testing::IsEmpty;
 // disk, the child's environment and the source directory's name are fixed, so
 // the counts of one binary are the same in every run.
 
+// After an operation's name: as the daemon is once it has found a disk under
+// the source. It watches the disk's counters for `dcfs stats` then (main.cc).
+constexpr std::string_view kWatched = "_watched";
+// The look at the counters of a request that comes a second after the last one,
+// and finds that the disk has done nothing. (One that has used the source looks
+// after that: `fsync_watched` has little else.)
+constexpr std::string_view kLook = "look";
+
 // The operations, in the order of the pins file.
-constexpr std::array<std::string_view, 10> kCountedOperations = {
-    "lookup",     "getattr", "create", "write4k", "fsync",
-    "readdir100", "rename",  "unlink", "release", "readlink"};
+constexpr std::array<std::string_view, 21> kCountedOperations = {
+    "lookup",
+    "getattr",
+    "create",
+    "write4k",
+    "fsync",
+    "readdir100",
+    "rename",
+    "unlink",
+    "release",
+    "readlink",
+    "lookup_watched",
+    "getattr_watched",
+    "create_watched",
+    "write4k_watched",
+    "fsync_watched",
+    "readdir100_watched",
+    "rename_watched",
+    "unlink_watched",
+    "release_watched",
+    "readlink_watched",
+    kLook};
 
 constexpr std::string_view kPinsPath = "/test/data/instruction_counts.txt";
 
@@ -95,6 +127,9 @@ constexpr std::string_view kPinsHeader =
     "# the 20 functions with the most instructions of their own, to say\n"
     "# what moved; a name longer than kPinnedNameBytes is cut (\"...\").\n"
     "# Rewrite with the command the failure prints.\n"
+    "# NAME_watched is NAME in a daemon that watches the source's disk, as\n"
+    "# each does that finds one. `look` is one reading of the disk's counters\n"
+    "# a second after the last, when the disk has done nothing.\n"
     "# A `pass/` row has the instructions that a future LLVM pass would take\n"
     "# away (FuturePass says what may be one). They are beside the pin, not "
     "in\n"
@@ -139,9 +174,10 @@ constexpr std::string_view kSyntheticCpu =
 constexpr std::string_view kDumpName = "/cg.1.1";
 
 constexpr std::string_view kLoopEntry = "dcfs::SessionLoop::ServeMessage(";
+constexpr std::string_view kLookEntry = "dcfs::SpinupMonitor::Begins(";
 
-CountedCode CountedTestCode() {
-  return CountedCode{.loop_entry = kLoopEntry,
+CountedCode CountedTestCode(std::string_view operation) {
+  return CountedCode{.loop_entry = operation == kLook ? kLookEntry : kLoopEntry,
                      .test_only = kTestOnly,
                      .trampolines = kTrampolines,
                      .hooks = kHooks};
@@ -186,6 +222,37 @@ class InstructionCountsChildTest
 
   static constexpr size_t kN = 100;
 
+  // What main.cc does with a disk under the source: with the guest's own, or,
+  // for a look, with one whose counters no other operation moves, as each digit
+  // of them moves the count of a look.
+  void WatchDisks(bool at_rest) {
+    ASSERT_OK_AND_ASSIGN(struct stat source,
+                         BackingFstatat(DirFd::Cwd(), source_));
+    std::string sysfs = "/sys";
+    if (at_rest) {
+      sysfs = absl::StrCat(source_, "_sysfs");
+      std::string directory = sysfs;
+      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), directory, 0700), IsOk());
+      std::string number =
+          absl::StrCat(major(source.st_dev), ":", minor(source.st_dev));
+      for (std::string_view name : {"dev", "block", number.c_str()}) {
+        absl::StrAppend(&directory, "/", name);
+        ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), directory, 0700), IsOk());
+      }
+      WriteFile(absl::StrCat(directory, "/dev"), number);
+      WriteFile(absl::StrCat(directory, "/stat"), kAtRest);
+    }
+    ASSERT_OK_AND_ASSIGN(DiskCounters disks,
+                         DiskCounters::Of(source.st_dev, "", sysfs));
+    ASSERT_OK_AND_ASSIGN(absl::Time now, ctx_.now().ToStatusOr());
+    fs_->spinups().WatchDisks(
+        [this, counters = std::move(disks)] {
+          ++looks_;
+          return counters.Read();
+        },
+        now);
+  }
+
   // The 100 of `operation`: what the counted run and its prerequisites do.
   void Do(std::string_view operation) {
     for (size_t i = 0; i < kN; ++i) {
@@ -223,12 +290,17 @@ class InstructionCountsChildTest
     } else if (operation == "readlink") {
       ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(ids_[i]), "").error,
                 0);
+    } else if (operation == kLook) {
+      // Each as long after the last look as has the next request look again.
+      ASSERT_OK_AND_ASSIGN(absl::Time now, ctx_.now().ToStatusOr());
+      fs_->spinups().Begins(now + static_cast<int64_t>(i + 1) * kLookLasts);
     } else {
       FAIL() << "no operation " << operation;
     }
   }
 
-  void Workload(std::string_view operation) {
+  void Workload(std::string_view name) {
+    std::string_view operation = absl::StripSuffix(name, kWatched);
     ASSERT_EQ(SyntheticCpu(), kSyntheticCpu)
         << "valgrind gave this program another CPU than the one the pins were "
            "measured on (a host without AVX2?): glibc picks other string "
@@ -253,6 +325,8 @@ class InstructionCountsChildTest
       }
     }
     Start();
+    if (operation != name || operation == kLook) WatchDisks(operation == kLook);
+    ASSERT_FALSE(HasFatalFailure());
     // No invariant checker, as in the daemon: its hooks would cost more than
     // dcfs does. (What the test still runs inside the loop is not counted:
     // kHooks.)
@@ -278,14 +352,30 @@ class InstructionCountsChildTest
     // later one does, and those are what is counted.
     if (operation == "readlink") Do(operation);
     ASSERT_FALSE(HasFatalFailure());
+    looks_ = 0;
     Begin();
     Do(operation);
-    End(operation);
+    End(name);
+    // Each request looks, or none does: no look comes only because a second is
+    // over, which one more wait for the disk could change.
+    EXPECT_THAT(looks_, AnyOf(0, kN));
   }
 
   // The size of a write of the workload: a page.
   static constexpr size_t kFourKiB = 4096;
 
+  // The counters of a disk, as the kernel writes them
+  // (Documentation/block/stat.rst).
+  static constexpr std::string_view kAtRest =
+      "  184215    12034  9172345   210443    96021    88310  7340192   402118 "
+      "       0   301220   640112        0        0        0        0    20114 "
+      "   27551\n";
+
+  // The spin-up monitor's kLookLasts.
+  static constexpr absl::Duration kLookLasts = absl::Seconds(1);
+
+  // How often the disk's counters were read.
+  size_t looks_ = 0;
   InodeId many_ = kRootInode;
   std::vector<InodeId> ids_;
   std::vector<Created> created_;
@@ -305,14 +395,14 @@ INSTANTIATE_TEST_SUITE_P(
 class InstructionCountsTest : public DirCacheFSTest {
  protected:
   // The dump callgrind wrote in `directory`: the child's one operation.
-  static absl::StatusOr<OperationProfile> ReadDump(
-      const std::string &directory) {
+  static absl::StatusOr<OperationProfile> ReadDump(const std::string &directory,
+                                                   std::string_view operation) {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
         BackingOpenat(DirFd::Cwd(), absl::StrCat(directory, kDumpName),
                       O_RDONLY));
     ASSIGN_OR_RETURN(std::string dump, ReadAllFromBacking(fd));
-    return ParseCallgrindDump(dump, CountedTestCode());
+    return ParseCallgrindDump(dump, CountedTestCode(operation));
   }
 };
 
@@ -363,7 +453,7 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
                 WEXITSTATUS(child.wait_status) == 0)
         << operation << ": the counted run failed:\n"
         << child.output;
-    absl::StatusOr<OperationProfile> profile = ReadDump(dumps);
+    absl::StatusOr<OperationProfile> profile = ReadDump(dumps, operation);
     ASSERT_TRUE(profile.ok())
         << operation << ": " << profile.status() << "\nthe counted run said:\n"
         << child.output;
