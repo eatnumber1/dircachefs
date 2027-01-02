@@ -44,6 +44,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -1026,17 +1027,22 @@ TEST_F(IdMapRestartTest, ForgottenOwnersTakeNothingElseAlong) {
       IsOk());
 }
 
-// A start that cannot read which mapping the owners are of is refused.
+// A start that cannot read which mapping the owners are of is refused, and so
+// is one that cannot read whether the cache is of a boot that has gone.
 TEST_F(IdMapRestartTest, AMappingThatCannotBeReadRefusesTheStart) {
-  ASSERT_NO_FATAL_FAILURE(LeaveCache(mount_id_, std::string()));
-  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
-                       "RENAME COLUMN source_id_map TO taken"),
-              IsOk());
-  EXPECT_THAT(Restart("boot"), Not(IsOk()));
-  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
-                       "RENAME COLUMN taken TO source_id_map"),
-              IsOk());
-  EXPECT_THAT(Restart("boot"), IsOk());
+  for (std::string_view column :
+       {"source_id_map", "sync_owed", "made_on_boot"}) {
+    SCOPED_TRACE(column);
+    ASSERT_NO_FATAL_FAILURE(LeaveCache(mount_id_, std::string()));
+    ASSERT_THAT(db_.Exec(absl::StrCat("ALTER TABLE cache_state RENAME COLUMN ",
+                                      column, " TO taken")),
+                IsOk());
+    EXPECT_THAT(Restart("another"), Not(IsOk()));
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "ALTER TABLE cache_state RENAME COLUMN taken TO ", column)),
+                IsOk());
+    EXPECT_THAT(Restart("another"), IsOk());
+  }
 }
 
 // A start that forgot the owners and ended before it recorded its own mount may
@@ -1067,6 +1073,129 @@ TEST_F(IdMapRestartTest, AStartCutShortLeavesNoOwnerToTrust) {
                 [&](Context &ctx) { EXPECT_EQ(KnowsOwner(ctx), false); }),
         IsOk());
   }
+}
+
+// What is cached of SOURCE in a cache that was made on the last boot is
+// forgotten, by what the statements do, once. What a kernel or an NFS client
+// holds stays good, and what a power loss may undo is still synced.
+// No proof: it is what the statements of ForgetSides do to these rows. Tried:
+// //tools/parser_proof:start_run_* prove when StartRun forgets and when the
+// doubt ends, over a stub of them.
+TEST_F(IdMapRestartTest, ACacheOfTheLastBootKeepsItsMarksAlone) {
+  InodeId ids[] = {f_};
+  ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
+  auto identities = [&]() -> absl::StatusOr<std::vector<std::string>> {
+    std::vector<std::string> rows;
+    ASSIGN_OR_RETURN(
+        sqlite3::Statement * stmt,
+        db_.Prepared("SELECT id || ' ' || fuse_gen || ' ' || backing_ino || "
+                     "' ' || backing_gen || ' ' || hex(handle) FROM inodes "
+                     "ORDER BY id"));
+    RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
+      rows.push_back(row.Column<std::string>(0));
+      return absl::OkStatus();
+    }));
+    return rows;
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, identities());
+  ASSERT_THAT(before, Not(IsEmpty()));
+  ASSERT_NO_FATAL_FAILURE(LeaveCache(mount_id_, std::string()));
+  ASSERT_THAT(SetMadeOnBoot(db_, "boot"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "another", mount_id_), IsOk());
+  EXPECT_FALSE(KnowsOwner(ctx_));
+  for (InodeId dir : {kRootInode, d_}) {
+    EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
+    EXPECT_THAT(GetAttr(ctx_, dir),
+                IsOkAndHolds(Field(&CachedAttr::valid, false)));
+  }
+  EXPECT_THAT(identities(), IsOkAndHolds(ElementsAreArray(before)));
+  EXPECT_THAT(HasMutationMark(ctx_, f_), IsOkAndHolds(true));
+  EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(false));
+
+  // The next sync point still makes f durable.
+  BackingCalls sync;
+  ctx_.events = &sync;
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  ctx_.events = &NoProtocolEvents();
+  EXPECT_THAT(sync.calls, Contains("syncfs"));
+  EXPECT_THAT(Dirty(), IsEmpty());
+
+  // And the boot after that one keeps what was read again.
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
+  BackingCalls start;
+  ctx_.events = &start;
+  ASSERT_THAT(StartRun(ctx_, request_, "third", mount_id_), IsOk());
+  ctx_.events = &NoProtocolEvents();
+  EXPECT_THAT(start.calls, IsEmpty());
+  for (InodeId dir : {kRootInode, d_}) {
+    EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
+  }
+}
+
+// What only the cache knows outlives the forgetting: an access time that
+// SOURCE was never told, the number of a name, which is where a client's
+// listing goes on, and the nodeid of a stub.
+// No proof: it is what the statements of ForgetEverySide leave of these rows.
+// Tried: //tools/parser_proof:start_run_* prove when StartRun forgets, over a
+// stub of them.
+TEST_F(IdMapRestartTest, WhatOnlyTheCacheKnowsOutlivesTheForgetting) {
+  ASSERT_THAT(
+      db_.ExecScript(absl::StrCat(
+          "UPDATE inodes SET atime_s = atime_s + 1000 WHERE id = ", d_,
+          ";INSERT INTO dentries (parent, name, state) VALUES (", d_,
+          ", x'73', 'refused');"
+          "INSERT INTO subvolumes SELECT id, x'73', -9, 1, mode, nlink, uid, "
+          "gid, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL FROM inodes "
+          "WHERE id = ",
+          d_)),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr known, GetAttr(ctx_, d_));
+  auto numbers = [&]() -> absl::StatusOr<std::vector<std::string>> {
+    std::vector<std::string> rows;
+    ASSIGN_OR_RETURN(
+        sqlite3::Statement * stmt,
+        db_.Prepared("SELECT rowid || ' ' || parent || ' ' || hex(name) "
+                     "FROM dentries UNION ALL "
+                     "SELECT 'stub ' || id || ' ' || fuse_gen FROM subvolumes "
+                     "ORDER BY 1"));
+    RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
+      rows.push_back(row.Column<std::string>(0));
+      return absl::OkStatus();
+    }));
+    return rows;
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, numbers());
+  ASSERT_THAT(before, Contains("stub -9 1"));
+  ASSERT_NO_FATAL_FAILURE(LeaveCache(mount_id_, std::string()));
+  ASSERT_THAT(SetMadeOnBoot(db_, "boot"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, request_, "another", mount_id_), IsOk());
+  EXPECT_THAT(numbers(), IsOkAndHolds(ElementsAreArray(before)));
+
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr again, GetAttr(ctx_, d_));
+  EXPECT_TRUE(again.valid);
+  ASSERT_TRUE(known.times.has_value());
+  EXPECT_EQ(again.times, known.times);
+}
+
+// A cache of the last boot that could not be forgotten is not served, and is
+// still to be forgotten.
+// No proof: it is what SQLite leaves of a statement that fails. Tried:
+// //tools/parser_proof:start_run_* prove that StartRun ends with the error and
+// keeps the mark, over stubs of the statements.
+TEST_F(IdMapRestartTest, ACacheThatCannotBeForgottenRefusesTheStart) {
+  ASSERT_NO_FATAL_FAILURE(LeaveCache(mount_id_, std::string()));
+  ASSERT_THAT(SetMadeOnBoot(db_, "boot"), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse BEFORE UPDATE ON inodes "
+                       "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_THAT(Restart("another"), Not(IsOk()));
+  EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(true));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse"), IsOk());
+  ASSERT_THAT(Restart("another"), IsOk());
+  EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(false));
 }
 
 // A modified file in a directory whose listing the recovery kept: only the

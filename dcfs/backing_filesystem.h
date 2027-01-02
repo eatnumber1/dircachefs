@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "dcfs/file_handle.h"
@@ -265,6 +266,15 @@ struct BackingFilesystem {
   // Pinned: NfsFactsTest.AnEvictedInodeTakesItsCommitErrorWithIt
   bool syncfs_leaves_commits = false;
 
+  // ext4: it can be asked whether a write has failed (AskForFailedWrites). The
+  // kernel may go on showing what such a write did not bring to the disk, until
+  // a reboot, and the sync that a new cache owes may say nothing of it, as
+  // somebody was told before (cache_state.made_on_boot). xfs and btrfs tell of
+  // no file's data. An NFS client shows a size that the server refused while it
+  // holds a write delegation of the file, and else what the server has.
+  // Pinned: NfsDelegationFactsTest.ARefusedWriteShowsUnderADelegation
+  bool tells_of_failed_writes = false;
+
   // How the filesystem's file handles hold an object's inode number and
   // generation, by which alone the object opens. dcfs then makes the nodeid and
   // the generation that it gives the kernel from these, so a handle that an NFS
@@ -303,9 +313,21 @@ struct BackingFilesystem {
 
 // What only the source itself says of how it is synced, `fd` a descriptor of
 // its root: an ext4 has a journal or none, and with none is served the generic
-// way.
+// way, but for what it tells of a failure. The ext2 driver tells nothing.
 void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
                   BackingFilesystem &filesystem);
+
+// OK if an ext4 (tells_of_failed_writes) has no write that failed while it was
+// mounted, nor an error that it counted before and no e2fsck has cleared.
+// kDataLoss if it may have, with what it says. Any other error if it gave no
+// answer, as a sound one may not. Asked after a syncfs, which waits
+// for the writes. `root` is the root of a mount of it, not idmapped. One that
+// is not `writable` is asked for the count alone. What it does not tell of is
+// in docs/design.md, "The database" (made_on_boot).
+// Pinned: Ext4ToldFailureTest.AFailedWriteToTheFinalPlaceFailsTheAsking
+// Pinned: Ext4NoJournalToldFailureTest.TheCountTellsOfMetadataAlone
+absl::Status AskForFailedWrites(const BackingFilesystem &filesystem,
+                                const FileDescriptor &root, bool writable);
 
 // The btrfs handle of the root directory of the subvolume whose tree id is
 // `tree_id`: objectid 256 (BTRFS_FIRST_FREE_OBJECTID) and generation 0, which

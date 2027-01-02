@@ -16622,6 +16622,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:sqlite",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
     ],
 )
@@ -16640,6 +16641,10 @@ FIRST_START_STUBS = FIRST_START_NOT_INLINED + [
     "_ZN4dcfs11GetSyncOwedERN7bedrock7sqlite310ConnectionE",
     "_ZN4dcfs11SetSyncOwedERN7bedrock7sqlite310ConnectionEb",
     "_ZN4dcfs12AskHowToSyncElRKN7bedrock14FileDescriptorERNS_17BackingFilesystemE",
+    "_ZN4dcfs13SetMadeOnBootERN7bedrock7sqlite310ConnectionENSt3__18optionalIN" +
+    "S4_17basic_string_viewIcNS4_11char_traitsIcEEEEEE",
+    "_ZN4dcfs18AskForFailedWritesERKNS_17BackingFilesystemERKN7bedrock14FileDes" +
+    "criptorEb",
     "_ZN7bedrock14BackingFstatfsERKNS_14FileDescriptorE",
     "_ZN4dcfs14IdentifySourceERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs18IoctlAllowingOPathILm2148034049EQ17IoctlWithArgumentIXT_EEEEN4a" +
@@ -16836,29 +16841,19 @@ call_proof(
         (
             "the_debt_left",
             "started-with-the-debt",
-            "  {\n" +
-            "    WriteLock lock(ctx.cache);\n" +
-            "    RETURN_IF_ERROR(\n" +
-            "        lock.db().Transaction([&] { return SetSyncOwed(" +
-            "lock.db(), false); },\n" +
-            "                              sqlite3::Durability::kSync));\n" +
-            "  }\n",
-            "  if (owed) return absl::OkStatus();\n" +
-            "  {\n" +
-            "    WriteLock lock(ctx.cache);\n" +
-            "    RETURN_IF_ERROR(\n" +
-            "        lock.db().Transaction([&] { return SetSyncOwed(" +
-            "lock.db(), false); },\n" +
-            "                              sqlite3::Durability::kSync));\n" +
-            "  }\n",
+            "          RETURN_IF_ERROR(SetSyncOwed(lock.db(), false));\n" +
+            "          if (!doubted)",
+            "          if (!doubted)",
         ),
         (
             "cleared_without_a_wal_fsync",
             "debt-cleared-not-synced",
-            "SetSyncOwed(lock.db(), false); },\n" +
-            "                              sqlite3::Durability::kSync));",
-            "SetSyncOwed(lock.db(), false); },\n" +
-            "                              sqlite3::Durability::kNormal));",
+            "          return absl::OkStatus();\n" +
+            "        },\n" +
+            "        sqlite3::Durability::kSync));",
+            "          return absl::OkStatus();\n" +
+            "        },\n" +
+            "        sqlite3::Durability::kNormal));",
         ),
         (
             "a_failed_sync_passed_over",
@@ -16871,23 +16866,25 @@ call_proof(
             "synced_after_the_debt",
             "debt-cleared-not-durable",
             "  RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) " +
-            "<< \"the sync the start owes\";\n" +
+            "<< \"the sync the start owes\";\n",
             "  {\n" +
             "    WriteLock lock(ctx.cache);\n" +
-            "    RETURN_IF_ERROR(\n" +
-            "        lock.db().Transaction([&] { return SetSyncOwed(" +
-            "lock.db(), false); },\n" +
-            "                              sqlite3::Durability::kSync));\n" +
-            "  }\n",
-            "  {\n" +
-            "    WriteLock lock(ctx.cache);\n" +
-            "    RETURN_IF_ERROR(\n" +
-            "        lock.db().Transaction([&] { return SetSyncOwed(" +
-            "lock.db(), false); },\n" +
-            "                              sqlite3::Durability::kSync));\n" +
+            "    RETURN_IF_ERROR(SetSyncOwed(lock.db(), false));\n" +
             "  }\n" +
             "  RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) " +
             "<< \"the sync the start owes\";\n",
+        ),
+        (
+            "a_failed_write_passed_over",
+            "debt-cleared-not-durable",
+            "          if (!doubted) return SetMadeOnBoot",
+            "          return SetMadeOnBoot",
+        ),
+        (
+            "every_new_cache_doubted",
+            "doubted-otherwise",
+            "          if (!doubted) return SetMadeOnBoot(lock.db(), std::nullopt);\n",
+            "",
         ),
         (
             "synced_though_not_owed",
@@ -25793,7 +25790,12 @@ START_STUBS = [
     "1615EEE",
     "_ZN4dcfs11PresentNameERNS_7ContextEl",
     "_ZN4dcfs11ReviseNeedsERNS_7ContextENS_7LastRunEb",
+    "_ZN4dcfs11GetSyncOwedERN7bedrock7sqlite310ConnectionE",
     "_ZN4dcfs11SetSyncOwedERN7bedrock7sqlite310ConnectionEb",
+    "_ZN4dcfs13GetMadeOnBootERN7bedrock7sqlite310ConnectionE",
+    "_ZN4dcfs13SetMadeOnBootERN7bedrock7sqlite310ConnectionENSt3__18optionalIN" +
+    "S4_17basic_string_viewIcNS4_11char_traitsIcEEEEEE",
+    "_ZN4dcfs15ForgetEverySideERNS_7ContextE",
     "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
     "_ZN7bedrock12FileClockNowEv",
     "_ZN4dcfs12RecountDirtyERNS_7ContextE",
@@ -26170,6 +26172,10 @@ START_NAMES = (
     "                   ForgetForMountpoints(ctx, request, rebooted));\n"
 )
 
+START_DOUBTS_A_FRESH_CACHE = (
+    "  RETURN_IF_ERROR(ForgetAFreshCache(ctx, same_instance));\n"
+)
+
 START_RECOVERS = (
     "  if (!trusted) {\n" +
     "    ASSIGN_OR_RETURN(recovered, RecoverDirty(ctx, dead_open));\n  }\n"
@@ -26402,8 +26408,8 @@ START_PLANTS = {
         (
             "sides_told_after_the_recovery",
             "sides-told-too-late",
-            START_NAMES + START_RECOVERS,
-            START_RECOVERS + START_NAMES,
+            START_NAMES + START_DOUBTS_A_FRESH_CACHE + START_RECOVERS,
+            START_RECOVERS + START_NAMES + START_DOUBTS_A_FRESH_CACHE,
         ),
         (
             "doubted_row_passed_over",
@@ -26471,6 +26477,44 @@ START_PLANTS = {
             "  return DoubtUnlinkedRows(ctx);",
             "  return had_last_run ? absl::OkStatus() : DoubtUnlinkedRows(ctx);",
         ),
+        (
+            "fresh_cache_believed",
+            "old-attributes-not-owed",
+            "  RETURN_IF_ERROR(ForgetAFreshCache(ctx, same_instance));\n",
+            "  if (!rebooted) {\n" +
+            "    RETURN_IF_ERROR(ForgetAFreshCache(ctx, same_instance));\n" +
+            "  }\n",
+        ),
+        (
+            "doubt_ended_first",
+            "old-attributes-not-owed",
+            "  RETURN_IF_ERROR(ForgetEverySide(ctx));\n",
+            "  RETURN_IF_ERROR(ctx.db.Transaction(\n" +
+            "      [&] { return SetMadeOnBoot(ctx.db, std::nullopt); }));\n" +
+            "  RETURN_IF_ERROR(ForgetEverySide(ctx));\n",
+        ),
+        (
+            "doubt_never_ended",
+            "doubt-of-a-fresh-cache",
+            "        } else if (rebooted) {\n",
+            "        } else if (!rebooted) {\n",
+        ),
+    ],
+    "trusted_read": [
+        (
+            "fresh_cache_not_marked",
+            "doubt-of-a-fresh-cache",
+            "        if (made_now) {\n",
+            "        if (made_now && rebooted) {\n",
+        ),
+        (
+            "doubted_on_the_same_mount",
+            "bystander-forgotten",
+            "  if (same_instance) return absl::OkStatus();\n" +
+            "  ASSIGN_OR_RETURN(bool fresh,",
+            "  if (same_instance && ctx.unnamed_rows) return absl::OkStatus();\n" +
+            "  ASSIGN_OR_RETURN(bool fresh,",
+        ),
     ],
     "died_read": [
         (
@@ -26508,6 +26552,22 @@ START_PLANTS = {
             "hold-left",
             "  bool dead_open = dead_connection_lives && !rebooted;",
             "  bool dead_open = dead_connection_lives;",
+        ),
+    ],
+    "another_read": [
+        (
+            "fresh_cache_believed_on_another_mount",
+            "old-attributes-not-owed",
+            "  RETURN_IF_ERROR(ForgetAFreshCache(ctx, same_instance));\n",
+            "  if (rebooted) {\n" +
+            "    RETURN_IF_ERROR(ForgetAFreshCache(ctx, same_instance));\n" +
+            "  }\n",
+        ),
+        (
+            "doubt_ended_by_a_mount",
+            "doubt-of-a-fresh-cache",
+            "        } else if (rebooted) {\n",
+            "        } else if (!same_instance) {\n",
         ),
     ],
     "another_changed": [

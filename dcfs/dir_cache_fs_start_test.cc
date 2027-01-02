@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "absl/base/log_severity.h"
+#include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/log/check.h"
@@ -64,6 +65,7 @@
 #include "dcfs/testonly/observers.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
+#include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -395,6 +397,73 @@ TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_EQ(paid.count, 1);
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+  ctx_.events = &NoProtocolEvents();
+}
+
+// A cache is made on the boot whose start pays the sync, though an earlier
+// boot's start, which has recorded its boot, could not pay: what it then
+// caches is doubted on the next boot (cache_state.made_on_boot), if SOURCE's
+// filesystem says that a write may have failed.
+// No proof: it is StartRun and InitRoot over the real database. Tried:
+// //tools/parser_proof:start_run_* prove StartRun's part over stubs.
+TEST_F(DirCacheFSTest, ACacheIsMadeOnTheBootWhoseStartPaysTheSync) {
+  Start();
+  ASSERT_THAT(SetSyncOwed(db_, true), IsOk());
+  SyncfsFailure() = EIO;
+  EXPECT_EQ(ErrnoOf(Restart("first")), EIO);
+  ASSERT_THAT(GetBootId(db_),
+              IsOkAndHolds(::testing::Optional(std::string("first"))));
+  SyncfsFailure() = 0;
+  AllLogCapture capture;
+  SyncfsHook() = [] { RootOpenFailure() = EIO; };
+  ASSERT_THAT(Restart("second"), IsOk());
+  SyncfsHook() = nullptr;
+  EXPECT_EQ(RootOpenFailure(), 0) << "the filesystem was not asked";
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "may have failed"), 1)
+      << capture.Dump();
+  EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(true));
+  ASSERT_THAT(Restart("third"), IsOk());
+  EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(false));
+}
+
+// From the syncfs on SOURCE's mount maps ids, and `proc` is where its
+// filesystem is looked for.
+class IdmappedFromTheSync final : public ProtocolEvents {
+ public:
+  IdmappedFromTheSync(FileDescriptor source, const ProcDir *absl_nullable proc)
+      : source_(std::move(source)), proc_(proc) {}
+  void BackingCall(Context &ctx, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what != "syncfs" || !source_.valid()) return;
+    ctx.mounts.SetNoAtime(std::move(source_), /*id_map=*/"0 1000 1");
+    ctx.proc = proc_;
+  }
+
+ private:
+  FileDescriptor source_;
+  const ProcDir *absl_nullable proc_;
+};
+
+// A new cache over an idmapped SOURCE whose filesystem cannot be found to ask
+// it is not doubted.
+// No proof: it is InitRoot over the real database. Tried:
+// //tools/parser_proof:owed_sync_* prove it over stubs, of a source that is not
+// idmapped.
+TEST_F(DirCacheFSTest, AnIdmappedSourceThatIsNotFoundIsNotDoubted) {
+  Start();
+  ProcDir closed;
+  for (const ProcDir *proc : {static_cast<const ProcDir *>(nullptr),
+                              static_cast<const ProcDir *>(&closed)}) {
+    ASSERT_THAT(SetSyncOwed(db_, true), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+    IdmappedFromTheSync idmapped(std::move(source), proc);
+    ctx_.events = &idmapped;
+    AllLogCapture capture;
+    ASSERT_THAT(Restart("boot"), IsOk());
+    EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "did not say"), 1)
+        << capture.Dump();
+    EXPECT_THAT(GetMadeOnBoot(db_), IsOkAndHolds(false));
+  }
   ctx_.events = &NoProtocolEvents();
 }
 

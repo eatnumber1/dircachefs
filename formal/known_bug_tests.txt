@@ -354,8 +354,8 @@ writeback_evicted_size | //dcfs:dir_cache_fs_sync_test SyncPointTest.APointSeesT
 writeback_failed_forgotten | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_failed_in_memory | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_failure_unrecorded | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFailureTheCacheCannotRecordIsNotForgotten
-writeback_fresh_trusted | planned: F3151
-writeback_fresh_until_remount | planned: F3151
+writeback_fresh_trusted | //tools/parser_proof:start_run_rebooted_read_proof_test | //test/qemu:wipe_fault_test NewCachePowerLossTest.ALostChangeIsNotCurrentToANewCache
+writeback_fresh_until_remount | //tools/parser_proof:start_run_another_read_proof_test
 writeback_fsync_trusted | //tools/parser_proof:sync_commit_btrfs_written_proof_test
 writeback_holder_unknown | //dcfs:dir_cache_fs_sync_test SyncPointTest.ANewObjectOfAnUnknownDirectoryIsSyncedItself
 writeback_lazytime_no_fsync | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.WhereTimesStayInMemoryEveryFileHasItsFsync

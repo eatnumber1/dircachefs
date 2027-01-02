@@ -81,6 +81,7 @@ constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kKnown = "/d1/known";
 constexpr std::string_view kKnownContents = "known\n";
 constexpr std::string_view kFar = "/pad/far";
+constexpr std::string_view kBootId = "/proc/sys/kernel/random/boot_id";
 // Files on each side of the one the cold lookup needs, in directories made
 // before it, so that its inode lies in metadata neither the mount nor the
 // listing of the served root reads: btrfs numbers inodes in creation order,
@@ -596,6 +597,7 @@ class MountOverANameTest : public FaultLookupTest {
     EXPECT_THAT(disk_->Heal(), IsOk());
     UnmountWhatIsOnTop();
     FaultLookupTest::TearDown();
+    if (another_boot_) EXPECT_THAT(BackingUmount2(kBootId, 0), IsOk());
     EXPECT_THAT(BackingUmount2(cache_dir_, 0), IsOk());
     EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), cache_dir_, AT_REMOVEDIR),
                 IsOk());
@@ -613,16 +615,24 @@ class MountOverANameTest : public FaultLookupTest {
   // native_, and no read of the backing answered any more. dcfs has kFar's
   // attributes unknown, since a create in it failed.
   //
-  // That kFar cannot be read rests on no cache being dropped, which not every
-  // filesystem does (btrfs before Linux v6.16: kPaddingFilesPerSide): dcfs
-  // learns the names in a run before this one, and the backing is then mounted
-  // afresh, so that nothing has read kFar since. (That run has no name of
-  // mountpoints: with one set each first find is marked, and a start over
-  // another mount reads what is marked.)
+  // kFar cannot be read only while nothing has read it since the backing was
+  // mounted (btrfs before Linux v6.16 may drop its caches otherwise:
+  // kPaddingFilesPerSide), so dcfs learns the names in a run before. That run
+  // has no mountpoint names: a start over another mount reads what one has
+  // marked. It is on another boot than the start that makes the cache, as ext4
+  // has counted the failed reads of earlier cases, and is read again.
   void ServeWithFarUnknown(std::string_view source) {
     ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
     quiet_.emplace(std::move(quiet));
     std::string served_far = absl::StrCat(kMnt, kFar);
+    ASSERT_NO_FATAL_FAILURE(StartDcfs(source, {}));
+    ASSERT_THAT(mount_->Unmount(), IsOk());
+    mount_.reset();
+    ASSERT_THAT(WriteStringToFile(boot_id_, "another\n"), IsOk());
+    ASSERT_THAT(
+        BackingMount(boot_id_.c_str(), kBootId, nullptr, MS_BIND, nullptr),
+        IsOk());
+    another_boot_ = true;
     ASSERT_NO_FATAL_FAILURE(StartDcfs(source, {}));
     ASSERT_THAT(ListDirectory(served_far), IsOk());
     ASSERT_EQ(StatErrno(served_far), 0);
@@ -703,6 +713,8 @@ class MountOverANameTest : public FaultLookupTest {
   // where a journal gives some back at its next commit.
   std::string cache_options_ = "size=16m";
   std::string cache_dir_ = absl::StrCat(TestTmp(), "/cache");
+  std::string boot_id_ = absl::StrCat(TestTmp(), "/boot_id");
+  bool another_boot_ = false;
   FileDescriptor far_;
   // The backing's root, and kFar's handle on it.
   FileDescriptor backing_;

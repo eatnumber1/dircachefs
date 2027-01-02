@@ -772,6 +772,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   absl::BitGen bitgen(std::seed_seq(seed.begin(), seed.end()));
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
   ctx.mark = &prepared.mark;
+  ctx.proc = &request.dirs.proc;
   ASSIGN_OR_RETURN(ctx.overflow_ids,
                    OverflowIdsOver(mounts, request.dirs.proc));
   // Observes nothing, except in the testonly checking and recording builds

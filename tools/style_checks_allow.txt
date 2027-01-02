@@ -134,6 +134,7 @@ dcfs/backing_fault_test.cc|__wrap_sqlite3_prepare_v3|pointer_without_nullability
 dcfs/backing_fault_test.cc|__wrap_sqlite3_step|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|__wrap_statx|pointer_without_nullability|2
 dcfs/backing_filesystem.cc|AskHowToSync|change_without_mutation|1
+dcfs/backing_filesystem.cc|StartAHandle|change_without_mutation|1
 dcfs/backing_filesystem.cc|StartFilesystemCommit|change_without_mutation|1
 dcfs/backing_filesystem.cc|WaitFilesystemCommit|change_without_mutation|1
 dcfs/backing_subvolume_fault_test.cc|<file scope>|pointer_without_nullability|2

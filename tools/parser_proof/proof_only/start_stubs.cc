@@ -91,11 +91,14 @@ bool HeldIsUnknown(const StartRow &row) { return !row.held || !row.known; }
 bool IsOwedByTheMark(const StartObject &object) {
   return !g_start.mark_there && object.regular;
 }
+// Such a start forgets all that is cached (formal/writeback.tla, DoubtsFresh).
+bool IsAllDoubted() { return g_start.db.made_on_boot && !IsSameInstance(); }
 bool OldIsOwed(const StartRow &row, const StartObject &object) {
   return !row.known || row.fresh || IsRecoveredNext(row) ||
-         IsOwedByTheMark(object);
+         IsOwedByTheMark(object) || IsAllDoubted();
 }
 bool OldRestIsOwed(const StartRow &row) {
+  if (IsAllDoubted()) return true;
   bool owed = IsRecoveredNext(row);
   return (!row.rest_old || (owed && row.mutation)) &&
          (!row.capability_old || (owed && (row.mutation || row.store)));
@@ -631,6 +634,29 @@ absl::Status OweASync(sqlite3::Connection &, bool owed) {
   g_start.db.sync_owed = owed;
   return absl::OkStatus();
 }
+Raw<bool> OwesASync(sqlite3::Connection &) __asm__(
+    "_ZN4dcfs11GetSyncOwedERN7bedrock7sqlite310ConnectionE");
+Raw<bool> OwesASync(sqlite3::Connection &) {
+  return {ReadStatus("owes-a-sync"), g_start.db.sync_owed};
+}
+Raw<bool> IsMadeOnBoot(sqlite3::Connection &) __asm__(
+    "_ZN4dcfs13GetMadeOnBootERN7bedrock7sqlite310ConnectionE");
+Raw<bool> IsMadeOnBoot(sqlite3::Connection &) {
+  return {ReadStatus("get-made-on-boot"), g_start.db.made_on_boot};
+}
+absl::Status
+MakeOnBoot(sqlite3::Connection &, std::optional<std::string_view> boot) __asm__(
+    "_ZN4dcfs13SetMadeOnBootERN7bedrock7sqlite310ConnectionENSt3__"
+    "18optionalINS4_17basic_string_viewIcNS4_11char_traitsIcEEEEEE");
+absl::Status MakeOnBoot(sqlite3::Connection &,
+                        std::optional<std::string_view> boot) {
+  CheckMayWrite();
+  Check(!boot.has_value() || (boot->size() == 1 && (*boot)[0] == kThisBoot),
+        "made-on-another-boot");
+  if (Fails("set-made-on-boot")) return FailedStatement();
+  g_start.db.made_on_boot = boot.has_value();
+  return absl::OkStatus();
+}
 Raw<std::vector<uint32_t>> HeldMounts(sqlite3::Connection &) __asm__(
     "_ZN4dcfs14ListHeldMountsERN7bedrock7sqlite310ConnectionE");
 Raw<std::vector<uint32_t>> HeldMounts(sqlite3::Connection &) {
@@ -894,10 +920,12 @@ Raw<bool> AnyDoubtedRow(Context &) __asm__(
     "_ZN4dcfs13HasDoubtedRowERNS_7ContextE");
 Raw<bool> AnyDoubtedRow(Context &) {
   Check(!g_start.recovered, "sides-told-too-late");
-  return {ReadStatus("doubted-row"),
-          std::ranges::any_of(g_start.db.rows, [](const StartRow &row) {
-            return IsUncarried(row) && row.mutation;
-          })};
+  auto status = ReadStatus("doubted-row");
+  bool doubted = std::ranges::any_of(g_start.db.rows, [](const StartRow &row) {
+    return IsUncarried(row) && row.mutation;
+  });
+  g_start.no_side_doubted = status == Inlined(0) && !doubted;
+  return {status, doubted};
 }
 Raw<std::vector<InodeId>>
 NotShownOutside(Context &, const absl::btree_set<std::string> &) __asm__(
@@ -921,6 +949,20 @@ Raw<std::vector<InodeId>> NotShownOutside(
 }
 // NOLINTEND(misc-use-internal-linkage)
 
+namespace {
+
+void ForgetTheAttributes(StartRow &row) {
+  row.known = row.rest_old = row.capability_old = false;
+}
+
+void ForgetASide(StartRow &row) {
+  ForgetTheAttributes(row);
+  // Its number of links is not known any more, so no sweep takes it.
+  row.unnamed = false;
+}
+
+}  // namespace
+
 absl::Status ForgetSides(Context &, std::span<const InodeId> ids) {
   Check(g_start.sides_told, "sides-not-told");
   if (IsUpdate()) {
@@ -934,13 +976,21 @@ absl::Status ForgetSides(Context &, std::span<const InodeId> ids) {
   Check(ids.size() == told, "sides-of-others");
   for (InodeId id : ids) {
     Check(!ObjectOf(id).shown_outside, "sides-of-others");
-    StartRow &row = RowOf(id);
-    row.known = row.rest_old = row.capability_old = false;
-    // Its number of links is not known any more, so no sweep takes it.
-    row.unnamed = false;
+    ForgetASide(RowOf(id));
   }
   OwnCommit(false);
   g_start.sides_forgotten = true;
+  return absl::OkStatus();
+}
+
+// The names that tell the sides go with it. The numbers of links stay, 0 too.
+absl::Status ForgetEverySide(Context &) {
+  Check(g_start.sides_told || g_start.no_side_doubted ||
+            g_start.names == Names::kNone || g_start.names == Names::kTaken,
+        "sides-told-too-late");
+  if (Fails("forget-every-side")) return AnyDatabaseError();
+  for (StartRow &row : g_start.db.rows) ForgetTheAttributes(row);
+  OwnCommit(false);
   return absl::OkStatus();
 }
 

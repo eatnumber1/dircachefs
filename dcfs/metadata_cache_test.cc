@@ -3265,6 +3265,25 @@ TEST_F(MetadataCacheTest, ANumberThatCannotBeReadIsAnError) {
   EXPECT_THAT(GetSubvolumeRowsDropped(ctx_), Not(IsOk()));
 }
 
+// A start that cannot record on which boot the cache was made must not go on.
+// No proof: it is what SQLite says of a column or a row that is not there.
+// Tried: //tools/parser_proof:start_run_* prove what StartRun makes of the
+// error, over a stub of this function.
+TEST_F(MetadataCacheTest, ABootThatCannotBeRecordedIsAnError) {
+  // First: a statement that was prepared once is not prepared again.
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
+                       "RENAME COLUMN made_on_boot TO taken"),
+              IsOk());
+  EXPECT_THAT(SetMadeOnBoot(db_, "boot"), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
+                       "RENAME COLUMN taken TO made_on_boot"),
+              IsOk());
+  ASSERT_THAT(db_.Exec("DELETE FROM cache_state"), IsOk());
+  EXPECT_THAT(
+      SetMadeOnBoot(db_, "boot"),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr("row is missing")));
+}
+
 // A start that cannot record or forget the mapping must not go on as if it had.
 TEST_F(MetadataCacheTest, AnIdMapThatCannotBeRecordedIsAnError) {
   ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
@@ -3400,6 +3419,7 @@ TEST_F(MetadataCacheTest, XattrsThatCannotBeReadAreAFailure) {
 TEST_F(MetadataCacheTest, RowsOfANumberThatCannotBeReadAreAFailure) {
   ASSERT_THAT(db_.Exec("ALTER TABLE inodes RENAME TO hidden"), IsOk());
   EXPECT_THAT(RowsOfBackingNumber(ctx_, 1), Not(IsOk()));
+  EXPECT_THAT(ForgetEverySide(ctx_), Not(IsOk()));
 }
 
 // A dirty table that cannot be read is no empty one: a sync point that took it

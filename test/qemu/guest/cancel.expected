@@ -17,28 +17,28 @@ plain | find-sigkill-reads | count | 49
 plain | full-listing-reads | count | 1394
 plain | disk0-read | runs | 350
 plain | disk0-read | bytes | 10163200
-plain | disk1-read | runs | 280
-plain | disk1-read | bytes | 6572032
+plain | disk1-read | runs | 282
+plain | disk1-read | bytes | 6588416
 plain | disk0-write | runs | 2512
 plain | disk0-write | bytes | 121495552
 plain | disk0-flush | runs | 169
 plain | disk0-flush | bytes | 0
-plain | disk1-write | runs | 1321
-plain | disk1-write | bytes | 198520832
-plain | disk1-flush | runs | 49
+plain | disk1-write | runs | 1327
+plain | disk1-write | bytes | 198569984
+plain | disk1-flush | runs | 51
 plain | disk1-flush | bytes | 0
-plain | clock-at-end | ns | 1700000007775166827
-plain | rng-at-end | hash | 8018956148983932801
+plain | clock-at-end | ns | 1700000007815166827
+plain | rng-at-end | hash | 7145027775097835541
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
 # may only fall (plain's measurement).
-max | disk1-read | runs | 280
-max | disk1-write | runs | 1321
-max | disk1-flush | runs | 49
+max | disk1-read | runs | 282
+max | disk1-write | runs | 1327
+max | disk1-flush | runs | 51
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.
-cost | daemon | backing_calls | 23854
+cost | daemon | backing_calls | 23855
 cost | daemon | cache_durable_points | 0
 cost | daemon | durable_transactions | 3
 cost | daemon | io_backing_read_bytes | 193580
@@ -58,5 +58,5 @@ cost | daemon | requests_LOOKUP | 9
 cost | daemon | requests_OPENDIR | 4
 cost | daemon | requests_READDIRPLUS | 1354
 cost | daemon | requests_RELEASEDIR | 4
-cost | daemon | steps | 513414
+cost | daemon | steps | 513418
 cost | daemon | transactions | 1283

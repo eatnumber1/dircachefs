@@ -26,7 +26,7 @@ namespace dcfs {
 namespace {
 
 absl::StatusOr<FileDescriptor> MountDevice(const MountedDevice &mounted,
-                                           bool read_only) {
+                                           MountFor mount_for, bool read_only) {
   ASSIGN_OR_RETURN(FileDescriptor context, syscalls::fsopen(mounted.fstype, 0));
   RETURN_IF_ERROR(syscalls::fsconfig(context, FSCONFIG_SET_STRING, "source",
                                      mounted.device));
@@ -34,15 +34,17 @@ absl::StatusOr<FileDescriptor> MountDevice(const MountedDevice &mounted,
     RETURN_IF_ERROR(syscalls::fsconfig(context, FSCONFIG_SET_FLAG, "ro"));
   }
   RETURN_IF_ERROR(syscalls::fsconfig(context, FSCONFIG_CMD_CREATE));
-  return syscalls::fsmount(context, 0,
-                           MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOSUID |
-                               MOUNT_ATTR_NODEV | MOUNT_ATTR_NOEXEC);
+  return syscalls::fsmount(
+      context, 0,
+      (mount_for == MountFor::kReading ? MOUNT_ATTR_RDONLY : 0) |
+          MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV | MOUNT_ATTR_NOEXEC);
 }
 
 }  // namespace
 
 absl::StatusOr<FileDescriptor> OpenUnmapped(const ProcDir &proc,
-                                            const FileDescriptor &source) {
+                                            const FileDescriptor &source,
+                                            MountFor mount_for) {
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(source, "", AT_EMPTY_PATH, 0));
   ASSIGN_OR_RETURN(std::string mountinfo, proc.ReadMyMountinfo());
@@ -58,9 +60,9 @@ absl::StatusOr<FileDescriptor> OpenUnmapped(const ProcDir &proc,
   // Read, not pinned: with another error a handle on an idmapped xfs that is
   // mounted read-only does not open after the cache was deleted
   absl::StatusOr<FileDescriptor> mount =
-      MountDevice(*device, /*read_only=*/false);
+      MountDevice(*device, mount_for, /*read_only=*/false);
   if (CarriedErrno(mount.status()) == EBUSY) {
-    mount = MountDevice(*device, /*read_only=*/true);
+    mount = MountDevice(*device, mount_for, /*read_only=*/true);
   }
   RETURN_IF_ERROR(mount.status());
   return BackingOpenat(*mount, ".", O_RDONLY | O_DIRECTORY);
