@@ -4124,7 +4124,8 @@ absl::StatusOr<const FileDescriptor *> ToAskXfs(Context &ctx,
   ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());
   if (!ctx.mounts.source_is_idmapped()) return source;
   if (ctx.mounts.unmapped().has_value()) return &*ctx.mounts.unmapped();
-  ASSIGN_OR_RETURN(FileDescriptor unmapped, OpenUnmapped(proc, *source));
+  ASSIGN_OR_RETURN(FileDescriptor unmapped,
+                   OpenUnmapped(proc, *source, MountFor::kReading));
   return &ctx.mounts.SetUnmapped(std::move(unmapped));
 }
 
@@ -7342,6 +7343,24 @@ absl::Status ForgetUnrecordedReads(Context &ctx, bool dead_open)
   });
 }
 
+// A cache knows nothing of a write that failed before it was made: the kernel
+// has told of it, and goes on showing what the disk does not have, and the sync
+// that the cache owed may have said nothing (formal/writeback.tla, NewCache).
+// Another boot shows the disk; another mount on the same boot may show either.
+absl::Status ForgetAFreshCache(Context &ctx, bool same_instance)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  if (same_instance) return absl::OkStatus();
+  ASSIGN_OR_RETURN(bool fresh, GetMadeOnBoot(ctx.db));
+  if (!fresh) return absl::OkStatus();
+  {
+    WriteLock lock(ctx.cache);
+    RETURN_IF_ERROR(ForgetEverySide(ctx));
+  }
+  LOG(INFO) << "the cache was made on the last boot, or over another mount of "
+               "SOURCE: its rows are read again when used";
+  return absl::OkStatus();
+}
+
 LastRun HowItEnded(bool unclean, bool rebooted) {
   if (rebooted) return LastRun::kAnotherBoot;
   return unclean ? LastRun::kDied : LastRun::kStopped;
@@ -7411,6 +7430,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
   // left, and so are their objects (dcfs_steps.tla, CarriedAcross). So a
   // crash of a run that wrote nothing costs its start no disk read.
   if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));
+  // Before ForgetUnrecordedReads, which makes a cache with rows owe one.
+  ASSIGN_OR_RETURN(bool made_now, GetSyncOwed(ctx.db));
   RETURN_IF_ERROR(ForgetOwnersMappedOtherwise(
       ctx, /*first_start=*/!last_boot_id.has_value(), same_instance));
   // A dead connection of this cache lives (formal/dcfs_steps.tla,
@@ -7441,6 +7462,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
   // Before the recovery forgets the names that this goes by.
   ASSIGN_OR_RETURN(std::string mountpoints,
                    ForgetForMountpoints(ctx, request, rebooted));
+  RETURN_IF_ERROR(ForgetAFreshCache(ctx, same_instance));
   if (!trusted) {
     ASSIGN_OR_RETURN(recovered, RecoverDirty(ctx, dead_open));
   }
@@ -7504,6 +7526,11 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
               RETURN_IF_ERROR(RemoveHeldMount(lock.db(), number));
             }
           }
+          if (made_now) {
+            RETURN_IF_ERROR(SetMadeOnBoot(lock.db(), boot_id));
+          } else if (rebooted) {
+            RETURN_IF_ERROR(SetMadeOnBoot(lock.db(), std::nullopt));
+          }
           RETURN_IF_ERROR(SetBootId(lock.db(), boot_id));
           RETURN_IF_ERROR(SetMountId(lock.db(), mount_id));
           RETURN_IF_ERROR(SetSourceIdMap(
@@ -7539,21 +7566,62 @@ absl::Status ChangeOverflowIds(Context &ctx, const AllAnswerMark &,
 
 namespace {
 
+// kDataLoss if the filesystem tells that a write may have failed before the
+// cache was made; any other error if it can tell and gave no answer.
+absl::Status NoWriteFailedBefore(Context &ctx, Request &request)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  if (!ctx.filesystem.tells_of_failed_writes) return absl::OkStatus();
+  ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());
+  bool writable = !ctx.source_read_only_at_start;
+  BackingCall(ctx, request, "openat");
+  if (!writable || !ctx.mounts.source_is_idmapped()) {
+    return AskForFailedWrites(ctx.filesystem, *source, writable);
+  }
+  // An idmapped mount may map no id to dcfs's own, which then makes no file
+  // (fs/namei.c:vfs_tmpfile, Linux v6.18).
+  // Read, not pinned: over such a mount dcfs would only not be told.
+  if (ctx.proc == nullptr) {
+    return FailedPreconditionErrorBuilder() << "no /proc to find its mount in";
+  }
+  ASSIGN_OR_RETURN(FileDescriptor unmapped,
+                   OpenUnmapped(*ctx.proc, *source, MountFor::kWriting));
+  return AskForFailedWrites(ctx.filesystem, unmapped, writable);
+}
+
 // The sync that a fresh database owes (cache_state.sync_owed, which every fresh
 // database starts with: migrate.cc, CreateSchema), and one that may lack a
 // record of what was read (ForgetUnrecordedReads): each backing filesystem
 // synced and checked as a sync point's (SyncEveryBacking), before
 // the start caches anything (InitRoot), then the debt cleared durably. A
-// failure fails the start and leaves the debt for the next.
+// failure fails the start and leaves the debt for the next. If a write may have
+// failed that somebody was told of before, the cache is read again after the
+// next boot (made_on_boot, StartRun). If the filesystem gives no answer it is
+// kept, as a sound one may give none (docs/design.md).
 absl::Status SyncIfOwed(Context &ctx, Request &request) {
   ASSIGN_OR_RETURN(bool owed, GetSyncOwed(ctx.db));
   if (!owed) return absl::OkStatus();
   RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) << "the sync the start owes";
+  absl::Status asked = NoWriteFailedBefore(ctx, request);
+  bool doubted = absl::IsDataLoss(asked);
+  if (doubted) {
+    LOG(WARNING) << "a write to SOURCE's filesystem may have failed before "
+                    "this cache was made, so it is read again after the next "
+                    "reboot: "
+                 << asked;
+  } else if (!asked.ok()) {
+    LOG(WARNING) << "SOURCE's filesystem did not say whether a write failed "
+                    "before this cache was made: "
+                 << asked;
+  }
   {
     WriteLock lock(ctx.cache);
-    RETURN_IF_ERROR(
-        lock.db().Transaction([&] { return SetSyncOwed(lock.db(), false); },
-                              sqlite3::Durability::kSync));
+    RETURN_IF_ERROR(lock.db().Transaction(
+        [&]() -> absl::Status {
+          RETURN_IF_ERROR(SetSyncOwed(lock.db(), false));
+          if (!doubted) return SetMadeOnBoot(lock.db(), std::nullopt);
+          return absl::OkStatus();
+        },
+        sqlite3::Durability::kSync));
   }
   LOG(INFO) << "startup: synced the backing once, before the cache records "
                "anything";

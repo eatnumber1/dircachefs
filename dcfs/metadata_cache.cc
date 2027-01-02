@@ -2076,6 +2076,15 @@ absl::Status ForgetSides(Context &ctx, std::span<const InodeId> ids) {
   });
 }
 
+absl::Status ForgetEverySide(Context &ctx) {
+  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(Execute(ctx, kSqlForgetAllSides).status());
+    RETURN_IF_ERROR(Execute(ctx, kSqlForgetAllXattrs).status());
+    RETURN_IF_ERROR(Execute(ctx, kSqlForgetAllListings).status());
+    return Execute(ctx, kSqlForgetAllNames).status();
+  });
+}
+
 absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
     Context &ctx, const FileHandle &handle, uint64_t backing_gen,
     const struct statx &stx) {

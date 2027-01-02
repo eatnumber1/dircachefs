@@ -646,6 +646,32 @@ SqlOutcome NoOwnerKnown(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
+// ForgetEverySide: nothing is known of any inode and of no name, and every
+// listing is incomplete, a generation on. No row goes.
+SqlOutcome NothingKnown(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    row["attrs_valid"] = int64_t{0};
+    row["xattrs_complete"] = int64_t{0};
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "xattrs")) {
+    row["state"] = "unknown";
+    row["value"] = SqlCell{};
+    row["recorded"] = int64_t{0};
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
+    row["children_complete"] = int64_t{0};
+    row["epoch"] = row.Int("epoch") + 1;
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    row["state"] = "unknown";
+    row["inode"] = SqlCell{};
+    row["d_ino"] = SqlCell{};
+    row["d_type"] = SqlCell{};
+  }
+  return out;
+}
+
 // ForgetEveryFilesAttrs: no regular file's attributes are known.
 SqlOutcome NoFileKnown(const SqlDb &db, std::span<const SqlCell>) {
   SqlOutcome out{.after = db};
@@ -2095,6 +2121,29 @@ std::vector<SqlEntry> MakeDirtyEntries() {
         return std::vector<SqlCells>{};
       },
       .spec = NoOwnerKnown,
+      // A present xattr has a value, and a present name an inode, by a CHECK.
+      .vary = {"xattrs.value", "dentries.inode"},
+      .equivalent = {
+          {.mutant = "drop trigger dentries_unrefused",
+           .reason = "its WHEN wants a name going to present or absent; this "
+                     "only sets unknown"},
+          {.mutant = "drop trigger subvolumes_dropped",
+           .reason = "no stub row is deleted here, so the counter is not "
+                     "touched"}}});
+  entries.push_back(SqlEntry{
+      .name = "ForgetEverySide",
+      .group = SqlGroup::kDirty,
+      .tables = {"inodes", "xattrs", "directories", "dentries", "subvolumes",
+                 "cache_state"},
+      .statements = {kSqlForgetAllSides, kSqlForgetAllXattrs,
+                     kSqlForgetAllListings, kSqlForgetAllNames},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(ForgetEverySide(ctx));
+        return std::vector<SqlCells>{};
+      },
+      .spec = NothingKnown,
       // A present xattr has a value, and a present name an inode, by a CHECK.
       .vary = {"xattrs.value", "dentries.inode"},
       .equivalent = {

@@ -6476,6 +6476,50 @@ qemu_cc_test(
     ],
 )
 
+# What a cache keeps over the first reboot after it was made
+# (guest/new_cache_reboot_test.cc): vdb is the cache's, and the others are a
+# source's, sda with no journal, and the last two each for a test that leaves
+# an error in it.
+qemu_cc_test(
+    name = "new_cache_reboot_test",
+    size = "small",
+    srcs = ["guest/new_cache_reboot_test.cc"],
+    # testutil: waithandles.
+    data = ["@bedrock//tools/base:testutil"],
+    dcfs = True,
+    disks = [
+        ("vdb", "ext4", "64M"),
+        fs_disk(
+            ("sda", "ext4", "64M"),
+            False,
+        ),
+        ("sdb", "ext4", "64M"),
+        ("sdc", "ext4", "64M"),
+        ("sdd", "ext4", "64M"),
+        ("sde", "xfs", "320M"),
+        ("sdf", "btrfs", "320M"),
+    ],
+    deps = [
+        ":fill_filesystem",
+        ":forget_harness",
+        ":wipe_world",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:case_name",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:process",
+        "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Files read while the cache's disk, a tmpfs, is full
 # (guest/full_cache_read_test.cc).
 qemu_cc_test(

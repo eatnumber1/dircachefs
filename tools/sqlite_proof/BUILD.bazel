@@ -2529,7 +2529,7 @@ _NEEDS_WRITTEN = """return MarkWrittenHeld(ctx, id);
     ]
 ]
 
-_READ_ROW = "if (has_row) return read_row(*stmt);"
+_READ_ROW = "if (has_row) return read_row(stmt);"
 
 _COMMIT_IS_OK = "if (commit_status.ok()) return absl::OkStatus();"
 

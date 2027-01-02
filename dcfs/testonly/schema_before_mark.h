@@ -15,6 +15,7 @@ inline constexpr std::string_view kToTheSchemaBeforeTheMark =
     "DROP TABLE late_objects;"
     "DROP TABLE hidden_name_key;"
     "ALTER TABLE cache_state DROP COLUMN missed_boot_id;"
+    "ALTER TABLE cache_state DROP COLUMN made_on_boot;"
     "DROP INDEX dentries_listed;"
     "DROP INDEX dentries_unknown;"
     "ALTER TABLE dentries DROP COLUMN d_type;"

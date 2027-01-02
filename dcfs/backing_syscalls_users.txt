@@ -126,6 +126,7 @@ fsgauntlet+//test/qemu:daemon_mount
 //test/qemu:kernel_facts_btrfs_property_test_bin
 //test/qemu:kernel_facts_name_calls_test_bin
 //test/qemu:kernel_facts_xfs_acl_test_bin
+//test/qemu:new_cache_reboot_test_bin
 //test/qemu:nfs_late_request_test_bin
 //test/qemu:nfs_recall_test_bin
 //test/qemu:nfsd_delegations

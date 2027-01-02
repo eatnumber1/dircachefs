@@ -65,21 +65,18 @@ absl::StatusOr<bool> CacheExists(sqlite3::Connection &db) {
 }
 
 // Runs `sql`, a SELECT of the one cache_state row, and returns read_row(row).
+// The statement is not kept (Connection::Prepared): a start alone reads the
+// row, and a kept one takes of the memory that SQLite sets aside for what a
+// request allocates (sqlite3.c:sqlite3DbMallocRawNN).
 template <typename T, typename Read>
 absl::StatusOr<T> ReadCacheState(sqlite3::Connection &db, std::string_view sql,
                                  Read read_row) {
-  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(sql));
-  absl::StatusOr<T> value = [&]() -> absl::StatusOr<T> {
-    ASSIGN_OR_RETURN(bool has_row, stmt->Step());
-    if (has_row) return read_row(*stmt);
-    return FailedPreconditionErrorBuilder()
-           << "Corrupt cache: the cache_state row is missing";
-  }();
-  // After a Step that failed too (with its error then): a SELECT that is not
-  // reset holds its read open.
-  absl::Status reset = stmt->Reset();
-  if (!reset.ok()) value = std::move(reset);
-  return value;
+  ASSIGN_OR_RETURN(sqlite3::Statement stmt,
+                   sqlite3::Statement::Prepare(db, sql));
+  ASSIGN_OR_RETURN(bool has_row, stmt.Step());
+  if (has_row) return read_row(stmt);
+  return FailedPreconditionErrorBuilder()
+         << "Corrupt cache: the cache_state row is missing";
 }
 
 // The path `db` was opened with, empty for an in-memory one.
@@ -803,6 +800,21 @@ absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db) {
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed) {
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlSetSyncOwed));
   RETURN_IF_ERROR(stmt->Bind(1, owed));
+  RETURN_IF_ERROR(stmt->ExecuteOnce());
+  RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
+  return absl::OkStatus();
+}
+
+absl::StatusOr<bool> GetMadeOnBoot(sqlite3::Connection &db) {
+  return ReadCacheState<bool>(
+      db, kSqlGetMadeOnBoot,
+      [](sqlite3::Statement &row) { return !row.ColumnIsNull(0); });
+}
+
+absl::Status SetMadeOnBoot(sqlite3::Connection &db,
+                           std::optional<std::string_view> made_on) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlSetMadeOnBoot));
+  RETURN_IF_ERROR(stmt->Bind(1, made_on));
   RETURN_IF_ERROR(stmt->ExecuteOnce());
   RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
   return absl::OkStatus();
