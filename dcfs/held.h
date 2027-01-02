@@ -34,7 +34,8 @@ template <typename T>
 class Held {
  public:
   Held() = default;
-  explicit Held(T value) : box_(new Box{.value = std::move(value)}) {}
+  explicit Held(std::remove_const_t<T> value)
+      : box_(new Box{.value = std::move(value)}) {}
   Held(const Held &other) : box_(other.box_) { Count(); }
   // The same object, to read.
   template <typename U>
