@@ -2759,6 +2759,34 @@ tlc_test(
     ]
 ]
 
+# Who is told that a change is lost when two requests ask the kernel for that
+# at once (sync_error_told.tla; the same section, row F4257): a directory and a
+# file with the order, a witness, and the known bugs.
+[
+    tlc_test(
+        name = "%s_test" % config.replace(
+            "known_bugs/",
+            "known_bug_",
+        ).removeprefix("MC_"),
+        size = "small",
+        timeout = "short",
+        srcs = ["sync_error_told.tla"] if config.startswith("known_bugs/") else [],
+        config = "%s.cfg" % config,
+        expect_violation = violation,
+        resources = "small",
+        spec = "%s.tla" % (config if config.startswith("known_bugs/") else "sync_error_told"),
+    )
+    for config, violation in {
+        "MC_sync_error_told": "",
+        "MC_sync_error_told_file": "",
+        "MC_sync_error_told_reach": "Invariant ToldByNoteUnreached is violated",
+        "known_bugs/sync_error_told_directory": "Invariant ToldTrue is violated",
+        "known_bugs/sync_error_told_file": "Invariant ToldTrue is violated",
+        "known_bugs/sync_error_told_file_opened": "Invariant ToldTrue is violated",
+        "known_bugs/sync_error_told_row_cleared": "Invariant RowKept is violated",
+    }.items()
+]
+
 # What it leaves out: syncfs(2) of the mount, which the kernel does not send
 # to dcfs; a remount by mount(2) with no helper; an unmount, whose stop syncs
 # nothing; WRITEs left queued by Linux before 6.16 without passthrough; and
