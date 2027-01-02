@@ -114,12 +114,8 @@ dcfs::Context::written|written|written as the filesystem starts and stops, never
 dcfs::DeadConnections::connections_dir_|written|holds for all requests: it needs a guard
 dcfs::DeadConnections::connections_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::FailedMake::error|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::FailedMake::name|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::FailedMake::opcode|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::FailedMake::parent|written|holds for all requests: it needs a guard
-dcfs::DirCacheFS::FailedMake::thread|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::bad_time_warned_|written|a FORGET erases it beside lookups_: it needs the guard of that
-dcfs::DirCacheFS::failed_make_|written|holds for all requests: it needs a guard
+dcfs::DirCacheFS::failed_makes_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::pins_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::placeholders_|written|holds for all requests: it needs a guard
 dcfs::DirCacheFS::rows_dropped_at_sweep_|written|holds for all requests: it needs a guard
