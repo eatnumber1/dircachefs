@@ -19,6 +19,7 @@ load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
 load("@bedrock//tools/banned_symbols:banned_symbols_test.bzl", "NO_TIMERS", "banned_symbols_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//dcfs/testonly:io_counts_wraps.bzl", "RELEASED_WRAPS")
 load("//test/qemu:cc_test.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
@@ -472,6 +473,35 @@ cc_test(
     srcs = ["shipped_glibc_parse_test.cc"],
     deps = [
         ":shipped_glibc",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fortified_calls_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fortified_calls_test.cc"],
+    args = [
+        "--binary=$(rootpath //dcfs)",
+        "--nm=$(rootpath @dcfs_llvm//:bin/llvm-nm)",
+        "--wrapped=" + ",".join(RELEASED_WRAPS),
+    ],
+    data = [
+        "//dcfs",
+        "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:llvm-nm",
+        "@dcfs_llvm//:runtime_libs",
+    ],
+    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:test_argument",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

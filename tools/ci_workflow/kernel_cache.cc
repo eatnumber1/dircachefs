@@ -43,8 +43,10 @@ constexpr auto kNoKernelStep = std::to_array<std::string_view>({
     // kernels need not be this tree's.
     "history",
 });
-// Jobs whose tests boot no guest: TLC runs on the runner itself.
-constexpr auto kNoGuest = std::to_array<std::string_view>({"formal-nightly"});
+// Jobs whose runner boots no guest: TLC runs on it in the one, and BuildBuddy
+// builds the kernels and boots them for the other.
+constexpr auto kNoGuest =
+    std::to_array<std::string_view>({"formal-nightly", "released-nightly"});
 
 // The jobs that compute a key of their own, and so save the cache: the plain
 // key (asan and ubsan have the same, measured; msan is assumed to) and

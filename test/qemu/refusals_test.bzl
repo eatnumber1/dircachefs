@@ -14,6 +14,7 @@ load(
 )
 load(
     "//test/qemu:refusals.bzl",
+    "booted_daemon_refusal",
     "fs_families_refusal",
     "fs_family_of",
     "fs_variants_refusal",
@@ -53,6 +54,22 @@ def _sanitized_image_impl(ctx):
         "qemu_test(q): no_dcfs excludes checked_dcfs; fix: drop no_dcfs or " +
         "checked_dcfs; see test/qemu/qemu_test.bzl, \"qemu_test: no_dcfs\"",
         sanitized_image_refusal("q", False, True, True, "small"),
+    )
+    return unittest.end(env)
+
+def _booted_daemon_impl(ctx):
+    env = unittest.begin(ctx)
+    for released, built_by_release in [(False, False), (True, True)]:
+        asserts.equals(
+            env,
+            None,
+            booted_daemon_refusal("d", released, built_by_release),
+        )
+    asserts.equals(
+        env,
+        "booted_daemon(d): binary is not built as the release is; fix: give " +
+        "a release_binary target; see tools/release_build.bzl",
+        booted_daemon_refusal("d", True, False),
     )
     return unittest.end(env)
 
@@ -157,12 +174,14 @@ def _fs_variants_impl(ctx):
     return unittest.end(env)
 
 _sanitized_image_test = unittest.make(_sanitized_image_impl)
+_booted_daemon_test = unittest.make(_booted_daemon_impl)
 _not_daily_test = unittest.make(_not_daily_impl)
 _fs_families_test = unittest.make(_fs_families_impl)
 _fs_variants_test = unittest.make(_fs_variants_impl)
 
 _TESTS = {
     "sanitized_image": _sanitized_image_test,
+    "booted_daemon": _booted_daemon_test,
     "not_daily": _not_daily_test,
     "fs_families": _fs_families_test,
     "fs_variants": _fs_variants_test,

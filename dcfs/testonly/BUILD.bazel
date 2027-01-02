@@ -738,6 +738,20 @@ cc_library(
         "@absl//absl/base:nullability",
         "@bedrock//bedrock:span_of",
         "@sqlite//:sqlite3",
+    ] + select({
+        "//dcfs:released": [":io_counts_wraps_released"],
+        "//conditions:default": [],
+    }),
+    alwayslink = True,
+)
+
+# The one that only a release's IO_COUNTS_WRAPS has.
+cc_library(
+    name = "io_counts_wraps_released",
+    srcs = ["io_counts_wraps_released.cc"],
+    deps = [
+        ":io_counts",
+        "@absl//absl/base:nullability",
     ],
     alwayslink = True,
 )
