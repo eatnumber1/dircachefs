@@ -15,7 +15,7 @@
 op/lookup 2137093
 op/getattr 1076858
 op/create 49721464
-op/write4k 9011373
+op/write4k 9120645
 op/fsync 195977
 op/readdir100 80534876
 op/rename 57778033
@@ -84,14 +84,14 @@ fn/create	463082	sqlite3_step
 fn/create	462675	walIndexAppend
 fn/write4k	1717200	__memset_avx2_unaligned_erms
 fn/write4k	1227815	sqlite3VdbeExec
-fn/write4k	318500	free
+fn/write4k	321739	_int_malloc
+fn/write4k	318100	free
 fn/write4k	315900	bedrock::ParseProcStatus(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
 fn/write4k	307200	pthread_mutex_lock
-fn/write4k	250541	_int_malloc
 fn/write4k	211200	__pthread_mutex_unlock_usercnt
 fn/write4k	204000	sqlite3Malloc
-fn/write4k	195702	malloc
-fn/write4k	192014	__memcpy_avx_unaligned_erms
+fn/write4k	195902	malloc
+fn/write4k	191814	__memcpy_avx_unaligned_erms
 fn/write4k	158800	absl::lts_20260817::ByChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
 fn/write4k	130400	sqlite3BtreeInsert
 fn/write4k	116639	sqlite3BtreeIndexMoveto
