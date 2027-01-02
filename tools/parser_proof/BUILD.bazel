@@ -22876,6 +22876,82 @@ call_proof(
     ],
 )
 
+# What the disk has of a file, beside its stat (dcfs/backing_filesystem.cc).
+cc_library(
+    name = "disk_record_ghost",
+    hdrs = ["disk_record_ghost.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = ["@llvm-raw//:c++_proof"],
+)
+
+cc_library(
+    name = "disk_record_stubs",
+    srcs = ["proof_only/disk_record_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":disk_record_ghost",
+        ":io_ghost",
+        ":raw_answer",
+        "//dcfs:xfs_generation",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:syscalls",
+        "@llvm-raw//:c++_proof",
+    ],
+)
+
+call_proof(
+    name = "disk_record",
+    src = "backing_filesystem.cc",
+    plants = [
+        (
+            "the_size_alone_on_btrfs",
+            "what-it-has",
+            "           IsTime(item.mtime, shown.stx_mtime) &&\n" +
+            "           IsTime(item.ctime, shown.stx_ctime);",
+            "           IsTime(item.mtime, shown.stx_mtime);",
+        ),
+        (
+            "the_second_alone",
+            "what-it-has",
+            "         le32toh(on_disk.nsec) == shown.tv_nsec;",
+            "         le32toh(on_disk.nsec) >= shown.tv_nsec;",
+        ),
+        (
+            "a_larger_file_taken_for_the_same",
+            "what-it-has",
+            "    same = size == shown.stx_size;",
+            "    same = size <= shown.stx_size;",
+        ),
+        (
+            "no_item_taken_for_an_answer",
+            "answered",
+            "  if (args.key.nr_items != 1) return",
+            "  if (args.key.nr_items > 1) return",
+        ),
+        (
+            "any_item_of_the_inode",
+            "another-inode",
+            "  args.key.max_type = BTRFS_INODE_ITEM_KEY;",
+            "  args.key.max_type = BTRFS_INODE_REF_KEY;",
+        ),
+    ],
+    replaced = [
+        "_ZN4dcfs13XfsSizeOnDiskERKN7bedrock14FileDescriptorEm",
+        "_ZN7bedrock8syscalls12call_with_fdERKNS_14FileDescriptorEN4absl12lts_2" +
+        "026081711FunctionRefIFiiEEENSt3__117basic_string_viewIcNS9_11char_trai" +
+        "tsIcEEEE",
+    ],
+    source = "proof_only/harness_disk_record.cc",
+    stubs = [":disk_record_stubs"],
+    deps = [
+        ":disk_record_ghost",
+        "//dcfs:backing_filesystem",
+    ],
+)
+
 # How a daemon starts and tells the mount command (dcfs/startup_channel.cc).
 cc_library(
     name = "added_text",
@@ -27040,7 +27116,7 @@ PROBE_STUBS = [
     "_ZN4dcfs10ListXattrsERNS_7ContextEl",
     "_ZN4dcfs10LookAtSideERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
-    "tatxmNS_4BornE",
+    "tatxmNS_10StatOnDiskENS_4BornE",
     "_ZN4dcfs12BackingNlinkERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs12CachedLookupERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
     "_11char_traitsIcEEEE",
@@ -28988,6 +29064,7 @@ cc_library(
         ":names_ghost",
         ":raw_answer",
         "//dcfs:backing",
+        "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
@@ -30669,7 +30746,7 @@ MAKING_STUBS = [
     "har_traitsIcEEEE",
     "_ZN4dcfs11RecordNamedERNS_7ContextENS_9CacheFillElRK5statx",
     "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
-    "tatxmNS_4BornE",
+    "tatxmNS_10StatOnDiskENS_4BornE",
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
     "char_traitsIcEEEEij",
     "_ZN7bedrock12FileClockNowEv",
@@ -34879,6 +34956,7 @@ cc_library(
         ":io_ghost",
         ":raw_answer",
         "//dcfs:backing",
+        "//dcfs:backing_filesystem",
         "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:file_handle",
@@ -34919,7 +34997,7 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs11HiddenFiles8GiveBackEv",
     "_ZN4dcfs11HiddenFiles9KeepPriorERKNS0_10HiddenNameE",
     "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
-    "tatxmNS_4BornE",
+    "tatxmNS_10StatOnDiskENS_4BornE",
     "_ZN4dcfs12IsHiddenNameERKNS_13HiddenNameKeyENSt3__117basic_string_vie" +
     "wIcNS3_11char_traitsIcEEEERKNS_14HiddenNameFileE",
     "_ZN4dcfs14DirectoryNames7AddPartENSt3__16vectorImNS1_9allocatorImEEEE",
@@ -35422,7 +35500,7 @@ PARENT_OF_STUBS = [
     "aitsIcEEEE",
     "_ZN4dcfs11PresentNameERNS_7ContextEl",
     "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_10FileHandleERK5s" +
-    "tatxmNS_4BornE",
+    "tatxmNS_10StatOnDiskENS_4BornE",
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS" +
     "1_11char_traitsIcEEEEij",
     "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcN" +
@@ -35537,10 +35615,8 @@ PARENT_OF_PLANTS = [
     (
         "generation_not_kept",
         "row-with-another-generation",
-        "                     UpsertInode(ctx, snapshot, handle, stx, " +
-        "gen));\n    ASSIGN_OR_RETURN(bool may_change",
-        "                     UpsertInode(ctx, snapshot, handle, stx, " +
-        "gen & 1));\n    ASSIGN_OR_RETURN(bool may_change",
+        "UpsertInode(ctx, snapshot, handle, stx, gen,\n",
+        "UpsertInode(ctx, snapshot, handle, stx, gen & 1,\n",
     ),
     (
         "overlap_passed_over",

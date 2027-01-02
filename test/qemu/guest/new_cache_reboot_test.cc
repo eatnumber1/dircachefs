@@ -28,6 +28,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/fill_filesystem.h"
 #include "test/qemu/guest/forget_harness.h"
 #include "test/qemu/guest/guest.h"
@@ -61,6 +62,8 @@ struct NewCacheSource {
   // How SOURCE is mounted.
   bool read_only = false;
   bool idmapped = false;
+  // SOURCE is a subvolume, and not the one that a mount of the disk shows.
+  bool in_subvolume = false;
 };
 
 class NewCacheRebootTest
@@ -75,7 +78,10 @@ class NewCacheRebootTest
         BackingMount(boot_id_.c_str(), kBootId, nullptr, MS_BIND, nullptr),
         IsOk());
     ASSERT_THAT(MountDisk(), IsOk());
-    ASSERT_THAT(WriteStringToFile(absl::StrCat(disk_, "/file"), ""), IsOk());
+    if (GetParam().input.in_subvolume) {
+      ASSERT_THAT(MakeSubvolume(disk_, "subvolume"), IsOk());
+    }
+    ASSERT_THAT(WriteStringToFile(absl::StrCat(Root(), "/file"), ""), IsOk());
     ASSERT_THAT(SetMode(kFirst), IsOk());
     if (GetParam().input.has_an_error) ASSERT_THAT(CountAnError(), IsOk());
     if (GetParam().input.is_full) {
@@ -124,6 +130,11 @@ class NewCacheRebootTest
   }
 
  private:
+  // SOURCE's root on the disk.
+  std::string Root() const {
+    return absl::StrCat(disk_,
+                        GetParam().input.in_subvolume ? "/subvolume" : "");
+  }
   absl::Status MountDisk() const {
     const NewCacheSource &source = GetParam().input;
     return BackingMount(std::string(source.disk).c_str(), disk_,
@@ -131,7 +142,7 @@ class NewCacheRebootTest
                         source.fstype == "ext4" ? "errors=continue" : "");
   }
   absl::Status SetMode(mode_t mode) const {
-    return BackingFchmodat(DirFd::kCwd, absl::StrCat(disk_, "/file"), mode, 0);
+    return BackingFchmodat(DirFd::kCwd, absl::StrCat(Root(), "/file"), mode, 0);
   }
 
   // Sets the flags of the disk's root directory.
@@ -141,10 +152,10 @@ class NewCacheRebootTest
     return BackingIoctl<FS_IOC_SETFLAGS>(root, &flags).status();
   }
 
-  // Mounts the disk's root as SOURCE.
+  // Mounts SOURCE.
   absl::Status MountSource() const {
     ASSIGN_OR_RETURN(FileDescriptor tree,
-                     syscalls::open_tree(DirFd::kCwd, disk_, OPEN_TREE_CLONE));
+                     syscalls::open_tree(DirFd::kCwd, Root(), OPEN_TREE_CLONE));
     if (GetParam().input.idmapped) {
       ASSIGN_OR_RETURN(FileDescriptor userns,
                        UserNamespaceWithMap("0 100000 1000\n"));
@@ -219,7 +230,15 @@ INSTANTIATE_TEST_SUITE_P(
         bedrock::NamedInput<NewCacheSource>{
             "Xfs", {.disk = "/dev/dcfs-scsi/sde", .fstype = "xfs"}},
         bedrock::NamedInput<NewCacheSource>{
-            "Btrfs", {.disk = "/dev/dcfs-scsi/sdf", .fstype = "btrfs"}}),
+            "XfsIdmapped",
+            {.disk = "/dev/dcfs-scsi/sde", .fstype = "xfs", .idmapped = true}},
+        bedrock::NamedInput<NewCacheSource>{
+            "Btrfs", {.disk = "/dev/dcfs-scsi/sdf", .fstype = "btrfs"}},
+        bedrock::NamedInput<NewCacheSource>{"BtrfsSubvolumeIdmapped",
+                                            {.disk = "/dev/dcfs-scsi/sdf",
+                                             .fstype = "btrfs",
+                                             .idmapped = true,
+                                             .in_subvolume = true}}),
     bedrock::CaseName());
 
 }  // namespace
