@@ -14372,10 +14372,16 @@ LISTING_PLANTS = {
         flags = MOVED_STRINGS_FLAGS,
         last = MOVED_STRINGS_STUBS,
         not_inlined = LISTING_NOT_INLINED,
+        # Three, for each to have some of the two offsets of a run. (One with no
+        # failure is a case for each directory and offset, and is short.)
+        parts = 3 if [d for d in defines if d.startswith("FAILURE=")] else 1,
         plants = LISTING_PLANTS.get(name, []),
         replaced = (LISTING_NOT_INLINED + LISTING_REPLACED + LOG_STUBS +
                     SMALL_TABLE_STUB + NO_SQLITE_STUBS),
         rewrite = LISTING_REWRITE,
+        shown_in = {
+            "list_plus_one_backing_from_0": {"known_attributes_not_given": 2},
+        }.get(name, {}),
         source = "proof_only/harness_listing.cc",
         stop_at_first = True,
         stubs = [
@@ -14387,6 +14393,7 @@ LISTING_PLANTS = {
         ],
         deps = [
             ":listing_ghost",
+            ":part",
             ":xattr_read_request",
             "//dcfs:context",
             "//dcfs:dir_cache_fs",

@@ -67,6 +67,7 @@
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/listing_ghost.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/xattr_read_request.h"
 
 namespace dcfs {
@@ -360,6 +361,7 @@ void Prove() {
     c.world.failure = Failure::FAILURE;
 #endif
     for (off_t from : kFroms) {
+      if (!IsOfThisRun()) continue;
       c.from = from;
       if (kRoomForOne) {
         // Beside the dots, if it has those.
