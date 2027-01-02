@@ -11,15 +11,20 @@
 
 namespace dcfs {
 
+// What a mount that OpenUnmapped makes is for.
+enum class MountFor { kReading, kWriting };
+
 // The root directory of the filesystem that `source` is on, opened (without
-// O_PATH) through a detached read-only mount of its device. The device is the
+// O_PATH) through a detached mount of its device, which is read-only unless it
+// is for writing. The device is the
 // one that this process's mount table names for a mount of the filesystem:
 // FailedPrecondition if there is none any more. The kernel takes the superblock
 // that exists, and makes none (fs/super.c:get_tree_bdev_flags, Linux v6.18).
 // The mount goes with the descriptor.
 // Pinned: XfsBulkstatTest.AnotherMountOfTheDeviceAnswersBesideAnIdmappedOne
 absl::StatusOr<FileDescriptor> OpenUnmapped(const ProcDir &proc,
-                                            const FileDescriptor &source);
+                                            const FileDescriptor &source,
+                                            MountFor mount_for);
 
 }  // namespace dcfs
 

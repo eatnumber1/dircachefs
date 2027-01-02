@@ -50,6 +50,13 @@
 // in one commit, and while a connection of an earlier run lives no file's
 // attributes are trusted (Context::files_unseen). With it nothing of that is.
 
+// And of a cache that no boot but the one it was made on has used
+// (cache_state.made_on_boot), which may have cached a change that the disk
+// never got, with no row that says so: on another boot or mount all that it
+// says is forgotten, before the doubt ends, whatever fails; the doubt ends on
+// another boot, and there alone; a start that finds the sync owed begins it;
+// and a cache that is not in doubt forgets nothing for it.
+
 // And on NFS (dcfs/hidden_files.h, LateObject): what the last run was changing
 // when it was killed on this boot, each row that the recovery is to find with a
 // mutation's mark, is noted before the recovery, and no other row is; nothing
@@ -225,7 +232,7 @@ bool IsBystander(const StartRow &before, const StartObject &object) {
   bool doubted = before.unnamed && !g_start.same_instance_before;
   bool unrecorded = !g_start.mark_there && object.regular;
   return !before.dirty && !before.held && !doubted && !unrecorded &&
-         !g_start.failed && !g_start.ids_forgotten;
+         !g_start.failed && !g_start.ids_forgotten && !g_start.doubted_before;
 }
 
 void CheckStarted(const Context &ctx, InodeId id, const StartRow &before,
@@ -294,6 +301,10 @@ void CheckTheStart(const Context &ctx, const RowsToRecover &rows,
   Check(g_start.files_forgotten == mark_gone, "files-forgotten");
   Check(g_start.db.sync_owed == (before.sync_owed || mark_gone),
         "sync-not-owed");
+  Check(g_start.db.made_on_boot ==
+            (before.sync_owed ||
+             (before.made_on_boot && kStart != Start::kRebooted)),
+        "doubt-of-a-fresh-cache");
   Check(ctx.files_unseen == (mark_gone && kStart == Start::kDead),
         "files-unseen");
   Check(rows.last_run_died == (!before.clean && kStart != Start::kRebooted),
@@ -334,6 +345,7 @@ void Prove() {
   }
   g_start.mark_there = Either("mark-there");
   g_start.db.sync_owed = Either("sync-owed");
+  g_start.db.made_on_boot = Either("made-on-boot");
   AssumeNothingOwedIsLost();
   g_start.names = Names::NAMES;
   g_start.read_only = Either("read-only");
@@ -343,6 +355,7 @@ void Prove() {
   g_start.clean_before = before.clean;
   g_start.rebooted_before = Rebooted();
   g_start.same_instance_before = IsSameInstance();
+  g_start.doubted_before = before.made_on_boot && !g_start.same_instance_before;
   g_start.ids_vouched_before = AreIdsVouchedFor();
 
   Storage<sqlite3::Connection> db;

@@ -87,6 +87,14 @@ struct DurableGhost {
   bool starting = false;
   bool owed = false;
   bool debt_cleared_as_durable = false;
+  // Whether the filesystem can be asked of a write that failed before; whether,
+  // asked, it gave an answer, and said that one may have; and whether the
+  // database has the cache read again after the next boot
+  // (cache_state.made_on_boot), which StartRun says of each new one.
+  bool tells_of_failed_writes = false;
+  bool answered = false;
+  bool failed_before = false;
+  bool doubted = false;
   bool recorded = false;
   // The source directory as WhyNamesCannotBeKept asks after it: what its statx
   // says beside its type, its flags, and whether the filesystem may have

@@ -31,8 +31,8 @@ namespace dcfs {
 // closed_mountpoints; v22 source_id_map; v23 dirty.fuse_gen, unnamed_rows, and
 // nodeids and generations of the backing's (BackingFilesystem::handle_format);
 // v24 the mark beside the database (kFirstWithMark); v25 the notes of hidden
-// names (kTablesOfNotes); v26 dentries.d_ino and d_type.
-inline constexpr int kSchemaVersion = 26;
+// names (kTablesOfNotes); v26 dentries.d_ino and d_type; v27 made_on_boot.
+inline constexpr int kSchemaVersion = 27;
 
 // The first schema whose caches have a CacheMark: only of one of those does its
 // absence say anything.
@@ -70,7 +70,7 @@ struct SchemaStep {
 // gives_derived_nodeids, so it cannot rebuild a table that others refer to the
 // plain way: DROP TABLE deletes the rows first, and the deletion of `inodes`'s
 // takes every name and xattr along.
-inline constexpr std::array<SchemaStep, 5> kSchemaSteps = {{
+inline constexpr std::array<SchemaStep, 6> kSchemaSteps = {{
     {.from = 21,
      .sql = "ALTER TABLE cache_state ADD COLUMN source_id_map TEXT"},
     {.from = 22,
@@ -122,6 +122,9 @@ inline constexpr std::array<SchemaStep, 5> kSchemaSteps = {{
             "WHERE state = 'unknown' AND d_ino IS NULL;"
             "CREATE INDEX dentries_listed ON dentries (parent) "
             "WHERE d_ino IS NOT NULL"},
+    // An older cache is not doubted: each would start cold once, for a failed
+    // write that hardly one of them has.
+    {.from = 26, .sql = "ALTER TABLE cache_state ADD COLUMN made_on_boot TEXT"},
 }};
 
 // Whether `steps` go one version at a time and end at `version`.
@@ -326,6 +329,12 @@ absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id);
 // it and clears it).
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
+
+// cache_state.made_on_boot: whether the cache was made on the boot of the last
+// start, or over what that boot showed (see schema.sql).
+absl::StatusOr<bool> GetMadeOnBoot(sqlite3::Connection &db);
+absl::Status SetMadeOnBoot(sqlite3::Connection &db,
+                           std::optional<std::string_view> made_on);
 
 // cache_state.unnamed_rows: Context::unnamed_rows as the last run left it. Once
 // set it stays.

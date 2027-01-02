@@ -90,6 +90,7 @@ qemu.btrfs.lazytime.w30-start-recovery.reads 1
 qemu.btrfs.noatime.w30-start-recovery.reads 1
 qemu.btrfs.relatime.w30-start-recovery.reads 1
 qemu.ext4.lazytime.w01-mount-fresh.flushes 1
+qemu.ext4.lazytime.w01-mount-fresh.reads 1 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 qemu.ext4.lazytime.w01-mount-fresh.writes 1
 qemu.ext4.lazytime.w14-forget-after-day-2.flushes 1
 qemu.ext4.lazytime.w14-forget-after-day-2.reads 1
@@ -98,22 +99,27 @@ qemu.ext4.lazytime.w19-start.reads 1
 qemu.ext4.lazytime.w26-start-after-burst.reads 1
 qemu.ext4.lazytime.w30-start-recovery.reads 1
 qemu.ext4.lazytime.w33-start-new-cache.flushes 1
+qemu.ext4.lazytime.w33-start-new-cache.reads 1 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 qemu.ext4.lazytime.w33-start-new-cache.writes 1
 qemu.ext4.lazytime.w54-start-after-synced.reads 1
 qemu.ext4.noatime.w01-mount-fresh.flushes 1
+qemu.ext4.noatime.w01-mount-fresh.reads 1 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 qemu.ext4.noatime.w01-mount-fresh.writes 1
 qemu.ext4.noatime.w19-start.reads 1
 qemu.ext4.noatime.w26-start-after-burst.reads 1
 qemu.ext4.noatime.w30-start-recovery.reads 1
 qemu.ext4.noatime.w33-start-new-cache.flushes 1
+qemu.ext4.noatime.w33-start-new-cache.reads 1 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 qemu.ext4.noatime.w33-start-new-cache.writes 1
 qemu.ext4.noatime.w54-start-after-synced.reads 1
 qemu.ext4.relatime.w01-mount-fresh.flushes 1
+qemu.ext4.relatime.w01-mount-fresh.reads 1 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 qemu.ext4.relatime.w01-mount-fresh.writes 1
 qemu.ext4.relatime.w19-start.reads 1
 qemu.ext4.relatime.w26-start-after-burst.reads 1
 qemu.ext4.relatime.w30-start-recovery.reads 1
 qemu.ext4.relatime.w33-start-new-cache.flushes 1
+qemu.ext4.relatime.w33-start-new-cache.reads 1 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 qemu.ext4.relatime.w33-start-new-cache.writes 1
 qemu.ext4.relatime.w54-start-after-synced.reads 1
 qemu.xfs.lazytime.w14-forget-after-day-2.flushes 1
@@ -124,32 +130,38 @@ qemu.xfs.relatime.w30-start-recovery.reads 1
 uml-tt.btrfs.lazytime.w30-start-recovery.reads 1
 uml-tt.btrfs.noatime.w30-start-recovery.reads 1
 uml-tt.btrfs.relatime.w30-start-recovery.reads 1
-uml-tt.ext4.lazytime.w01-mount-fresh.flushes 1
-uml-tt.ext4.lazytime.w01-mount-fresh.writes 1
+uml-tt.ext4.lazytime.w01-mount-fresh.flushes 5 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.lazytime.w01-mount-fresh.reads 3 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.lazytime.w01-mount-fresh.writes 10 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 uml-tt.ext4.lazytime.w14-forget-after-day-2.flushes 19
 uml-tt.ext4.lazytime.w14-forget-after-day-2.reads 3
 uml-tt.ext4.lazytime.w14-forget-after-day-2.writes 19
 uml-tt.ext4.lazytime.w19-start.reads 4
 uml-tt.ext4.lazytime.w26-start-after-burst.reads 4
 uml-tt.ext4.lazytime.w30-start-recovery.reads 4
-uml-tt.ext4.lazytime.w33-start-new-cache.flushes 1
-uml-tt.ext4.lazytime.w33-start-new-cache.writes 1
+uml-tt.ext4.lazytime.w33-start-new-cache.flushes 5 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.lazytime.w33-start-new-cache.reads 3 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.lazytime.w33-start-new-cache.writes 10 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 uml-tt.ext4.lazytime.w54-start-after-synced.reads 5
-uml-tt.ext4.noatime.w01-mount-fresh.flushes 1
-uml-tt.ext4.noatime.w01-mount-fresh.writes 1
+uml-tt.ext4.noatime.w01-mount-fresh.flushes 5 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.noatime.w01-mount-fresh.reads 3 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.noatime.w01-mount-fresh.writes 11 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 uml-tt.ext4.noatime.w19-start.reads 4
 uml-tt.ext4.noatime.w26-start-after-burst.reads 4
 uml-tt.ext4.noatime.w30-start-recovery.reads 4
-uml-tt.ext4.noatime.w33-start-new-cache.flushes 1
-uml-tt.ext4.noatime.w33-start-new-cache.writes 1
+uml-tt.ext4.noatime.w33-start-new-cache.flushes 5 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.noatime.w33-start-new-cache.reads 3 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.noatime.w33-start-new-cache.writes 10 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 uml-tt.ext4.noatime.w54-start-after-synced.reads 5
-uml-tt.ext4.relatime.w01-mount-fresh.flushes 1
-uml-tt.ext4.relatime.w01-mount-fresh.writes 1
+uml-tt.ext4.relatime.w01-mount-fresh.flushes 5 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.relatime.w01-mount-fresh.reads 3 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.relatime.w01-mount-fresh.writes 10 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 uml-tt.ext4.relatime.w19-start.reads 4
 uml-tt.ext4.relatime.w26-start-after-burst.reads 4
 uml-tt.ext4.relatime.w30-start-recovery.reads 4
-uml-tt.ext4.relatime.w33-start-new-cache.flushes 1
-uml-tt.ext4.relatime.w33-start-new-cache.writes 1
+uml-tt.ext4.relatime.w33-start-new-cache.flushes 5 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.relatime.w33-start-new-cache.reads 3 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
+uml-tt.ext4.relatime.w33-start-new-cache.writes 10 | the start that makes the cache asks whether a write has failed, in the spin-up of its sync
 uml-tt.ext4.relatime.w54-start-after-synced.reads 5
 uml-tt.xfs.lazytime.w14-forget-after-day-2.flushes 1
 uml-tt.xfs.lazytime.w14-forget-after-day-2.writes 1

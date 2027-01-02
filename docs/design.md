@@ -1463,8 +1463,48 @@ are in `dcfs/migrate.h` alone.
 | `mount_id` | The unique mount id (`statx` `STATX_MNT_ID_UNIQUE`) of SOURCE's mount at the last start: the instance of the backing filesystem that run served. A start after a clean stop on the same boot over the same instance carries the dirty set as it is. |
 | `source_id_map` | How the mount SOURCE was opened in mapped ids at the last start ('' if not at all): owners, groups, ACLs and file capabilities are cached as that mount shows them ("A SOURCE that maps ids otherwise", below). NULL where it is not known. |
 | `sync_owed` | 1 in every fresh database: the start syncs the backing once before it caches anything, then clears it. |
+| `made_on_boot` | The boot of the start that paid the sync, if SOURCE's filesystem can tell of a write that failed before that, and one may have; else, and from the first start on another boot on, NULL. A new cache knows nothing of such a write, and the kernel shows what it changed until the disk is read anew. So that start asks the filesystem ("A write that failed before the cache was made", below). If one may have failed, the first start on another boot, and each over another mount until then, forgets every listing, attribute and xattr (`ForgetAFreshCache`; `formal/writeback.tla`, `DoubtsFresh`). Every row stays, and with it what only the cache knows: nodeids, handles, a name's place in a listing, a directory's later access time, the dirty set. |
 | `subvolume_rows_dropped` | How many `subvolumes` rows have been deleted (trigger `subvolumes_dropped`): the sweep of the stub pins (`DirCacheFS::SweepPins`) looks for a pin whose row went only once it has moved. |
 | `last_placeholder_id` | The highest nodeid ever handed to a snapshot's placeholder of a nested subvolume (NULL before the first): the next one's is the one above, so none is handed out twice, even after one went ([Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source)). A wipe resets it and a power loss may roll it back: the new row's random generation keeps an old handle of the nodeid stale. |
+
+**A write that failed before the cache was made.** What a start that pays the
+sync asks, and what it cannot find out (`AskForFailedWrites`;
+all Linux v6.12, v6.18 and v7.3-rc7):
+
+- *ext4* is asked. A file with no name, opened in the root, starts a journal
+  handle: that fails with `EIO` or `EROFS` if the journal aborted or a block
+  could not be written to its final place. Then the filesystem's count of errors
+  (`/sys/fs/ext4/*/errors_count`) has to be 0. With a journal the count may come
+  late, so a remount that changes nothing waits for it first; the file, held
+  open over it, keeps that remount from making a read-only filesystem writable.
+  A count stays until an `e2fsck`: it costs each new cache one cold start, and
+  no later one. A sound ext4 may give no answer: with no free inode, over a
+  SOURCE whose root is no directory or an immutable one, or if dcfs has no
+  `/sys`. Then a WARNING says so, and the cache is kept: no sound one may start
+  cold. Asking reads the disk, once for each new cache.
+- *What ext4 does not tell.* The blocks of a file's data that it could not
+  allocate ("This should not happen!! Data will be lost",
+  `fs/ext4/inode.c:mpage_map_and_submit_extent`): the kernel shows a larger size
+  than the disk has, and only its log says so. A flush of the disk's cache that
+  failed, after which the disk works on: the journal looks at no result of
+  `blkdev_issue_flush` (`fs/jbd2/commit.c:jbd2_journal_commit_transaction`,
+  `fs/jbd2/checkpoint.c:jbd2_cleanup_journal_tail`), and without a journal one
+  caller is told, once. And over a SOURCE that is mounted read-only, where no
+  file can be made: a journal that aborted with nobody there to notice
+  (`formal/limitations/writeback_new_cache_ext4_data.cfg`).
+- *No other type* is asked, and its cache is not doubted: every sound one would
+  start cold for a failure that hardly any has seen (russ, 2027-01-01: "No to
+  slow starts"). *xfs and btrfs* stop when a write of metadata fails, which the
+  start's sync is told of, but say nothing of a file's data
+  (`formal/limitations/writeback_new_cache_xfs_data.cfg`, `_btrfs_data.cfg`;
+  row F3151 is to compare each file with the disk). Of a type that dcfs has no
+  choices for it knows no way to ask
+  (`formal/limitations/writeback_new_cache_generic.cfg`). An NFS client shows
+  what the server has, but while it holds a write delegation of a file, the size
+  of a write that the server refused
+  (`NfsDelegationFactsTest.ARefusedWriteShowsUnderADelegation`; row F4197). Such
+  a cache keeps a size that the disk has not until something changes the file
+  (docs/limitations.md).
 
 History: until version 8 this table had `last_stub_id`, the highest boundary
 stub nodeid ever handed out ([Boundary stubs](#boundary-stubs)). A subvolume's
