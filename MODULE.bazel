@@ -11,7 +11,7 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
 bazel_dep(name = "bedrock", version = "0.1.0")
 git_override(
     module_name = "bedrock",
-    commit = "e57537b2d74051073ec1e6b3dcf36b24eb022763",
+    commit = "a44c12b5be79edd2ad631775f256ba64f7897ead",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
@@ -20,7 +20,7 @@ git_override(
 bazel_dep(name = "fusewire", version = "0.1.0")
 git_override(
     module_name = "fusewire",
-    commit = "57e241b4767614a0d92c05a44b694e6aecea74eb",
+    commit = "e1ab8fa9d9ca4b247d235c9ab3b89004aec8cd26",
     remote = "https://github.com/eatnumber1/fusewire.git",
 )
 
