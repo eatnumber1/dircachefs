@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/log.h"
@@ -37,21 +38,23 @@ constexpr int kLooksPerStep = 256;
 
 }  // namespace
 
-absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &request) {
+absl::StatusOr<bool> SyncPoint::Step(Context &ctx, Request &request,
+                                     const SyncPoint *absl_nullable unproved) {
   // Before anything: an fsync that returns 0 after one that failed says
   // nothing, and only the mark tells.
   RETURN_IF_ERROR(RecordFailures(ctx));
   asked_backing_ = false;
-  ASSIGN_OR_RETURN(bool more, LookOn(ctx, request));
+  ASSIGN_OR_RETURN(bool more, LookOn(ctx, request, unproved));
   RETURN_IF_ERROR(ClearCoveredObjects(ctx));
   return more;
 }
 
-absl::StatusOr<bool> SyncPoint::LookOn(Context &ctx, Request &request) {
+absl::StatusOr<bool> SyncPoint::LookOn(
+    Context &ctx, Request &request, const SyncPoint *absl_nullable unproved) {
   // Twice as many each time: a step that syncs the first row reads no more.
   int looked = 0;
   for (int most = 1; looked < kLooksPerStep && !asked_backing_; most *= 2) {
-    ASSIGN_OR_RETURN(Looked found, Look(ctx, request, most));
+    ASSIGN_OR_RETURN(Looked found, Look(ctx, request, unproved, most));
     looked += most;
     switch (found) {
       case Looked::kNothingLeft:
@@ -95,15 +98,16 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Commit(Context &ctx,
   RETURN_IF_ERROR(CommitAll(ctx, request));
   committed_at_ = BeginFill(ctx);
   // Whatever it waited for, this commit covers too.
-  unproved_ = nullptr;
+  beside_unproved_ = false;
   GoTo(ctx.filesystem.sync_scheme == SyncScheme::kOneCommit
            ? Part::kWrittenFiles
            : Part::kProof);
   return Looked::kSynced;
 }
 
-absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx,
-                                                  Request &request, int most) {
+absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(
+    Context &ctx, Request &request, const SyncPoint *absl_nullable unproved,
+    int most) {
   absl::StatusOr<Looked> found = Looked::kNothingLeft;
   Part next = Part::kEnd;
   auto look_at_directory = [&](const DirtyRow &row)
@@ -149,7 +153,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx,
           due_ && !times_held_back_ ? DirtyKind::kWritten : DirtyKind::kAll,
           LookAtRow([&](const DirtyRow &row)
                         ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-                          return WriteOut(ctx, request, row);
+                          return WriteOut(ctx, request, unproved, row);
                         }));
       // With nothing due, no commit: it would write what other programs have
       // changed.
@@ -301,11 +305,11 @@ absl::StatusOr<OldestDirty> SyncPoint::Left(Context &ctx) const {
   return due_ ? left : older(left, left_others_);
 }
 
-absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
-                                                      Request &request,
-                                                      const DirtyRow &row) {
+absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(
+    Context &ctx, Request &request, const SyncPoint *absl_nullable unproved,
+    const DirtyRow &row) {
   // One that an earlier commit covered, and that waits for its proof.
-  if (unproved_ != nullptr && unproved_->Committed(ctx, row)) return Pass(row);
+  if (unproved != nullptr && unproved->Committed(ctx, row)) return Pass(row);
   bool due = Due(row) && !IsKept(ctx, row.id);
   if (due && row.mode == 0) {
     // A row that outlived its inode stands for nothing.
