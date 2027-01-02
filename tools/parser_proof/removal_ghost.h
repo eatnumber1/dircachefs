@@ -104,6 +104,8 @@ struct RemovalGhost {
   bool in_flight = false;
   // One of BeginGuardsOnly is in flight too, which ends before that one.
   bool guards_only = false;
+  // And the one of it that names the number of the directory that goes, on NFS.
+  bool number_named = false;
   bool owns_parent = false;
   bool owns_child = false;
   // The reply, and the drops of the kernel's attributes.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/metadata_cache.h"
 
+#include <asm-generic/errno.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -30,6 +31,7 @@
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "bedrock/escape.h"
@@ -1323,6 +1325,18 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
       }
       result = UpsertResult{.id = id, .fuse_gen = fuse_gen, .created = false};
       return absl::OkStatus();
+    }
+
+    // Else the rows with the number may be of a newer directory. The kernel
+    // sends a LOOKUP again, once, and then tells the program (fs/namei.c:
+    // filename_lookup, Linux v7.3; row F4194).
+    // Read, not pinned: a program would be told ESTALE the first time
+    if (born == Born::kAnywhere && ctx.hidden_files.has_value() &&
+        S_ISDIR(stx.stx_mode) &&
+        !NoMutationSince(ctx, snapshot, GuardOfNumber(ino))) {
+      return ErrnoToStatus(
+          ESTALE, absl::StrCat("A directory with the inode number ", ino,
+                               " was removed while this one was read"));
     }
 
     // The backing filesystem reused this inode number for a new object: the
