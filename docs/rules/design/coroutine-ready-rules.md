@@ -18,10 +18,11 @@ of a request. Code must not change shared state without the lock of the shared
 state. Code must not change the cache database without the write lock. Code
 must not change the dirty state without the write lock. A mutation must not
 start without the write lock. A transaction of the write lock may cross a
-suspension point. A transaction must not contain a backing syscall. A call that
-crosses a suspension point must return `co::Co`. A credential switch must not
-cross a suspension point. When a mutation changes an inode after the start of a
-fill, the fill must not record a fact about the inode.
+suspension point. When code holds the write lock, the code must not take an
+order. A transaction must not contain a backing syscall. A call that crosses a
+suspension point must return `co::Co`. A credential switch must not cross a
+suspension point. When a mutation changes an inode after the start of a fill,
+the fill must not record a fact about the inode.
 
 <!-- background -->
 
@@ -66,8 +67,36 @@ rule here"):
      `open_for_write`, and so record as known what it read before the last
      writes. So `EndWrites` and the removal from `open_for_write` are under
      one hold of the write lock.
-   - The write lock comes first. Under any other mutex, nothing takes
-     another one.
+   - The write lock comes first. Under any other mutex, nothing takes another
+     one. The exception is the orders, which come before the write lock. (The
+     lock of a sync point's steps, below, comes before those.) An *order* is a
+     lock of coroutines whose only work is that two requests do not run in
+     between each other. Who waits for it is suspended, and the thread goes on,
+     so it may be held over SQL and over a call on a disk. It is never asked
+     for under the write lock, nor by who holds it already. Who comes first
+     gets it first. Three are a `co::Mutex`. Hidden names need one that stats
+     can share, which ringwork does not have yet. There are four (none is built
+     yet), taken in this sequence:
+     1. *exec*, for each file: an exec, and what may write the file (row
+        F4243).
+     2. *error*, for each object: whoever asks the kernel for its write
+        error, until its dirty row has the error (row F4257).
+     3. *hidden names*, one for the mount: a change of hidden names on NFS.
+        Stats share it (rows F4184 and F4258).
+     4. *mark*, one for the cache: making the mark beside the database, and
+        an open that cannot be recorded (row F4256).
+
+     Hidden names come after exec and error because an open by handle stats
+     the object, and so waits for that order. A sync point opens a file so
+     while it has the file's error order. The last `RELEASE` of the file takes
+     both, and would wait for the sync point for good if it had the hidden
+     names first. A `RELEASE` or a `FORGET` may wait for an order. What the
+     kernel needs in order to answer a call that a holder waits for may not.
+     `formal/request_orders.tla` has this sequence. What an order is for has a
+     model of its own, with the order's absence as a known bug
+     (`sync_error_told`, `hidden_names_order`, `full_cache`), but for *exec*:
+     `formal/reval_exec.tla` takes it as given that the requests of one file
+     do not overlap. A fifth order is a change of this rule.
 4. **What was read before a pause is recorded only through its `CacheFill`.** A
    `CacheFill` holds the `Version` at which it began: a value of the guards'
    counter (`FillGuards::seq`), which moves whenever a change of any inode
@@ -97,7 +126,8 @@ rule here"):
    goes on with other requests until SQLite has its answer. Only what the
    write lock guards is safe over a SQL call. So the body
    - holds no other mutex over a SQL call, such as the guards': another
-     request on the thread could want it, and the thread would stop for good;
+     request on the thread could want it, and the thread would stop for good
+     (an order of point 3 suspends who wants it, and may be held);
    - relies over a SQL call on no state that the write lock does not guard.
 6. **The write lock is never held over a call on the backing disk**, as every
    other writer would wait with it, and never taken twice, which would wait
@@ -133,12 +163,15 @@ nor to record a value through a later `CacheFill` than the one that read it. A
 review looks for both until a check does (rows F4158, F4159).
 
 Nobody holds a mutex over a SQL call or a wait for a disk, but for the write
-lock, which is held over SQL. What has another mutex in dcfs is a library that
-can reach neither (`dcfs/mutex_users.txt`, `//tools:mutex_users_test`). A
-library of another project that has one is on the same list. It may reach a
-system call, so its reason there says that it makes none that waits while it
-holds the mutex, and a review judges that. A review also looks whether a library
-calls a function that it was given while it holds the mutex.
+lock, which is held over SQL, the orders of point 3, which are held over both,
+and the lock of a sync point's steps (`PeriodicSync::steps_`), which nobody
+waits for: who finds it held goes on. What has another mutex in dcfs is a
+library that can reach neither (`dcfs/mutex_users.txt`,
+`//tools:mutex_users_test`). A library of another project that has one is on the
+same list. It may reach a system call, so its reason there says that it makes
+none that waits while it holds the mutex, and a review judges that. A review
+also looks whether a library calls a function that it was given while it holds
+the mutex.
 
 **What dcfs does not follow yet.** Nothing in dcfs pauses today: it has one
 thread, and `InlineIo` makes every call at once (`dcfs/inline_io.h`). So none

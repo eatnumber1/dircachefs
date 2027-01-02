@@ -2827,6 +2827,34 @@ tlc_test(
     spec = "nfs_sync.tla",
 )
 
+# The sequence of the orders that requests hold over SQL and a disk
+# (request_orders.tla; README.md, "The request orders model").
+[
+    tlc_test(
+        name = "%s_test" % config.replace(
+            "known_bugs/",
+            "known_bug_",
+        ).removeprefix("MC_"),
+        size = "small",
+        timeout = "short",
+        srcs = ["request_orders.tla"] if config.startswith("known_bugs/") else [],
+        config = "%s.cfg" % config,
+        expect_violation = violation,
+        resources = "small",
+        spec = "%s.tla" % (config if config.startswith("known_bugs/") else "request_orders"),
+    )
+    for config, violation in {
+        "MC_request_orders": "",
+        "MC_request_orders_exec": "",
+        "MC_request_orders_reach": "Invariant NoChainReached is violated",
+        "known_bugs/request_orders_hidden_before_error": "Invariant AllEnd is violated",
+        "known_bugs/request_orders_hidden_before_exec": "Invariant AllEnd is violated",
+        "known_bugs/request_orders_holder_asks_again": "Invariant AllEnd is violated",
+        "known_bugs/request_orders_stat_in_stat": "Invariant AllEnd is violated",
+        "known_bugs/request_orders_under_write_lock": "Invariant AllEnd is violated",
+    }.items()
+]
+
 # The late requests model (late_requests.tla; README.md, "The late requests
 # model"; row F3155): what dcfs records over an NFS source whose server has yet
 # to do a request of a killed run.
