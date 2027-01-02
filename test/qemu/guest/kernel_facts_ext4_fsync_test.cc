@@ -145,6 +145,10 @@ constexpr mode_t kOwnerOnly = 0600;
 constexpr off_t kSmaller = 100;
 
 absl::Status Create(Scene &s) { return WriteFile(s.In("new")); }
+absl::Status CreateWithNoName(Scene &s) {
+  return BackingOpenat(DirFd::kCwd, s.base, O_TMPFILE | O_RDWR, kOwnerOnly)
+      .status();
+}
 absl::Status MakeDirectory(Scene &s) { return Mkdir(s.In("new")); }
 absl::Status MakeSymlink(Scene &s) {
   return BackingSymlinkat("target", DirFd::kCwd, s.In("new"));
@@ -198,6 +202,9 @@ absl::Status WriteAppending(Scene &s) {
 const std::vector<Kind> &Kinds() {
   static const absl::NoDestructor<std::vector<Kind>> kKinds(std::vector<Kind>{
       {.name = "create", .prepare = Nothing, .change = Create},
+      {.name = "create, O_TMPFILE",
+       .prepare = Nothing,
+       .change = CreateWithNoName},
       {.name = "mkdir", .prepare = Nothing, .change = MakeDirectory},
       {.name = "symlink", .prepare = Nothing, .change = MakeSymlink},
       {.name = "mknod", .prepare = Nothing, .change = MakeNode},

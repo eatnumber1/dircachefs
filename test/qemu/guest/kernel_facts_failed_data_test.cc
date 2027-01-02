@@ -2,6 +2,8 @@
 // What the kernel shows of a file whose data it could not write, and the disk
 // never has (row F3151). The metadata is synced after the failure, and then the
 // power is lost (dm-flakey's drop_writes). The disk's stat is known before:
+// - ext4 shows it: the size on the disk moves before the data is written
+//   (fs/ext4/inode.c:mpage_map_and_submit_extent);
 // - xfs shows all but the size (fs/xfs/xfs_aops.c:xfs_end_ioend leaves out
 //   xfs_setfilesize), which its bulkstat has (fs/xfs/xfs_itable.c:
 //   xfs_bulkstat_one_int, i_disk_size);
@@ -37,6 +39,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/backing_syscalls.h"
@@ -120,8 +123,8 @@ enum class Write {
 // One kind of write.
 struct Shape {
   std::string_view name;
-  // Of btrfs's alone.
-  bool only_btrfs = false;
+  // The filesystems that have it, "" for all.
+  std::string_view only = {};
   Before before;
   Write write;
   off_t at = 0;
@@ -162,46 +165,49 @@ constexpr auto kShapes = std::to_array<Shape>({
      .before = Before::kPreallocatedBeyond,
      .write = Write::kPage},
     {.name = "clone append",
+     .only = "xfs btrfs",
      .before = Before::kCloned,
      .write = Write::kPage,
      .at = kSecondPage},
     {.name = "clone overwrite",
+     .only = "xfs btrfs",
      .before = Before::kCloned,
      .write = Write::kPage},
     {.name = "clone overwritten before",
+     .only = "xfs btrfs",
      .before = Before::kClonedAndOverwritten,
      .write = Write::kNone,
      .none_refused = true},
     {.name = "compressed append",
-     .only_btrfs = true,
+     .only = "btrfs",
      .before = Before::kCompressedTwoPages,
      .write = Write::kPage,
      .at = kThirdPage},
     {.name = "compressed overwrite",
-     .only_btrfs = true,
+     .only = "btrfs",
      .before = Before::kCompressedTwoPages,
      .write = Write::kPage},
     {.name = "nocow append",
-     .only_btrfs = true,
+     .only = "btrfs",
      .before = Before::kNoCow,
      .write = Write::kPage,
      .at = kSecondPage},
     {.name = "nocow overwrite",
-     .only_btrfs = true,
+     .only = "btrfs",
      .before = Before::kNoCow,
      .write = Write::kPage},
     {.name = "nocow direct append",
-     .only_btrfs = true,
+     .only = "btrfs",
      .before = Before::kNoCow,
      .write = Write::kDirect,
      .at = kSecondPage},
     {.name = "compressed inline",
-     .only_btrfs = true,
+     .only = "btrfs",
      .before = Before::kCompressedEmpty,
      .write = Write::kPage,
      .none_refused = true},
     {.name = "inline",
-     .only_btrfs = true,
+     .only = "btrfs",
      .before = Before::kEmpty,
      .write = Write::kLittle,
      .none_refused = true},
@@ -409,7 +415,7 @@ TEST_P(FailedDataTest, TheFilesystemKnowsWhatTheDiskHas) {
   ASSERT_THAT(Mount(source.fstype, source.options), IsOk());
   std::vector<Shape> shapes;
   for (const Shape &shape : kShapes) {
-    if (!shape.only_btrfs || source.fstype == "btrfs") {
+    if (shape.only.empty() || absl::StrContains(shape.only, source.fstype)) {
       shapes.push_back(shape);
     }
   }
@@ -460,9 +466,13 @@ TEST_P(FailedDataTest, TheFilesystemKnowsWhatTheDiskHas) {
 INSTANTIATE_TEST_SUITE_P(
     Sources, FailedDataTest,
     testing::Values(
+        bedrock::NamedInput<Source>{"Ext4WithoutAJournal",
+                                    {"sda", "ext4", "", {}, {}}},
+        bedrock::NamedInput<Source>{
+            "Ext4", {"sdd", "ext4", "commit=2147483,noinit_itable", {}, {}}},
         bedrock::NamedInput<Source>{
             "Xfs",
-            {"sda",
+            {"sdb",
              "xfs",
              "",
              {"new: size", "append: size", "preallocated beyond: size",
@@ -470,7 +480,7 @@ INSTANTIATE_TEST_SUITE_P(
              {"clone overwritten before: blocks"}}},
         bedrock::NamedInput<Source>{
             "Btrfs",
-            {"sdb",
+            {"sdc",
              "btrfs",
              "commit=3600",
              {"new: size mtime ctime", "append: size mtime ctime",
