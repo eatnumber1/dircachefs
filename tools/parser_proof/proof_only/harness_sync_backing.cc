@@ -143,13 +143,11 @@ void Prove() {
   }
 #ifdef VACUITY_ACCEPT
   // The rarest OK: the rows went, of a source that was read-only at the start.
-  if (answer.ok() && g.cleared && read_only_at_start) {
-    Check(false, "vacuity-accept");
-  }
+  Check(!answer.ok() || !g.cleared || !read_only_at_start, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
   // Every call returned 0, and dcfs saw that it means nothing.
-  if (!answer.ok() && !g.refused) Check(false, "vacuity-refuse");
+  Check(answer.ok() || g.refused, "vacuity-refuse");
 #endif
 }
 

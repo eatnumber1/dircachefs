@@ -198,7 +198,7 @@ void ProveNameDurable(Context &ctx, const SyncPoint &point, uint64_t began,
       (point.*Of(FileNameDurableTag()))(ctx, kSyncedObject);
   Check(durable.ok() == !g_sync.holders_refused, "names-answer");
 #ifdef VACUITY_REFUSE
-  if (!durable.ok()) Check(false, "vacuity-refuse");
+  Check(durable.ok(), "vacuity-refuse");
 #endif
   KnownNames names = NamesOf(began);
   if (durable.ok() && names.any) CheckKnownNames(*durable, names);

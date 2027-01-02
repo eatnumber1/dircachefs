@@ -125,14 +125,14 @@ void Prove() {
   Storage<SillyRenames> silly_renames;
   HiddenFiles &hidden_files = ctx.get().hidden_files.emplace(
       *Cleared(notes.value), "", std::move(*Cleared(silly_renames.value)));
-  bool noted = OF_THE_CHANGE ? ProveNoteOfTheChange(ctx.get(), hidden_files)
-                             : ProveNoteOfTheFound(ctx.get(), hidden_files);
+  [[maybe_unused]] bool noted =
+      OF_THE_CHANGE ? ProveNoteOfTheChange(ctx.get(), hidden_files)
+                    : ProveNoteOfTheFound(ctx.get(), hidden_files);
 #ifdef VACUITY_ACCEPT
   Check(!noted, "vacuity-accept");
-#elif defined(VACUITY_REFUSE)
+#endif
+#ifdef VACUITY_REFUSE
   Check(noted, "vacuity-refuse");
-#else
-  static_cast<void>(noted);
 #endif
 }
 

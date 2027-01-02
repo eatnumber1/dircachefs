@@ -401,7 +401,7 @@ void Prove() {
   Storage<SillyRenames> silly_renames;
   HiddenFiles files(*Cleared(notes.value), "",
                     std::move(*Cleared(silly_renames.value)));
-  bool was_there = false;
+  [[maybe_unused]] bool was_there = false;
   if (kStep <= Step::kDropTimeOf) {
     was_there = ProveTimes(files);
   } else if (kStep <= Step::kForgotten) {
@@ -415,10 +415,9 @@ void Prove() {
   }
 #ifdef VACUITY_ACCEPT
   Check(!was_there, "vacuity-accept");
-#elif defined(VACUITY_REFUSE)
+#endif
+#ifdef VACUITY_REFUSE
   Check(was_there, "vacuity-refuse");
-#else
-  static_cast<void>(was_there);
 #endif
 }
 

@@ -355,24 +355,23 @@ void Prove() {
   if (kGives == Gives::kLess) {
     CheckStillKnown(fs, before, kept, kept.lookups - given);
 #ifdef VACUITY_ACCEPT
-    if (kept.held_open) Check(false, "vacuity-accept");
+    Check(!kept.held_open, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-    if (kept.named) Check(false, "vacuity-refuse");
+    Check(!kept.named, "vacuity-refuse");
 #endif
   } else {
     CheckForgotten(fs, before, kept);
     Check(in_a_set || world.ctx().answers.seq == answers, "marked-in-vain");
     Check(!in_a_set || world.ctx().answers.seq != answers, "not-marked");
 #ifdef VACUITY_ACCEPT
-    if (before.written && g_open.recorded.attrs && !g_open.recorded.store) {
-      Check(false, "vacuity-accept");
-    }
+    bool found_accept =
+        before.written && g_open.recorded.attrs && !g_open.recorded.store;
+    Check(!found_accept, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-    if (kept.held_open && Written(fs).Contains(kId)) {
-      Check(false, "vacuity-refuse");
-    }
+    bool found_refuse = kept.held_open && Written(fs).Contains(kId);
+    Check(!found_refuse, "vacuity-refuse");
 #endif
   }
 }

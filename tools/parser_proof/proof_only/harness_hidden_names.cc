@@ -23,6 +23,7 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/sip_hash.h"
+#include "tools/parser_proof/io_ghost.h"  // IWYU pragma: keep (for an end)
 #include "tools/parser_proof/sip_hash_ghost.h"
 #include "tools/parser_proof/text_harness.h"
 
@@ -101,10 +102,10 @@ template <size_t kHandle, size_t kDirectory, size_t kOther,
                    Same(file.directory, other.directory);
   CheckText(same_input == same_file, "another-file");
 #ifdef VACUITY_ACCEPT
-  CheckText(!same_input, "vacuity-accept");
+  Check(!same_input, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  CheckText(same_input, "vacuity-refuse");
+  Check(same_input, "vacuity-refuse");
 #endif
 }
 

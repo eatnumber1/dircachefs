@@ -136,6 +136,14 @@ void CheckGivenBack(DirCacheFS &fs, const absl::Status &answer) {
         "changed-after-the-undo");
 }
 
+void CheckRefuseIsReached([[maybe_unused]] bool writes) {
+#ifdef VACUITY_REFUSE
+  bool found = g_open.replies == 0 && writes == kWrites &&
+               (writes ? g_open.marked : g_make.given_back);
+  Check(!found, "vacuity-refuse");
+#endif
+}
+
 void Prove() {
   AssertMayWaitForDisk();
   Request state;
@@ -167,12 +175,7 @@ void Prove() {
   g_make.held_on = before.held_on;
   absl::Status answer =
       fs.Create(state, request.value(), kParent, {.name = "f", .flags = flags});
-#ifdef VACUITY_REFUSE
-  if (g_open.replies == 0 && writes == kWrites &&
-      (writes ? g_open.marked : g_make.given_back)) {
-    Check(false, "vacuity-refuse");
-  }
-#endif
+  CheckRefuseIsReached(writes);
   Check(!g_make.made || g_make.said_writable == writes, "made-for-writing");
   if (g_make.given_back) {
     CheckGivenBack(fs, answer);
@@ -197,7 +200,8 @@ void Prove() {
         "open-for-write");
   CheckTheInvariant(fs, before);
 #ifdef VACUITY_ACCEPT
-  if (answer.ok() && writes == kWrites) Check(false, "vacuity-accept");
+  bool found_accept = answer.ok() && writes == kWrites;
+  Check(!found_accept, "vacuity-accept");
 #endif
 }
 
