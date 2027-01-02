@@ -780,6 +780,97 @@ TEST_F(DirCacheFSTest, TheLastCloseLeavesARequestItsDescriptor) {
   EXPECT_EQ(Getxattr(f, "user.own", kRoom).payload, "own");
 }
 
+struct AmidAWrite {
+  std::string_view name;
+  // The first open's.
+  int flags = O_WRONLY;
+  // What the WRITE's flags have besides, which an F_SETFL set.
+  int set_since = 0;
+  // The call of the WRITE that the others come at.
+  std::string_view call;
+  // The flags of each open that comes, and how many come.
+  int others_open = O_WRONLY;
+  int others = 0;
+  // What the flags of another WRITE of the first open have besides, if one
+  // comes.
+  std::optional<int> another_has = std::nullopt;
+  // Whether they put another descriptor where the WRITE found its own.
+  bool replaces = false;
+};
+
+class AmidAWriteTest : public DirCacheFSTest,
+                       public testing::WithParamInterface<AmidAWrite> {};
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, AmidAWriteTest,
+    testing::Values(
+        // The file's write descriptor appends, and this one does not.
+        AmidAWrite{.name = "AnOpenThatReplacesTheWriteDescriptor",
+                   .flags = O_WRONLY | O_APPEND,
+                   .call = "WriteFile",
+                   .others = 1,
+                   .replaces = true},
+        AmidAWrite{.name = "AWriteThatReplacesTheOpensOwn",
+                   .set_since = O_NOATIME,
+                   .call = "WriteFile",
+                   .another_has = O_NOATIME | O_APPEND,
+                   .replaces = true},
+        // Enough for the table of the opens to grow.
+        AmidAWrite{.name = "OpensThatMoveTheTable",
+                   .set_since = O_NOATIME,
+                   .call = "ReopenFd",
+                   .others = 64}),
+    [](const auto &tested) { return std::string(tested.param.name); });
+
+// While a WRITE waits for the backing, other requests change what it found. It
+// goes on through the descriptor that it had, and the open keeps one that was
+// made for it. No proof: none was tried, as the proofs of a write
+// (harness_change_data, tools/parser_proof) have one request.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(AmidAWriteTest, KeepsItsDescriptor) {
+  const AmidAWrite &c = GetParam();
+  WriteFile(Path("f"), "abc");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, c.flags);
+  ASSERT_EQ(open.error, 0);
+  std::vector<uint64_t> others;
+  AtBackingCall amid(c.call, [&, handle = fh](int call) {
+    if (call != 1) return;
+    int open_before = OpenFdCount();
+    for (int i = 0; i < c.others; ++i) {
+      auto [other, other_fh] = Open(f, c.others_open);
+      EXPECT_EQ(other.error, 0);
+      others.push_back(other_fh);
+    }
+    if (c.another_has.has_value()) {
+      EXPECT_EQ(
+          Write(f, handle, "y", 1, 0, 0, 0, c.flags | *c.another_has).error, 0);
+    }
+    // The one that was replaced is open yet.
+    if (c.replaces) EXPECT_EQ(OpenFdCount(), open_before + 1);
+  });
+  observers_->Add(&amid);
+  int flags = c.flags | c.set_since;
+  EXPECT_EQ(Write(f, fh, "x", 0, 0, 0, 0, flags).error, 0);
+  observers_->Remove(&amid);
+  ASSERT_GE(amid.count(), 1);
+  EXPECT_EQ(ReadWholeFile(Path("f")),
+            c.another_has.has_value() ? "xyc" : "xbc");
+  // (Another's flags ask for another descriptor.)
+  if (!c.another_has.has_value()) {
+    BackingCalls calls;
+    observers_->Add(&calls);
+    EXPECT_EQ(Write(f, fh, "x", 0, 0, 0, 0, flags).error, 0);
+    observers_->Remove(&calls);
+    EXPECT_THAT(calls.calls, Not(Contains("ReopenFd")));
+  }
+  for (uint64_t other : others) EXPECT_EQ(Release(f, other).error, 0);
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+}
+
 // Likewise a forged MKDIR's and MKNOD's umask: each request carries its
 // caller's, under which the backing makes the new object.
 TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {
