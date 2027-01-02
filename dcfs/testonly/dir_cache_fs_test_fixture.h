@@ -387,6 +387,10 @@ class DirCacheFSTest : public ::testing::Test {
     HarnessDb() = db_.Get();
   }
 
+  // Ends what OpenCache began, but for the connection. Before `db_` is closed,
+  // as the checker takes its hook from it when it goes.
+  void StopChecking();
+
   // Starts the filesystem over the source tree built so far: a fresh
   // cache (a database file beside the source tree, in WAL mode as main.cc
   // has it), a DirCacheFS, and a session (NewSession) that has seen
