@@ -58,6 +58,7 @@ bedrock+//bedrock:fusectl
 //dcfs:umount_helper
 # SQLite's unix VFS's open, stat, access, unlink and directory open of the cache database's files, made with *at calls on its directory held from startup (docs/rules/design/fds-never-paths.md); a failed credential restore's exit leaves them, and SQLite keeps the -wal for the next start
 bedrock+//bedrock:sqlite_files_at
+bedrock+//bedrock:sqlite_rewrite_wal
 # the record that the cache's disk failed, in the daemon's lock directory, held from startup: made, read and removed with *at calls on it
 //dcfs:cache_failure
 //dcfs:cache_failure_test
@@ -143,6 +144,7 @@ fsgauntlet+//test/qemu:daemon_mount
 //test/qemu:btrfs_root_item
 //test/qemu:helper_mount_fuse_dcfs
 //test/qemu:cache_fs_regime_test_bin
+//test/qemu:cache_log_rewrite_test_bin
 //test/qemu:chrooted_daemon_test_bin
 //test/qemu:crashed_daemon_test_bin
 //test/qemu:mount_dcfs_test_bin

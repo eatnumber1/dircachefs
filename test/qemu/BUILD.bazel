@@ -10162,6 +10162,40 @@ cc_library(
     ],
 )
 
+# guest/cache_log_rewrite_test.cc: a start over a log of the cache whose sync
+# failed.
+qemu_cc_test(
+    name = "cache_log_rewrite_test",
+    size = "small",
+    srcs = ["guest/cache_log_rewrite_test.cc"],
+    data = ["@bedrock//tools/base:testutil"],
+    dcfs = True,
+    disks = [
+        ("sdb", "ext4", "64M"),
+        ("sdc", "ext4", "64M"),
+        ("sdd", "ext4", "64M"),
+    ],
+    dmsetup = True,
+    modules = ["dm_flakey"],
+    deps = [
+        ":dcfs_mount",
+        ":fault_disk",
+        ":faulty_disks_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What the tests of sequences of changes share.
 cc_library(
     name = "crash_sequence_test",

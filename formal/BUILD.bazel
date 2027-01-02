@@ -2852,6 +2852,7 @@ tlc_test(
         "restart_keeps_salt",
         "no_ckpt_at_open",
         "ckpt_after_failure",
+        "log_not_rewritten",
     ]
 ]
 
@@ -2874,18 +2875,6 @@ tlc_test(
         "ext4_nojournal",
     ]
 ]
-
-# A start that trusts a WAL whose fsync may have failed: the code until row
-# F4192.
-tlc_test(
-    name = "limitation_cachefs_wal_killed_after_failure_test",
-    size = "small",
-    timeout = "short",
-    config = "limitations/cachefs_wal_killed_after_failure.cfg",
-    expect_violation = "Invariant CrashSound is violated",
-    resources = "small",
-    spec = "cachefs_wal.tla",
-)
 
 # Reach witness: StaleBlocks gives stale content to a WAL page grown over
 # again after a truncation, not only to one that read as zeros.

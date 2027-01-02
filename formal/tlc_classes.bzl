@@ -191,6 +191,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_cachefs_wal_ckpt_no_db_sync_test": "small",  # 2,825
     "known_bug_cachefs_wal_ckpt_no_wal_sync_test": "small",  # 179
     "known_bug_cachefs_wal_header_not_synced_test": "small",  # 5,243
+    "known_bug_cachefs_wal_log_not_rewritten_test": "small",  # 277
     "known_bug_cachefs_wal_no_chain_test": "small",  # 1,352
     "known_bug_cachefs_wal_no_ckpt_at_open_test": "small",  # 3,918
     "known_bug_cachefs_wal_no_wal_sync_test": "small",  # 5

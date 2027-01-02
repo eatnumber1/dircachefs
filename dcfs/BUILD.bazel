@@ -4193,6 +4193,7 @@ cc_library(
         "@bedrock//bedrock:ret_check",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:sqlite",
+        "@bedrock//bedrock:sqlite_rewrite_wal",
         "@bedrock//bedrock:status",
         "@sqlite//:sqlite3",
     ],

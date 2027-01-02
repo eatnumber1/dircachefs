@@ -26,6 +26,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/sqlite.h"
+#include "bedrock/sqlite_rewrite_wal.h"
 #include "bedrock/status.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/device_id.h"
@@ -645,15 +646,36 @@ absl::Status TakeSchemaSteps(sqlite3::Connection &db, int64_t version,
             "dcfs that wrote it can still use it";
 }
 
-absl::StatusOr<sqlite3::Connection> OpenCacheDatabase(std::string path) {
-  sqlite3::ConnectionFactory database = {.path = std::move(path),
-                                         .only_user = true};
+namespace {
+
+// Opens `database`; Unavailable, and says so, if another program has it open.
+absl::StatusOr<sqlite3::Connection> OpenAlone(
+    const sqlite3::ConnectionFactory &database) {
   absl::StatusOr<sqlite3::Connection> opened = database.Open();
   absl::StatusOr<int> code = sqlite3::GetSqliteCodeFromStatus(opened.status());
   if (!code.ok() || *code != SQLITE_BUSY) return opened;
   return absl::StatusBuilder(opened.status())
          << "another program, such as sqlite3, has the cache database "
          << database.path << " open; end it there, and try again";
+}
+
+}  // namespace
+
+absl::StatusOr<sqlite3::Connection> OpenCacheDatabase(std::string path) {
+  sqlite3::ConnectionFactory database = {.path = std::move(path),
+                                         .only_user = true};
+  {
+    // Nothing is taken from the log before its disk has it (formal/README.md,
+    // "A sync that fails"). This connection keeps every other program out while
+    // the log is written over, and what it read of the log goes with it.
+    ASSIGN_OR_RETURN(sqlite3::Connection alone, OpenAlone(database));
+    RETURN_IF_ERROR(alone.LeaveWalAsFound());
+    RETURN_IF_ERROR(bedrock::RewriteWal(database.path))
+        << "the log of the cache database " << database.path
+        << " cannot be written to its disk. The cache is as it was, and this "
+           "may be tried again";
+  }
+  return OpenAlone(database);
 }
 
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
