@@ -6,10 +6,10 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
-#include "bedrock/fd.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 
 namespace dcfs {
 
@@ -26,7 +26,9 @@ struct RemovedFile {
   // from `fd`, so a change through that leaves nothing stale (23.2).
   CachedAttr row;
   // Keeps the backing object alive, as the kernel's reference would natively.
-  FileDescriptor fd;
+  // The one that its opens shared, if the last of them has made the record: a
+  // request may be reading through that one.
+  HeldFd fd;
   // A LINK gave the object a name again but could not record it
   // (DirCacheFS::LinkRemoved; row F1632). It then has a name and no row: a
   // resolve of the name gives the nodeid its row back (UpsertInode, through

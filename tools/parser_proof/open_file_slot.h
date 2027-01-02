@@ -28,6 +28,17 @@ struct OpenFileSlot {
   RawOpenFile *absl_nonnull file;
 };
 
+// A removed object's slot in dcfs's table (RemovedFiles::table_): its
+// descriptor is that of a file that nobody has open. (harness_setattr.cc checks
+// its size: what includes the table here would define the find that the stubs
+// define.)
+struct RemovedSlot {
+  InodeId id = 0;
+  CachedAttr row;
+  RawOpenFile *absl_nullable fd = nullptr;
+  bool named = false;
+};
+
 }  // namespace dcfs
 
 #endif  // TOOLS_PARSER_PROOF_OPEN_FILE_SLOT_H_

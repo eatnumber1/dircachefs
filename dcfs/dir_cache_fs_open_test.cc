@@ -63,6 +63,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/span_of.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -581,6 +582,37 @@ TEST_F(DirCacheFSTest, AnOpenIsCountedBeforeItWaits) {
   EXPECT_EQ(Write(f, writer_fh, "x", 0).error, 0);
   EXPECT_EQ(Release(f, writer_fh).error, 0);
   EXPECT_FALSE(fs_->HasOpenFiles(f));
+}
+
+// While a GETXATTR waits for the backing, the last open of its file, which has
+// no name any more, is closed. The request goes on through the descriptor that
+// it holds, which the removed object's record has from then on too. No proof:
+// none was tried. A release's (release_file, tools/parser_proof) has one
+// request, so nobody else holds the file.
+TEST_F(DirCacheFSTest, TheLastCloseLeavesARequestItsDescriptor) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.own", BlobOf("own"), 0), IsOk());
+  Start();
+  // The lookup's read of the xattrs fails, so the GETXATTR asks the backing.
+  ListxattrFailure() = EIO;
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  AtBackingCall amid("XattrOf", [&, handle = fh](int call) {
+    if (call == 1) EXPECT_EQ(Release(f, handle).error, 0);
+  });
+  observers_->Add(&amid);
+  constexpr uint32_t kRoom = 64;
+  Reply read = Getxattr(f, "user.own", kRoom);
+  observers_->Remove(&amid);
+  ASSERT_GE(amid.count(), 1);
+  EXPECT_EQ(read.error, 0);
+  EXPECT_EQ(read.payload, "own");
+  EXPECT_TRUE(Book()->IsRemoved(f));
+  EXPECT_EQ(Getxattr(f, "user.own", kRoom).payload, "own");
 }
 
 // Likewise a forged MKDIR's and MKNOD's umask: each request carries its

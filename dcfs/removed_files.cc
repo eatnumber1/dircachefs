@@ -25,7 +25,7 @@ void RemovedFiles::Keep(const AnswerMark &mark, InodeId id,
   Erase(mark, id);
   identities_.Add(removed.row.backing_ino,
                   {.id = id, .fuse_gen = removed.row.fuse_gen});
-  table_.emplace(id, std::move(removed));
+  table_[id] = std::move(removed);
 }
 
 void RemovedFiles::Erase(const AnswerMark &mark, InodeId id) {
