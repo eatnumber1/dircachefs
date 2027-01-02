@@ -63,6 +63,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
+#include "dcfs/testonly/connection_watch.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/list_and_probe.h"
@@ -110,7 +111,7 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   // A row that the cache's disk cannot read is an error, and no name missing.
   for (std::string_view name : {".", ".."}) {
     SCOPED_TRACE(name);
-    FailsAStatement failure(db_, 1);
+    FailsAStatement failure(watch_, 1);
     EXPECT_EQ(Lookup(dir, name).first.error, -ELIBBAD);
     EXPECT_TRUE(failure.failed());
   }

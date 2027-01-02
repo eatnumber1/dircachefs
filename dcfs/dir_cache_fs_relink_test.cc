@@ -41,13 +41,13 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/connection_watch.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "sqlite3.h"
 
 namespace dcfs {
 namespace {
@@ -329,10 +329,9 @@ TEST_F(DirCacheFSTest, AReaddirplusAfterAnUnrecordedRelinkHandsOutTheRow) {
 }
 
 // The request-end read of the put-back row failing (a fault after the
-// READDIR replied: SQLite's progress handler interrupts the next
-// statement, which is that read): the error is logged and the record
-// stays, as nothing is known. The last FORGET then finds the row there
-// and needs none: no ERROR that the handles will get ESTALE.
+// READDIR replied, in the next statement, which is that read): the error is
+// logged and the record stays, as nothing is known. The last FORGET then finds
+// the row there and needs none: no ERROR that the handles will get ESTALE.
 TEST_F(DirCacheFSTest,
        AFailedSettleReadLeavesTheRecordAndTheForgetFindsTheRow) {
   Start();
@@ -344,17 +343,12 @@ TEST_F(DirCacheFSTest,
   auto [link, linked] = LinkEntry(tmp.id, kRootInode, "t");
   ASSERT_EQ(link.error, 0);
   ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
-  static bool interrupted = false;
-  interrupted = false;
-  after_reply_ = [] {
-    sqlite3_progress_handler(
-        HarnessDb(), 1,
-        [](void *) -> int { return std::exchange(interrupted, true) ? 0 : 1; },
-        nullptr);
-  };
+  std::optional<FailsAStatement> failure;
+  after_reply_ = [&] { failure.emplace(watch_, 1); };
   AllLogCapture log;
   EXPECT_THAT(List(kRootInode, /*plus=*/false), IsOkAndHolds(Contains("t")));
-  sqlite3_progress_handler(HarnessDb(), 0, nullptr, nullptr);
+  EXPECT_TRUE(failure.has_value() && failure->failed());
+  failure.reset();
   EXPECT_EQ(log.Count(absl::LogSeverity::kError, "could not read whether"), 1)
       << log.Dump();
   EXPECT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "nothing known";
