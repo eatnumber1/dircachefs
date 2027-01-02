@@ -141,12 +141,11 @@ from BuildBuddy's app alone, so that no other app can report it; GitHub offers
 that source once the check has run.
 `.mergify.yml` names `//:presubmit` and `//:redundant_tests` twice, to enter
 the queue and to be submitted, so the queue asks for them whatever GitHub's
-settings say. The second check was `//:own_mistakes` before, so the queue takes
-it under either name. For the change-over, a pull request up to 800 also enters
-without that check while nothing reports it: an older branch's `//:presubmit`
-ran the tool itself, and its batch has the check and must pass it. The ruleset
-covers `main` only: other branches, `badges` among them, and release tags are
-pushed as before.
+settings say. Each is a condition by itself: in an `or`, a check that never
+reports keeps a batch waiting whose other check failed, up to `checks_timeout`.
+A branch whose last push is from before `redundant_tests.yml` has no such check,
+and needs a rebase and a push. The ruleset covers `main` only: other branches,
+`badges` among them, and release tags are pushed as before.
 
 `//:presubmit` runs once somebody has linked the repository to BuildBuddy
 (https://app.buildbuddy.io/workflows/, which installs its GitHub app).
