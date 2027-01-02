@@ -1668,15 +1668,20 @@ TEST(TransactionCountTest, EachRequestBeginsTheTransactionsItsCaseCounts) {
 // Every request dcfs serves has a case, so that a request type added to
 // fuse_wire's RequestBody without a count fails here: every type but
 // INTERRUPT, which reaches no operation (SessionLoop's interruption points
-// read it), and the opcodes dcfs answers ENOSYS (UnsupportedRequest).
+// read it), and the opcodes dcfs answers ENOSYS (UnsupportedRequest, and those
+// that fuse_wire decodes though dcfs does not serve them).
 TEST(TransactionCountTest, EveryRequestDcfsServesHasACase) {
   absl::btree_set<size_t> cased;
   for (const TransactionCase &c : TransactionRun::Cases()) {
     cased.insert(c.request);
   }
+  absl::btree_set<size_t> not_served = {
+      RequestIndex<InterruptRequest>(), RequestIndex<UnsupportedRequest>(),
+      RequestIndex<StatxRequest>(),     RequestIndex<SyncfsRequest>(),
+      RequestIndex<GetlkRequest>(),     RequestIndex<SetlkRequest>(),
+      RequestIndex<PollRequest>()};
   for (size_t index = 0; index < std::variant_size_v<RequestBody>; ++index) {
-    if (index == RequestIndex<InterruptRequest>() ||
-        index == RequestIndex<UnsupportedRequest>()) {
+    if (not_served.contains(index)) {
       EXPECT_FALSE(cased.contains(index)) << "request type " << index;
       continue;
     }

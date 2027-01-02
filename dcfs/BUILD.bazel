@@ -1088,6 +1088,7 @@ cc_test(
     srcs = ["fuse_init_policy_test.cc"],
     deps = [
         ":fuse_init_policy",
+        ":read_buffer",
         "//tools/parser_proof:reply_init_named",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -2736,6 +2737,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:log_severity",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
@@ -5563,7 +5565,7 @@ cc_test(
     ],
 )
 
-# Lent by fusewire until step 7, which deletes these four.
+# Lent by fusewire until step 7, which deletes these five.
 cc_library(
     name = "fuse_request",
     srcs = ["fuse_request.cc"],
@@ -5617,6 +5619,7 @@ cc_library(
         ":fuse_request",
         ":interrupts",
         ":kernel_cache",
+        ":read_buffer",
         "@absl//absl/algorithm:container",
         "@absl//absl/cleanup",
         "@absl//absl/container:flat_hash_map",
@@ -5665,6 +5668,13 @@ shared_state_test(
     # with no facts, which the rule refuses as it is analysed.
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     unguarded = "shared_state.txt",
+)
+
+cc_library(
+    name = "read_buffer",
+    hdrs = ["read_buffer.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@fusewire//fusewire:init_choice"],
 )
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
