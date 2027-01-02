@@ -2607,6 +2607,40 @@ cc_library(
     ],
 )
 
+# One request at a time for each object (F4257).
+cc_library(
+    name = "object_order",
+    srcs = ["object_order.cc"],
+    hdrs = ["object_order.h"],
+    deps = [
+        ":disk_wait",
+        ":metadata_cache",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:statusor",
+        "@absl//absl/synchronization",
+        "@ringwork//ringwork:co",
+        "@ringwork//ringwork:mutex",
+        "@ringwork//ringwork:status_macros",
+    ],
+)
+
+qemu_cc_test(
+    name = "object_order_test",
+    size = "small",
+    srcs = ["object_order_test.cc"],
+    deps = [
+        ":object_order",
+        "//dcfs/testonly:assert_may_wait_for_disk",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@ringwork//ringwork:co",
+        "@ringwork//ringwork/testonly:fake_io",
+    ],
+)
+
 # When the daemon syncs the backing filesystem and the cache (F3167).
 cc_library(
     name = "periodic_sync",
