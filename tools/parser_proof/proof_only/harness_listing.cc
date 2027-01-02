@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole READDIR, or, with PLUS, a READDIRPLUS (dcfs/dir_cache_fs.cc, as it
-// is, with dcfs/listing_part.cc), of a directory with at most two names.
+// A whole READDIR, or, with PLUS, a READDIRPLUS (dcfs/dir_cache_fs_lookup.cc,
+// as it is, with dcfs/listing_part.cc), of a directory with at most two names.
 //
 // Proved, whatever one call fails, whatever its errno, and whatever of the
 // directory the cache knows:

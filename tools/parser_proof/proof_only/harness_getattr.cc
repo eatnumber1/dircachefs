@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole GETATTR (dcfs/dir_cache_fs.cc, as it is, with EntryFor, EntryForAttr,
-// MountpointEntry, RequireAttr, RequireAttrOrRemoved, FreshAttr, ReadAttr,
-// ReadAttrOfSource, UnseenFdOf, ReplyTimeoutFor and AttrTimeoutFor there, and
-// WithStatx and StatOf of metadata_cache.cc), for crux-llvm, over the stubs of
-// the database, the backing filesystem and the reply (getattr_stubs.cc).
+// A whole GETATTR (dcfs/dir_cache_fs_reads.cc, as it is, with EntryFor,
+// EntryForAttr, MountpointEntry, RequireAttr, RequireAttrOrRemoved, FreshAttr,
+// ReadAttr, ReadAttrOfSource, UnseenFdOf, ReplyTimeoutFor and AttrTimeoutFor
+// there, and WithStatx and StatOf of metadata_cache.cc), for crux-llvm, over
+// the stubs of the database, the backing filesystem and the reply
+// (getattr_stubs.cc).
 //
 // Proved, for an object with a row that is closed, open, open for writing, or
 // written, with its descriptor held or not, a removed one, a boundary's stub,

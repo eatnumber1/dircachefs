@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The open that a create makes, and its undo (dcfs/dir_cache_fs.cc: Create, as
-// it is, with CountCreatedOpen, HoldCreatedOpen, MakeBackingFile,
+// The open that a create makes, and its undo (dcfs/dir_cache_fs_opens.cc:
+// Create, as it is, with CountCreatedOpen, HoldCreatedOpen, MakeBackingFile,
 // ReopenToWrite, BeginWriting, GiveBackFailedOpen, FileHolds::Reconcile and
 // dcfs/open_files.cc), for crux-llvm, over the stubs of the file's making, of
 // the descriptors, of the registration for passthrough, of the metadata cache

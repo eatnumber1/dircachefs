@@ -22647,7 +22647,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_110MaxHeldFdsERKNS_10DirCacheFS7OptionsE
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_110RowsToReadEmN4absl12lts_2026081711FunctionRefIFmNSt3__117basic_string_viewIcNS4_11char_traitsIcEEEEEEE
+dir_cache_fs_lookup.cc:_ZN4dcfs12_GLOBAL__N_110RowsToReadEmN4absl12lts_2026081711FunctionRefIFmNSt3__117basic_string_viewIcNS4_11char_traitsIcEEEEEEE
 # Func Hash:
 24
 # Num Counters:
@@ -22655,7 +22655,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_110RowsToReadEmN4absl12lts_2026081711Functi
 # Counter Values:
 1397
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111DropLookupsERNS_13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEEElm
+dir_cache_fs_opens.cc:_ZN4dcfs12_GLOBAL__N_111DropLookupsERNS_13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEEElm
 # Func Hash:
 180663795221088363
 # Num Counters:
@@ -22670,7 +22670,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111DropLookupsERNS_13LifetimeTableIN7bedroc
 0
 3330
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111IsUserXattrENSt3__117basic_string_viewIcNS1_11char_traitsIcEEEE
+dir_cache_fs_reads.cc:_ZN4dcfs12_GLOBAL__N_111IsUserXattrENSt3__117basic_string_viewIcNS1_11char_traitsIcEEEE
 # Func Hash:
 24
 # Num Counters:
@@ -22678,7 +22678,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111IsUserXattrENSt3__117basic_string_viewIc
 # Counter Values:
 3160
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111NoteRenamedERNS_7ContextEllRKNS_10RenamePlanERKNS_15NameInDirectoryES8_
+dir_cache_fs_names.cc:_ZN4dcfs12_GLOBAL__N_111NoteRenamedERNS_7ContextEllRKNS_10RenamePlanERKNS_15NameInDirectoryES8_
 # Func Hash:
 184481721963115665
 # Num Counters:
@@ -22690,7 +22690,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111NoteRenamedERNS_7ContextEllRKNS_10Rename
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111ReadThroughERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE
+dir_cache_fs_names.cc:_ZN4dcfs12_GLOBAL__N_111ReadThroughERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE
 # Func Hash:
 184481721964406424
 # Num Counters:
@@ -22703,7 +22703,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111ReadThroughERNS_7ContextERNS_7RequestElR
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111SameContentEN4absl12lts_2026081712optional_refIK5statxEERS5_
+dir_cache_fs_opens.cc:_ZN4dcfs12_GLOBAL__N_111SameContentEN4absl12lts_2026081712optional_refIK5statxEERS5_
 # Func Hash:
 1664538437663
 # Num Counters:
@@ -22719,7 +22719,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_111SameContentEN4absl12lts_2026081712option
 300
 300
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_112AccessModeOfEi
+dir_cache_fs_opens.cc:_ZN4dcfs12_GLOBAL__N_112AccessModeOfEi
 # Func Hash:
 655374204133147064
 # Num Counters:
@@ -22732,7 +22732,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_112AccessModeOfEi
 300
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_112DirEntrySizeENSt3__117basic_string_viewIcNS1_11char_traitsIcEEEE
+dir_cache_fs_lookup.cc:_ZN4dcfs12_GLOBAL__N_112DirEntrySizeENSt3__117basic_string_viewIcNS1_11char_traitsIcEEEE
 # Func Hash:
 24
 # Num Counters:
@@ -22740,7 +22740,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_112DirEntrySizeENSt3__117basic_string_viewI
 # Counter Values:
 397
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_112StepLifetimeERNS_13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEEENSt3__17variantIJNS5_12EntryRepliedENS5_17WritableOpenBeganENS5_12RowGivenBackENS5_11RecordNamedENS5_12LastReleasedENS5_10HoldResultENS5_7RetiredENS5_6ForgotENS5_11ForgotBatchENS5_13TmpfileUndoneENS5_9DestroyedEEEE
+_ZN4dcfs12StepLifetimeERNS_13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEEENSt3__17variantIJNS4_12EntryRepliedENS4_17WritableOpenBeganENS4_12RowGivenBackENS4_11RecordNamedENS4_12LastReleasedENS4_10HoldResultENS4_7RetiredENS4_6ForgotENS4_11ForgotBatchENS4_13TmpfileUndoneENS4_9DestroyedEEEE
 # Func Hash:
 185317263675807384
 # Num Counters:
@@ -22753,7 +22753,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_112StepLifetimeERNS_13LifetimeTableIN7bedro
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_113RecordOldNameERNS_7ContextENSt3__117basic_string_viewIcNS3_11char_traitsIcEEEElS7_NS_10RenamePlan7OldNameEl
+dir_cache_fs_names.cc:_ZN4dcfs12_GLOBAL__N_113RecordOldNameERNS_7ContextENSt3__117basic_string_viewIcNS3_11char_traitsIcEEEElS7_NS_10RenamePlan7OldNameEl
 # Func Hash:
 997555686208320989
 # Num Counters:
@@ -22763,7 +22763,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_113RecordOldNameERNS_7ContextENSt3__117basi
 262
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_113UnknownParentEN4absl12lts_2026081712optional_refIKNS_16DirectoryReadingEEE
+dir_cache_fs_lookup.cc:_ZN4dcfs12_GLOBAL__N_113UnknownParentEN4absl12lts_2026081712optional_refIKNS_16DirectoryReadingEEE
 # Func Hash:
 2696280
 # Num Counters:
@@ -22772,7 +22772,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_113UnknownParentEN4absl12lts_2026081712opti
 617
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_116CursorFromOffsetEl
+dir_cache_fs_lookup.cc:_ZN4dcfs12_GLOBAL__N_116CursorFromOffsetEl
 # Func Hash:
 99166
 # Num Counters:
@@ -22781,7 +22781,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_116CursorFromOffsetEl
 1283
 666
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_116DirEntryPlusSizeENSt3__117basic_string_viewIcNS1_11char_traitsIcEEEE
+dir_cache_fs_lookup.cc:_ZN4dcfs12_GLOBAL__N_116DirEntryPlusSizeENSt3__117basic_string_viewIcNS1_11char_traitsIcEEEE
 # Func Hash:
 24
 # Num Counters:
@@ -22789,7 +22789,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_116DirEntryPlusSizeENSt3__117basic_string_v
 # Counter Values:
 24814
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_116IsTruncateByPathERKNS_14SetattrRequestEbb
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_116IsTruncateByPathERKNS_14SetattrRequestEbb
 # Func Hash:
 714449690261382716
 # Num Counters:
@@ -22804,7 +22804,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_116IsTruncateByPathERKNS_14SetattrRequestEb
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_117InItsOwnNamespaceERKNS_11FuseRequestERKNS_7ProcDirE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_117InItsOwnNamespaceERKNS_11FuseRequestERKNS_7ProcDirE
 # Func Hash:
 24
 # Num Counters:
@@ -22812,7 +22812,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_117InItsOwnNamespaceERKNS_11FuseRequestERKN
 # Counter Values:
 3948
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_120SetCapFsetidWrtInodeERKNS_11FuseRequestERKNS_7ProcDirERKNS_10StatFieldsERN7bedrock11CredentialsE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_120SetCapFsetidWrtInodeERKNS_11FuseRequestERKNS_7ProcDirERKNS_10StatFieldsERN7bedrock11CredentialsE
 # Func Hash:
 964122696817376803
 # Num Counters:
@@ -22831,7 +22831,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_120SetCapFsetidWrtInodeERKNS_11FuseRequestE
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_120TruncateKillsSuidgidERKNS_17BackingFilesystemERKNS_10AttrUpdateE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_120TruncateKillsSuidgidERKNS_17BackingFilesystemERKNS_10AttrUpdateE
 # Func Hash:
 11045770766
 # Num Counters:
@@ -22842,7 +22842,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_120TruncateKillsSuidgidERKNS_17BackingFiles
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_121OnceListingHasEntriesINS_16FuseDirEntryPlusEEENSt3__18optionalINS_17InterruptionPointEEERKNS3_6vectorIT_NS3_9allocatorIS8_EEEES5_
+dir_cache_fs_lookup.cc:_ZN4dcfs12_GLOBAL__N_121OnceListingHasEntriesINS_16FuseDirEntryPlusEEENSt3__18optionalINS_17InterruptionPointEEERKNS3_6vectorIT_NS3_9allocatorIS8_EEEES5_
 # Func Hash:
 172590168
 # Num Counters:
@@ -22851,7 +22851,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_121OnceListingHasEntriesINS_16FuseDirEntryP
 23622
 663
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_121SetCapFsetidOverInodeERKNS_11FuseRequestERKNS_7ProcDirERKNS_10AttrUpdateERKNS_10StatFieldsERN7bedrock11CredentialsE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_121SetCapFsetidOverInodeERKNS_11FuseRequestERKNS_7ProcDirERKNS_10AttrUpdateERKNS_10StatFieldsERN7bedrock11CredentialsE
 # Func Hash:
 1052689633742284849
 # Num Counters:
@@ -22882,7 +22882,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_122RecordWrittenForgottenERNS_7ContextElbN4
 0
 480
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_122XattrsChangedBySetattrERKNS_17BackingFilesystemERKNS_10AttrUpdateE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_122XattrsChangedBySetattrERKNS_17BackingFilesystemERKNS_10AttrUpdateE
 # Func Hash:
 45026546123864
 # Num Counters:
@@ -22895,7 +22895,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_122XattrsChangedBySetattrERKNS_17BackingFil
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_122XattrsRemovedBySetattrERKNS_10AttrUpdateE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_122XattrsRemovedBySetattrERKNS_10AttrUpdateE
 # Func Hash:
 703557370968
 # Num Counters:
@@ -22908,7 +22908,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_122XattrsRemovedBySetattrERKNS_10AttrUpdate
 2686
 2686
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_123SetCapabilitiesForChownERKNS_11FuseRequestERKNS_7ProcDirERKNS_10AttrUpdateERKNS_10StatFieldsERN7bedrock11CredentialsE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_123SetCapabilitiesForChownERKNS_11FuseRequestERKNS_7ProcDirERKNS_10AttrUpdateERKNS_10StatFieldsERN7bedrock11CredentialsE
 # Func Hash:
 45786906027992
 # Num Counters:
@@ -22919,7 +22919,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_123SetCapabilitiesForChownERKNS_11FuseReque
 1262
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_123ShortListingOnInterruptERKN4absl12lts_202608176StatusEm
+dir_cache_fs_lookup.cc:_ZN4dcfs12_GLOBAL__N_123ShortListingOnInterruptERKN4absl12lts_202608176StatusEm
 # Func Hash:
 44973127468120
 # Num Counters:
@@ -22930,7 +22930,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_123ShortListingOnInterruptERKN4absl12lts_20
 666
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_124NoteMovedToLateDirectoryERNS_7ContextElllRKNS_10RenamePlanE
+dir_cache_fs_names.cc:_ZN4dcfs12_GLOBAL__N_124NoteMovedToLateDirectoryERNS_7ContextElllRKNS_10RenamePlanE
 # Func Hash:
 99587009141160170
 # Num Counters:
@@ -22945,7 +22945,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_124NoteMovedToLateDirectoryERNS_7ContextEll
 60
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_19GivesDotsEN4absl12lts_2026081712optional_refIKNS_16DirectoryReadingEEE
+dir_cache_fs_lookup.cc:_ZN4dcfs12_GLOBAL__N_19GivesDotsEN4absl12lts_2026081712optional_refIKNS_16DirectoryReadingEEE
 # Func Hash:
 6353882
 # Num Counters:
@@ -22957,7 +22957,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_19GivesDotsEN4absl12lts_2026081712optional_
 0
 0
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_19SetsAtimeERKNS_10AttrUpdateE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_19SetsAtimeERKNS_10AttrUpdateE
 # Func Hash:
 1551
 # Num Counters:
@@ -22967,7 +22967,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_19SetsAtimeERKNS_10AttrUpdateE
 2626
 2626
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_19SetsMtimeERKNS_10AttrUpdateE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_19SetsMtimeERKNS_10AttrUpdateE
 # Func Hash:
 1551
 # Num Counters:
@@ -22977,7 +22977,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_19SetsMtimeERKNS_10AttrUpdateE
 2626
 2626
 
-dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_19WriterForERKNS_14SetattrRequestEPKNS_11BackingFileE
+dir_cache_fs_attributes.cc:_ZN4dcfs12_GLOBAL__N_19WriterForERKNS_14SetattrRequestEPKNS_11BackingFileE
 # Func Hash:
 462281252273982584
 # Num Counters:
@@ -22992,7 +22992,7 @@ dir_cache_fs.cc:_ZN4dcfs12_GLOBAL__N_19WriterForERKNS_14SetattrRequestEPKNS_11Ba
 0
 0
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS10RemoveNameERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNS7_11char_traitsIcEEEElbN4absl12lts_2026081712optional_refIKNS_14FileLosingNameEEERNS7_8optionalINS3_14FileDescriptorEEEENK3$_0clEv
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS10RemoveNameERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNS7_11char_traitsIcEEEElbN4absl12lts_2026081712optional_refIKNS_14FileLosingNameEEERNS7_8optionalINS3_14FileDescriptorEEEENK3$_0clEv
 # Func Hash:
 24
 # Num Counters:
@@ -23000,7 +23000,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS10RemoveNameERNS_7RequestERKN7bedrock11Cred
 # Counter Values:
 38
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS10RemoveNameERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNS7_11char_traitsIcEEEElbN4absl12lts_2026081712optional_refIKNS_14FileLosingNameEEERNS7_8optionalINS3_14FileDescriptorEEEENK3$_2clEi
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS10RemoveNameERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNS7_11char_traitsIcEEEElbN4absl12lts_2026081712optional_refIKNS_14FileLosingNameEEERNS7_8optionalINS3_14FileDescriptorEEEENK3$_2clEi
 # Func Hash:
 24
 # Num Counters:
@@ -23008,7 +23008,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS10RemoveNameERNS_7RequestERKN7bedrock11Cred
 # Counter Values:
 1216
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS10RenameNameERNS_7RequestERKN7bedrock11CredentialsERKNS_12RenamedNamesEjRKNS_10RenamePlanEN4absl12lts_2026081712optional_refIKNS_14FileLosingNameEEERNSt3__18optionalINS3_14FileDescriptorEEEENK3$_1clEv
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS10RenameNameERNS_7RequestERKN7bedrock11CredentialsERKNS_12RenamedNamesEjRKNS_10RenamePlanEN4absl12lts_2026081712optional_refIKNS_14FileLosingNameEEERNSt3__18optionalINS3_14FileDescriptorEEEENK3$_1clEv
 # Func Hash:
 24
 # Num Counters:
@@ -23066,7 +23066,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS10StampAtimeERNS_7RequestElNS0_11SourceRead
 0
 0
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseRequestElmmlENK3$_0clEv
+dir_cache_fs_lookup.cc:_ZZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseRequestElmmlENK3$_0clEv
 # Func Hash:
 337
 # Num Counters:
@@ -23075,7 +23075,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseReques
 1946
 23005
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseRequestElmmlENK3$_1clERNS_13OpenDirectoryE
+dir_cache_fs_lookup.cc:_ZZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseRequestElmmlENK3$_1clERNS_13OpenDirectoryE
 # Func Hash:
 24
 # Num Counters:
@@ -23091,7 +23091,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS11RecordAttrsERKNS_8MutationENSt3__14spanIK
 # Counter Values:
 5690
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS11RemoveChildERNS_7RequestERNS_11FuseRequestElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEbENK3$_0clEv
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS11RemoveChildERNS_7RequestERNS_11FuseRequestElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEbENK3$_0clEv
 # Func Hash:
 989257946034971513
 # Num Counters:
@@ -23108,7 +23108,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS11RemoveChildERNS_7RequestERNS_11FuseReques
 0
 1216
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS12RecordRenameERNS_7RequestERKNS0_10RenameCallERKNS_10RenamePlanENSt3__18optionalIN7bedrock14FileDescriptorEEERNS_8MutationEENK3$_0clEv
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS12RecordRenameERNS_7RequestERKNS0_10RenameCallERKNS_10RenamePlanENSt3__18optionalIN7bedrock14FileDescriptorEEERNS_8MutationEENK3$_0clEv
 # Func Hash:
 62080162980655620
 # Num Counters:
@@ -23130,7 +23130,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS12RecordRenameERNS_7RequestERKNS0_10RenameC
 0
 262
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS13RecordRemovalERKNS_8MutationERNS0_7RemovalENSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEENK3$_0clEv
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS13RecordRemovalERKNS_8MutationERNS0_7RemovalENSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEENK3$_0clEv
 # Func Hash:
 24
 # Num Counters:
@@ -23138,7 +23138,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS13RecordRemovalERKNS_8MutationERNS0_7Remova
 # Counter Values:
 1216
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS13RecordRemovalERKNS_8MutationERNS0_7RemovalENSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEENK3$_1clEv
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS13RecordRemovalERKNS_8MutationERNS0_7RemovalENSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEENK3$_1clEv
 # Func Hash:
 24
 # Num Counters:
@@ -23146,7 +23146,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS13RecordRemovalERKNS_8MutationERNS0_7Remova
 # Counter Values:
 60
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS15MakeBackingFileERNS_7RequestElENK3$_0clEi
+dir_cache_fs_opens.cc:_ZZN4dcfs10DirCacheFS15MakeBackingFileERNS_7RequestElENK3$_0clEi
 # Func Hash:
 172590168
 # Num Counters:
@@ -23184,7 +23184,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS16AttrChangePhase3ERNS_7RequestERNS_8Mutati
 0
 1364
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS16CountCreatedOpenERNS_7RequestElibENK3$_0clERNS_11BackingFileE
+dir_cache_fs_opens.cc:_ZZN4dcfs10DirCacheFS16CountCreatedOpenERNS_7RequestElibENK3$_0clERNS_11BackingFileE
 # Func Hash:
 99150
 # Num Counters:
@@ -23219,7 +23219,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS16ReconcileWrittenERNS_7RequestENSt3__14spa
 0
 480
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS17ResolveForListingERNS_7RequestElRKNSt3__16vectorINS_10UnknownRowENS3_9allocatorIS5_EEEEmN4absl12lts_2026081711FunctionRefIFmNS3_17basic_string_viewIcNS3_11char_traitsIcEEEEEEEbRNS0_8ResolvedEENK3$_0clEm
+dir_cache_fs_lookup.cc:_ZZN4dcfs10DirCacheFS17ResolveForListingERNS_7RequestElRKNSt3__16vectorINS_10UnknownRowENS3_9allocatorIS5_EEEEmN4absl12lts_2026081711FunctionRefIFmNS3_17basic_string_viewIcNS3_11char_traitsIcEEEEEEEbRNS0_8ResolvedEENK3$_0clEm
 # Func Hash:
 24
 # Num Counters:
@@ -23227,7 +23227,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS17ResolveForListingERNS_7RequestElRKNSt3__1
 # Counter Values:
 631
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS20AppendDirEntriesPlusERNS_7RequestEllRKNSt3__16vectorINS0_6ListedENS3_9allocatorIS5_EEEERNS_13OpenDirectoryERNS4_INS_16FuseDirEntryPlusENS6_ISD_EEEEENK3$_0clEv
+dir_cache_fs_lookup.cc:_ZZN4dcfs10DirCacheFS20AppendDirEntriesPlusERNS_7RequestEllRKNSt3__16vectorINS0_6ListedENS3_9allocatorIS5_EEEERNS_13OpenDirectoryERNS4_INS_16FuseDirEntryPlusENS6_ISD_EEEEENK3$_0clEv
 # Func Hash:
 484047285146991545
 # Num Counters:
@@ -23242,7 +23242,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS20AppendDirEntriesPlusERNS_7RequestEllRKNSt
 0
 20691
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS5MkdirERNS_7RequestERNS_11FuseRequestElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEjENK3$_0clERKN7bedrock14FileDescriptorE
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS5MkdirERNS_7RequestERNS_11FuseRequestElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEjENK3$_0clERKN7bedrock14FileDescriptorE
 # Func Hash:
 24
 # Num Counters:
@@ -23250,7 +23250,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS5MkdirERNS_7RequestERNS_11FuseRequestElNSt3
 # Counter Values:
 44
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS6CreateERNS_7RequestERNS_11FuseRequestElRKNS_13CreateRequestEENK3$_0clERKN7bedrock14FileDescriptorE
+dir_cache_fs_opens.cc:_ZZN4dcfs10DirCacheFS6CreateERNS_7RequestERNS_11FuseRequestElRKNS_13CreateRequestEENK3$_0clERKN7bedrock14FileDescriptorE
 # Func Hash:
 25250558472802097
 # Num Counters:
@@ -23262,7 +23262,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS6CreateERNS_7RequestERNS_11FuseRequestElRKN
 0
 0
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS6LookupERNS_7RequestERNS_11FuseRequestElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEENK3$_0clEv
+dir_cache_fs_lookup.cc:_ZZN4dcfs10DirCacheFS6LookupERNS_7RequestERNS_11FuseRequestElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEENK3$_0clEv
 # Func Hash:
 0
 # Num Counters:
@@ -23270,7 +23270,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS6LookupERNS_7RequestERNS_11FuseRequestElNSt
 # Counter Values:
 106
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS7GetattrERNS_7RequestERNS_11FuseRequestElENK3$_0clEv
+dir_cache_fs_reads.cc:_ZZN4dcfs10DirCacheFS7GetattrERNS_7RequestERNS_11FuseRequestElENK3$_0clEv
 # Func Hash:
 0
 # Num Counters:
@@ -23278,7 +23278,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS7GetattrERNS_7RequestERNS_11FuseRequestElEN
 # Counter Values:
 7606
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS7ReaddirERNS_7RequestERNS_11FuseRequestElmmlENK3$_0clERNS_13OpenDirectoryE
+dir_cache_fs_lookup.cc:_ZZN4dcfs10DirCacheFS7ReaddirERNS_7RequestERNS_11FuseRequestElmmlENK3$_0clERNS_13OpenDirectoryE
 # Func Hash:
 24
 # Num Counters:
@@ -23286,7 +23286,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS7ReaddirERNS_7RequestERNS_11FuseRequestElmm
 # Counter Values:
 310
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS7SymlinkERNS_7RequestERNS_11FuseRequestENSt3__117basic_string_viewIcNS5_11char_traitsIcEEEElS9_ENK3$_0clERKN7bedrock14FileDescriptorE
+dir_cache_fs_names.cc:_ZZN4dcfs10DirCacheFS7SymlinkERNS_7RequestERNS_11FuseRequestENSt3__117basic_string_viewIcNS5_11char_traitsIcEEEElS9_ENK3$_0clERKN7bedrock14FileDescriptorE
 # Func Hash:
 24
 # Num Counters:
@@ -23294,7 +23294,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS7SymlinkERNS_7RequestERNS_11FuseRequestENSt
 # Counter Values:
 100
 
-dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS9ListKnownElllNS_9ListingOfEmN4absl12lts_2026081711FunctionRefIFmNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEEEENS3_12optional_refIKNS_16DirectoryReadingEEEENK3$_0clES9_llPKNS_10CachedAttrEPKNS_8ListedAsE
+dir_cache_fs_lookup.cc:_ZZN4dcfs10DirCacheFS9ListKnownElllNS_9ListingOfEmN4absl12lts_2026081711FunctionRefIFmNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEEEENS3_12optional_refIKNS_16DirectoryReadingEEEENK3$_0clES9_llPKNS_10CachedAttrEPKNS_8ListedAsE
 # Func Hash:
 326587734254515241
 # Num Counters:
@@ -23309,7 +23309,7 @@ dir_cache_fs.cc:_ZZN4dcfs10DirCacheFS9ListKnownElllNS_9ListingOfEmN4absl12lts_20
 20778
 0
 
-dir_cache_fs.cc:_ZZN4dcfs12_GLOBAL__N_113RecordOldNameERNS_7ContextENSt3__117basic_string_viewIcNS3_11char_traitsIcEEEElS7_NS_10RenamePlan7OldNameElENK3$_0clEv
+dir_cache_fs_names.cc:_ZZN4dcfs12_GLOBAL__N_113RecordOldNameERNS_7ContextENSt3__117basic_string_viewIcNS3_11char_traitsIcEEEElS7_NS_10RenamePlan7OldNameElENK3$_0clEv
 # Func Hash:
 24
 # Num Counters:
@@ -23317,7 +23317,7 @@ dir_cache_fs.cc:_ZZN4dcfs12_GLOBAL__N_113RecordOldNameERNS_7ContextENSt3__117bas
 # Counter Values:
 262
 
-dir_cache_fs.cc:_ZZN4dcfs12_GLOBAL__N_117InItsOwnNamespaceERKNS_11FuseRequestERKNS_7ProcDirEENK3$_0clEjj
+dir_cache_fs_attributes.cc:_ZZN4dcfs12_GLOBAL__N_117InItsOwnNamespaceERKNS_11FuseRequestERKNS_7ProcDirEENK3$_0clEjj
 # Func Hash:
 24
 # Num Counters:
@@ -23325,7 +23325,7 @@ dir_cache_fs.cc:_ZZN4dcfs12_GLOBAL__N_117InItsOwnNamespaceERKNS_11FuseRequestERK
 # Counter Values:
 1364
 
-dir_cache_fs.cc:_ZZZN4dcfs10DirCacheFS11RemoveChildERNS_7RequestERNS_11FuseRequestElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEbENK3$_0clEvENKUlvE_clEv
+dir_cache_fs_names.cc:_ZZZN4dcfs10DirCacheFS11RemoveChildERNS_7RequestERNS_11FuseRequestElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEbENK3$_0clEvENKUlvE_clEv
 # Func Hash:
 24
 # Num Counters:
@@ -23333,7 +23333,7 @@ dir_cache_fs.cc:_ZZZN4dcfs10DirCacheFS11RemoveChildERNS_7RequestERNS_11FuseReque
 # Counter Values:
 1216
 
-dir_cache_fs.cc:_ZZZN4dcfs10DirCacheFS12RecordRenameERNS_7RequestERKNS0_10RenameCallERKNS_10RenamePlanENSt3__18optionalIN7bedrock14FileDescriptorEEERNS_8MutationEENK3$_0clEvENKUlvE_clEv
+dir_cache_fs_names.cc:_ZZZN4dcfs10DirCacheFS12RecordRenameERNS_7RequestERKNS0_10RenameCallERKNS_10RenamePlanENSt3__18optionalIN7bedrock14FileDescriptorEEERNS_8MutationEENK3$_0clEvENKUlvE_clEv
 # Func Hash:
 24
 # Num Counters:

@@ -229,7 +229,7 @@ model that relies on it lists it as temporary
                builds a FuseRequest, runs a sync point if due,
                calls DirCacheFS, replies an error on failure
                        |
-               DirCacheFS (dir_cache_fs.cc)
+               DirCacheFS (dir_cache_fs*.cc)
                the FUSE operations: phases of each mutation,
                open files, passthrough registrations, replies
                  |                              |
@@ -3135,7 +3135,7 @@ Step 23.4.
   goes with the last writable open), which fallback writes without
   `O_DIRECT` or `O_NOATIME`, `fallocate` and `copy_file_range` use (review L1:
   they got `EBADF`). Fallback writes with either flag use the open's own
-  descriptor (`dcfs/dir_cache_fs.cc:DirCacheFS::IoFd`), which keeps the
+  descriptor (`dcfs/dir_cache_fs_data.cc:DirCacheFS::IoFd`), which keeps the
   caller's `O_APPEND`. A fallback write lands at the offset the kernel
   sent, through an `O_APPEND` descriptor too (`backing::WriteFile`): the
   kernel gives an appending write the file's size as its offset and an
@@ -3221,7 +3221,7 @@ nothing.
 
 The kernel keeps a name, a missing name and an inode's attributes dcfs
 replied for as long as the reply's timeout says, and dcfs says forever
-(`dcfs/dir_cache_fs.cc:kKernelCacheTimeout`; russ, 2026-10-17: "I want
+(`dcfs/dir_cache_fs_internal.h:kKernelCacheTimeout`; russ, 2026-10-17: "I want
 invalidation to be part of the formal model, but after that you can make
 attr/entry timeouts effectively infinite"). There is no flag for them
 (russ, on the flags: "we're now doing the Right Thing and don't need to ask
@@ -3333,7 +3333,7 @@ finds behind its back: no `fuse_lowlevel_notify_inval_entry` or
 `_inval_inode` for it (amendment 11). The
 kernel keeps its cached attributes and dentries until it evicts them: dcfs
 replies them with a timeout that never ends
-(`dcfs/dir_cache_fs.cc:kKernelCacheTimeout`), so an out-of-band change can
+(`dcfs/dir_cache_fs_internal.h:kKernelCacheTimeout`), so an out-of-band change can
 stay unseen through the mount until the unmount. The reason is a deadlock
 in the single-threaded design:
 
@@ -4303,7 +4303,7 @@ contents bypass the cache.
   lookup, listing or create, as natively: they stay unknown, and a
   `listxattr` goes to the backing filesystem, as the caller. What an NFS
   server keeps from root is still refused.
-- **Side-effect names** (the list in `dir_cache_fs.cc`): some operations
+- **Side-effect names** (the list in `dir_cache_fs_internal.h`): some operations
   other than setxattr change xattrs on the backing filesystem. Their phase
   1 marks the affected names unknown and their phase 3 reads them back:
   - `system.posix_acl_access` on a chmod the caller asked for, which

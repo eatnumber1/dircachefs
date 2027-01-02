@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The counts of a file's opens at a release (dcfs/dir_cache_fs.cc: Release, as
-// it is, with AttrsAtLastWriterEnd, HearWriteError, RecordReleasedXattrs,
-// EndWriting, FileHolds::Reconcile, EndLastOpen, HoldUntilForget,
-// RetireRemoved, RetiredInMemory, WrittenFiles and dcfs/open_files.cc), for
-// crux-llvm, over the stubs of the descriptors, of the registration, of the
-// metadata cache and of the record (open_stubs.cc, release_file_stubs.cc).
+// The counts of a file's opens at a release (dcfs/dir_cache_fs_opens.cc:
+// Release, as it is, with AttrsAtLastWriterEnd, HearWriteError,
+// RecordReleasedXattrs, EndWriting, FileHolds::Reconcile, EndLastOpen,
+// HoldUntilForget, RetireRemoved, RetiredInMemory, WrittenFiles and
+// dcfs/open_files.cc), for crux-llvm, over the stubs of the descriptors, of the
+// registration, of the metadata cache and of the record (open_stubs.cc,
+// release_file_stubs.cc).
 //
 // Proved, whatever fails, for the release of any one of any number of opens, of
 // which any number may write, with the counts that Open leaves

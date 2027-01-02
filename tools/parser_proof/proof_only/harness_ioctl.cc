@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// An ioctl on a file (dcfs/dir_cache_fs.cc: Ioctl and StopBacking, as they
-// are, with AfterFailedIoctl, AttrChangePhase3 and the drop of what the kernel
-// keeps), for crux-llvm, over the stubs of data_stubs.cc and ioctl_stubs.cc.
-// One proof for each kind of request, by KIND.
+// An ioctl on a file (dcfs/dir_cache_fs_attributes.cc: Ioctl and StopBacking,
+// as they are, with AfterFailedIoctl, AttrChangePhase3 and the drop of what the
+// kernel keeps), for crux-llvm, over the stubs of data_stubs.cc and
+// ioctl_stubs.cc. One proof for each kind of request, by KIND.
 //
 // Proved, whatever fails, for a file that is open or not, removed or not, with
 // a row in any state:

@@ -241,7 +241,7 @@ AbsentCapFillable == AbsentCapFillableCode
 \* known_bugs/reader_release_records_absent_cap a reader's absent one.
 \* Nothing is recorded if F has no row, or while a mutation of F is in
 \* flight.
-\* Models: dcfs/dir_cache_fs.cc DirCacheFS::RecordReleasedXattrs
+\* Models: dcfs/dir_cache_fs_opens.cc DirCacheFS::RecordReleasedXattrs
 WriterCapCode(last) ==
     IF /\ last /\ CapModelled /\ AbsentCapFillable
        /\ dbCur.fRow /\ fm.inflight = 0 /\ ~bCur.fc

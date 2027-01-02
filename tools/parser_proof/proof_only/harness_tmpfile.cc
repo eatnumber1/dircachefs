@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The open that an O_TMPFILE makes, and its undo (dcfs/dir_cache_fs.cc:
+// The open that an O_TMPFILE makes, and its undo (dcfs/dir_cache_fs_opens.cc:
 // Tmpfile, as it is, with BeginWriting, EndWriting, ForgetRemoved and
 // dcfs/open_files.cc), for crux-llvm, over the stubs of the file's making, of
 // the descriptors, of the registration for passthrough, of the metadata cache

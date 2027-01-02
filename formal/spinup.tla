@@ -278,7 +278,7 @@ RelatimeDay ==
 
 \* Requests the protocol model has no step for, which the code serves from
 \* the cache with no backing syscall once the row is cached
-\* (dcfs/dir_cache_fs.cc): READLINK replies CachedReadlink's target and
+\* (dcfs/dir_cache_fs_reads.cc): READLINK replies CachedReadlink's target and
 \* stamps only the cache's access time (StampAtime: TouchAtime marks
 \* no row dirty, and nothing under noatime); GETXATTR and LISTXATTR reply
 \* GetXattr's and ListXattrs's; ACCESS replies EACCES with no

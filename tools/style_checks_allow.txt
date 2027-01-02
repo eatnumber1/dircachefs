@@ -166,23 +166,23 @@ dcfs/device_id_fault_test.cc|IdOf|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|__wrap_fstatfs64|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|__wrap_ioctl|google-runtime-int|1
 dcfs/dir_cache_fs.cc|<file scope>|modernize-deprecated-headers|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Access|readability-convert-member-functions-to-static|1
-dcfs/dir_cache_fs.cc|DirCacheFS::CopyFileRange|const_local_value|2
+dcfs/dir_cache_fs_reads.cc|DirCacheFS::Access|readability-convert-member-functions-to-static|1
+dcfs/dir_cache_fs_data.cc|DirCacheFS::CopyFileRange|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|bugprone-implicit-widening-of-multiplication-result|2
 dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Fallocate|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Forget|const_local_value|1
+dcfs/dir_cache_fs_data.cc|DirCacheFS::Fallocate|const_local_value|1
+dcfs/dir_cache_fs_opens.cc|DirCacheFS::Forget|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Init|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|29
-dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|1
+dcfs/dir_cache_fs_attributes.cc|DirCacheFS::Ioctl|const_local_value|1
+dcfs/dir_cache_fs_attributes.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|29
+dcfs/dir_cache_fs_attributes.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|1
+dcfs/dir_cache_fs_opens.cc|DirCacheFS::Open|const_local_value|1
+dcfs/dir_cache_fs_opens.cc|DirCacheFS::OpenInode|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|30
-dcfs/dir_cache_fs.cc|DirCacheFS::Release|readability-function-cognitive-complexity|25
+dcfs/dir_cache_fs_opens.cc|DirCacheFS::Release|readability-function-cognitive-complexity|25
 dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional-operator|1
+dcfs/dir_cache_fs_attributes.cc|DirCacheFS::Setattr|const_local_value|1
+dcfs/dir_cache_fs_opens.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional-operator|1
 dcfs/dir_cache_fs.cc|ErrnoName|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
@@ -1093,7 +1093,7 @@ dcfs/backing_fault_test.cc|TEST_F|failure_dropped|3
 dcfs/backing_fault_test.cc|WriteAtStaticDestruction|failure_dropped|1
 dcfs/backing_test.cc|ErrnoOf|failure_dropped|1
 dcfs/backing_test.cc|TEST|failure_dropped|1
-dcfs/dir_cache_fs.cc|ShortListingOnInterrupt|failure_dropped|1
+dcfs/dir_cache_fs_lookup.cc|ShortListingOnInterrupt|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|Serve|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|TEST_F|failure_dropped|3
 dcfs/fsck_test.cc|TestFile|bugprone-unused-return-value|1
@@ -1188,9 +1188,9 @@ dcfs/backing_filesystem.cc|<file scope>|bedrock-constant-comment|1
 dcfs/dcfs_ioctl.h|<file scope>|bedrock-constant-comment|3
 dcfs/device_id.cc|SourceIdentity::Parse|bedrock-constant-comment|1
 dcfs/device_id.cc|SourceIdentity::Serialize|bedrock-constant-comment|1
-dcfs/dir_cache_fs.cc|AccessModeOf|bedrock-constant-comment|1
 dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|bedrock-constant-comment|2
 dcfs/dir_cache_fs.h|<file scope>|bedrock-constant-comment|1
+dcfs/dir_cache_fs_opens.cc|AccessModeOf|bedrock-constant-comment|1
 dcfs/disk_counters.cc|<file scope>|bedrock-constant-comment|4
 dcfs/disk_counters.cc|NamesIn|bedrock-constant-comment|1
 dcfs/fsck.h|<file scope>|bedrock-constant-comment|3
@@ -1268,8 +1268,8 @@ tools/mutation/report.cc|SummaryTable|bedrock-constant-comment|1
 tools/mutation/run_limits.h|<file scope>|bedrock-constant-comment|1
 tools/mutation/run_mutants.cc|FailingLines|bedrock-constant-comment|1
 tools/mutation/selection.cc|GroupOf|bedrock-constant-comment|1
-tools/mutation/test_mutants.cc|TestMutantsOfTwoFunctions|bedrock-constant-comment|1
 tools/mutation/test_mutants.cc|TestMutant|bedrock-constant-comment|1
+tools/mutation/test_mutants.cc|TestMutantsOfTwoFunctions|bedrock-constant-comment|1
 tools/mutation/tla_operators.cc|AddDurability|bedrock-constant-comment|1
 tools/mutation/verdict.h|<file scope>|bedrock-constant-comment|1
 tools/parser_proof/acl_common.h|<file scope>|bedrock-constant-comment|2

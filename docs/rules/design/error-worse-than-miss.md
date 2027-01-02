@@ -46,7 +46,7 @@ if dcfs's cache fails to become durable is the correct choice."
   of it is as right as one the cache holds too
   (`DirCacheFS::ReplyTimeoutFor`).
 - An entry reply's entry timeout stays dcfs's usual one, forever
-  (`dir_cache_fs.cc:kKernelCacheTimeout`): what dcfs could not cache is
+  (`dir_cache_fs_internal.h:kKernelCacheTimeout`): what dcfs could not cache is
   attributes, and the entry timeout covers the name's binding to the
   nodeid, which is the backing's at the reply. When it expires the kernel
   asks only whether the name still leads to the same nodeid and generation

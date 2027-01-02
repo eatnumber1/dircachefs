@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The part of a READLINK that waits (dcfs/dir_cache_fs.cc: the coroutine
+// The part of a READLINK that waits (dcfs/dir_cache_fs_reads.cc: the coroutine
 // ReadTarget), for crux-llvm, over the stubs of the cache and of the backing
 // filesystem (readlink_stubs.cc). harness_read_request.cc has the whole
 // request, as it is served while none waits. With ATTRIBUTES, the same of a
@@ -170,7 +170,7 @@ constexpr int kMostWaits = 1;
 constexpr int kMostWaits = 2;
 #else
 // For its attributes, for its target, and for what a descriptor gives of a link
-// that was removed meanwhile (dcfs/dir_cache_fs.cc: ReadTarget).
+// that was removed meanwhile (dcfs/dir_cache_fs_reads.cc: ReadTarget).
 constexpr int kMostWaits = 3;
 #endif
 

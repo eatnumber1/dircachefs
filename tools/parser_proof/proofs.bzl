@@ -29,6 +29,17 @@ def _kept(what):
     # crux prints its whole memory for each such find (crux_run's `keep`).
     return what if what in ["memory", "memory-store"] else None
 
+def _library_of(file):
+    """The library of //dcfs that compiles `file`.
+
+    It has the name of its file, but for DirCacheFS, whose methods are in
+    several (dir_cache_fs_reads.cc, ...).
+    """
+    name = file.rsplit(".")[0]
+    if name.startswith("dir_cache_fs_"):
+        name = "dir_cache_fs"
+    return "//dcfs:" + name
+
 # What the harness of a function that makes system calls needs.
 _DCFS_DEPS = [
     "//dcfs:as_caller",
@@ -355,7 +366,7 @@ def call_proof(
             name = run + "_plant_lib",
             srcs = [] if header else [":" + run + "_plant"],
             textual_hdrs = [":" + run + "_plant"] if header else [],
-            deps = ["//dcfs:" + planted.rsplit(".")[0]],
+            deps = [_library_of(planted)],
             # The file that it is a copy of is checked in its own library, whose
             # deps are not known here.
             features = ["-layering_check"],

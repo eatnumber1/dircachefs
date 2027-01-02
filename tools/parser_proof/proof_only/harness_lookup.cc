@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole LOOKUP (dcfs/dir_cache_fs.cc, as it is, with RecordObjectOfHandle,
-// RefusesTheWalk, EntryAtName, EntryOfKnownDirectory, LastKnownEntry,
-// RequireAttr, EntryTimeoutFor, NameTimeoutIn, NegativeTimeoutIn and ReplyEntry
-// there), for crux-llvm, over the stubs of the database, of what resolves a
-// name, of the server's decision, of the object's entry and of the reply
-// (lookup_stubs.cc).
+// A whole LOOKUP (dcfs/dir_cache_fs_lookup.cc, as it is, with
+// RecordObjectOfHandle, RefusesTheWalk, EntryAtName, EntryOfKnownDirectory,
+// LastKnownEntry, RequireAttr, EntryTimeoutFor, NameTimeoutIn,
+// NegativeTimeoutIn and ReplyEntry there), for crux-llvm, over the stubs of the
+// database, of what resolves a name, of the server's decision, of the object's
+// entry and of the reply (lookup_stubs.cc).
 //
 // Proved, for a name, "." and ".." in the root, a directory, one that a handle
 // leads to and the stubs of a subvolume and of another boundary; for a name

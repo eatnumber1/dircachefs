@@ -157,7 +157,7 @@ of the 154 remaining dcfs-specific failures is a symptom of the
 > root, with no per-request uid/gid (or supplementary-group)
 > impersonation of the FUSE caller.**
 
-Concretely: `dcfs/dir_cache_fs.cc` and `dcfs/backing.cc` never look at the
+Concretely: `dcfs/dir_cache_fs*.cc` and `dcfs/backing.cc` never look at the
 FUSE request's calling uid/gid (`fuse_req_ctx`) anywhere. A file or
 directory created by a non-root user *through* dcfs is created by the
 *daemon* on the real backing filesystem, so it ends up owned by root

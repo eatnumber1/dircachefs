@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A whole SETATTR (dcfs/dir_cache_fs.cc: Setattr, as it is, with
+// A whole SETATTR (dcfs/dir_cache_fs_attributes.cc: Setattr, as it is, with
 // SetattrRemoved, AttrChangePhase3, ReplyAfterSet, EntryAfterPhase2 and what
 // they call there, and RecordPhase3Xattr and RecordPhase3Attrs), for crux-llvm,
 // over the stubs of the database, the backing filesystem, the caller and the
