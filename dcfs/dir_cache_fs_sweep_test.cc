@@ -86,6 +86,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
@@ -510,6 +511,7 @@ class FaultIteration : public DirCacheFSTest {
   void TestBody() override {}
 
   void Begin(std::string_view workload) {
+    AssertMayWaitForDisk();
     SetUp();
     MakeTree();
     if (workload == kMissedRemovals) {
@@ -926,6 +928,7 @@ class FaultIteration : public DirCacheFSTest {
   // A daemon that dies with two files hidden, and with a name taken from a
   // third that it was to replace; and the one after it.
   void StartOnNfs() {
+    AssertMayWaitForDisk();
     InodeId d = L(kRootInode, "d");
     Hold(kRootInode, "f1");
     InodeId f2 = Hold(kRootInode, "f2");

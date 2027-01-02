@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
@@ -22,7 +23,9 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
+#include "dcfs/cache.h"
 #include "dcfs/change_clock.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -51,13 +54,13 @@ struct NameInDirectory {
 // that is for the fill guards (CanFill) to refuse.
 class HiddenFiles {
  public:
-  // Those of a start on `boot_id`: the notes are in `db`, the cache's
-  // database, with the key of `new_key` if they have none (HiddenNameNotes::
-  // Open). `mountstats` is OpenMountStats's, of SOURCE.
+  // Those of a start on `boot_id`: the notes are in `cache`, with the key of
+  // `new_key` if they have none (HiddenNameNotes::Open). `mountstats` is
+  // OpenMountStats's, of SOURCE.
   static absl::StatusOr<HiddenFiles> Open(
-      sqlite3::Connection &db, std::string_view boot_id,
-      FileDescriptor mountstats,
-      absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key);
+      Cache &cache, std::string_view boot_id, FileDescriptor mountstats,
+      absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Of a run on `boot_id`, on the client that counts its silly renames in
   // `silly_renames`.
@@ -72,7 +75,7 @@ class HiddenFiles {
 
   // A start's, before the cache takes this run for its last
   // (HiddenNameNotes::BeginRun).
-  absl::Status BeginRun();
+  absl::Status BeginRun() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   const HiddenNameNotes::Before &before() const { return before_; }
 
   // The run's FUSE connection, once it is mounted: before that no program has a
@@ -81,18 +84,21 @@ class HiddenFiles {
 
   // Notes `directory` for a later run (HiddenNameNotes::Note), before a hidden
   // name is made in it.
-  absl::Status Note(const FileHandle &directory,
-                    sqlite3::Durability durability);
+  absl::Status Note(const FileHandle &directory, sqlite3::Durability durability)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Those noted, by every run.
-  absl::StatusOr<std::vector<NotedDirectory>> Directories() {
+  absl::StatusOr<std::vector<NotedDirectory>> Directories()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
     return notes_.Directories();
   }
   // There is no hidden name in `directory` any more, or in any.
-  absl::Status ForgetDirectory(const FileHandle &directory) {
+  absl::Status ForgetDirectory(const FileHandle &directory)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
     return notes_.Forget(directory);
   }
-  absl::Status ForgetDirectories();
+  absl::Status ForgetDirectories()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // A name that is taken from its file for a moment (HiddenNameNotes::Take):
   // `name` of the file `ino`, which has `hidden_name` until it gets it back. An
@@ -104,11 +110,13 @@ class HiddenFiles {
 
     friend bool operator==(const Unreturned &, const Unreturned &) = default;
   };
-  absl::Status Take(Unreturned taken, const FileHandle &directory);
-  absl::Status GiveBack();
+  absl::Status Take(Unreturned taken, const FileHandle &directory)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+  absl::Status GiveBack() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   const std::optional<Unreturned> &unreturned() const { return unreturned_; }
   // The note of one that a run before this one took, and that name again.
-  absl::StatusOr<std::optional<TakenName>> TakenBefore() {
+  absl::StatusOr<std::optional<TakenName>> TakenBefore()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
     return notes_.Taken();
   }
   void Resume(Unreturned taken) { unreturned_ = std::move(taken); }
@@ -168,7 +176,8 @@ class HiddenFiles {
   }
   // (Without a mark: of late() an answer asks only whether it is empty, and
   // while there are requests this adds only to what is not, MayGetLateName.)
-  absl::Status AddLate(std::span<const LateObject> objects);
+  absl::Status AddLate(sqlite3::Connection &db,
+                       std::span<const LateObject> objects);
   // The nodeid `id` is of the object with `handle`: if that is one of them,
   // IsLate(id) from here on.
   void NoteHandle(const AnswerMark &mark, int64_t id, const FileHandle &handle);

@@ -27,6 +27,7 @@
 #include "dcfs/hidden_names.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/silly_renames.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
@@ -196,8 +197,9 @@ void CheckOthers(Context &ctx, bool same, bool stay) {
 // The hidden files of an NFS source, which no check asks for anything.
 void EndOfSetup() {
   if (!kRemoved) return;
+  AssertMayWaitForDisk();
   absl::StatusOr<HiddenNameNotes> notes =
-      HiddenNameNotes::Open(World().db, [] { return HiddenNameKey{}; });
+      HiddenNameNotes::Open(World().cache, [] { return HiddenNameKey{}; });
   Check(notes.ok(), "setup: notes");
   auto *silly_renames = new Storage<SillyRenames>;
   World().hidden_files.emplace(*notes, "",

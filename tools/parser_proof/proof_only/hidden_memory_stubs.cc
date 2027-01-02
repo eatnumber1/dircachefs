@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "absl/status/status.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/hidden_name_notes.h"
 #include "tools/parser_proof/hidden_memory_ghost.h"
@@ -25,7 +26,8 @@ absl::Status Noted() {
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the class says
 // what they are.
-absl::Status HiddenNameNotes::NoteLate(std::span<const LateObject> /*objects*/,
+absl::Status HiddenNameNotes::NoteLate(sqlite3::Connection & /*db*/,
+                                       std::span<const LateObject> /*objects*/,
                                        std::string_view /*boot_id*/) {
   return Noted();
 }

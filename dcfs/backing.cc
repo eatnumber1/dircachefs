@@ -5515,7 +5515,8 @@ absl::Status AfterRefusedRename(Context &ctx, Request &request,
 }
 
 // The name that was taken is a file's again, for good.
-void GiveBack(HiddenFiles &hidden_files) {
+void GiveBack(HiddenFiles &hidden_files)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (absl::Status given = hidden_files.GiveBack(); !given.ok()) {
     LOG(WARNING) << "could not note that a file need not get its name back: "
                  << given;
