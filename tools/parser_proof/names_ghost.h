@@ -169,6 +169,8 @@ struct Names {
   // The directory of each, a place in `objects`.
   std::array<size_t, kNames> directory = {kOldDirectory, kNewDirectory};
   uint32_t flags = 0;
+  // Of a CREATE: whether the kernel saw the caller lack CAP_FSETID.
+  bool kill_suidgid = false;
   bool renames_held = false;
   // Whether SOURCE is on NFS (nfs_names_ghost.h).
   bool on_nfs = false;
