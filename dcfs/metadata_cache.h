@@ -82,6 +82,13 @@ inline bool IsStub(InodeId id) { return id < 0; }
 inline bool IsDerivedNodeid(InodeId id) {
   return std::cmp_greater_equal(id, kDerivedNodeidBase);
 }
+// On an NFS source (Context::hidden_files), whose rows have no nodeid that is
+// made of a number: the id by which the fill guards know the directory that has
+// the inode number `ino`, for its removal to say that the number may be
+// another's from now on.
+inline InodeId GuardOfNumber(uint64_t ino) {
+  return static_cast<InodeId>(kDerivedNodeidBase + ino);
+}
 inline InodeId StubId(const SubvolumeIdentity &subvolume) {
   return static_cast<InodeId>(subvolume.nodeid);
 }
@@ -385,10 +392,14 @@ absl::StatusOr<std::optional<InodeId>> NextWithUnknownNames(Context &ctx,
 // The caller has held the object open since before it read them, until its
 // transaction ends. So no other object has had the inode number since, and a
 // row that does not match is an older object's: no removal or create that the
-// read overlapped can have put it there.
+// read overlapped can have put it there. But an NFS server gives the number of
+// a removed directory to the next one, whoever holds it open: ESTALE, and
+// nothing is recorded, of a directory with no row that matches, if one with its
+// number was removed since `snapshot` (GuardOfNumber).
 // `born`: where the object comes from. One that dcfs has just made outside
-// every mountpoint name is known to be there, and its create marks it.
-enum class Born { kAnywhere, kHere };
+// every mountpoint name is known to be there, and its create marks it. None
+// that it has just made is an older one, so none is refused.
+enum class Born { kAnywhere, kHere, kHereBelow };
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
                                          const FileHandle &handle,
                                          const struct statx &stx,
