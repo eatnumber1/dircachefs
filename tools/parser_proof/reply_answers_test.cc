@@ -9,6 +9,7 @@
 // cites is there; whether its words are true, a person reads.
 #include <linux/fuse.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -57,6 +58,15 @@ uint64_t FlagsDcfsGrants() {
       PosixAcls::kKernel, CloseOrder::kMayBePassed);
   EXPECT_THAT(choice, absl_testing::IsOk());
   return choice.ok() ? choice->grants.flags() : 0;
+}
+
+// Whether dcfs answers `opcode` with more than ENOSYS. fuse_wire decodes some
+// that it does not serve (dcfs/fuse_dispatch.cc;
+// TransactionCountTest.EveryRequestDcfsServesHasACase holds which).
+bool DcfsServes(uint32_t opcode) {
+  constexpr std::array kDecodedOnly = {FUSE_STATX, FUSE_SYNCFS, FUSE_GETLK,
+                                       FUSE_SETLK, FUSE_SETLKW, FUSE_POLL};
+  return Serves(opcode) && !absl::c_linear_search(kDecodedOnly, opcode);
 }
 
 std::string ReadPath(const std::string &path) {
@@ -227,7 +237,7 @@ bool IsOfDcfs(const Names &whose, const Rules &rules, const Names &sent) {
   return absl::c_any_of(whose, [&](const std::string &name) {
     if (absl::StartsWith(name, "FUSE_NOTIFY_")) return sent.contains(name);
     auto op = rules.ops.find(name);
-    return op == rules.ops.end() || Serves(op->second);
+    return op == rules.ops.end() || DcfsServes(op->second);
   });
 }
 
@@ -325,7 +335,8 @@ class Citations {
     } else if (kind == "not-served") {
       auto op = rules_.ops.find(name);
       ASSERT_TRUE(op != rules_.ops.end()) << name;
-      EXPECT_FALSE(Serves(op->second)) << name << ": its rules need answers";
+      EXPECT_FALSE(DcfsServes(op->second))
+          << name << ": its rules need answers";
     } else if (kind == "not-granted") {
       absl::btree_map<std::string, uint64_t> flags = {
           {"FUSE_ALLOW_IDMAP", FUSE_ALLOW_IDMAP},

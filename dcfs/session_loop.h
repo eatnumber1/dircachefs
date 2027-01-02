@@ -122,7 +122,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // it out would not see that Killed always says no.
   SessionLoop(MessageSource &source, uint64_t &unique_out, ReplySink &sink,
               RequestHandler &handler, TerminationFlag &termination,
-              ProcDir proc);
+              const ProcDir &proc);
   ~SessionLoop() override = default;
   SessionLoop(const SessionLoop &) = delete;
   SessionLoop &operator=(const SessionLoop &) = delete;
@@ -331,7 +331,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
     uint32_t caller;
   };
   std::vector<Served> serving_;
-  ProcDir proc_;
+  const ProcDir &proc_;
   // The buffers the loop's reads fill: ReadBufferSize's bytes each
   // (fusewire/init_choice.h), so every request the kernel may send after
   // the INIT reply fits (AnswerInit refuses a choice they cannot hold).
