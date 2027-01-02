@@ -116,7 +116,7 @@
 #include "tools/parser_proof/names_ghost.h"
 #include "tools/parser_proof/proof_only/names_harness.h"
 
-#ifdef QUIET
+#ifdef NFS
 #include "tools/parser_proof/nfs_names_ghost.h"
 #endif
 
@@ -184,6 +184,29 @@ constexpr bool kOnTheBoundary = false;
          g_names.db.rows[kDestination].known != kIsOpened;
 }
 
+#if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
+// For a vacuity run one way to what it looks for is enough, and crux finds it
+// sooner if it has fewer to look at. Each line makes choices that Prove leaves
+// open, as one of their answers has them, so this is a start that the proof has
+// too.
+void ChooseOneWay() {
+  g_names.checks_the_invariant = false;  // the proof itself checks it
+  // "owned", and no to "suspect", "no-times", "known", "late",
+  // "directory-forgotten" and, where it is asked, "unreadable".
+  g_names.objects[kOldDirectory] = {
+      .is_dir = true, .owned = true, .unreadable = kUnreadable};
+  g_names.db.rows[kOldDirectory] = {};
+  // No to "cached-name" and "name-taken".
+  g_names.db.dentries[0] = {};
+  g_names.holds[0] = 0;
+#ifdef NFS
+  g_nfs_names.late[kOldDirectory] = false;  // as it is not suspect
+  // No to "a-name-waits", and to a name in the way.
+  g_nfs_names.directories[kOldDirectory].quiet = true;
+#endif
+}
+#endif
+
 absl::Status AskIt(DirCacheFS &fs, FuseRequest &request) {
   AssertMayWaitForDisk();
   Request state;
@@ -240,7 +263,11 @@ void Prove() {
 #if defined(VACUITY_ACCEPT) || defined(ALL_GOES_WELL)
   g_names.failing_probe = Probe::kNone;
 #endif
-#ifdef VACUITY_REFUSE
+#if defined(VACUITY_ACCEPT) && defined(PROBE_FAILS)
+  // (The one that a request survives.)
+  g_names.failing_probe = Probe::kXattrs;
+#endif
+#if defined(VACUITY_REFUSE) && !defined(NO_PROBE_FAILS)
   g_names.failing_probe = Probe::kOpen;
 #endif
   if ((kNotOpened || (kFails && !kButChanges)) && Either("name-taken")) {
@@ -277,6 +304,9 @@ void Prove() {
   }
   g_names.db.rows[kDestination] = {.present = false};
   MayKnowTheName(0);
+#if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
+  ChooseOneWay();
+#endif
   AnyRest();
 
   absl::Status answer = Serve(
