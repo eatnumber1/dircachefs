@@ -66,6 +66,9 @@ NFS backing, where the server forgets a file with its last name and the
 kernel's client changes the directory with no request of dcfs's: see
 [The NFS removal model](#the-nfs-removal-model).
 
+`hidden_names_order.tla` covers several requests at once that change hidden
+names there: see [The hidden names order model](#the-hidden-names-order-model).
+
 `late_requests.tla` covers what an NFS server does of a killed run after the
 next start: see [The late requests model](#the-late-requests-model).
 
@@ -126,15 +129,16 @@ Contents:
 25. [The instance model](#the-instance-model)
 26. [The pinned subvolume roots model](#the-pinned-subvolume-roots-model)
 27. [The NFS removal model](#the-nfs-removal-model)
-28. [The listing model](#the-listing-model)
-29. [The gone rows model](#the-gone-rows-model)
-30. [The names below model](#the-names-below-model)
-31. [The handle walks model](#the-handle-walks-model)
-32. [The kernel cache model](#the-kernel-cache-model)
-33. [The kept listing model](#the-kept-listing-model)
-34. [The cached answer model](#the-cached-answer-model)
-35. [The kept read model](#the-kept-read-model)
-36. [The flight-recorder model](README-flight-recorder.md)
+28. [The hidden names order model](#the-hidden-names-order-model)
+29. [The listing model](#the-listing-model)
+30. [The gone rows model](#the-gone-rows-model)
+31. [The names below model](#the-names-below-model)
+32. [The handle walks model](#the-handle-walks-model)
+33. [The kernel cache model](#the-kernel-cache-model)
+34. [The kept listing model](#the-kept-listing-model)
+35. [The cached answer model](#the-cached-answer-model)
+36. [The kept read model](#the-kept-read-model)
+37. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -6813,6 +6817,61 @@ list is closed: a sixth cause is a new question.
 | `mapped_replace` | `ReplaceAtomicOther` | the same, but the program has closed the file and only maps it, and the name it had opened is gone: the client hides the file by a name of its own. No start mends what a power loss leaves, and if the server refuses the rename that follows, the name is gone and the old file goes with its last user. So too where the server refuses the hidden name or its note cannot be written (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
 | `overtaken_times` | `TimesStay` | with more than `max_background` requests queued (65535; 12 without passthrough; row F3180), a program closes a removed file and sets the directory's times, and the `RELEASE` comes after (row F3139) |
 | `overtaken_replace` | `ReplaceAtomicAlways` | with more than `max_background` requests queued (`fs/fuse/dev.c:flush_bg_queue`; as above) a rename is served before the `RELEASE` of an earlier close, and dcfs hides the file first, as if it were open: the same moment (row F3139) |
+
+## The hidden names order model
+
+`hidden_names_order.tla` is for the time when dcfs serves several requests at
+once (rows F4184 and F4258). `nfs_removal.tla` has the rules by which a
+removed file is kept by a hidden name on an NFS source, with one request at a
+time. Here the requests that change such names overlap, and each call to the
+server is a step: two `RENAME`s over open files, the last `RELEASE` of each old
+file, an `RMDIR` that moves hidden names out of its directory, and a stat.
+
+The rule is one order for the mount. A change of a hidden name holds it alone,
+a stat shares it with other stats. A change takes it before it reads anything
+that says which names there are (`HiddenFiles::unreturned_`, `NamesOf`), and
+ends it once `HiddenFiles` has the server's answer. The last `RELEASE` of a
+file reads that early: it removes hidden names only if the file has no name
+left, which it knows from the `statx` that `Release` gives `EndFile`
+(`released.stx_nlink`; a last writer's is made before `EndFile`). So the order
+begins before that look, and if there is a name it lasts until the file counts
+as closed. The name that a `RENAME` took may still be taken at the end, if it
+could not be given back: a `RELEASE` that has the order next gives it back
+first. A `RENAME` in another directory does not, and as the slot is full it
+links its file to a hidden name in place of taking the name. A request that
+holds the order stats with no order of its own, or it would wait for itself.
+
+Left out are an `UNLINK`, whose steps are the first of a `RENAME`'s; the last
+`FORGET`, which removes the hidden names of a file that was closed before; the
+doubts after a call that the server refused; and the directory times that a
+stat may put back (`SettleStat`). The last two change `HiddenFiles` or the
+server within a stat, which shares the order: the model says nothing of that.
+
+| Property | Claim |
+|---|---|
+| `NewKept` | the file that a `RENAME` moves always has its old name or its new one |
+| `OpenKept` | a file that a program has open is on the server |
+| `TrueAnswers` | a `RENAME` is answered what became of it |
+| `NameThere` | with no request under way, a replaced name leads to a file, or is known to be taken from one that is there |
+| `NamesKnown` | with no request under way, dcfs knows just the hidden names that there are |
+| `NoneLeft` | and a file whose last `RELEASE` was served has none |
+| `StatTrue`, `HolderStatTrue` | a stat counts the names that programs could see at some time while it ran; so does one of the order's holder |
+
+`MC_hidden_names_order.cfg` has all of these, with every request at once:
+322,890 states. `MC_hidden_names_order_today.cfg` has one request at a time
+and no order, as the code of today: 141,590 states, and nothing is
+violated. The witnesses `MC_hidden_names_order_reach_*.cfg` show a name left
+taken that another request gives back, a hidden name that is moved and then
+removed, and a file that was linked to a hidden name and is not replaced.
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/hidden_names_order_taken_undone` | no order | `NewKept` | a `RENAME` has taken the old file's name; another change (a `RELEASE` elsewhere does) sees that it is taken and that nothing is there; the server does the `RENAME`; the other renames the old file back, over the new one, which is lost |
+| `known_bugs/hidden_names_order_name_stranded` | no order, and no `RENAME`s | `NamesKnown` | an `RMDIR` is about to move a hidden name, and a `RELEASE` removes it; the move finds no such name, which dcfs takes for a move that was done |
+| `known_bugs/hidden_names_order_after_reading` | the order begins after the hidden names are read, and no `RENAME`s | `NoneLeft` | a `RELEASE` reads the file's hidden name, an `RMDIR` moves it, and the `RELEASE` removes the old name alone |
+| `known_bugs/hidden_names_order_after_look` | the order begins after the last `RELEASE` has looked for a name | `NoneLeft` | the file has its name, so the `RELEASE` is to remove no hidden one; a `RENAME` hides the file, finds it open and leaves the hidden name to the `RELEASE` |
+| `known_bugs/hidden_names_order_not_settled` | who is next does not give back a name that is taken | `NameThere` | a `RENAME` is refused and cannot give the name back; the old file is closed, and its `RELEASE` removes the hidden name, the only one it has |
+| `known_bugs/hidden_names_order_stat_outside` | a stat holds no order | `StatTrue` | a stat reads a file's link count; a `RENAME` is about to hide the file, and has noted the hidden name; the stat takes that off, and shows a link too few |
 
 ## The late requests model
 
