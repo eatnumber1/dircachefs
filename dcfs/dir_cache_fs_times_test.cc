@@ -3894,6 +3894,44 @@ TEST_F(KeptAtimeTest, AfterAFailedSetOfARemovedOneThatChangedNothing) {
   EXPECT_EQ(Served(d_), absl::FromUnixSeconds(kSetSeconds));
 }
 
+// Nor does one whose mode was changed before the time was refused, by a source
+// that became read-only between the two (F4238). Natively they are one change
+// (fs/attr.c:notify_change), which fails whole.
+TEST_F(KeptAtimeTest, AfterASetThatFailedOnceItHadChangedTheMode) {
+  struct RefusesTheTime : ProtocolEvents {
+    void BackingCall(Context & /*ctx*/, std::string_view what,
+                     absl::SourceLocation site) override {
+      if (what != "SetAttrFd") return;
+      // Else Linux 6.12 may stamp the change with an earlier one's ctime.
+      EXPECT_THAT(WaitOutEveryStamp(), IsOk());
+      SweepAtHook(site);
+      Sweep().err = EROFS;
+      Sweep().target = {.hook = Sweep().at, .call = "utimensat"};
+    }
+  };
+  auto set_both = [&](mode_t mode) {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_MODE | FATTR_ATIME;
+    in.mode = S_IFDIR | mode;
+    in.atime = 1'000'000'000;
+    std::string body;
+    AppendBytes(body, in);
+    RefusesTheTime refuses;
+    observers_->Add(&refuses);
+    int error = Send(FUSE_SETATTR, static_cast<uint64_t>(d_), body).error;
+    observers_->Remove(&refuses);
+    EXPECT_EQ(std::exchange(Sweep(), FaultSweep()).fired, "utimensat");
+    return error;
+  };
+  StartWithBothRead();
+  EXPECT_EQ(set_both(kOtherMode), -EROFS);
+  EXPECT_EQ(Getattr(d_).second.attr.mode, S_IFDIR | kOtherMode);
+  EXPECT_EQ(Served(d_), read_at_);
+  RemoveBoth();
+  EXPECT_EQ(set_both(0711), -EROFS);
+  EXPECT_EQ(Served(d_), read_at_);
+}
+
 // The atime-only dirty rows (a last release's after a read) do
 // not drive the periodic sync point (its syncfs would force the backing
 // filesystem's lazy atime write-back, which lazytime defers by a day); one
