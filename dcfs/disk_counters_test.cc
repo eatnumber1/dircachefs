@@ -71,13 +71,14 @@ PROVED_TEST(ParseDiskStatTest, AddsWhatTheDiskCompleted) {
 }
 
 // A text with fewer counters is refused, as is one in which something else
-// stands before the last that dcfs reads.
+// stands before the last that dcfs reads, alone or after a digit.
 // (`file` is a copy.)
 template <size_t kCount>
-void FirstFieldsAreRead(StatFile file, char other) {
+void FirstFieldsAreRead(StatFile file, char before, char other) {
   absl::StatusOr<DiskIos> some = ParseDiskStat(file.First(kCount));
   EXPECT_EQ(some.ok(), kCount >= kNeeded);
   if (!some.ok()) EXPECT_TRUE(absl::IsInvalidArgument(some.status()));
+  file.text[(kCount * kWidth) + 1] = before;
   file.text[(kCount * kWidth) + 2] = other;
   absl::StatusOr<DiskIos> broken = ParseDiskStat(file.First(kFields));
   EXPECT_EQ(broken.ok(), kCount >= kNeeded);
@@ -91,10 +92,27 @@ PROVED_TEST(ParseDiskStatTest, RefusesATextOfFewerCounters) {
   StatFile file = AnyStatFile();
   auto other = static_cast<char>(Any32UpTo("other", kMostAscii));
   bool digit = other >= '0' && other <= '9';
-  if (other == ' ' || other == '\n' || digit) return;
+  if (other == ' ' || digit) return;
+  char before = Any32UpTo("before", 1) == 0 ? ' ' : '1';
   [&]<size_t... kCounts>(std::index_sequence<kCounts...>) {
-    (FirstFieldsAreRead<kCounts>(file, other), ...);
+    (FirstFieldsAreRead<kCounts>(file, before, other), ...);
   }(std::make_index_sequence<kFields>());
+}
+
+// One that is greater than 64 bits hold is refused too.
+PROVED_TEST(ParseDiskStatTest, RefusesACounterPast64Bits) {
+  constexpr uint32_t kLastDigit = 5;
+  constexpr uint32_t kMostDigit = 9;
+  std::array text =
+      std::to_array("18446744073709551610 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1\n");
+  constexpr size_t kDigits = 20;
+  uint32_t last = Any32UpTo("last", kMostDigit);
+  text[kDigits - 1] = static_cast<char>('0' + last);
+  absl::StatusOr<DiskIos> ios =
+      ParseDiskStat(std::string_view(text.data(), text.size() - 1));
+  EXPECT_EQ(ios.ok(), last <= kLastDigit);
+  SOMETIMES(ios.ok());
+  SOMETIMES(!ios.ok());
 }
 
 }  // namespace

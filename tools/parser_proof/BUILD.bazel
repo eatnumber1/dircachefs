@@ -5654,7 +5654,7 @@ call_proof(
                 (
                     "flushes_left_out",
                     "'ios.completed == reads + writes + discards + flushes'",
-                    "field == kDiscards ||\n        field == kFlushes",
+                    "field == kDiscards || field == kFlushes",
                     "field == kDiscards",
                 ),
                 (
@@ -5688,8 +5688,30 @@ call_proof(
                 (
                     "another_word_is_zero",
                     "'broken.ok() == kCount >= kNeeded'",
-                    "if (!absl::SimpleAtoi(word, &value)) break;",
-                    "if (!absl::SimpleAtoi(word, &value)) value = 0;",
+                    "return ends ? number : std::string_view();",
+                    "return ends ? number : \"0\";",
+                ),
+                (
+                    "a_digit_before_another_word_is_enough",
+                    "'broken.ok() == kCount >= kNeeded'",
+                    "bool ends = text.empty() ||",
+                    "bool ends = digits > 0 || text.empty() ||",
+                ),
+            ],
+        ),
+        (
+            "too_large",
+            "RefusesACounterPast64Bits",
+            [
+                "ios.ok()",
+                "!ios.ok()",
+            ],
+            [
+                (
+                    "a_counter_past_64_bits_is_zero",
+                    "'ios.ok() == last <= kLastDigit'",
+                    "if (!absl::SimpleAtoi(number, &value)) break;",
+                    "if (!absl::SimpleAtoi(number, &value)) value = 0;",
                 ),
             ],
         ),
