@@ -1612,12 +1612,13 @@ class DirCacheFSTest : public ::testing::Test {
   // The mount options are main.cc's for a plain command line, which
   // Start() gives libfuse too, and /proc is opened as main.cc opens it.
   static constexpr int kMaxHeldFds = 64;
+  const ProcDir proc_dir_ = ProcDir::Open().value();
   DirCacheFS::Options options_{
       .max_held_fds = kMaxHeldFds,
       .mount_options = {std::string(kDefaultPermissions),
                         std::string(kAllowOther)},
       .backing_stack_depth = {},
-      .proc_dir = ProcDir::Open().value()};
+      .proc_dir = proc_dir_};
   std::unique_ptr<DirCacheFS> fs_;
   // The bookkeeping the checker checks (null before Start).
   const Bookkeeping *absl_nullable Book() const {
@@ -1678,7 +1679,7 @@ class DirCacheFSTest : public ::testing::Test {
     session->source = std::make_unique<QueueSource>(session->device);
     session->loop = std::make_unique<SessionLoop>(
         *session->source, served_unique_, capture_sink_, handler, termination_,
-        ProcDir());
+        NoProcDir());
     sessions_.push_back(std::move(session));
     return sessions_.back().get();
   }
