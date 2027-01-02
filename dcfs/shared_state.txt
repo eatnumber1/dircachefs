@@ -17,6 +17,9 @@ bedrock::FileDescriptor::fd_|written|a local variable of this type is written
 bedrock::OverflowIds::gid|written|a local variable of this type is written
 bedrock::OverflowIds::uid|written|a local variable of this type is written
 bedrock::TerminationFlag::signals_|written|set before or after all requests: it could be const
+bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sqlite.cc::(base)|opaque|set before or after all requests: it could be const
+bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sqlite.cc::of_file|pointer|set before or after all requests: it could be const
+bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sqlite.cc::of_file|written|set before or after all requests: it could be const
 bedrock::sqlite3::Connection::db_|opaque|set before or after all requests: it could be const
 bedrock::sqlite3::Connection::db_|written|set before or after all requests: it could be const
 bedrock::sqlite3::Connection::durable_version_|written|holds for all requests: it needs a guard
@@ -34,6 +37,7 @@ bedrock::sqlite3::Statement::stmt_|opaque|holds for all requests: it needs a gua
 bedrock::sqlite3::Statement::stmt_|written|holds for all requests: it needs a guard
 bedrock::sqlite3::WalState::autocheckpoint_frames|written|set before or after all requests: it could be const
 bedrock::sqlite3::WalState::failure|written|holds for all requests: it needs a guard
+bedrock::sqlite3::WalState::only_reads|written|set before or after all requests: it could be const
 bedrock::sqlite3::WalState::wrote_frames|written|holds for all requests: it needs a guard
 bedrock::syscalls::(anonymous namespace)::CStringArray|cast|for an interface of C that only reads it
 bedrock::syscalls::open_by_handle_at|cast|for an interface of C that only reads it

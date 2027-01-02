@@ -23,7 +23,7 @@ process (its waves and file ownership table) is in `history.md`.
 
 - An agent must work in a linked worktree of the agent.
 - An agent must not work in the main checkout.
-- An agent must run each command in the worktree of the agent.
+- An agent must run a command only in the worktree of the agent.
 - An agent must not write a file outside the worktree of the agent.
 - When an agent starts a worker, the agent must name the worktree of the worker.
 - An agent must use a worktree for a single change.
