@@ -23,6 +23,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/failed_create_state.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -54,7 +55,10 @@ void Prove() {
   Assume(clauses.hold());
 
   bool held_here = Either("held-here");
-  GiveBackACreates(fs, AnswerMark(ctx.answers, kId), writes, held_here);
+  BackingFiles(fs).find(kId)->second->held_before = !held_here;
+  Request state;
+  AssertMayWaitForDisk();
+  GiveBackACreates(fs, state, AnswerMark(ctx.answers, kId), writes);
 
   SharedFd now = SharedFdOf(fs, kId);
   Check(!now.held && now.refs == 0 && now.writable_refs == 0,

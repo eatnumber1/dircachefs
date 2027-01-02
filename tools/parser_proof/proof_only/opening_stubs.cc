@@ -68,11 +68,18 @@ absl::StatusOr<FileDescriptor> OpenFileAt(Context &, Request &,
   return RefusedSyscall();
 }
 
-// absl::StatusOr<DirCacheFS::CountedOpen> as it lies in memory.
+// absl::StatusOr<std::optional<int32_t>> as it lies in memory. (The destructor
+// has it returned as that is: in memory, not in registers.)
 struct RawCounted {
   uintptr_t status = 1;
   std::optional<int32_t> backing_id;
-  bool held_here = true;
+  RawCounted() = default;
+  RawCounted(const RawCounted &) = default;
+  RawCounted(RawCounted &&) = default;
+  RawCounted &operator=(const RawCounted &) = default;
+  RawCounted &operator=(RawCounted &&) = default;
+  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
+  ~RawCounted() {}
 };
 RawCounted
 CountOpen(const void *absl_nonnull, Request &, InodeId id, int flags, bool joins) __asm__(
@@ -153,15 +160,15 @@ absl::Status BeginToWrite(const void *absl_nonnull, const AnswerMark &,
 }
 
 // (`row`: a DirCacheFS::HoldRow, kMaybeWritten.)
-void GiveBackOpen(const void *absl_nonnull, const AnswerMark &, InodeId id, bool writable, bool held_here, int row) __asm__(
-    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenERKNS_10AnswerMarkElbbNS0_"
-    "7HoldRowE");
-void GiveBackOpen(const void *absl_nonnull, const AnswerMark &, InodeId id,
-                  bool writable, bool held_here, int row) {
+void GiveBackOpen(const void *absl_nonnull, Request &, const AnswerMark &, InodeId id, bool writable, int row) __asm__(
+    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenERNS_7RequestERKNS_10AnswerMarkEl"
+    "bNS0_7HoldRowE");
+void GiveBackOpen(const void *absl_nonnull, Request &, const AnswerMark &,
+                  InodeId id, bool writable, int row) {
   Check(id == kIds[kDestination] && Made().open, "give-back-inode");
   Check(writable == ((g_names.flags & O_ACCMODE) != O_RDONLY),
         "give-back-writable");
-  Check(held_here && row == 1, "give-back-hold");
+  Check(row == 1, "give-back-hold");
   Made().open = false;
   Made().held = false;
 }

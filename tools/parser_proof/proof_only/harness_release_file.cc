@@ -74,7 +74,8 @@
 // object (HiddenFiles::IsLate), whose links the last request of a killed run
 // may still take away.
 //
-// Not covered: a commit that fails but is durable; a dead mount's reads
+// Not covered: an open that comes while the release waits (end_last_open, and
+// JoinedCloseTest); a commit that fails but is durable; a dead mount's reads
 // (Context::files_unseen); Context::unmarked_holds after the release; other
 // files' opens in the same tables (of the written ones that have a descriptor
 // only the count is there); the opens that a dead connection leaves
@@ -179,9 +180,18 @@ Released AnyOpen(World &world, Before &before, const Case &which) {
   OpenFile file{.ino = kId, .writable = open.writable};
   if (Either("own-descriptor")) file.own_fd = NewDescriptor(world.ctx());
   Opens(fs).emplace(kHandle, std::move(file));
+  std::optional<struct statx> &before_writes =
+      BackingFiles(fs).find(kId)->second->before_writes;
   if (before.writable_refs > 0 && Either("seen-before-the-writes")) {
     open.before_writes = AnyStatx();
-    BackingFiles(fs).find(kId)->second->before_writes = open.before_writes;
+    before_writes = open.before_writes;
+  } else {
+    // Without a value. Its bytes are written all the same: the compiler loads
+    // the fields that Release compares before it knows whether there are any,
+    // and does not use them then, but crux calls the load of a byte that was
+    // never written an error.
+    before_writes.emplace();
+    before_writes.reset();
   }
   open.max_held = Written(fs).max_held();
   open.others_hold = Any64("others-hold");
