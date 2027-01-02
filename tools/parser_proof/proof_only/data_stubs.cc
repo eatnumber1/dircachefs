@@ -37,6 +37,7 @@
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
@@ -116,12 +117,13 @@ namespace {
 
 // Before the call that a request is for, on the descriptor `fd` of the file,
 // made as `caller`.
-void CheckMayAsk(int fd, const Credentials &caller) {
+void CheckMayAsk(const Mutation &mutation, int fd, const Credentials &caller) {
   Check(IsOpen(fd), "descriptor-not-open");
   Check(caller.uid == g_data.caller, "not-as-the-caller");
   Check(!g_data.asked, "asked-twice");
   Check(g_data.transactions == 0, "asked-in-a-transaction");
   Check(g_data.removed || g_data.marked, "asked-before-phase-1");
+  CheckNames(mutation, kDataFile);
   // A power cut keeps the change or not, whatever the request does next.
   Check(!g_data.row.known, "asked-with-known-attributes");
   Check(g_data.row.capability != CachedCapability::kPresent,
@@ -495,12 +497,13 @@ absl::Status RecordXattr(Context &, const Mutation &mutation, InodeId id,
 // NOLINTEND(misc-use-internal-linkage)
 
 // The calls that change the file (harness_write_file.cc proves WriteFile).
-absl::StatusOr<size_t> WriteFile(const Credentials &caller,
+absl::StatusOr<size_t> WriteFile(const Mutation &mutation,
+                                 const Credentials &caller,
                                  const FileDescriptor &fd,
                                  std::span<const char> buf, off_t offset,
                                  FileIo io) {
   int number = NumberOf(fd);
-  CheckMayAsk(number, caller);
+  CheckMayAsk(mutation, number, caller);
   Check(buf.data() == g_data.data && buf.size() == g_data.size &&
             offset == g_data.offset,
         "another-write");
@@ -515,24 +518,23 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller,
   Check((of_fd & kSame) == (g_data.flags & kSame), "another-kind-of-write");
   return AnyCount(number);
 }
-absl::Status FallocateFd(const Credentials &caller, const FileDescriptor &fd,
-                         int mode, off_t offset, off_t length) {
-  CheckMayAsk(NumberOf(fd), caller);
+absl::Status FallocateFd(const Mutation &mutation, const Credentials &caller,
+                         const FileDescriptor &fd, int mode, off_t offset,
+                         off_t length) {
+  CheckMayAsk(mutation, NumberOf(fd), caller);
   int asked = static_cast<int>(g_data.flags);
   auto asked_length = static_cast<off_t>(g_data.size);
   Check(mode == asked && offset == g_data.offset && length == asked_length,
         "another-fallocate");
   return AnyChange(NumberOf(fd));
 }
-absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
-                                       const FileDescriptor &fd_in,
-                                       off_t off_in,
-                                       const FileDescriptor &fd_out,
-                                       off_t off_out, size_t len,
-                                       unsigned int flags) {
+absl::StatusOr<size_t> CopyFileRangeFd(
+    const Mutation &mutation, const Credentials &caller,
+    const FileDescriptor &fd_in, off_t off_in, const FileDescriptor &fd_out,
+    off_t off_out, size_t len, unsigned int flags) {
   // Another piece of the one copy.
   if (g_data.copy_goes_on) g_data.asked = false;
-  CheckMayAsk(NumberOf(fd_out), caller);
+  CheckMayAsk(mutation, NumberOf(fd_out), caller);
   Check(
       NumberOf(fd_in) == (g_data.other_file != nullptr ? kOtherFd : kSharedFd),
       "copy-from-another");

@@ -58,10 +58,12 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/metadata_cache.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/kernel_proof/space_calls.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/space_change_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 
 namespace dcfs {
 namespace {
@@ -152,7 +154,10 @@ int64_t ProveFallocate(const FileDescriptor &fd) {
       OnFuse(native), {.allocates = true, .writes_zeroes = true, .refusal = 0},
       mode, offset, length, sent);
   if (sent) {
+    // (Only passed on here. Which one it is: the proof of the request.)
+    Storage<Mutation> mutation;
     told = AnswerOf(FallocateFd(
+        mutation.value,
         {.uid = world.caller, .gid = 0, .groups = {}, .capabilities = {}}, fd,
         mode, offset, length));
   }
@@ -215,7 +220,10 @@ int64_t ProveCopy(const FileDescriptor &from, const FileDescriptor &to) {
       seen_in, seen, kFrom, CopyWay::kOwn, limit, range,
       {.refusal = 0, .taken = ~uint64_t{0}, .shared = 0}, sent);
   if (sent.bytes != 0) {
+    // (Only passed on here. Which one it is: the proof of the request.)
+    Storage<Mutation> mutation;
     absl::StatusOr<size_t> copied = CopyFileRangeFd(
+        mutation.value,
         {.uid = world.caller, .gid = 0, .groups = {}, .capabilities = {}}, from,
         sent.from, to, sent.to, sent.bytes, /*flags=*/0);
     told =

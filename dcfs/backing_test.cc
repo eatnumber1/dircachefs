@@ -1644,22 +1644,23 @@ TEST_F(BackingTest, AWriteOfWhichAPartFitsIsAShortWrite) {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor file,
         BackingOpenat(DirFd::kCwd, Path("small/file"), O_CREAT | O_RDWR, 0600));
-    EXPECT_THAT(WriteFile(root, file, data, 0, FileIo::kBuffered),
+    EXPECT_THAT(WriteFile(none_, root, file, data, 0, FileIo::kBuffered),
                 IsOkAndHolds(kFits));
     ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file));
     EXPECT_EQ(st.st_size, kFits);
-    EXPECT_EQ(
-        StatusToErrno(
-            WriteFile(root, file, data, kFits, FileIo::kBuffered).status()),
-        ENOSPC);
+    EXPECT_EQ(StatusToErrno(
+                  WriteFile(none_, root, file, data, kFits, FileIo::kBuffered)
+                      .status()),
+              ENOSPC);
     // The same of a mapping's pages is the error (FileIo).
     ASSERT_THAT(BackingFtruncate(file, 0), IsOk());
-    EXPECT_EQ(StatusToErrno(
-                  WriteFile(root, file, data, 0, FileIo::kWriteback).status()),
-              ENOSPC);
+    EXPECT_EQ(
+        StatusToErrno(
+            WriteFile(none_, root, file, data, 0, FileIo::kWriteback).status()),
+        ENOSPC);
     ASSERT_THAT(BackingFtruncate(file, 0), IsOk());
     data.resize(kFits);
-    EXPECT_THAT(WriteFile(root, file, data, 0, FileIo::kWriteback),
+    EXPECT_THAT(WriteFile(none_, root, file, data, 0, FileIo::kWriteback),
                 IsOkAndHolds(kFits));
   }
 }
