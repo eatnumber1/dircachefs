@@ -23,12 +23,15 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
+#include "bedrock/not_held.h"
 #include "bedrock/termination_signals.h"
 #include "dcfs/context.h"
-#include "dcfs/mutex_not_held.h"
 #include "dcfs/protocol_events.h"
 
 namespace dcfs {
+
+// Clang needs it for the `!mutex_` of an annotation.
+using bedrock::operator!;
 
 // What the serving thread has done, for the test to wait on: the requests
 // begun (every one, FORGET included), the value of that count at the last time

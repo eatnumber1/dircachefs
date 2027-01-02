@@ -7,9 +7,12 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/synchronization/mutex.h"
-#include "dcfs/mutex_not_held.h"
+#include "bedrock/not_held.h"
 
 namespace dcfs {
+
+// Clang needs it for the `!mutex_` of an annotation.
+using bedrock::operator!;
 
 // What dcfs has said of each Key in this run, for a log line that is written
 // once per Key. Its mutex is held for the insert alone: never while a line is
