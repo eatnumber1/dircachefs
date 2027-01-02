@@ -1295,6 +1295,7 @@ absl::Status DirCacheFS::LookupInMountpoint(Request &state, FuseRequest &req,
     ASSIGN_OR_RETURN(bool refused, RefusesTheWalk(state, req, id, name));
     if (refused) return absl::OkStatus();
   }
+  if (name.size() > ctx_.name_max) return req.ReplyErrno(ENAMETOOLONG);
   // A child that the kernel holds, by the name it found it at. (If the name
   // leads to another object now, that one was not opened by handle.)
   if (std::optional<Ino> held = walks_.ChildAt(static_cast<Ino>(id), name);

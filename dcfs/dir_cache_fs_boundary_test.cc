@@ -132,6 +132,21 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   // Its ACCESS is AccessFailsClosed's.
 }
 
+// A name that the backing takes in no directory is told as such, which a mkdir
+// of it then says too: the kernel looks the name up first.
+// Pinned: NameLimitFactsTest.ANameOverStatfsNamelenIsEnametoolong
+// No proof, and none was tried: the names of the mountpoints are a B-tree, and
+// the proofs of whole requests leave mountpoints out (harness_read_request.cc).
+TEST_F(DirCacheFSTest, AMountpointRefusesANameThatIsTooLong) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ctx_.mountpoints.names.insert("mp");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId mp, Id("mp"));
+  EXPECT_EQ(Lookup(mp, std::string(ctx_.name_max, 'a')).first.error, -ENOENT);
+  EXPECT_EQ(Lookup(mp, std::string(ctx_.name_max + 1, 'a')).first.error,
+            -ENAMETOOLONG);
+}
+
 // A READDIRPLUS of the root is enough to know a mountpoint by; the same name
 // in another directory is no mountpoint.
 TEST_F(DirCacheFSTest, AListingKnowsAMountpointByItsNameInTheRootAlone) {
