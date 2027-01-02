@@ -35,8 +35,6 @@ the rules that say when they apply are here.
   place](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-sed-in-place.md)
 - You are about to push, open a pull request, send mail or publish anything:
   [Who pushes and publishes](/docs/rules/process/never-push.md)
-- You are about to run a Docker command: [Docker is
-  production](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/docker-is-production.md)
 - You are about to start another agent, or choose its model: [The cheapest
   capable
   model](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/choose-the-model.md)
@@ -85,8 +83,6 @@ the rules that say when they apply are here.
   [Root required](/docs/rules/design/root-required.md)
 - You wait for something to finish, or write a loop that waits: [No polling
   loops](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-polling-loops.md)
-- You want to add a rule, a check or a tool: [Little
-  process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/little-process.md)
 - You write a build step or a test, or add a tool that one of them runs: [No
   host
   programs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-programs.md)

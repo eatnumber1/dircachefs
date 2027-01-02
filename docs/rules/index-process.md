@@ -28,9 +28,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - An agent merges a pull request without russ's approval (russ, 2026-12-26); the
   review of a code change and the tests still come first.
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/merge-without-approval.md)
-- Before adding process, delete some; effort goes to dcfs, its tests and its
-  model (russ, 2026-12-10).
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/little-process.md)
 - Rules for every agent: stop after two failures, report only what you observed,
   stay in your worktree.
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/two-failures-stop.md),
@@ -61,10 +58,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   pull requests; any agent publishes a release once russ approves it; confirm
   destructive actions first. [process](/docs/rules/process/never-push.md),
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/confirm-destructive.md)
-- Docker on this machine is production: an agent uses only a container, image,
-  volume or network that an agent made, never prunes and leaves the daemon alone
-  (russ, 2026-10-06).
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/docker-is-production.md)
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (russ,
   2026-09-27). [process](/docs/rules/process/dont-modify-linux.md)
 - Give a task to the cheapest model that can do it, by the prices that the

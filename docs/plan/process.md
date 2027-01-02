@@ -84,9 +84,7 @@ new home. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/p
 
 An agent may merge a pull request without the approval of russ. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/merge-without-approval.md)
 
-- Before an author adds a procedure, the author must delete an old procedure.
-- Work on dcfs, a test or a model should come before work on a tool.
-- A worker must not coordinate another agent. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/little-process.md)
+
 
 ## Docs are code
 
@@ -170,9 +168,7 @@ sanitizer finds a defect, an agent must fix the defect before new work. [details
   approval of russ. An agent must not push a tag without the approval of russ. [details](/docs/rules/process/never-push.md)
 - Before an agent takes a destructive action, russ must approve the destructive
   action. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/confirm-destructive.md)
-- An agent must not use a foreign container. An agent must not change a foreign
-  Docker image, Docker volume or Docker network. An agent must not run a Docker
-  prune. An agent must not change the configuration of the Docker daemon. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/docker-is-production.md)
+
 
 ## Rules for every agent
 
