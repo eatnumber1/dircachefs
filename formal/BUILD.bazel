@@ -3763,6 +3763,38 @@ HANDLE_WALKS_KNOWN_BUGS = {
     for bug, invariant in HANDLE_WALKS_KNOWN_BUGS.items()
 ]
 
+# The failed make model (failed_make.tla; README.md, "The failed make model"):
+# the error of a create that the kernel makes again.
+tlc_test(
+    name = "failed_make_test",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_failed_make.cfg",
+    resources = "small",
+    spec = "failed_make.tla",
+)
+
+# Its known bugs: each rule left out.
+FAILED_MAKE_KNOWN_BUGS = {
+    "failed_make_late_drops": "SourcesError",
+    "failed_make_one_for_all": "SourcesError",
+    "failed_make_walk_drops": "MadeOnce",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["failed_make.tla"],
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
+        spec = "known_bugs/%s.tla" % bug,
+    )
+    for bug, invariant in FAILED_MAKE_KNOWN_BUGS.items()
+]
+
 # The hidden names order model (hidden_names_order.tla; README.md, "The hidden
 # names order model"): requests at once that change hidden names over NFS; the
 # same one at a time with no order, as today; and its reach witnesses.

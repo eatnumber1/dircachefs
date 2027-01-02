@@ -449,10 +449,11 @@ class DirCacheFS : private Bookkeeping {
   // kernel sends for a file handle that it knows no inode of.
   bool MeansAnotherObject(const ProtocolRequest &request) const;
   // The error to answer `req` with in place of serving it, if it is what the
-  // thread of failed_make_ sends for that make again: a LOOKUP of the name, or
+  // thread of a failed make sends for that make again: a LOOKUP of the name, or
   // the same make (overlayfs repeats it with no LOOKUP before it). Taken once.
-  // Whatever else that thread asks drops failed_make_, but for what the
-  // repeated call's walk to the name sends.
+  // Whatever else that thread asks drops the failed make, but for what the
+  // repeated call's walk to the name sends, and what the kernel sends late for
+  // the thread's calls before (formal/failed_make.tla).
   // Pinned: FuseUnderOverlayFactsTest.AFailedCreateIsMadeAgainWithNoLookup
   std::optional<absl::Status> TakeFailedMake(const FuseRequest &req,
                                              const ProtocolRequest &request);
@@ -1565,7 +1566,7 @@ class DirCacheFS : private Bookkeeping {
 
   // The error to reply to `req`, a make that the backing failed with `failed`,
   // of `name` in `parent`, which may be there: ESTALE, with `failed` kept in
-  // failed_make_ (docs/design.md, "The write-through protocol"); where nobody
+  // failed_makes_ (docs/design.md, "The write-through protocol"); where nobody
   // would make the call again (a kernel thread, one that /proc does not show,
   // ENOENT), and for EEXIST, `failed`.
   // Pinned: FuseAbsentNameFactsTest.EstaleMakesTheKernelAskOnceMoreAndGiveThatError
@@ -2077,18 +2078,23 @@ class DirCacheFS : private Bookkeeping {
   // Read, not pinned: nothing rests on it
   absl::flat_hash_map<InodeId, ReplyAttr> placeholders_;
 
-  // The last make of a name that was answered ESTALE (AskedAgain), until
-  // TakeFailedMake: one for the whole daemon, for a disk's error is rare and
-  // the kernel's repeat comes at once. A newer one replaces it, and the older
-  // make's repeat then finds the name made.
+  // The last make of a name by each thread that was answered ESTALE
+  // (AskedAgain), until TakeFailedMake. The kernel's repeat comes at once; what
+  // a thread leaves that is killed before it waits for one of its number, which
+  // gets it if it asks for the same name (row F3207).
   struct FailedMake {
-    uint32_t thread = 0;
     uint32_t opcode = 0;
     InodeId parent = 0;
     std::string name;
     absl::Status error;
   };
-  std::optional<FailedMake> failed_make_;
+  absl::flat_hash_map<uint32_t, FailedMake> failed_makes_;
+  // That of the thread of `req`, or failed_makes_.end().
+  auto FailedMakeOf(const FuseRequest &req) {
+    // Each request asks, and a look into an empty table costs 28 instructions.
+    return failed_makes_.empty() ? failed_makes_.end()
+                                 : failed_makes_.find(req.caller_thread());
+  }
 
   // The inodes whose backing has reported a time that is no time, warned
   // about since their last lookup began (LogBadTimes): once each, so a

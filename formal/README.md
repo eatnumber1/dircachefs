@@ -61,6 +61,10 @@ below which programs change things natively, with no request to dcfs: see
 though the name lists as an empty directory to every program: see
 [The handle walks model](#the-handle-walks-model).
 
+`failed_make.tla` covers the error of a create that failed with its name made,
+which the kernel makes again: see
+[The failed make model](#the-failed-make-model).
+
 `nfs_removal.tla` covers the removal and the replacement of a file on an
 NFS backing, where the server forgets a file with its last name and the
 kernel's client changes the directory with no request of dcfs's: see
@@ -138,7 +142,8 @@ Contents:
 34. [The kept listing model](#the-kept-listing-model)
 35. [The cached answer model](#the-cached-answer-model)
 36. [The kept read model](#the-kept-read-model)
-37. [The flight-recorder model](README-flight-recorder.md)
+37. [The failed make model](#the-failed-make-model)
+38. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -7521,6 +7526,30 @@ objects with a handle and one without: 786,028 states, a few seconds.
 | `known_bugs/handle_walks_not_forgotten` | the last `FORGET` does not end it | `OnlyHeld` | an object is closed and forgotten; a program looks its name up |
 | `known_bugs/handle_walks_by_name` | a noted name finds whatever is there | `OnlyHeld` | an object is opened by handle, and another natively put at its name; a program finds that one |
 | `known_bugs/handle_walks_by_note` | a noted name finds what the listing had there | `TrueNames` | an object is opened by handle and natively renamed; a program finds it by its old name |
+
+## The failed make model
+
+`failed_make.tla` (`DirCacheFS::AskedAgain`, `TakeFailedMake`) covers a create
+that the source fails with the name made. dcfs answers `ESTALE` and keeps the
+source's error for the thread; the kernel then makes the call again, once, with
+a `LOOKUP` of the name or (an overlayfs) the make itself, and that gets the
+error. Meanwhile requests come that the kernel sent for the thread with nobody
+waiting for them, such as the `RELEASE` of a file that it closed before: the
+kernel holds back those beyond `max_background`.
+
+| Property | Claim |
+|---|---|
+| `SourcesError` | the program gets the source's error, and not that the name is there |
+| `MadeOnce` | the source is asked once for one call |
+| `NothingLeft` | no error is kept once its call has ended |
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/failed_make_late_drops` | any request of the thread but the walk's drops its error | `SourcesError` | a file is closed, a name made; the `RELEASE` comes before the `LOOKUP` |
+| `known_bugs/failed_make_walk_drops` | a request of the walk drops it too | `MadeOnce` | the walk, then an overlayfs makes the name again |
+| `known_bugs/failed_make_one_for_all` | one error is kept for all threads | `SourcesError` | two threads' makes fail, and then the first is made again |
+
+`MC_failed_make.cfg` has two threads with two such requests each.
 
 ## The kernel cache model
 

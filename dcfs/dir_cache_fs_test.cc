@@ -2005,6 +2005,33 @@ TEST_F(FailedMakeTest, TheErrorWaitsForTheWalkToTheName) {
   ExpectFound("fifo");
 }
 
+// Nor does a request end the wait that the kernel sent with nobody waiting for
+// it, for what the thread did before the make: it may come this late.
+// No proof, and none was tried: formal/failed_make.tla shows that this order
+// does no harm, and these are its requests as they come.
+TEST_F(FailedMakeTest, TheErrorOutlastsWhatTheThreadDidBefore) {
+  WriteFile(Path("f"), "data");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), S_IRWXU), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  uint64_t file = Open(f, O_RDWR).second;
+  Make fifo = Mknod("fifo", S_IFIFO);
+  request_pid_ = PidOf(kStranger);  // root's requests too: one thread
+  ASSERT_EQ(AskAndMake(fifo), -ESTALE);
+  EXPECT_EQ(Write(f, file, "x", 0).error, 0);
+  std::string read;
+  struct fuse_read_in in = {};
+  in.fh = file;
+  in.size = 1;
+  AppendBytes(read, in);
+  EXPECT_EQ(Send(FUSE_READ, static_cast<uint64_t>(f), read).error, 0);
+  EXPECT_EQ(Release(f, file).error, 0);
+  EXPECT_EQ(Releasedir(d).error, 0);
+  EXPECT_EQ(LookupError("fifo"), -EACCES);
+  ExpectFound("fifo");
+}
+
 // Nothing else that the thread does meets the error later.
 TEST_F(FailedMakeTest, AnotherChangeOfTheThreadEndsTheWait) {
   Start();
@@ -2019,8 +2046,8 @@ TEST_F(FailedMakeTest, AnotherChangeOfTheThreadEndsTheWait) {
   EXPECT_EQ(LookupError("again"), 0);
 }
 
-// Another thread finds the name at once, and leaves the error where it is; a
-// later make's error takes its place.
+// Another thread finds the name at once, and leaves the error where it is, as
+// does a later make of it.
 TEST_F(FailedMakeTest, TheErrorIsTheMakersOwn) {
   Start();
   ThreadAtFsuid other(kStranger, CapFsetid::kDropped);
@@ -2034,7 +2061,7 @@ TEST_F(FailedMakeTest, TheErrorIsTheMakersOwn) {
   request_pid_ = other.tid();
   ASSERT_EQ(AskAndMake(Mknod("second", S_IFIFO)), -ESTALE);
   request_pid_.reset();
-  ExpectFound("first");
+  EXPECT_EQ(LookupError("first"), -EACCES);
   request_pid_ = other.tid();
   EXPECT_EQ(LookupError("second"), -EACCES);
   request_pid_.reset();

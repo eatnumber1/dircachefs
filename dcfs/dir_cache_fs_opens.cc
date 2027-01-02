@@ -853,8 +853,10 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
   if (StatusToErrno(made.status()) == ELOOP) {
     return ErrnoToStatus(EEXIST, "The name to create is there");
   }
-  if (failed_make_.has_value() && StatusToErrno(failed_make_->error) == ELOOP) {
-    failed_make_.reset();
+  if (auto make = FailedMakeOf(req);
+      make != failed_makes_.end() &&
+      StatusToErrno(make->second.error) == ELOOP) {
+    failed_makes_.erase(make);
   }
   ASSIGN_OR_RETURN(NewChild child, std::move(made));
   // The kernel sends CREATE only for a name it just found absent
