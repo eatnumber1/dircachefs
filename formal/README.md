@@ -3706,6 +3706,61 @@ Each is a test that passes only if TLC reports the expected violation
 | `limitations/out_of_band_casefold` | `OutOfBand`: `chattr +F` behind dcfs's back | `DirCacheNeverWrong` | as the casefold bug, with the flag set directly on the backing directory |
 | `limitations/out_of_band_stale` | `OutOfBand`: nothing revalidates a cached record | `CachedDecisionsConverge` (liveness) | a change behind dcfs's back, after which nothing has to happen that invalidates the stale cached mode |
 
+### An exec beside a writer
+
+`reval_exec.tla` extends `reval.tla` with an exec of F through dcfs beside
+programs that write F (row F4243). It is ahead of the code, which does not ask
+yet. In `reval.tla` an exec is one from the backing's own path, and each request
+is one step. Here both an exec and an open for writing are several, as what
+happens between them is the point:
+
+| Step | What it is |
+|---|---|
+| `WriterBegins`, `WriterHandled`, `WriterOpened` | open(2): the FUSE inode counts the writer; dcfs handles the OPEN (`OpenF`) and has its write fd, if it keeps one, before it replies; the kernel has the reply and, with passthrough, opens the backing file |
+| `Map`, `Unmap` | a shared mapping of the backing file, which lives on after the close |
+| `WriterCloses`, `Released` | close(2) returns; dcfs handles the RELEASE |
+| `ExecBegins`, `ExecAsks`, `ExecHandled`, `ExecStarts`, `ExecEnds` | the exec's OPEN is queued; dcfs asks whether anyone may write the backing file; it replies; the kernel looks at the FUSE inode, which then denies writers; the program ends |
+
+`OnNfs` says that dcfs keeps a write fd beside passthrough.
+`ReleaseInOrder` says that, with passthrough, a RELEASE is handled before an
+OPEN that began after the close. One thread on `/dev/fuse` does so while no
+more than `max_background` wait (`CloseOrder`). On a local file system that is
+the kernel's 12 today: `MC_reval_exec.cfg` holds only once the code raises it
+wherever there is passthrough. Without passthrough nothing keeps the order: a
+readahead on its way holds the RELEASE back.
+
+The rule that holds, when dcfs handles the exec's OPEN:
+
+- With passthrough, beside a writer that dcfs has counted (its OPEN is
+  answered, its RELEASE has not come): refuse, and ask nothing. The kernel's
+  open of the backing file for that writer may be on its way. While dcfs asks,
+  writers are denied there (`AT_EXECVE_CHECK`) or have to wait (a read lease),
+  but not with `O_NONBLOCK`: the program's open would fail with EIO.
+- With no writer counted: ask whether anyone may write the backing file. What is
+  left to find is a mapping that outlived its close.
+- Without passthrough, beside dcfs's own write fd: do not ask. That would
+  answer, also after the close. The FUSE inode counts the writer.
+
+| Invariant | Says |
+|---|---|
+| `NoStartBesideAWriter` | No program starts if another can write it from the exec's beginning to its end, with one exception (`reval_exec_passthrough_lost` below) |
+| `NoRefusalWithoutAWriter` | No exec is refused if no program can write F, or is opening it to, at any time in it |
+| `NoOpenMeetsTheQuestion` | No open for writing fails because dcfs asks |
+| `OnlyALateWriterWritesWhatRuns` | If a program can write what runs, a writer's OPEN came after dcfs's answer to the exec (but for the same exception) |
+
+| Configuration | Test | Result |
+|---|---|---|
+| `MC_reval_exec.cfg` | `reval_exec_test` | the four hold on a local file system; 2 writers; 2,266 states (2027-01-02) |
+| `MC_reval_exec_nfs.cfg` | `reval_exec_nfs_test` | the four hold on NFS; 2,266 states |
+| `known_bugs/reval_exec_not_asked` | `known_bug_*` | dcfs before the question: `NoStartBesideAWriter` is violated |
+| `known_bugs/reval_exec_asked_only_with_passthrough` | `known_bug_*` | not historical: `NoStartBesideAWriter`, beside a mapping of an earlier open, when the kernel refuses passthrough to the next one (out of memory) |
+| `known_bugs/reval_exec_own_fd_answers` | `known_bug_*` | not historical: dcfs asks beside its write fd without passthrough, `NoRefusalWithoutAWriter` |
+| `known_bugs/reval_exec_blind_beside_own_fd` | `known_bug_*` | not historical: on NFS dcfs neither counts nor asks beside its write fd, `NoStartBesideAWriter`. No local file system shows it |
+| `known_bugs/reval_exec_not_counted` | `known_bug_*` | not historical: dcfs asks beside a counted writer, `NoOpenMeetsTheQuestion` |
+| `limitations/reval_exec_release_overtaken` | `reval_exec_release_overtaken_test` | with `ReleaseInOrder` FALSE, `NoRefusalWithoutAWriter` is violated, as dcfs still counts the writer after its close. Several threads or the io_uring ring have to make it hold |
+| `limitations/reval_exec_passthrough_lost` | `limitation_*` | `NoStartWithoutException` is violated: a mapping made with passthrough lives, the kernel refused it to the opens there are now, and the last writer of those closes during the exec, or its RELEASE still waits. dcfs cannot tell the mapping from its own write fd. To close that for the question would lose it: a flag set since (`chattr +i`) refuses the reopen, and on NFS the close takes the errors of the writes that no program has been told |
+| `limitations/reval_exec_late_writer` | `limitation_*` | `NobodyWritesWhatRuns` is violated: dcfs handles the writer's OPEN after its answer to the exec, and the mmap and the close come before the kernel's look at the FUSE inode. Only the kernel can look later |
+
 ### Trace validation of files
 
 `RevalTrace.tla` validates one file's trace against `reval.tla`, as

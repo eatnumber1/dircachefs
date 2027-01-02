@@ -441,6 +441,7 @@ Apalache (`formal/README.md`, "The proofs by induction").
 |---|---|---:|
 | `formal/dcfs.tla` (root `MC.tla`), the head of a ten-module `EXTENDS` chain (`dcfs_base` to `dcfs_steps`) | The write-through protocol for one directory D: three-phase mutations, fills and their guards (`CanFill`, `Mutation::Owns`, the completeness epoch), the durable dirty set and its fast path, sync points, crashes that keep any prefix of each disk's unsynced writes, `StartRun`/`RecoverDirty`/`FinishRun`, plus extensions: a regular file F (access times, step 23.8), born-dirty creates (23.11), interrupts and interruption points (22.5) | 4,448 over the ten modules |
 | `formal/reval.tla` | What dcfs reuses across a change of the backing's state: shared descriptors and their access mode, the cached mode `default_permissions` reads, cached negative entries and complete listings | 504 |
+| `formal/reval_exec.tla` | `reval.tla` with an exec through dcfs beside programs that write the file, by an open or by a mapping that outlived it: when the exec has to be refused, and when it must not be | 281 |
 | `formal/lifetime.tla` | Nodeids the kernel holds: lookup counts, `FORGET`/`FORGET_MULTI`, removed records, the written-file set and its held descriptors, `DESTROY`, startup sweep | 731 |
 | `formal/ident.tla` | What a nodeid and generation stand for: minting, inode recycling, NFS handles, crashes, power loss, cache wipes, out-of-band changes, for today's identity and Phase 14's | 1,637 |
 | `formal/durability.tla` | A clock on the cache database's durability: how old a commit a power loss can take | 555 |
@@ -483,6 +484,10 @@ and `formal/` still holds two README files about process models
   descriptor keeps the rights it was granted, as in POSIX); every write has a
   descriptor that can carry it (13 invariants besides `TypeOK`, one temporal
   property `CachedDecisionsConverge`).
+- `reval_exec.tla`: an exec is refused if a program can write the file all the
+  while, and not if none can at any time; dcfs's question fails no open for
+  writing; what runs is written only by one whose OPEN dcfs handled after
+  its answer (4 invariants besides `ExecTypeOK`).
 - `lifetime.tla`: a nodeid the kernel holds resolves to the object it was
   handed out for; a row or removed record goes only when nothing references it;
   dcfs's lookup count is the kernel's; after a crash the start sweeps every
