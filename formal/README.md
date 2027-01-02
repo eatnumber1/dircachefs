@@ -6540,7 +6540,7 @@ changed.
 | `mine`, `waits`, `prior` | the entries with a hidden name that dcfs knows; those of them that go with the directory's next change, as a power loss left them or the server refused; those that an earlier run on this boot made | the table in memory |
 | `suspect` | the directories that may have a name of the client's | in memory |
 | `unsearched` | the dirty directories that the start has yet to list | in memory |
-| `begun`, `earlier` | a run began on this boot and has not ended clean; one before this run had not | the boot in the cache |
+| `begun`, `earlier` | a run began on this boot; one before this run had | the boot in the cache |
 | `noted`, `synced`, `before`, `intent` | the directories in which it made hidden names, and which of them are synced; those of earlier boots; a name that is to come back | the notes in the cache database |
 | `db`, `disk` | the rows at the last commit, and the commit a power loss leaves | |
 | `downs` | the bound | |
@@ -6681,7 +6681,7 @@ out.
 | `refusal_kept` | `DirAttrsTrue` | an unlink, the `FORGET`; the server removes the hidden name and says that it failed (rule 7) |
 | `mark_cleared` | `LeftoverIsMarked` | an unlink, a sync point (rule 8) |
 | `suspect_cleared` | `NoGhostName` | the client keeps the name of a mapped file that was replaced; a sync point, a kill: the next run records that name, and the client removes it (rule 8) |
-| `stop_trusted` | `NoGhostName` | the client keeps the name of a mapped file that was replaced; a stop that ends the run clean: the next one does not expect such a name, records it, and the client removes it (rule 8; the code before row F4235) |
+| `stop_trusted` | `NoGhostName` | the client keeps the name of a mapped file that was replaced; a stop: the next run does not expect such a name, records it, and the client removes it (rule 10; row F4235) |
 | `not_searched` | `RepliesTrue` | an unlink of one of two names, a crash; a stat is told two (rule 8) |
 | `count_kept` | `RepliesTrue` | a file is closed while the client still reads it, and one of its two names is removed: the client keeps a name of its own; a crash; a stat is told the count from before (rule 9) |
 | `server_count` | `FileAttrsTrue` | an unlink of one of two names; the server's count is recorded (rule 9) |

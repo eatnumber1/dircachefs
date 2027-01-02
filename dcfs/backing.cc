@@ -7971,7 +7971,7 @@ absl::Status Startup(Context &ctx, Request &request, FileDescriptor source_fd,
   // not recorded of a file that the NFS client may have a name for.
   if (ctx.hidden_files.has_value()) {
     LogLateObjects(ctx, request, *ctx.hidden_files);
-    RETURN_IF_ERROR(
+    if (recovered) RETURN_IF_ERROR(
         FindNamesOfEarlierRuns(ctx, request, *ctx.hidden_files, boot_id));
   }
   OrderByPlace(ctx, rows.mutated);

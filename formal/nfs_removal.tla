@@ -134,10 +134,10 @@
 (*     then suspect until a listing finds none. A name of the client's     *)
 (*     form that the start finds, or the first listing in a cache that     *)
 (*     doubts (rule 13), makes it suspect too, but only if there was a     *)
-(*     run before on this boot that did not end clean (`earlier`): the     *)
-(*     client that would remove the name is gone with its boot, and the    *)
-(*     name is a file like any other ("nfs"). Nothing is recorded of a     *)
-(*     suspect directory.                                                  *)
+(*     run before on this boot (`earlier`), however that ended: the client *)
+(*     that would remove the name is gone with its boot, and the name is a *)
+(*     file like any other ("nfs"). Nothing is recorded of a suspect       *)
+(*     directory.                                                          *)
 (* 11. The file's row goes once its count is 0 and dcfs has it open for    *)
 (*     nobody.                                                             *)
 (* 12. A hidden name says that it is dcfs's: it has the file's inode       *)
@@ -204,13 +204,14 @@
 (* only; no other client changes the export.                               *)
 (*                                                                         *)
 (* Left out: that a start after a clean stop on the same boot takes the    *)
-(* dirty rows as they are (dcfs_steps.tla, StartTrusts): here each start   *)
-(* makes them unknown; a request of a client that has lost its power, or   *)
-(* of a dcfs that was killed, carried out after the next start has looked; *)
-(* a LINK (gone_rows.tla has the count with one); an export that is        *)
-(* changed by others; the times of D's parent while D is there; and what   *)
-(* dcfs.tla has: requests that overlap, the fast path of phase 1, fills    *)
-(* and their guards. dcfs serves one request at a time here, as it does.   *)
+(* dirty rows as they are (dcfs_steps.tla, StartTrusts;                    *)
+(* LeftHiddenNamesTest has it with such a name): here each start makes     *)
+(* them unknown; a request of a client that has lost its power, or of a    *)
+(* dcfs that was killed, carried out after the next start has looked; a    *)
+(* LINK (gone_rows.tla has the count with one); an export that is changed  *)
+(* by others; the times of D's parent while D is there; and what dcfs.tla  *)
+(* has: requests that overlap, the fast path of phase 1, fills and their   *)
+(* guards. dcfs serves one request at a time here, as it does.             *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, TLC
 
@@ -322,7 +323,7 @@ BugRefusalKept == "refusal_kept" \in Bugs
 BugMarkCleared == "mark_cleared" \in Bugs
 \* Rule 8: or while D is suspect.
 BugSuspectCleared == "suspect_cleared" \in Bugs
-\* Rule 8: a stop while D is suspect ends the run clean.
+\* Rule 10: after a stop the next start expects no name of the client's.
 BugStopTrusted == "stop_trusted" \in Bugs
 \* Rule 8: a start serves before it has listed what is dirty.
 BugNotSearched == "not_searched" \in Bugs
@@ -480,9 +481,8 @@ VARIABLES
     prior,    \* those of them that an earlier run on this boot made
     suspect,  \* the directories of rule 10
     unsearched,  \* the directories that the start has yet to list
-    begun,    \* a run began on this boot and has not ended clean, as the
-              \* cache has it
-    earlier,  \* and one before this one had not, as the start saw (kept
+    begun,    \* a run began on this boot, as the cache has it
+    earlier,  \* and one before this one had, as the start saw (kept
               \* while there are `unsearched`; `db.doubts` implies it)
     noted,    \* the directories noted on this boot: rule 5
     synced,   \* those of them that a power loss leaves there
@@ -1602,7 +1602,9 @@ Stopping ==
     /\ AtStop = {} \/ Refusals # {}
     /\ mtime # "owed"
     /\ Stopped
-    /\ begun' = (suspect # {} /\ ~BugStopTrusted)
+    \* The next start looks for names of the client's after a stop as well
+    \* (FindNamesOfEarlierRuns, HiddenNameNotes::Before::on_this_boot).
+    /\ begun' = ~BugStopTrusted
     /\ UNCHANGED <<name, late, reading, dir, moved, asked, old, ust,
                    uat, by, serving, held, noted, synced, before, intent,
                    db, disk, off, set, mtime, aged, raised, blind, connected>>

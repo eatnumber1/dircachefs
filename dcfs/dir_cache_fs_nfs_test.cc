@@ -387,12 +387,12 @@ TEST_F(LeftHiddenNamesTest, AStartListsForNamesOfTheClient) {
   EXPECT_THAT(Find("later boot", "later boot"), Not(IsOk()));
 }
 
-// A stop may come while the client has such a name. The client then removes it
-// with no dcfs to see it, so the next start looks for it again, and does not
-// take what the cache has of it for true.
-// No proof: what the next start makes of it is the kernel's answers. Tried:
-// formal/nfs_removal.tla has it (known_bugs/nfs_removal_stop_trusted), and the
-// stop's part is proved (tools/parser_proof, finish_run_*).
+// A stop may come while the client has such a name, which it then removes with
+// no dcfs to see it. The stop is clean, and the next start takes the cache's
+// rows as they are, but it lists for such names all the same.
+// No proof: what the start finds is the kernel's answers. Tried:
+// formal/nfs_removal.tla, which has the rule
+// (known_bugs/nfs_removal_stop_trusted) and not these rows.
 TEST_F(LeftHiddenNamesTest, AStartAfterAStopListsForNamesOfTheClientAgain) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
