@@ -461,6 +461,12 @@ handle_walks_until_found | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.TheKernel
 handle_walks_not_forgotten | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.TheKernelsOwnWalkFindsAChildItHolds
 handle_walks_by_name | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.ANotedNameThatLeadsElsewhereIsNotFound
 handle_walks_by_note | //dcfs:dir_cache_fs_nfs_test NamesBelowTest.ANotedNameThatLeadsElsewhereIsNotFound
+hidden_names_order_after_look | planned: F4184
+hidden_names_order_after_reading | planned: F4184
+hidden_names_order_name_stranded | planned: F4184
+hidden_names_order_not_settled | planned: F4184
+hidden_names_order_stat_outside | planned: F4184
+hidden_names_order_taken_undone | planned: F4258
 atime_open_keeps_attrs | //dcfs:dir_cache_fs_times_test AtimeTest.AColdReadOnlyOpenMakesTheAttributesUnknownAndCopiesThem
 atime_fill_while_held | //dcfs:dir_cache_fs_times_test AtimeTest.AFillWhileHeldRecordsNothingCurrent
 held_mark_cold_unknown_unmarked | //dcfs:dir_cache_fs_times_test AtimeTest.AColdOpenOfUnknownAttributesKeepsNoCopy

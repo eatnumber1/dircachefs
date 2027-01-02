@@ -3763,6 +3763,52 @@ HANDLE_WALKS_KNOWN_BUGS = {
     for bug, invariant in HANDLE_WALKS_KNOWN_BUGS.items()
 ]
 
+# The hidden names order model (hidden_names_order.tla; README.md, "The hidden
+# names order model"): requests at once that change hidden names over NFS; the
+# same one at a time with no order, as today; and its reach witnesses.
+[
+    tlc_test(
+        name = "%s_test" % config.removeprefix("MC_"),
+        size = "small",
+        timeout = "moderate",
+        config = "%s.cfg" % config,
+        expect_violation = violation,
+        resources = "small",
+        spec = "hidden_names_order.tla",
+    )
+    for config, violation in {
+        "MC_hidden_names_order": "",
+        "MC_hidden_names_order_today": "",
+        "MC_hidden_names_order_reach_linked": "Invariant NoLinkedRefusedReached is violated",
+        "MC_hidden_names_order_reach_moved": "Invariant NoMovedRemovedReached is violated",
+        "MC_hidden_names_order_reach_settled": "Invariant NoSettledReached is violated",
+    }.items()
+]
+
+# Its known bugs: the rule left out, and each part of it.
+HIDDEN_NAMES_ORDER_KNOWN_BUGS = {
+    "hidden_names_order_after_look": "NoneLeft",
+    "hidden_names_order_after_reading": "NoneLeft",
+    "hidden_names_order_name_stranded": "NamesKnown",
+    "hidden_names_order_not_settled": "NameThere",
+    "hidden_names_order_stat_outside": "StatTrue",
+    "hidden_names_order_taken_undone": "NewKept",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["hidden_names_order.tla"],
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
+        spec = "known_bugs/%s.tla" % bug,
+    )
+    for bug, invariant in HIDDEN_NAMES_ORDER_KNOWN_BUGS.items()
+]
+
 # The pinned subvolume roots model (subvol_pins.tla; README.md, "The pinned
 # subvolume roots model"; the clone-of-SOURCE plan's slice S5d): a stub's
 # replies carry its root's current attributes, from a pin kept until dcfs
