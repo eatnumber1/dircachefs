@@ -19575,6 +19575,7 @@ call_proof(
         ":sort_one_stub",
         ":stop_stubs",
     ],
+    strategy = "split-dfs",
     deps = OPEN_DEPS + [
         ":log_ghost",
         ":stop_ghost",
