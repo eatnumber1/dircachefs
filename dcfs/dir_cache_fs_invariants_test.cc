@@ -63,6 +63,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/cache_vs_backing.h"
+#include "dcfs/testonly/connection_watch.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
@@ -73,7 +74,6 @@
 #include "dcfs/testonly/phase1_order_log.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "sqlite3.h"
 
 namespace dcfs {
 namespace {
@@ -1928,17 +1928,9 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotScanTheDirtyTable) {
   // end included.
   auto getattr_instructions = [&] {
     EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // Warm.
-    int64_t count = 0;
-    sqlite3_progress_handler(
-        db_.Get(), 1,
-        [](void *arg) {
-          ++*static_cast<int64_t *>(arg);
-          return 0;
-        },
-        &count);
+    CountsInstructions count(watch_);
     EXPECT_EQ(Getattr(kRootInode).first.error, 0);
-    sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
-    return count;
+    return count.Take();
   };
   // chosen: the counts are compared for equality, so a scan shows at any two
   // sizes, by its instructions for each row; each file costs an emulated guest

@@ -135,6 +135,7 @@
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/capabilities.h"
+#include "dcfs/testonly/connection_watch.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
@@ -145,7 +146,6 @@
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "sqlite3.h"
 
 namespace dcfs {
 
@@ -242,59 +242,6 @@ class DuringSyncOf : public ProtocolEvents {
   absl::AnyInvocable<void()> hook_;
 };
 
-// While alive, the `at`-th run (from 1) of a statement that reads or changes
-// rows fails at its first step, as one that cannot read its file does. (One
-// that ends a transaction fails by ending it otherwise: FailedRestoreTest.) If
-// `only` is given, of those statements alone.
-class FailsAStatement {
- public:
-  FailsAStatement(sqlite3::Connection &db, int64_t at,
-                  std::vector<std::string_view> only = {})
-      : db_(db), left_(at), only_(std::move(only)) {
-    sqlite3_progress_handler(
-        db_.Get(), 1,
-        [](void *absl_nonnull self) {
-          return static_cast<FailsAStatement *>(self)->FailsNow() ? 1 : 0;
-        },
-        this);
-  }
-  ~FailsAStatement() {
-    sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
-  }
-  FailsAStatement(const FailsAStatement &) = delete;
-  FailsAStatement &operator=(const FailsAStatement &) = delete;
-  FailsAStatement(FailsAStatement &&) = delete;
-  FailsAStatement &operator=(FailsAStatement &&) = delete;
-
-  bool failed() const { return left_ <= 0; }
-
- private:
-  bool FailsNow() {
-    bool begins = false;
-    for (sqlite3_stmt *stmt = sqlite3_next_stmt(db_.Get(), nullptr);
-         stmt != nullptr; stmt = sqlite3_next_stmt(db_.Get(), stmt)) {
-      if (sqlite3_stmt_busy(stmt) == 0) continue;
-      std::string_view sql = absl::NullSafeStringView(sqlite3_sql(stmt));
-      if (absl::c_any_of(
-              std::to_array<std::string_view>(
-                  {"BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE"}),
-              [&](std::string_view word) { return sql.starts_with(word); })) {
-        return false;
-      }
-      if (!only_.empty() && !absl::c_linear_search(only_, sql)) continue;
-      int run = sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_RUN, 0);
-      begins = seen_.emplace(stmt, run).second || begins;
-    }
-    return begins && --left_ == 0;
-  }
-
-  sqlite3::Connection &db_;
-  int64_t left_;
-  std::vector<std::string_view> only_;
-  // The runs so far, by the statement and how many it had.
-  absl::flat_hash_set<std::pair<sqlite3_stmt *absl_nonnull, int>> seen_;
-};
-
 // Puts a link to `file` in the place of `name` when a create has made it.
 class ReplaceByLink : public ProtocolEvents {
  public:
@@ -386,7 +333,8 @@ class DirCacheFSTest : public ::testing::Test {
     checker_ = std::make_unique<InvariantChecker>();
     observers_ = std::make_unique<Observers>(
         std::vector<ProtocolEvents *>{checker_.get(), &counter_});
-    Observe(ctx_, observers_.get());
+    ctx_.events = observers_.get();
+    ASSERT_THAT(watch_.Watch(db_, *observers_), ::absl_testing::IsOk());
     HarnessDb() = db_.Get();
   }
 
@@ -1394,7 +1342,7 @@ class DirCacheFSTest : public ::testing::Test {
       before();
       checker_->RecordViolations(true);
       {
-        FailsAStatement failure(db_, at);
+        FailsAStatement failure(watch_, at);
         run();
         failed = failure.failed();
       }
@@ -1615,6 +1563,9 @@ class DirCacheFSTest : public ::testing::Test {
   // that changes it stands for an unmount and a mount of the backing.
   uint64_t mount_id_ = kMountId;
   SourceIdMap id_map_;  // As a start finds SOURCE's mount.
+  // Every connection of the cache, for a test that counts statements or makes
+  // one fail. Before them, which use it.
+  ConnectionWatch watch_;
   sqlite3::Connection db_;
   MountFds mounts_;
   // Chosen: any will do, but the same in each run.
