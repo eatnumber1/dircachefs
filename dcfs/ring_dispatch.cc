@@ -178,7 +178,8 @@ co::Co<absl::StatusOr<size_t>> RingDispatch::Answer(
   co_return reply.PutInto(out);
 }
 
-co::Co<absl::StatusOr<size_t>> RingDispatch::Serve(fusewire::RingSlot &slot) {
+co::Co<absl::StatusOr<size_t>> RingDispatch::Serve(
+    fusewire::SlotRequest &slot) {
   const absl::StatusOr<DecodedRequest> &request = slot.Decode();
   if (!request.ok()) {
     LOG_EVERY_N_SEC(ERROR, 60)

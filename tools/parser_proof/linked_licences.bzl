@@ -17,10 +17,11 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 # The tag of a target whose output is code of the kernel.
 KERNEL_CODE = "gpl-kernel-code"
 
-# crux-llvm, which every run of a proof has among its tools, and the rule of
-# bedrock that makes the modules and the runs.
+# crux-llvm, which every run of a proof has among its tools, and the rules of
+# bedrock that make the modules and the runs.
 _CRUX = "crux_llvm//"
 _RUN = "run_program"
+_CRUX_RUN = "_crux"
 
 def _name(label):
     return label.removeprefix("//" + native.package_name()).removeprefix(":")
@@ -41,7 +42,7 @@ def _modules(rules):
     modules = {}
     for run in rules.values():
         tools = [str(tool) for tool in run.get("tools") or []]
-        if run["kind"] != _RUN or not [t for t in tools if _CRUX in t]:
+        if run["kind"] != _CRUX_RUN or not [t for t in tools if _CRUX in t]:
             continue
 
         # crux_run's first input.
