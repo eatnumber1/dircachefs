@@ -35,6 +35,7 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/proc_status.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/text_harness.h"
 #include "tools/parser_proof/written_text.h"
 #ifdef SYSCALL
@@ -153,6 +154,7 @@ void CheckRefused(const WrittenText &text) {
 }
 
 void ProveCall(const SyscallFile &file) {
+  if (!IsOfPart<PART, PARTS>()) return;
   WrittenText text;
   std::array<uint64_t, kArguments> arguments = {};
   bool none = file.number_digits == 0;
@@ -194,6 +196,7 @@ void ProveCall(const SyscallFile &file) {
 }
 
 void ProveRunning(std::string_view end) {
+  if (!IsOfPart<PART, PARTS>()) return;
   WrittenText text;
   text.Add("running");
   text.Add(end);

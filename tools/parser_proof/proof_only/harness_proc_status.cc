@@ -37,6 +37,7 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/proc_status.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/text_harness.h"
 #include "tools/parser_proof/written_text.h"
 
@@ -100,6 +101,7 @@ Expected AddValue(std::string_view shape, WrittenText &text) {
 }
 
 void ProvePids(std::string_view shape) {
+  if (!IsOfThisRun()) return;
   WrittenText text;
   text.Add("Pid:\t1\nNSpid:");
   Expected want = AddValue(shape, text);
@@ -134,6 +136,7 @@ void ProveShapes(size_t size) {
 }
 
 void ProveNoPids(size_t size) {
+  if (!IsOfThisRun()) return;
   WrittenText text;
   text.AddWord(size);
   AssumeText(!text.view().starts_with("NSpid:"));
@@ -171,6 +174,7 @@ bool Has(std::string_view lines, char line) {
 }
 
 void ProveStatus(const StatusFile &file) {
+  if (!IsOfThisRun()) return;
   WrittenText text;
   Expected uids;
   Expected groups;

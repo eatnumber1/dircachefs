@@ -30,6 +30,7 @@
 
 #include "bedrock/proof/crucible.h"
 #include "dcfs/mount_holders.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/text_harness.h"
 
 namespace dcfs {
@@ -88,6 +89,7 @@ bool DeviceIs(std::string_view text, size_t colons, uint32_t connection) {
 // bytes after it.
 template <size_t kDevice, size_t kRest>
 void ProveDevice(size_t colons) {
+  if (!IsOfPart<PART, PARTS>()) return;
   constexpr size_t kBefore = 6;  // "a b c "
   AnyText<kBefore + kDevice + kRest> line;
   for (size_t i = 0; i < kBefore; ++i) {
@@ -142,6 +144,7 @@ template <size_t kLength>
 void ProveShortUpTo() {
   if constexpr (kLength != 0) ProveShortUpTo<kLength - 1>();
   for (size_t spaces = 0; spaces < (size_t{1} << kLength); ++spaces) {
+    if (!IsOfPart<PART, PARTS>()) continue;
     AnyText<kLength> line;
     for (size_t i = 0; i < kLength; ++i) {
       AssumeText((line.bytes[i] == ' ') == At(spaces, i));
