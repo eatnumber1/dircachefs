@@ -1956,11 +1956,11 @@ absl::Status DirCacheFS::AskedAgain(const FuseRequest &req, InodeId parent,
   absl::Status again = ErrnoToStatus(
       ESTALE,
       absl::StrCat("Asks for the name again after: ", failed.ToString()));
-  failed_make_ = {.thread = req.caller_thread(),
-                  .opcode = req.opcode(),
-                  .parent = parent,
-                  .name = std::string(name),
-                  .error = std::move(failed)};
+  failed_makes_.insert_or_assign(req.caller_thread(),
+                                 FailedMake{.opcode = req.opcode(),
+                                            .parent = parent,
+                                            .name = std::string(name),
+                                            .error = std::move(failed)});
   return again;
 }
 
@@ -1973,19 +1973,17 @@ absl::Status DirCacheFS::AsTheSourceAnswers(absl::Status failed) const {
 
 std::optional<absl::Status> DirCacheFS::TakeFailedMake(
     const FuseRequest &req, const ProtocolRequest &request) {
-  if (!failed_make_.has_value() ||
-      failed_make_->thread != req.caller_thread()) {
-    return std::nullopt;
-  }
+  auto make = FailedMakeOf(req);
+  if (make == failed_makes_.end()) return std::nullopt;
   // A LINK's nodeid is the directory of its new name.
   std::string_view name =
       req.opcode() == FUSE_LINK ? request.newname : request.name;
   bool names_it =
-      req.nodeid() == failed_make_->parent && name == failed_make_->name;
+      req.nodeid() == make->second.parent && name == make->second.name;
   if (names_it &&
-      (request.op == Op::kLookup || req.opcode() == failed_make_->opcode)) {
-    absl::Status error = std::move(failed_make_->error);
-    failed_make_.reset();
+      (request.op == Op::kLookup || req.opcode() == make->second.opcode)) {
+    absl::Status error = std::move(make->second.error);
+    failed_makes_.erase(make);
     return error;
   }
   // What a walk asks of the directories and symlinks on its way (Linux
@@ -1995,7 +1993,15 @@ std::optional<absl::Status> DirCacheFS::TakeFailedMake(
   // Pinned: FuseAbsentNameFactsTest.TheRepeatedWalkSendsFourKindsOfRequest
   bool of_a_walk = request.op == Op::kLookup || request.op == Op::kReadlink ||
                    request.op == Op::kGetattr || request.op == Op::kGetxattr;
-  if (!of_a_walk) failed_make_.reset();
+  // What the kernel sends with nobody waiting for it (fs/fuse/req.c:
+  // fuse_simple_background, Linux v7.3): for what the thread did before the
+  // make, and it may come this late (fs/fuse/dev.c:flush_bg_queue).
+  // Read, not pinned: a kernel that does not name the thread in them changes
+  // nothing here
+  bool of_before = request.op == Op::kRelease ||
+                   request.op == Op::kReleasedir || request.op == Op::kRead ||
+                   request.op == Op::kWrite;
+  if (!of_a_walk && !of_before) failed_makes_.erase(make);
   return std::nullopt;
 }
 
