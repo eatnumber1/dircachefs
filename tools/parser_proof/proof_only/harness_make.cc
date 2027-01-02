@@ -31,7 +31,8 @@
 //   program is told ESTALE too, unless the errno is EEXIST or ENOENT.
 // - A CREATE that finds the name there and may open what is there (no O_EXCL)
 //   tells a program ESTALE, so that it does; for anyone else dcfs opens it, and
-//   tells the errno of that. An ELOOP is told as EEXIST.
+//   tells the errno of that. An ELOOP is told as EEXIST. That open is told
+//   what the kernel says of the caller's CAP_FSETID.
 // - A request that ends before its syscall leaves what is known of the names,
 //   unless a directory cannot be opened for the syscall.
 // - dcfs asks the kernel to drop its attributes of the directory after any
@@ -192,9 +193,11 @@ absl::Status AskIt(DirCacheFS &fs, FuseRequest &request) {
     g_names.error = ENOTSUP;
   }
   if (kIsOpened) {
-    return fs.Create(
-        state, request, parent,
-        {.name = "a", .flags = g_names.flags, .mode = S_IFREG | g_names.mode});
+    return fs.Create(state, request, parent,
+                     {.name = "a",
+                      .flags = g_names.flags,
+                      .mode = S_IFREG | g_names.mode,
+                      .kill_suidgid = g_names.kill_suidgid});
   }
   if (kIsDirectory) {
     return fs.Mkdir(state, request, parent, "a", g_names.mode);
@@ -270,6 +273,7 @@ void Prove() {
     uint32_t writes = Either("write-only") ? O_WRONLY : O_RDWR;
     g_names.flags = O_CREAT | (Either("exclusive") ? O_EXCL : 0) |
                     (Either("reads") ? O_RDONLY : writes);
+    g_names.kill_suidgid = Either("kill-suidgid");
   }
   g_names.db.rows[kDestination] = {.present = false};
   MayKnowTheName(0);

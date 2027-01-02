@@ -5029,15 +5029,18 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, Request &request,
   return made;
 }
 
-absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx, Request &request,
-                                          const Mutation &,
-                                          const Credentials &caller,
-                                          const FileDescriptor &parent_fd,
-                                          std::string_view name, int flags)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+absl::StatusOr<FileDescriptor> OpenFileAt(
+    Context &ctx, Request &request, const Mutation &, const Credentials &caller,
+    const FileDescriptor &parent_fd, std::string_view name, int flags,
+    bool kill_suidgid) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  Credentials as = caller;
+  // The kernel saw it lack the capability, whatever /proc shows.
+  if (kill_suidgid) as.capabilities.Remove(CAP_FSETID);
   BackingCall(ctx, request, "openat, statx");
-  return AsCaller(
-      caller,
+  return AsCallerRaising(
+      as, CapabilitySet(),
+      kill_suidgid ? RootCapabilities::kTheDaemonsButCapFsetid
+                   : RootCapabilities::kTheDaemons,
       [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(
           kMayWaitForDisk) -> absl::StatusOr<FileDescriptor> {
         ASSIGN_OR_RETURN(FileDescriptor there,

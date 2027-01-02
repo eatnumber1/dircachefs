@@ -2,6 +2,7 @@
 #include "dcfs/backing.h"
 
 #include <fcntl.h>
+#include <linux/capability.h>
 #include <linux/magic.h>
 #include <linux/mount.h>
 #include <linux/stat.h>
@@ -1953,18 +1954,57 @@ TEST_F(BackingTest, OpenFileAtOpensARegularFileAsTheCaller) {
   ASSERT_THAT(SymlinkAt(ctx_, request_, none_, alice, parent, "l", "f"),
               IsOk());
   auto open = [&](const Credentials &caller, std::string_view name) {
-    return ErrnoOf(
-        OpenFileAt(ctx_, request_, none_, caller, parent, name, O_WRONLY)
-            .status());
+    return ErrnoOf(OpenFileAt(ctx_, request_, none_, caller, parent, name,
+                              O_WRONLY,
+                              /*kill_suidgid=*/false)
+                       .status());
   };
 
-  EXPECT_THAT(OpenFileAt(ctx_, request_, none_, alice, parent, "f", O_WRONLY),
+  EXPECT_THAT(OpenFileAt(ctx_, request_, none_, alice, parent, "f", O_WRONLY,
+                         /*kill_suidgid=*/false),
               IsOk());
   EXPECT_EQ(open(bob, "f"), EACCES);
   EXPECT_EQ(open(alice, "p"), EEXIST);
   EXPECT_EQ(open(alice, "l"), EEXIST);
   EXPECT_EQ(open(alice, "none"), ENOENT);
   ExpectRootAgain(groups);
+}
+
+// An open that empties a file takes setuid and setgid from it where the kernel
+// says that the caller lacks CAP_FSETID, and leaves them where it does not say
+// so: of root, which has the daemon's capabilities, and of another caller that
+// /proc shows with that one.
+// No proof: none was tried, as the claim is what the kernel does to the file.
+// That a CREATE passes the kernel's word on is proved
+// (make_open_file_that_fails, tools/parser_proof).
+TEST_F(BackingTest, OpenFileAtTakesSetidBitsIfTheKernelSaysSo) {
+  constexpr uid_t kAlice = 1000;
+  constexpr mode_t kSetid = S_ISUID | S_ISGID;
+  constexpr mode_t kProgram = 0755;
+  FileDescriptor parent = MakeParent(Path("pub"), kForAll, 0);
+  Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+  Credentials alice{
+      .uid = kAlice, .gid = kAlice, .groups = {}, .capabilities = {}};
+  alice.capabilities.Add(CAP_FSETID);
+  for (const Credentials &caller : {root, alice}) {
+    for (bool kill : {false, true}) {
+      std::string name =
+          absl::StrCat(kill ? "killed" : "kept", "_of_", caller.uid);
+      SCOPED_TRACE(name);
+      std::string file = Path(absl::StrCat("pub/", name));
+      ASSERT_THAT(
+          CreateAt(ctx_, request_, none_, caller, parent, name, O_WRONLY, 0600),
+          IsOk());
+      ASSERT_THAT(BackingFchmodat(DirFd::kCwd, file, kSetid | kProgram, 0),
+                  IsOk());
+      EXPECT_THAT(OpenFileAt(ctx_, request_, none_, caller, parent, name,
+                             O_WRONLY | O_TRUNC, kill),
+                  IsOk());
+      ASSERT_OK_AND_ASSIGN(struct statx stx,
+                           BackingStatx(DirFd::kCwd, file, 0, STATX_MODE));
+      EXPECT_EQ(stx.stx_mode & ALLPERMS, kill ? kProgram : kSetid | kProgram);
+    }
+  }
 }
 
 TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
