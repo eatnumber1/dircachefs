@@ -67,6 +67,9 @@ struct NameMet {
   // directory to a program.
   bool may_be_hidden = false;
   bool may_be_the_clients = false;
+  // Whether it may be of an object that no sync point has covered: its row
+  // says so, and would not as a listed one (MayBeUnsynced in backing.cc).
+  bool may_be_unsynced = false;
 };
 
 // What the reading makes of the row of a name that it met.
