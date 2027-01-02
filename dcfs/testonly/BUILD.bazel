@@ -1481,7 +1481,7 @@ SQL_GROUPS = {
 SQL_GROUP_PARTS = {
     "fsck": 8,
     "recover": 4,
-    "start": 4,
+    "start": 12,  # as many as it lists equivalent mutants
 }
 
 # Each target of a group: its name, group, part and count of parts.
