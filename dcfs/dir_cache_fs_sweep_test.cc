@@ -1731,7 +1731,7 @@ class CrashIteration : public FaultIteration {
     L(kRootInode, "f2");
     Unlink(kRootInode, "f2");
     Send(FUSE_DESTROY, 0, "");
-    EXPECT_THAT(FinishRun(ctx_), IsOk());
+    EXPECT_THAT(EndRun(), IsOk());
   }
 
   void OneCreate() {

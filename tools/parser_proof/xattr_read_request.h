@@ -32,12 +32,12 @@ namespace dcfs {
 
 enum class Object { kClosed, kOpen, kRemoved, kStub };
 // kRaced: not known, and changed between the sizing of the read and the read.
-enum class Cache { kKnows, kDoesNot, kRaced };
+enum class CacheSays { kKnows, kDoesNot, kRaced };
 
 struct ReadCase {
   Object object = Object::kClosed;
   Room room = Room::kEnough;
-  Cache cache = Cache::kKnows;
+  CacheSays cache = CacheSays::kKnows;
   // There is no such xattr, or none to list.
   bool gone = false;
   Step failing = Step::kNone;
@@ -104,8 +104,8 @@ inline void AnObjectToRead(const ReadCase &c, mode_t type, bool may_ask) {
   g_read = {};
   g_read.room = c.room;
   g_read.failing = c.failing_read;
-  g_read.known = c.cache == Cache::kKnows;
-  g_read.raced = c.cache == Cache::kRaced;
+  g_read.known = c.cache == CacheSays::kKnows;
+  g_read.raced = c.cache == CacheSays::kRaced;
   g_read.acl = AnXattr(c.no_acl);
   g_read.acl_known = c.acl_known;
   g_read.sure_by_mode = c.sure_by_mode;
@@ -225,7 +225,8 @@ inline void ForEachObject(ReadCase c,
                           absl::FunctionRef<void(const ReadCase &)> prove) {
   for (Object object : {Object::kClosed, Object::kOpen, Object::kRemoved}) {
     c.object = object;
-    for (Cache cache : {Cache::kKnows, Cache::kDoesNot, Cache::kRaced}) {
+    for (CacheSays cache :
+         {CacheSays::kKnows, CacheSays::kDoesNot, CacheSays::kRaced}) {
       c.cache = cache;
       ForEachRoom(c, prove);
     }

@@ -89,6 +89,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/cache.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
@@ -7278,7 +7279,8 @@ absl::StatusOr<std::string> ForgetForMountpoints(Context &ctx, Request &request,
 // only as the last start looked at their mapping too, which v0.3.0 did not.
 // Pinned: MountIdFactsTest.AnAttachedMountsIdMappingCannotChange
 absl::Status ForgetOwnersMappedOtherwise(Context &ctx, bool first_start,
-                                         bool same_mount) {
+                                         bool same_mount)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   if (first_start) return absl::OkStatus();  // Nothing is cached.
   bool shown = ctx.mounts.source_id_map() != kIdMapNotShown;
   ASSIGN_OR_RETURN(std::optional<std::string> last, GetSourceIdMap(ctx.db));
@@ -7290,9 +7292,10 @@ absl::Status ForgetOwnersMappedOtherwise(Context &ctx, bool first_start,
                "owners, groups and xattrs are read again when used";
   // A start that ends before it records its own mapping leaves it all to the
   // next.
-  return ctx.db.Transaction([&]() -> absl::Status {
+  WriteLock lock(ctx.cache);
+  return lock.db().Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(ForgetEveryOwner(ctx));
-    return ForgetSourceIdMap(ctx.db);
+    return ForgetSourceIdMap(lock.db());
   });
 }
 
@@ -7333,7 +7336,8 @@ void LogLateObjects(Context &ctx, Request &request,
 // (Context::files_unseen; formal/full_cache.tla, Start). The mark stays away
 // until this is durable (DirCacheFS::RemakeMark), so a start that ends early
 // leaves it all to the next.
-absl::Status ForgetUnrecordedReads(Context &ctx, bool dead_open) {
+absl::Status ForgetUnrecordedReads(Context &ctx, bool dead_open)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   // Startup runs before any request can take an answer snapshot.
   ctx.files_unseen = false;
   if (ctx.mark == nullptr) return absl::OkStatus();
@@ -7343,9 +7347,10 @@ absl::Status ForgetUnrecordedReads(Context &ctx, bool dead_open) {
   LOG(WARNING) << "the last run read files that it could not record, as the "
                   "cache's disk was full: the attributes of every file are "
                   "read again when used";
-  return ctx.db.Transaction([&]() -> absl::Status {
+  WriteLock lock(ctx.cache);
+  return lock.db().Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(ForgetEveryFilesAttrs(ctx));
-    return SetSyncOwed(ctx.db, true);
+    return SetSyncOwed(lock.db(), true);
   });
 }
 
@@ -7498,24 +7503,28 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, Request &request,
                  << " dirty cache entries (their cached state will be "
                     "re-read from the backing filesystem)";
   }
-  RETURN_IF_ERROR(ctx.db.Transaction(
-      [&]() -> absl::Status {
-        RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));
-        if (rebooted) {
-          // Every row is of an earlier boot (this run's mount comes later).
-          ASSIGN_OR_RETURN(std::vector<uint32_t> mounts,
-                           ListHeldMounts(ctx.db));
-          for (uint32_t number : mounts) {
-            RETURN_IF_ERROR(RemoveHeldMount(ctx.db, number));
+  {
+    WriteLock lock(ctx.cache);
+    RETURN_IF_ERROR(lock.db().Transaction(
+        [&]() -> absl::Status {
+          RETURN_IF_ERROR(SetCleanShutdown(lock.db(), false));
+          if (rebooted) {
+            // Every row is of an earlier boot (this run's mount comes later).
+            ASSIGN_OR_RETURN(std::vector<uint32_t> mounts,
+                             ListHeldMounts(lock.db()));
+            for (uint32_t number : mounts) {
+              RETURN_IF_ERROR(RemoveHeldMount(lock.db(), number));
+            }
           }
-        }
-        RETURN_IF_ERROR(SetBootId(ctx.db, boot_id));
-        RETURN_IF_ERROR(SetMountId(ctx.db, mount_id));
-        RETURN_IF_ERROR(SetSourceIdMap(
-            ctx.db, IdMapRecord(ctx.mounts.source_id_map(), ctx.overflow_ids)));
-        return SetClosedMountpoints(ctx.db, mountpoints);
-      },
-      sqlite3::Durability::kSync));
+          RETURN_IF_ERROR(SetBootId(lock.db(), boot_id));
+          RETURN_IF_ERROR(SetMountId(lock.db(), mount_id));
+          RETURN_IF_ERROR(SetSourceIdMap(
+              lock.db(),
+              IdMapRecord(ctx.mounts.source_id_map(), ctx.overflow_ids)));
+          return SetClosedMountpoints(lock.db(), mountpoints);
+        },
+        sqlite3::Durability::kSync));
+  }
   // No row an earlier run left drives a sync point, so that a start wakes no
   // disk; the next change's point clears them too (russ, 2026-12-22: "we're
   // allowed to have dirty sets that live indefinitely").
@@ -7552,8 +7561,12 @@ absl::Status SyncIfOwed(Context &ctx, Request &request) {
   ASSIGN_OR_RETURN(bool owed, GetSyncOwed(ctx.db));
   if (!owed) return absl::OkStatus();
   RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) << "the sync the start owes";
-  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncOwed(ctx.db, false); },
-                                     sqlite3::Durability::kSync));
+  {
+    WriteLock lock(ctx.cache);
+    RETURN_IF_ERROR(
+        lock.db().Transaction([&] { return SetSyncOwed(lock.db(), false); },
+                              sqlite3::Durability::kSync));
+  }
   LOG(INFO) << "startup: synced the backing once, before the cache records "
                "anything";
   return absl::OkStatus();
@@ -7942,14 +7955,17 @@ absl::Status FinishRun(Context &ctx, std::optional<uint32_t> gone_connection) {
   // No checkpoint comes before it: kSync puts every commit on the disk with
   // this one, and refuses after a sync that failed. Another program that reads
   // the cache would hold a checkpoint back. SQLite makes one when db closes.
-  RETURN_IF_ERROR(ctx.db.Transaction(
-      [&]() -> absl::Status {
-        if (gone_connection.has_value()) {
-          RETURN_IF_ERROR(RemoveHeldMount(ctx.db, *gone_connection));
-        }
-        return SetCleanShutdown(ctx.db, true);
-      },
-      sqlite3::Durability::kSync));
+  {
+    WriteLock lock(ctx.cache);
+    RETURN_IF_ERROR(lock.db().Transaction(
+        [&]() -> absl::Status {
+          if (gone_connection.has_value()) {
+            RETURN_IF_ERROR(RemoveHeldMount(lock.db(), *gone_connection));
+          }
+          return SetCleanShutdown(lock.db(), true);
+        },
+        sqlite3::Durability::kSync));
+  }
   // The process ends: no phase 1 follows that the known durable rows could
   // spare an fsync (formal/dcfs_steps.tla, StopFlag's ResetMemory).
   ctx.dirty.durable.clear();
