@@ -941,6 +941,7 @@ exports_files(
         "rename_plan.cc",
         "rename_plan_test.cc",
         "said_once.h",
+        "shared_estimate.cc",
         "spinup_estimate.cc",
         "spinup_monitor.cc",
         "spinup_estimate_test.cc",
@@ -1488,6 +1489,7 @@ cc_test(
         "//tools/parser_proof:spinup_estimate_after_30_minutes_named",
         "//tools/parser_proof:spinup_estimate_after_5_minutes_named",
         "//tools/parser_proof:spinup_estimate_after_60_minutes_named",
+        "//tools/parser_proof:spinup_estimate_between_answers_named",
         "//tools/parser_proof:spinup_estimate_start_named",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
@@ -1587,13 +1589,35 @@ cc_library(
     deps = [
         ":disk_counters",
         ":protocol_events",
+        ":shared_estimate",
         ":spinup_estimate",
+        ":tried_lock",
+        "@absl//absl/base:core_headers",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:clock_reading",
+        "@bedrock//bedrock:syscalls_process",
+    ],
+)
+
+# The estimate of the spin-ups, for requests that are answered at once. A
+# library of its own, as what has a mutex reaches no system call
+# (mutex_users.txt).
+cc_library(
+    name = "shared_estimate",
+    srcs = ["shared_estimate.cc"],
+    hdrs = ["shared_estimate.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        ":spinup_estimate",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+        "@absl//absl/time",
+        "@bedrock//bedrock:not_held",
+        "@bedrock//bedrock:sharded",
     ],
 )
 

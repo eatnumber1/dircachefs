@@ -3,6 +3,8 @@
 // one spin-down time in whole seconds: at the start, and after one event more,
 // from whatever the events before it left. So after any number of them, as long
 // as their times and the sleep stay in the ranges of AnySecond and kMostAsleep.
+// And that of several answers of the cache in a short time the first and the
+// last say all, as dcfs/shared_estimate.h takes it.
 #include "dcfs/spinup_estimate.h"
 
 #include <algorithm>
@@ -116,6 +118,30 @@ SpinupEstimate EstimateOf(const TwoHistories &told, const TwoHistories &others,
   return std::bit_cast<SpinupEstimate>(state);
 }
 
+bool SameHistory(const HistoryState &one, const HistoryState &other) {
+  for (size_t which = 0; which < kSpindownTimes.size(); ++which) {
+    const SpinupEstimate::Disks &left = one.disks[which];
+    const SpinupEstimate::Disks &right = other.disks[which];
+    if (left.spinups != right.spinups || left.asleep != right.asleep) {
+      return false;
+    }
+  }
+  return one.last_use == other.last_use;
+}
+
+// Whether all that the two say from now on is the same.
+bool SameState(const SpinupEstimate &one, const SpinupEstimate &other) {
+  auto left = std::bit_cast<EstimateState>(one);
+  auto right = std::bit_cast<EstimateState>(other);
+  // (Not by the arrays' own ==, which is libc's bcmp: crux has none.)
+  bool left_out = true;
+  for (size_t which = 0; which < kSpindownTimes.size(); ++which) {
+    left_out = left_out && left.left_out[which] == right.left_out[which];
+  }
+  return SameHistory(left.without_dcfs, right.without_dcfs) &&
+         SameHistory(left.with_dcfs, right.with_dcfs) && left_out;
+}
+
 PROVED_TEST(SpinupEstimateTest, TheDisksAreAwakeAtTheStart) {
   int64_t now = AnySecond("now");
   SpinupEstimate estimate(absl::FromUnixSeconds(kStart));
@@ -129,6 +155,34 @@ PROVED_TEST(SpinupEstimateTest, TheDisksAreAwakeAtTheStart) {
     EXPECT_EQ(row.left_out, 0);
     SOMETIMES(row.with_dcfs.asleep > absl::ZeroDuration());
   }
+}
+
+// The first answer may come after any quiet time, or before the last use, by a
+// clock that was set back.
+//
+// The others come within the shortest time that the report has a row for
+// (kSpindownTimes: five minutes, chosen there). A disk that stops sooner has no
+// row: its reader has that of five minutes, which has fewer of its spin-ups.
+PROVED_TEST(SpinupEstimateTest, AnswersBetweenTwoOthersChangeNothing) {
+  constexpr int64_t kShortest = absl::ToInt64Seconds(kSpindownTimes.front());
+  constexpr uint32_t kMostAsleep = 1U << 20;
+  TwoHistories before = {
+      .without_dcfs = {.awake_until = AnySecond("without"),
+                       .spinups = Any32("spin-ups"),
+                       .asleep = Any32UpTo("sleep", kMostAsleep)},
+      .with_dcfs = {.awake_until = AnySecond("with")}};
+  SpinupEstimate each = EstimateOf(before, before, 0);
+  int64_t first = AnySecond("first");
+  int64_t last = first + Any32UpTo("until the last", kShortest);
+  int64_t between =
+      std::min(last, first + Any32UpTo("until between", kShortest));
+  each.AnsweredFromCache(absl::FromUnixSeconds(first));
+  SpinupEstimate ends = each;
+  each.AnsweredFromCache(absl::FromUnixSeconds(between));
+  each.AnsweredFromCache(absl::FromUnixSeconds(last));
+  ends.AnsweredFromCache(absl::FromUnixSeconds(last));
+  EXPECT_TRUE(SameState(each, ends));
+  SOMETIMES(between > first && last > between);
 }
 
 // The rows of the report, as the tests below name them.

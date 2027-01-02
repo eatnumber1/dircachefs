@@ -346,7 +346,7 @@ void SpinupMonitor::Answered(const ProtocolRequest &request, bool, bool,
   g_dispatch.spinups_request = request;
   g_dispatch.spinups_errnum = errnum;
 }
-SpinupMonitor::Report SpinupMonitor::ReportAt(absl::Time) const {
+SpinupMonitor::Report SpinupMonitor::ReportAt(absl::Time) {
   Check(g_dispatch.spinups_begun == 1, "disks-not-looked-at");
   ++g_dispatch.reports;
   return {};
