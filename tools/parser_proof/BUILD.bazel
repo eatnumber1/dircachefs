@@ -18520,7 +18520,16 @@ call_proof(
     name = "release_file",
     src = "dir_cache_fs.cc",
     last = [":log_ghost_stubs"],
+    # The breaks of what an earlier release left: a delete that was refused, and
+    # the mark of a removal that could not be read.
+    needs_all = [
+        "earlier_refusal_dropped",
+        "earlier_refusals_descriptor_closed",
+        "made_delete_tried_again",
+        "unread_removal_dropped",
+    ],
     parts = 9,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "a_failed_ends_hold_let_go",
@@ -19009,13 +19018,16 @@ call_proof(
         ),
     ],
     replaced = OPEN_STUBS + RELEASE_FILE_STUBS + NO_SQLITE_STUBS,
-    # The run that shows each, by kCases, where the first does not.
+    # The run that shows each, by kCases, where the first does not or takes
+    # many times as long.
     shown_in = {
         "a_failed_records_hold_let_go": 3,
         "a_readers_hold_not_told": 6,
         "a_written_files_row_written_again": 6,
         "another_line_told": 7,
         "attributes_read_though_a_reader_is_left": 6,
+        "earlier_refusal_dropped": 8,
+        "earlier_refusals_descriptor_closed": 8,
         "handle_left": 7,
         "hold_written_at_each_release": 7,
         "last_writer_taken_for_the_last_open": 6,
@@ -19026,6 +19038,7 @@ call_proof(
         "removed_object_read": 8,
         "removed_objects_error_noted_at_the_last": 8,
         "snapshot_after_the_xattrs": 6,
+        "unread_removal_dropped": 8,
         "unread_xattrs_taken_for_none": 6,
         "unrecorded_not_told": 3,
         "unrecorded_release_noted": 2,
@@ -19063,6 +19076,7 @@ call_proof(
     last = [":log_ghost_stubs"],
     not_inlined = NFS_FILE_MEMBERS,
     parts = 9,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "a_clients_name_counted",

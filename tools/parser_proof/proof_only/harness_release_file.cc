@@ -214,6 +214,11 @@ Released AnyOpen(World &world, Before &before, const Case &which) {
   if (open.known) {
     LookupCounts(fs).emplace(kId, 1);
   }
+#ifdef PLANTED
+  // (Most mistakes are found without these two, and many times as soon. The
+  // others are the `needs_all` of the proof: proofs.bzl.)
+  Assume(!before.refused && !open.unread_removal);
+#endif
   before.kernel = g_open.kernel;
   // (It begins true: Context.)
   world.ctx().dirty.any = false;
