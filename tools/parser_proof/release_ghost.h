@@ -81,6 +81,11 @@ struct ReleaseGhost {
   bool xattrs_read = false;
   bool xattrs_answered = false;
 
+  // Whether the hold was asked to end, after which nothing is read.
+  bool hold_ends = false;
+  // How often.
+  int asked_to_end = 0;
+
   // Whether the kernel may store to the inode unseen; whether that is because
   // it is kept for a dead connection, or was written and is not forgotten.
   bool unseen = false;

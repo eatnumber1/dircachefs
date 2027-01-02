@@ -580,8 +580,9 @@ void DirCacheFS::EndOpensNoProgramHas(Request &request) {
     ++unowned;
     struct statx released{};
     AnswerMark mark(ctx_.answers, id);
-    EndLastOpen(request, mark, id, file.fd, /*writes=*/file.writable_refs > 0,
-                /*xattrs=*/false, released);
+    EndLastOpen(
+        request, mark, id, file.fd, /*writes=*/file.writable_refs > 0,
+        /*xattrs=*/false, /*still_last=*/[] { return true; }, released);
     // A failed one leaves the file held: KeepHolds sees to its row.
     if (holds_.Holds(id)) continue;
     HoldUntilForget(request, mark, id, file.fd);
@@ -4474,10 +4475,9 @@ std::optional<int32_t> DirCacheFS::IdOf(const BackingFile &file) {
   return file.backing_id->value();
 }
 
-absl::StatusOr<DirCacheFS::CountedOpen> DirCacheFS::CountCreatedOpen(
+absl::StatusOr<std::optional<int32_t>> DirCacheFS::CountCreatedOpen(
     Request &request, InodeId id, int flags, bool joins) {
   bool writable = (flags & O_ACCMODE) != O_RDONLY;
-  bool held_here = false;
   // The create's own open of the file asked the backing whether it may write.
   auto keep_write_fd =
       [&](BackingFile &file) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
@@ -4485,23 +4485,31 @@ absl::StatusOr<DirCacheFS::CountedOpen> DirCacheFS::CountCreatedOpen(
                    ? ReopenToWrite(request, id, file, flags)
                    : absl::OkStatus();
       };
-  // Counted before any wait of the create's; GiveBackFailedOpen finds the
-  // entry by its inode again rather than hold it over the create's waits.
-  Held<BackingFile> held = open_files_.FileOf(id);
+  Held<BackingFile> file = open_files_.FileOf(id);
   if (!joins) {
     ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(request, id));
     RETURN_IF_ERROR(keep_write_fd(made));
-    held = open_files_.Add(id, std::move(made));
-    // As OpenInode's: a hold a failed record kept goes on whatever becomes
-    // of this open.
-    held_here = holds_.Hold(AnswerMark(ctx_.answers, id), id);
+    file = open_files_.Add(id, std::move(made));
+    CountOpen(AnswerMark(ctx_.answers, id), id, *file);
   } else {
-    RETURN_IF_ERROR(keep_write_fd(*held));
+    // Counted before it waits, as OpenInode's.
+    CountOpen(AnswerMark(ctx_.answers, id), id, *file);
+    if (absl::Status kept = keep_write_fd(*file); !kept.ok()) {
+      file.LetGo();
+      GiveBackFailedOpen(request, AnswerMark(ctx_.answers, id), id,
+                         /*writable=*/false, HoldRow::kNotWritten);
+      return kept;
+    }
   }
-  BackingFile &file = *held;
-  ++file.refs;
-  if (writable) ++file.writable_refs;
-  return CountedOpen{.backing_id = IdOf(file), .held_here = held_here};
+  if (writable) ++file->writable_refs;
+  return IdOf(*file);
+}
+
+void DirCacheFS::CountOpen(const AnswerMark &mark, InodeId id,
+                           BackingFile &file) {
+  bool held_before = !holds_.Hold(mark, id);
+  if (file.refs++ == 0) file.held_before = held_before;
+  ++file.changes;
 }
 
 absl::Status DirCacheFS::HoldCreatedOpen(const AnswerMark &mark, InodeId id,
@@ -4515,24 +4523,31 @@ absl::Status DirCacheFS::HoldCreatedOpen(const AnswerMark &mark, InodeId id,
   return holds_.HoldForReading(mark, id, joins);
 }
 
-void DirCacheFS::GiveBackFailedOpen(const AnswerMark &mark, InodeId id,
-                                    bool writable, bool held_here,
-                                    HoldRow row) {
+void DirCacheFS::GiveBackFailedOpen(Request &request, const AnswerMark &mark,
+                                    InodeId id, bool writable, HoldRow row) {
   // `mark` lasts over the close of the shared descriptor: nobody has written
   // through it, so whatever the row says then is right.
-  // The entry is there: this open's reference keeps it (only a release of
-  // a counted open, or this, erases it).
-  Held<BackingFile> held = open_files_.FileOf(id);
-  BackingFile &file = *held;
-  if (writable && --file.writable_refs == 0) {
-    EndFailedWriter(mark, id, file);
+  // The entry is there: this open's reference keeps it (only the end of
+  // the last counted open erases it).
+  Held<BackingFile> file = open_files_.FileOf(id);
+  if (writable && --file->writable_refs == 0) {
+    EndFailedWriter(mark, id, *file);
   }
   // Others' opens keep their entry, registration, hold and held_inodes row.
-  if (--file.refs > 0) return;
+  if (--file->refs > 0) return;
+  if (file->was_closed) {
+    // Another's, whose release left the file to this one.
+    RetireClosed(request, id,
+                 EndFile(request, mark, id, std::move(file), /*writes=*/false,
+                         /*released=*/{}, /*attr=*/std::nullopt));
+    return;
+  }
+  bool held_before = file->held_before;
   // The table's is the last Held of it.
-  held.LetGo();
+  file.LetGo();
   open_files_.Erase(id);
-  if (!held_here) return;
+  // A hold that a failed record kept goes on: only a record ends it.
+  if (held_before) return;
   holds_.LetGo(mark, id);
   if (row == HoldRow::kNotWritten) return;
   // The held_inodes row a read-only create's HoldInode wrote goes with the
@@ -4717,8 +4732,6 @@ absl::Status DirCacheFS::OpenInode(Request &state, FuseRequest &req, InodeId id,
   Held<BackingFile> file = open_files_.FileOf(id);
   bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
   const bool shared = file != nullptr;
-  // Whether this open put `id` in holds_ (its undo takes it out).
-  bool held_here = false;
   if (!shared) {
     // Unknown on read (russ, 2026-12-19): the kernel may read the file from
     // the reply on, so its attributes are unknown before, and its
@@ -4737,13 +4750,12 @@ absl::Status DirCacheFS::OpenInode(Request &state, FuseRequest &req, InodeId id,
       RETURN_IF_ERROR(holds_.HoldForReading(mark, id, /*joins=*/false));
     }
     file = open_files_.Add(id, std::move(made));
-    // Already there if a last release's record failed: that hold goes on
-    // until a record ends it, whatever becomes of this open.
-    held_here = holds_.Hold(mark, id);
+    CountOpen(mark, id, *file);
+  } else {
+    // Counted before each wait from here on: a last close amid one leaves the
+    // file to this open.
+    CountOpen(AnswerMark(ctx_.answers, id), id, *file);
   }
-  // Counted before each wait from here on: a last close amid one leaves the
-  // file to this open.
-  file->refs++;
   // Whether this open may write is the backing filesystem's call at open
   // time (an immutable or append-only file, step 23.4's chattr, or a
   // read-only filesystem; the kernel's own check sees no such flag on a
@@ -4764,8 +4776,8 @@ absl::Status DirCacheFS::OpenInode(Request &state, FuseRequest &req, InodeId id,
   }
   if (!allowed.ok()) {
     file.LetGo();
-    GiveBackFailedOpen(AnswerMark(ctx_.answers, id), id, /*writable=*/false,
-                       held_here, HoldRow::kNotWritten);
+    GiveBackFailedOpen(state, AnswerMark(ctx_.answers, id), id,
+                       /*writable=*/false, HoldRow::kNotWritten);
     return allowed;
   }
   std::optional<int32_t> backing_id = IdOf(*file);
@@ -4780,7 +4792,7 @@ absl::Status DirCacheFS::OpenInode(Request &state, FuseRequest &req, InodeId id,
     if (absl::Status status = BeginWriting(mark, id); !status.ok()) {
       // The open is failing, so no Release will ever come for it.
       file.LetGo();
-      GiveBackFailedOpen(mark, id, writable, held_here, HoldRow::kNotWritten);
+      GiveBackFailedOpen(state, mark, id, writable, HoldRow::kNotWritten);
       return status;
     }
     // The kernel keeps the attributes it cached at a writable open
@@ -5039,10 +5051,17 @@ absl::Status DirCacheFS::Flush(Request &state, FuseRequest &req,
 
 void DirCacheFS::EndLastOpen(Request &request, const AnswerMark &mark,
                              InodeId id, const FileDescriptor &fd, bool writes,
-                             bool xattrs, struct statx &released) {
-  bool recorded = true;
-  holds_.LetGo(mark, id);
+                             bool xattrs, absl::FunctionRef<bool()> still_last,
+                             struct statx &released) {
+  auto end_hold = [&] {
+    if (!still_last()) return false;
+    holds_.LetGo(mark, id);
+    return true;
+  };
+  // (For a writer nothing here waits, so no other open comes.)
+  bool recorded = writes;
   if (writes) {
+    holds_.LetGo(mark, id);
     // The last writer's own release has nothing to record: its row is a
     // mutation's since BeginWriting, kept by every sync point while it was
     // written, EndWriting has just touched the guard, and the attributes
@@ -5063,8 +5082,9 @@ void DirCacheFS::EndLastOpen(Request &request, const AnswerMark &mark,
     // its hold's row ends here too (FillReleasedAttrs records nothing for
     // an inode with no row). A written file's xattrs are recorded in the
     // same record.
-    if (absl::Status filled = FillReleasedAttrs(
-            ctx_, request, id, fd, IsWrittenFile(id), xattrs, &released);
+    if (absl::Status filled =
+            FillReleasedAttrs(ctx_, request, id, fd, IsWrittenFile(id), xattrs,
+                              end_hold, &released);
         !filled.ok()) {
       // The record is the step that ends the hold (HeldFill), so a failed
       // one leaves the file held: no record makes its attributes current
@@ -5072,12 +5092,12 @@ void DirCacheFS::EndLastOpen(Request &request, const AnswerMark &mark,
       // and its held_inodes row, which the transaction left, ends at the
       // next start (cache::RecoverDirty) if no release records first.
       holds_.Hold(mark, id);
-      recorded = false;
       LOG(WARNING) << "Release: could not record the attributes of inode " << id
                    << " read through its held descriptor, leaving "
                    << "them unknown: " << filled;
     }
     holds_.MarkRecorded(mark, id);
+    recorded = !holds_.Holds(id);
   }
   // What a written file's last FORGET compares with (ReconcileWritten): a file
   // that is still so owes nothing but its dirty row. A record that failed left
@@ -5161,99 +5181,21 @@ struct statx DirCacheFS::AttrsAtLastWriterEnd(Request &request, InodeId id,
   return {};
 }
 
-absl::Status DirCacheFS::Release(Request &state, FuseRequest &req,
-                                 InodeId /*ino*/,
-                                 const ReleaseRequest &request) {
-  // The kernel ignores RELEASE errors, so nothing below may skip any of
-  // this open's bookkeeping: the open-file entry is always dropped, the
-  // refcounts always decremented, and on the last reference the
-  // passthrough registration and our fd are always closed. Cache
-  // failures along the way are logged at WARNING and leave the
-  // attributes unknown (to repopulate on the next access); the reply is
-  // always 0. Only a broken internal invariant (RET_CHECK) returns early.
-  ASSIGN_OR_RETURN(OpenFiles::Found found, open_files_.Find(request.fh));
-  InodeId id = found.open.ino;
-  bool writable = found.open.writable;
-  BackingFile &backing_file = *found.file;
-  RETURN_IF_ERROR(open_files_.Close(request.fh));
-  // What this release read of the file, if it did (the last release's
-  // record, or the last writable release's read): stx_mask 0 if not.
-  struct statx released{};
-  // Its row: a last writer's release reads it before it ends the writes and
-  // changes none of its attributes after; any other last release, once its
-  // record is made.
-  std::optional<absl::StatusOr<CachedAttr>> attr;
-  bool last = backing_file.refs == 0;
-  if (last) EndWriteErrors(ctx_, id);
-  bool writes_end = writable && backing_file.writable_refs == 0;
-  // One mark, over every change of a set that this release makes
-  // (Context::answers). Over its reads of the source no more shows than is
-  // known:
-  // - after EndWriting the attributes are unknown, and the timeout zero while
-  //   written_ has the file or it is removed;
-  // - until EndLastOpen's record, they are unknown by the row or by the
-  //   unmarked hold, which goes after it (MarkRecorded);
-  // - over HoldUntilForget's reopen the file is still in open_files_, whose
-  //   descriptor an answer reads through (UnseenFdOf).
-  std::optional<AnswerMark> mark;
-  if (writes_end) {
-    // For the row lifetime below, at the last release: a read of the
-    // still-open shared fd (the last writer's release records no attributes:
-    // its written hold keeps them unknown until the kernel's last FORGET).
-    if (last) released = AttrsAtLastWriterEnd(state, id, backing_file.fd);
-    // After that: over NFS a stat sends the data that is left.
-    HearWriteError(state, id, backing_file.fd, last);
-    // Its xattrs, while the file still counts as open for writing: only then
-    // may a capability it has not got be recorded (MayRecordCapability). Not
-    // of a file whose row is gone, or goes with this release (no link left).
-    attr = GetAttr(ctx_, id);
-    if (attr->ok() && (released.stx_mask == 0 || released.stx_nlink > 0)) {
-      RecordReleasedXattrs(state, id, backing_file.fd);
-    }
-    // The end of the passthrough writes (see BeginWriting), first, for the
-    // fill guards (EndWriting): a fill that read the attributes before the
-    // last writes must not record them, and a sync point whose syncfs began
-    // before them must not clear the dirty row (formal/dcfs_atime.tla:
-    // EndWriting before the held fill).
-    //
-    // An open for writing that stored nothing (many programs open so and only
-    // read) drives no sync point: it would send an empty flush to a disk that
-    // may sleep. Its row stays, so a store that the times do not show, on a
-    // filesystem with a coarse clock, costs no more than a later sync.
-    mark.emplace(ctx_.answers, id);
-    EndWriting(
-        *mark, id,
-        /*stored=*/!last || !SameContent(backing_file.before_writes, released));
-    // A reader keeps the file held: from now on a sync point may clear its
-    // row, so the hold gets its held_inodes row, with no copy (the writes
-    // moved the attributes), unless it has one (WriterLeavesMarkCode). If
-    // that write fails, the mutation's dirty row stays until a reconcile
-    // writes it: at a request's end (ReconcileUnmarked), or the next open
-    // that joins the hold (OpenInode).
-    if (!last) {
-      if (absl::Status marked = holds_.Reconcile(*mark, id); !marked.ok()) {
-        LOG(ERROR) << "Release: could not record that inode " << id
-                   << " stays held for reading after its last writer: "
-                   << marked;
-      }
-    }
-  }
-  // A release that leaves another open only drops its count (FReleaseFrom).
-  if (!last) {
-    mark.reset();
-    // The revalidation model's ReleaseF (formal/reval.tla).
-    ctx_.events->FileReleased(ctx_, id, writable, SharedFdOf(id));
-    NoteLifetime(id, LifetimeStep::kReleased, writable ? 1 : 0);
-    return req.ReplyErrno(0);
-  }
+HeldFd DirCacheFS::EndFile(Request &request, const AnswerMark &mark, InodeId id,
+                           Held<BackingFile> file, bool writes,
+                           struct statx released,
+                           std::optional<absl::StatusOr<CachedAttr>> attr) {
+  auto still_last = [&file, then = file->changes] {
+    return file->changes == then;
+  };
   // The last release ends the hold and records what the kernel's reads and
   // writes through passthrough left. The file's last name may have become one
   // of the NFS client's, which the read here counts and the row does not
   // (MostLinksAfterRemoval).
   bool has_no_name = HasNoName(id);
-  AnswerMark &marked = MarkUnlessMarked(mark, ctx_.answers, id);
-  EndLastOpen(state, marked, id, backing_file.fd, writes_end,
-              ReleasedXattrsWanted(id), released);
+  EndLastOpen(request, mark, id, file->fd, writes, ReleasedXattrsWanted(id),
+              still_last, released);
+  if (!still_last()) return {};
 
   // Row lifetime (see ReadRemoval): the last dcfs open of a file
   // whose last link is gone takes the row with it. A row whose attributes
@@ -5283,22 +5225,136 @@ absl::Status DirCacheFS::Release(Request &state, FuseRequest &req,
   if (delete_row) {
     // Not the descriptor alone: a request that holds the file reads on through
     // it. The registration ends with the opens.
-    backing_file.backing_id.reset();
-    held = HeldFd(found.file);
+    file->backing_id.reset();
+    held = HeldFd(file);
   } else {
-    HoldUntilForget(state, marked, id, backing_file.fd);
+    HoldUntilForget(request, mark, id, file->fd);
+    if (!still_last()) return {};
   }
-  found.file.LetGo();
+  file.LetGo();
   open_files_.Erase(id);
-  mark.reset();
-  ctx_.events->FileReleased(ctx_, id, writable, SharedFdOf(id));
-  if (delete_row) {
-    if (absl::Status retired = RetireRemoved(state, id, held); !retired.ok()) {
-      LOG(WARNING) << "Release: could not delete the row of unlinked inode "
-                   << id << ": " << retired;
-      deletes_.NoteRefused(id, std::move(held));
+  return held;
+}
+
+bool DirCacheFS::HasWriter(InodeId id) const {
+  Held<const BackingFile> file = open_files_.FileOf(id);
+  return file != nullptr && file->writable_refs > 0;
+}
+
+void DirCacheFS::RetireClosed(Request &request, InodeId id, HeldFd held) {
+  if (held == nullptr) return;
+  if (absl::Status retired = RetireRemoved(request, id, held); !retired.ok()) {
+    LOG(WARNING) << "Release: could not delete the row of unlinked inode " << id
+                 << ": " << retired;
+    deletes_.NoteRefused(id, std::move(held));
+  }
+}
+
+absl::Status DirCacheFS::Release(Request &state, FuseRequest &req,
+                                 InodeId /*ino*/,
+                                 const ReleaseRequest &request) {
+  // The kernel ignores RELEASE errors, so nothing below may skip any of
+  // this open's bookkeeping: the open-file entry is always dropped, the
+  // refcounts always decremented, and on the last reference the
+  // passthrough registration and our fd are always closed. Cache
+  // failures along the way are logged at WARNING and leave the
+  // attributes unknown (to repopulate on the next access); the reply is
+  // always 0. Only a broken internal invariant (RET_CHECK) returns early.
+  ASSIGN_OR_RETURN(OpenFiles::Found found, open_files_.Find(request.fh));
+  InodeId id = found.open.ino;
+  bool writable = found.open.writable;
+  BackingFile &backing_file = *found.file;
+  RETURN_IF_ERROR(open_files_.Close(request.fh));
+  // What this release read of the file, if it did (the last release's
+  // record, or the last writable release's read): stx_mask 0 if not.
+  struct statx released{};
+  // Its row: a last writer's release reads it before it ends the writes and
+  // changes none of its attributes after; any other last release, once its
+  // record is made.
+  std::optional<absl::StatusOr<CachedAttr>> attr;
+  bool last = backing_file.refs == 0;
+  // Whether no other open of the file began or ended since.
+  auto alone = [&backing_file, then = backing_file.changes] {
+    return backing_file.changes == then;
+  };
+  if (last) EndWriteErrors(ctx_, id);
+  bool writes_end = writable && backing_file.writable_refs == 0;
+  // One mark, over every change of a set that this release makes
+  // (Context::answers). Over its reads of the source no more shows than is
+  // known:
+  // - after EndWriting the attributes are unknown, and the timeout zero while
+  //   written_ has the file or it is removed;
+  // - until EndLastOpen's record, they are unknown by the row or by the
+  //   unmarked hold, which goes after it (MarkRecorded);
+  // - over HoldUntilForget's reopen the file is still in open_files_, whose
+  //   descriptor an answer reads through (UnseenFdOf).
+  std::optional<AnswerMark> mark;
+  if (writes_end) {
+    // Another's, if one opens the file for writing during a wait.
+    std::optional<struct statx> before_writes =
+        std::exchange(backing_file.before_writes, std::nullopt);
+    // For the row lifetime below, at the last release: a read of the
+    // still-open shared fd (the last writer's release records no attributes:
+    // its written hold keeps them unknown until the kernel's last FORGET).
+    if (last) released = AttrsAtLastWriterEnd(state, id, backing_file.fd);
+    // After that: over NFS a stat sends the data that is left.
+    absl::Status unheard = UnheardWriteError(ctx_, state, backing_file.fd);
+    RecordWriteError(id, unheard, last && alone());
+    // Its xattrs, while the file still counts as open for writing: only then
+    // may a capability it has not got be recorded (MayRecordCapability). Not
+    // of a file whose row is gone, or goes with this release (no link left).
+    attr = GetAttr(ctx_, id);
+    if (attr->ok() && (released.stx_mask == 0 || released.stx_nlink > 0)) {
+      RecordReleasedXattrs(state, id, backing_file.fd);
+    }
+    // The end of the passthrough writes (see BeginWriting), first, for the
+    // fill guards (EndWriting): a fill that read the attributes before the
+    // last writes must not record them, and a sync point whose syncfs began
+    // before them must not clear the dirty row (formal/dcfs_atime.tla:
+    // EndWriting before the held fill).
+    //
+    // An open for writing that stored nothing (many programs open so and only
+    // read) drives no sync point: it would send an empty flush to a disk that
+    // may sleep. Its row stays, so a store that the times do not show, on a
+    // filesystem with a coarse clock, costs no more than a later sync.
+    mark.emplace(ctx_.answers, id);
+    bool stored = !last || !SameContent(before_writes, released);
+    last = last && alone();
+    if (alone() || !HasWriter(id)) {
+      EndWriting(*mark, id, stored);
+    } else if (stored) {
+      // The writes go on, and what the next writer ends with says nothing of
+      // these.
+      NoteMutationRow(ctx_);
+    }
+    // A reader keeps the file held: from now on a sync point may clear its
+    // row, so the hold gets its held_inodes row, with no copy (the writes
+    // moved the attributes), unless it has one (WriterLeavesMarkCode). If
+    // that write fails, the mutation's dirty row stays until a reconcile
+    // writes it: at a request's end (ReconcileUnmarked), or the next open
+    // that joins the hold (OpenInode).
+    if (!last) {
+      if (absl::Status marked = holds_.Reconcile(*mark, id); !marked.ok()) {
+        LOG(ERROR) << "Release: could not record that inode " << id
+                   << " stays held for reading after its last writer: "
+                   << marked;
+      }
     }
   }
+  // A release that leaves another open only drops its count (FReleaseFrom).
+  if (!last) {
+    mark.reset();
+    // The revalidation model's ReleaseF (formal/reval.tla).
+    ctx_.events->FileReleased(ctx_, id, writable, SharedFdOf(id));
+    NoteLifetime(id, LifetimeStep::kReleased, writable ? 1 : 0);
+    return req.ReplyErrno(0);
+  }
+  HeldFd gone =
+      EndFile(state, MarkUnlessMarked(mark, ctx_.answers, id), id,
+              std::move(found.file), writes_end, released, std::move(attr));
+  mark.reset();
+  ctx_.events->FileReleased(ctx_, id, writable, SharedFdOf(id));
+  RetireClosed(state, id, std::move(gone));
   // The lifetime model's Release (formal/lifetime.tla), after the
   // retirement.
   NoteLifetime(id, LifetimeStep::kReleased, writable ? 1 : 0);
@@ -6933,15 +6989,15 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
                  << " is a link, made behind dcfs, to a file dcfs has open; "
                     "joining its opens";
   }
-  absl::StatusOr<CountedOpen> counted =
+  absl::StatusOr<std::optional<int32_t>> backing_id =
       CountCreatedOpen(state, child.id, open_flags, joins);
-  if (!counted.ok()) {
-    return CreatedButNotCompleted(parent, name, counted.status());
+  if (!backing_id.ok()) {
+    return CreatedButNotCompleted(parent, name, backing_id.status());
   }
   std::optional<AnswerMark> begun(std::in_place, ctx_.answers, child.id);
   if (absl::Status hold = HoldCreatedOpen(*begun, child.id, writable, joins);
       !hold.ok()) {
-    GiveBackFailedOpen(*begun, child.id, writable, counted->held_here,
+    GiveBackFailedOpen(state, *begun, child.id, writable,
                        HoldRow::kMaybeWritten);
     begun.reset();
     return CreatedButNotCompleted(parent, name, hold);
@@ -6953,12 +7009,12 @@ absl::Status DirCacheFS::Create(Request &state, FuseRequest &req,
   absl::StatusOr<EntryReply> entry =
       EntryAfterPhase2(state, child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
-    GiveBackFailedOpen(AnswerMark(ctx_.answers, child.id), child.id, writable,
-                       counted->held_here, HoldRow::kMaybeWritten);
+    GiveBackFailedOpen(state, AnswerMark(ctx_.answers, child.id), child.id,
+                       writable, HoldRow::kMaybeWritten);
     return CreatedButNotCompleted(parent, name, entry.status());
   }
 
-  OpenReply opened = OpenReplyOf(counted->backing_id, writable);
+  OpenReply opened = OpenReplyOf(*backing_id, writable);
 
   opened.fh = open_files_.Open(
       OpenFile{.ino = child.id,

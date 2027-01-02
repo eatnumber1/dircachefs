@@ -5,8 +5,12 @@
 #ifndef TOOLS_PARSER_PROOF_FAILED_CREATE_STATE_H_
 #define TOOLS_PARSER_PROOF_FAILED_CREATE_STATE_H_
 
+#include "absl/base/thread_annotations.h"
 #include "dcfs/change_clock.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
+#include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/open_file_state.h"
@@ -14,17 +18,20 @@
 
 namespace dcfs {
 
-struct GiveBackTag {};
-constexpr auto MemberOf(GiveBackTag);
-template struct Expose<GiveBackTag, &DirCacheFS::GiveBackFailedOpen>;
+// The member itself, which is private. (`row`: a DirCacheFS::HoldRow.)
+void GiveBackFailedOpen(DirCacheFS &fs, Request &, const AnswerMark &, InodeId id, bool writable, int row) __asm__(
+    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenERNS_7RequestERKNS_10AnswerMarkEl"
+    "bNS0_7HoldRowE") ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+
 struct MaybeWrittenTag {};
 constexpr auto MemberOf(MaybeWrittenTag);
 template struct Expose<MaybeWrittenTag, DirCacheFS::HoldRow::kMaybeWritten>;
 // The undo, as a create calls it.
-inline void GiveBackACreates(DirCacheFS &fs, const AnswerMark &mark,
-                             bool writable, bool held_here) {
-  (fs.*MemberOf(GiveBackTag()))(mark, kId, writable, held_here,
-                                MemberOf(MaybeWrittenTag()));
+inline void GiveBackACreates(DirCacheFS &fs, Request &request,
+                             const AnswerMark &mark, bool writable)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  GiveBackFailedOpen(fs, request, mark, kId, writable,
+                     static_cast<int>(MemberOf(MaybeWrittenTag())));
 }
 
 inline void EachClauseOfAFailedCreate(DirCacheFS &fs, bool writable,
@@ -41,6 +48,8 @@ inline void EachClauseOfAFailedCreate(DirCacheFS &fs, bool writable,
        "undone-with-another-open");
   says(OpenFilesHeld(fs).contains(kId), "undone-with-no-hold");
   says(Opens(fs).empty(), "undone-with-a-handle");
+  says(!BackingFiles(fs).find(kId)->second->was_closed,
+       "undone-after-another-open");
   says(
       All(!RemovedObjects(fs).Contains(kId), !RefusedDeletes(fs).contains(kId)),
       "undone-of-a-removed-object");

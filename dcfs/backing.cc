@@ -2512,7 +2512,8 @@ ReleaseRecord DecideReleaseRecord(Context &ctx, InodeId id, CacheFill snapshot,
 
 absl::Status FillReleasedAttrs(Context &ctx, Request &request, InodeId id,
                                const FileDescriptor &fd, bool written,
-                               bool xattrs, struct statx *fetched) {
+                               bool xattrs, absl::FunctionRef<bool()> end_hold,
+                               struct statx *fetched) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
               &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
@@ -2535,14 +2536,8 @@ absl::Status FillReleasedAttrs(Context &ctx, Request &request, InodeId id,
     WarnUncached(ctx, id, stx.status(),
                  "could not read the attributes of a released file through its "
                  "held descriptor, leaving them unknown");
-    // No row (invalidated meanwhile): nothing to record, and no dirty row
-    // for an inode that has none (the held_inodes row went with it).
     absl::Status row = GetAttr(ctx, id).status();
-    if (absl::IsNotFound(row)) {
-      ctx.events->AttrsFilled(ctx, id, false);
-      return absl::OkStatus();
-    }
-    RETURN_IF_ERROR(row);
+    if (!absl::IsNotFound(row)) RETURN_IF_ERROR(row);
     // The xattrs' read, after the statx (formal/dcfs_atime.tla, FRStat: the
     // capability read under the statx's snapshot) and before the record is
     // decided, which reads the guards with no syscall before its
@@ -2551,8 +2546,14 @@ absl::Status FillReleasedAttrs(Context &ctx, Request &request, InodeId id,
     // it goes with the row, and no dcfs unlink leaves one, which makes
     // `xattrs` false.)
     std::optional<std::vector<std::pair<std::string, std::string>>> set;
-    if (xattrs && stx.ok()) {
+    if (row.ok() && xattrs && stx.ok()) {
       set = ReadReleasedXattrs(ctx, request, id, fd);
+    }
+    // No row (invalidated meanwhile): nothing to record, and no dirty row
+    // for an inode that has none (the held_inodes row went with it).
+    if (!end_hold() || !row.ok()) {
+      ctx.events->AttrsFilled(ctx, id, false);
+      return absl::OkStatus();
     }
     ReleaseRecord record =
         DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? &*stx : nullptr);
