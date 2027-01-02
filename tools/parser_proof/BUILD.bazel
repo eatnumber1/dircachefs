@@ -33659,6 +33659,7 @@ HIDDEN_STEPS = {
             "_ZN4dcfs14IsGoneOnServerERNS_7ContextERNS_7RequestEl",
             "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
         ],
+        plant_defines = ["PLANTED"],
         plants = plants,
         replaced = HIDDEN_STEPS_REPLACED,
         rewrite = ANY_STACK_REWRITE,
