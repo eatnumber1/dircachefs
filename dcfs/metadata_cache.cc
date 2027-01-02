@@ -848,8 +848,8 @@ bool IsAfterTheChanges(const RawTimes &times) {
 // `times`, if that is that none is due.
 void NoteTimes(Context &ctx, InodeId id, const RawTimes &times) {
   if (!IsAfterTheChanges(times)) return;
-  ctx.atime_not_due = {
-      .id = id, .changes = ctx.db.TotalChanges(), .atime = times.atime.tv_sec};
+  ctx.atimes_not_due.Keep({.id = id, .changes = ctx.db.TotalChanges()},
+                          times.atime.tv_sec);
 }
 
 }  // namespace
@@ -1739,10 +1739,10 @@ absl::StatusOr<std::optional<struct timespec>> DueAtime(const Context &ctx,
 absl::StatusOr<AtimeTouch> TouchAtime(
     Context &ctx, InodeId id, struct timespec now,
     DiskRef<absl::StatusOr<bool>()> source_stamps) {
-  const Context::AtimeNotDue &settled = ctx.atime_not_due;
-  if (ctx.atime == AtimePolicy::kRelative && settled.id == id &&
-      settled.changes == ctx.db.TotalChanges() &&
-      !IsADayOld(settled.atime, now.tv_sec)) {
+  std::optional<int64_t> settled =
+      ctx.atimes_not_due.Find({.id = id, .changes = ctx.db.TotalChanges()});
+  if (ctx.atime == AtimePolicy::kRelative && settled.has_value() &&
+      !IsADayOld(*settled, now.tv_sec)) {
     return AtimeTouch::kNotDue;
   }
   // Read first, outside any transaction: almost every listing or readlink

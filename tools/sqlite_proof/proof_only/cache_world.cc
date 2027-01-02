@@ -5,8 +5,10 @@
 #include <sys/sysmacros.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <memory>
 #include <optional>
 #include <random>
 #include <span>
@@ -15,6 +17,7 @@
 #include <utility>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -58,8 +61,24 @@ constinit CacheWorld *absl_nullable g_world = nullptr;
 constinit CacheWorld *absl_nullable g_reader = nullptr;
 constinit CacheWorld *absl_nullable g_behind = nullptr;
 
-CacheWorld *absl_nonnull Opened() {
-  auto *world = new CacheWorld;
+// Where the three are: variables, as the `new` of a type that is aligned as
+// Context is, to a cache line, goes past the setup's allocator
+// (native_half.cc). Never destroyed.
+using Place = std::array<std::byte, sizeof(CacheWorld)>;
+alignas(CacheWorld) constinit Place g_world_place = {};
+alignas(CacheWorld) constinit Place g_reader_place = {};
+alignas(CacheWorld) constinit Place g_behind_place = {};
+
+CacheWorld *absl_nonnull Opened(Place &place ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+  // Each run of the setup fills its new memory with another byte, and what
+  // differs was never written: for the proof it has no value. A variable starts
+  // as zero, which would hide that. Volatile, or the compiler knows that the
+  // byte has no value and fills nothing.
+  auto unwritten = std::make_unique_for_overwrite<std::byte>();
+  const volatile std::byte *read = unwritten.get();
+  std::byte fill = *read;
+  place.fill(fill);
+  auto *world = new (place.data()) CacheWorld;
   absl::StatusOr<sqlite3::Connection> db =
       sqlite3::ConnectionFactory{.path = "/c.db"}.Open();
   Check(db.ok(), "setup: open");
@@ -261,7 +280,7 @@ constexpr std::string_view kRows =
 // NOLINTNEXTLINE(misc-use-internal-linkage): native_half.cc calls it.
 void ProofPrefix() __asm__("proof_prefix");
 void ProofPrefix() {
-  g_world = Opened();
+  g_world = Opened(g_world_place);
   Check(Migrate(g_world->db, RootOf(kSource)).ok(), "setup: migrate");
   Check(g_world->db.ExecScript(kRows).ok(), "setup: rows");
   Check(StartsOnce(g_world->ctx), "setup: a start");
@@ -279,7 +298,7 @@ void ProofPrefix() {
   // It changes nothing that is known. (Its name is not in the root: there one
   // of two unknown bytes may be it, which doubles what set_negative takes.)
   Check(BeginRemove(g_world->ctx, 2, "xx", 1).ok(), "setup: a mutation");
-  g_behind = Opened();
+  g_behind = Opened(g_behind_place);
   Context &behind = g_behind->ctx;
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
             PresentName(behind, 1).ok() && ReadsHolds(behind) &&
@@ -303,7 +322,7 @@ void ProofPrefix() {
   Check(RecordsObjects(g_world->ctx), "setup: a record of an object");
   Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
-  g_reader = Opened();
+  g_reader = Opened(g_reader_place);
   for (std::string_view name : {kPresent, kAbsent, std::string_view("yy")}) {
     CheckLookup(name, KnownOf(name), "setup: lookup");
   }
