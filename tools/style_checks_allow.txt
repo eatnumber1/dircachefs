@@ -136,6 +136,7 @@ dcfs/backing_fault_test.cc|__wrap_sqlite3_prepare_v3|pointer_without_nullability
 dcfs/backing_fault_test.cc|__wrap_sqlite3_step|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|__wrap_statx|pointer_without_nullability|2
 dcfs/backing_filesystem.cc|AskHowToSync|change_without_mutation|1
+dcfs/backing_filesystem.cc|BtrfsItemOf|change_without_mutation|1
 dcfs/backing_filesystem.cc|StartAHandle|change_without_mutation|1
 dcfs/backing_filesystem.cc|StartFilesystemCommit|change_without_mutation|1
 dcfs/backing_filesystem.cc|WaitFilesystemCommit|change_without_mutation|1
@@ -605,7 +606,7 @@ dcfs/ubsan_runtime_test.cc|Escape|pointer_without_nullability|1
 dcfs/ubsan_runtime_test.cc|LoadInt|pointer_without_nullability|1
 dcfs/umount_helper.cc|RunUmount|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/written_files.cc|WrittenFiles::HeldOf|bedrock-unstable-element|1
-dcfs/xfs_generation.cc|XfsGeneration|change_without_mutation|1
+dcfs/xfs_generation.cc|RecordOf|change_without_mutation|1
 dcfs/xfs_generation.cc|XfsRootInode|change_without_mutation|1
 formal/spec_check/frame.cc|Frame::Find|bedrock-unstable-element|1
 formal/spec_check/model.cc|Model::ConfigEntries|bedrock-unstable-element|1

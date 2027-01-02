@@ -2379,7 +2379,9 @@ WRITEBACK = ["disk.tla"]
         "ext4_data_error",
         "new_cache_generic",
         "new_cache_xfs",
+        "new_cache_xfs_data",
         "new_cache_btrfs",
+        "new_cache_btrfs_data",
         "new_cache_ext4",
     ]
 ]
@@ -2470,11 +2472,9 @@ tlc_test(
         ("count_xfs_chmod", "AtMostTwo"),
         ("no_journal", "ClearedMeansSynced"),
         ("generic_untold", "ClearedMeansSynced"),
-        ("new_cache_btrfs_data", "CrashSafe"),
         ("new_cache_ext4_data", "CrashSafe"),
         ("new_cache_generic", "CrashSafe"),
         ("new_cache_generic_synced", "ClearedMeansSynced"),
-        ("new_cache_xfs_data", "CrashSafe"),
         ("unsyncable_row", "SettledPointEmpties"),
         ("spin_generic", "NoFlushSpinup"),
         ("error_taken", "ClearedMeansSynced"),
@@ -2553,11 +2553,13 @@ tlc_test(
         config = "known_bugs/writeback_%s.cfg" % config,
         expect_violation = "Invariant CrashSafe is violated",
         resources = "small",
-        spec = "known_bugs/writeback_%s.tla" % config,
+        spec = "known_bugs/writeback_%s.tla" % module,
     )
-    for config in [
-        "fresh_trusted",
-        "fresh_until_remount",
+    for module, config in [
+        ("fresh_trusted", "fresh_trusted"),
+        ("fresh_until_remount", "fresh_until_remount"),
+        ("new_file_trusted", "new_file_trusted"),
+        ("new_file_trusted", "new_file_trusted_btrfs"),
     ]
 ]
 

@@ -1257,6 +1257,12 @@ absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx, const AnswerMark &mark,
   return UpsertResult{.id = id, .fuse_gen = fuse_gen, .created = true};
 }
 
+// Marks the new row of a file of which the kernel shows what the disk has not.
+absl::Status NoteOnDisk(Context &ctx, InodeId id, StatOnDisk on_disk) {
+  if (on_disk == StatOnDisk::kNotKnownToDiffer) return absl::OkStatus();
+  return MarkDirty(ctx, {{id}}, DirtyNeeds::kFailed);
+}
+
 }  // namespace
 
 absl::Status ReinstateInode(Context &ctx, const AnswerMark &mark, InodeId id,
@@ -1304,7 +1310,8 @@ absl::Status ReinstateInode(Context &ctx, const AnswerMark &mark, InodeId id,
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
                                          const FileHandle &handle,
                                          const struct statx &stx,
-                                         uint64_t backing_gen, Born born) {
+                                         uint64_t backing_gen,
+                                         StatOnDisk on_disk, Born born) {
   const uint64_t ino = stx.stx_ino;
   AnswerMark mountpoint_mark = ctx.MarkMountpointRow(ino);
   UpsertResult result;
@@ -1367,11 +1374,12 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
         ctx.removed->MarkUntilSettled(std::move(mark));
         result = UpsertResult{
             .id = holder->id, .fuse_gen = holder->fuse_gen, .created = true};
-        return absl::OkStatus();
+        return NoteOnDisk(ctx, holder->id, on_disk);
       }
     }
     ASSIGN_OR_RETURN(result, InsertNewRow(ctx, mountpoint_mark, ino,
                                           backing_gen, handle, stx));
+    RETURN_IF_ERROR(NoteOnDisk(ctx, result.id, on_disk));
     if (!CanFill(ctx, snapshot, result.id)) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, result.id));
     }

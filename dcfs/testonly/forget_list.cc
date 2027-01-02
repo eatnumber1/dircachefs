@@ -618,10 +618,11 @@ CacheMarks MakeCacheMarks() {
   defect("H3", {"dentries.rowid"}, "F3149",
          "an NFS client in the middle of a listing goes on with a cookie of "
          "the old cache: names twice, or missed");
-  defect("H4", {"dirty.needs"}, "F3151",
-         "fsync failed for a file, so its size may never reach the disk "
-         "while the kernel shows it; a fresh cache records that size as "
-         "current and its sync says OK");
+  defect("H4", {"dirty.needs"}, "F4199",
+         "a write failed, so it may never reach the disk while the kernel "
+         "shows it; a fresh cache records it as current where the filesystem "
+         "cannot be asked: ext4 of data it found no blocks for, and a "
+         "filesystem that dcfs has no choices for");
   defect("H5", {"dirty.untold"}, "F3152",
          "the next fsync says OK where it had to tell the error");
   defect("H6",

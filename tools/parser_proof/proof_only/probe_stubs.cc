@@ -512,7 +512,8 @@ absl::Status ForgetName(Context &, InodeId, std::string_view) {
 }
 absl::StatusOr<UpsertResult> UpsertInode(Context &, CacheFill,
                                          const FileHandle &,
-                                         const struct statx &, uint64_t, Born) {
+                                         const struct statx &, uint64_t,
+                                         StatOnDisk, Born) {
   return NoNames();
 }
 absl::Status EnsureDirectory(Context &, InodeId) { return NoNames(); }

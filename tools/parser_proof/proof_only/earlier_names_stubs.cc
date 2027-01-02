@@ -44,6 +44,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
@@ -640,11 +641,11 @@ Raw<CachedAttr> RootsRow(Context &, InodeId id) {
 
 // That the row is the directory's is parent_of's to prove, whose code this is.
 Raw<UpsertResult>
-RowOf(Context &, CacheFill, const FileHandle &handle, const struct statx &stx, uint64_t, Born) __asm__(
+RowOf(Context &, CacheFill, const FileHandle &handle, const struct statx &stx, uint64_t, StatOnDisk, Born) __asm__(
     "_ZN4dcfs11UpsertInodeERNS_7ContextENS_9CacheFillERKNS_"
-    "10FileHandleERK5statxmNS_4BornE");
+    "10FileHandleERK5statxmNS_10StatOnDiskENS_4BornE");
 Raw<UpsertResult> RowOf(Context &, CacheFill, const FileHandle &handle,
-                        const struct statx &stx, uint64_t, Born) {
+                        const struct statx &stx, uint64_t, StatOnDisk, Born) {
   size_t place = PlaceOf(handle);
   Check(stx.stx_ino == kInoOfFirst + place, "row-of-another");
   g_earlier.directories[place].found = true;

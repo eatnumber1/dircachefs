@@ -52,6 +52,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
@@ -4982,7 +4983,8 @@ absl::StatusOr<std::vector<SqlCells>> RunUpsertInode(
   ctx.dirty.seq = 0;  // the first row of a run takes the seq 1
   ASSIGN_OR_RETURN(UpsertResult result,
                    UpsertInode(ctx, fill, HandleOf(variant), stx,
-                               static_cast<uint64_t>(GenerationOf(variant))));
+                               static_cast<uint64_t>(GenerationOf(variant)),
+                               StatOnDisk::kNotKnownToDiffer));
   return std::vector<SqlCells>{{result.id, int64_t{result.fuse_gen},
                                 int64_t{result.created},
                                 int64_t{removed.Reinstated(kRemovedId)}}};
