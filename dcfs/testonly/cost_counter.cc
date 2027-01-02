@@ -46,12 +46,27 @@ int64_t RootLookupsOf(const Bookkeeping &fs) {
 
 void CostCounter::SqliteStep(std::string_view sql) {
   if (sql.starts_with(InvariantChecker::kSqlMarker)) return;
-  ++counts_.steps;
+  steps_.fetch_add(1);
 }
 
 void CostCounter::SqliteTransaction(bool durable) {
-  ++counts_.transactions;
-  if (durable) ++counts_.durable_transactions;
+  transactions_.fetch_add(1);
+  if (durable) durable_transactions_.fetch_add(1);
+}
+
+CostCounter::Counts CostCounter::counts() const {
+  Counts counts = counts_;
+  counts.steps = steps_.load();
+  counts.transactions = transactions_.load();
+  counts.durable_transactions = durable_transactions_.load();
+  return counts;
+}
+
+void CostCounter::Reset() {
+  counts_ = Counts();
+  steps_.store(0);
+  transactions_.store(0);
+  durable_transactions_.store(0);
 }
 
 void CostCounter::BackingCall(Context & /*ctx*/, std::string_view what,
@@ -171,12 +186,12 @@ std::string CostCounter::Text() const {
   absl::btree_map<std::string, int64_t> ok = ended;
   for (auto &[op, n] : ok) n = 0;
   for (const auto &[op, n] : counts_.ok) ok[op] = n;
+  Counts now = counts();
   std::string text = absl::StrFormat(
       "steps %d\ntransactions %d\ndurable_transactions %d\n"
       "backing_calls %d\ncache_durable_points %d\ndead_connections_gone %d\n",
-      counts_.steps, counts_.transactions, counts_.durable_transactions,
-      counts_.backing_calls, counts_.cache_durable_points,
-      counts_.dead_connections_gone);
+      now.steps, now.transactions, now.durable_transactions, now.backing_calls,
+      now.cache_durable_points, now.dead_connections_gone);
   for (const auto &[op, n] : requests) {
     absl::StrAppendFormat(&text, "request.%s %d\n", op, n);
   }

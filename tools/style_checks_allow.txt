@@ -193,7 +193,6 @@ dcfs/dir_cache_fs_boundary_test.cc|TEST_F|const_local_value|5
 dcfs/dir_cache_fs_failed_restore_test.cc|RecoveryDone|failure_dropped|1
 dcfs/dir_cache_fs_failed_restore_test.cc|Serve|failure_dropped|1
 dcfs/dir_cache_fs_invariants_test.cc|TEST_F|const_local_value|25
-dcfs/dir_cache_fs_invariants_test.cc|TEST_F|pointer_without_nullability|1
 dcfs/dir_cache_fs_invariants_test.cc|TEST_F|readability-inconsistent-ifelse-braces|35
 dcfs/dir_cache_fs_ioctl_test.cc|TEST_F|const_local_value|3
 dcfs/dir_cache_fs_ioctl_test.cc|TEST_F|google-runtime-int|1
@@ -211,7 +210,6 @@ dcfs/dir_cache_fs_open_test.cc|TEST_F|failure_dropped|3
 dcfs/dir_cache_fs_open_test.cc|TEST_F|raw_fd_access|2
 dcfs/dir_cache_fs_open_test.cc|TEST_F|readability-isolate-declaration|1
 dcfs/dir_cache_fs_privileges_test.cc|TEST_F|const_local_value|11
-dcfs/dir_cache_fs_relink_test.cc|TEST_F|pointer_without_nullability|1
 dcfs/dir_cache_fs_restart_test.cc|Reread|failure_dropped|4
 dcfs/dir_cache_fs_slope_test.cc|<file scope>|char_pointer_string|1
 dcfs/dir_cache_fs_slope_test.cc|<file scope>|function_pointer|1
