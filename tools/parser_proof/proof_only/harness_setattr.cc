@@ -86,7 +86,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/time/time.h"
@@ -97,14 +96,17 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/disk_wait.h"
 #include "dcfs/fuse_request.h"
+#include "dcfs/held.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/noted_opens.h"
+#include "tools/parser_proof/open_file_slot.h"
 #include "tools/parser_proof/part.h"
 #include "tools/parser_proof/read_attrs_ghost.h"
 #include "tools/parser_proof/setattr_ghost.h"
@@ -525,18 +527,22 @@ void ProveRequest(const Case &c) {
   std::construct_at(Cleared(request.value), ARequest(c));
   g_setattr.request = &request.value;
   HowItMustTruncate(c, request.value);
-  // The open file's record, which nothing destroys: its descriptor is a number.
-  Storage<OpenRecord> record;
-  std::construct_at(Cleared(record.value));
-  *reinterpret_cast<int *>(&record.value.second.fd) = kRequestOpenFd;
-  record.value.second.refs = 1;
-  record.value.second.writable_refs = IsWriter(c) ? 1 : 0;
-  record.value.second.capability_removed = c.capability_removed;
+  // The open file, which nothing destroys: its descriptor is a number.
+  Storage<HeldBox<BackingFile>> open_file;
+  BackingFile &file =
+      std::construct_at(Cleared(open_file.value), BackingFile())->value;
+  *reinterpret_cast<int *>(&file.fd) = kRequestOpenFd;
+  file.refs = 1;
+  file.writable_refs = IsWriter(c) ? 1 : 0;
+  file.capability_removed = c.capability_removed;
   if (c.write_fd) {
-    std::optional<FileDescriptor> &write_fd = record.value.second.write_fd;
+    std::optional<FileDescriptor> &write_fd = file.write_fd;
     *reinterpret_cast<int *>(&write_fd.emplace()) = kRequestWriteFd;
   }
-  g_open_record = &record.value;
+  OpenFileSlot slot = {
+      .id = kRequestInode,
+      .file = reinterpret_cast<RawOpenFile *>(&open_file.value)};
+  g_open_record = &slot;
 
   XattrContext ctx;
   Kernel kernel;
@@ -571,8 +577,7 @@ void ProveRequest(const Case &c) {
   CheckWhatIsNoted(IsNotedAsReleased(fs.value, kRequestInode));
   CheckAnswer(c, answer);
   Check(g_attrs_read_parts == 0, "attributes-read-left-open");
-  Check(!record.value.second.capability_removed || !IsOpen(c) ||
-            c.failing == Step::kCaller,
+  Check(!file.capability_removed || !IsOpen(c) || c.failing == Step::kCaller,
         "capability-removed-kept");
   bool cached = c.object != Object::kStub && !IsRemoved(c);
   Check(!cached || !g_request.asked ||

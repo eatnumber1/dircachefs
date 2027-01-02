@@ -21,6 +21,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_holds.h"
+#include "dcfs/held.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
@@ -172,7 +173,7 @@ class World {
       file.write_fd_appends = Either("appends");
       if (file.write_fd_appends) g_fd_flags[kWriterFd] |= O_APPEND;
     }
-    new (&file_.value) FileSlot(kDataFile, std::move(file));
+    new (&file_.value) FileSlot(kDataFile, Held<BackingFile>(std::move(file)));
     g_data.file = &file_.value;
     if (writes) {
       ((fs.*MemberOf(HoldsTag())).*MemberOf(OpenForWriteTag()))
@@ -196,7 +197,8 @@ class World {
     BackingFile file{.fd = NewDescriptor(kOtherFd, O_RDONLY),
                      .backing_id = std::nullopt,
                      .refs = 1};
-    new (&other_file_.value) FileSlot(kOtherFile, std::move(file));
+    new (&other_file_.value)
+        FileSlot(kOtherFile, Held<BackingFile>(std::move(file)));
     g_data.other_file = &other_file_.value;
     OpenFile open{.ino = kOtherFile,
                   .sync_flags = AnySyncFlags("other-sync-flags")};
