@@ -9,6 +9,7 @@
 #include <sys/utsname.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/sqlite.h"
+#include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
@@ -61,6 +63,7 @@ BackingFilesystem BackingFilesystemFor(int64_t, std::string_view) {
           .has_generations = false,
           .sync_scheme = g_durable.scheme,
           .syncfs_leaves_commits = g_durable.syncfs_leaves_commits,
+          .tells_of_failed_writes = g_durable.tells_of_failed_writes,
           .has_own_choices = Either("own-choices")};
 }
 // None: nothing here reads the list.
@@ -70,6 +73,21 @@ absl::StatusOr<std::vector<std::string>> UnsupportedXattrs(
   return std::vector<std::string>();
 }
 void AskHowToSync(int64_t, const FileDescriptor &, BackingFilesystem &) {}
+// An ext4 may give no answer. One that may not be written to is asked for the
+// count alone, which does not tell of every failure.
+absl::Status AskForFailedWrites(const BackingFilesystem &,
+                                const FileDescriptor &, bool writable) {
+  DurableGhost &g = g_durable;
+  Check(g.tells_of_failed_writes, "asked-what-cannot-answer");
+  World();
+  if (Either("no-answer")) return InternalErrorBuilder();
+  g.answered = true;
+  if ((writable && (g.lost || g.told_before)) || Either("failed-before")) {
+    g.failed_before = true;
+    return DataLossErrorBuilder();
+  }
+  return absl::OkStatus();
+}
 // A line of the log.
 // NOLINTNEXTLINE(modernize-use-string-view): the type the program calls it by
 std::string GenericWayWarning(int64_t) { return {}; }
@@ -119,11 +137,13 @@ absl::Status AnyTransaction(sqlite3::Connection &,
   if (Either("begin")) return AnyErrno();
   bool owed = g.owed;
   bool recorded = g.recorded;
+  bool doubted = g.doubted;
   absl::Status status = body();
   if (status.ok() && Either("commit")) status = AnyErrno();
   if (!status.ok()) {
     g.owed = owed;
     g.recorded = recorded;
+    g.doubted = doubted;
     return status;
   }
   if (owed && !g.owed) {
@@ -140,9 +160,17 @@ absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &) {
 
 absl::Status SetSyncOwed(sqlite3::Connection &, bool owed) {
   Check(!owed, "debt-made");
-  g_durable.debt_cleared_as_durable = g_durable.durable;
+  if (g_durable.owed) g_durable.debt_cleared_as_durable = g_durable.durable;
   if (Either("set-owed")) return AnyErrno();
   g_durable.owed = owed;
+  return absl::OkStatus();
+}
+
+absl::Status SetMadeOnBoot(sqlite3::Connection &,
+                           std::optional<std::string_view> made_on) {
+  Check(!made_on.has_value(), "doubt-made");
+  if (Either("set-made-on-boot")) return AnyErrno();
+  g_durable.doubted = false;
   return absl::OkStatus();
 }
 

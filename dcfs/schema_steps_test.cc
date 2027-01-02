@@ -395,9 +395,9 @@ TEST(SchemaStepsTest, EachReleasedCacheIsJudgedThenKept) {
     ASSERT_THAT(
         db.ExecScript(absl::StrCat(
             "INSERT INTO cache_state (id, schema_version, source_identity, "
-            "clean_shutdown) VALUES (1, ",
+            "clean_shutdown, boot_id) VALUES (1, ",
             version,
-            ", x'02', 1);"
+            ", x'02', 1, 'boot');"
             "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, "
             "handle_type, handle, attrs_valid, ctime_s, ctime_ns) VALUES "
             "(1, 2, 0, 0, 1, x'01', 1, 1, 0), "
@@ -429,6 +429,8 @@ TEST(SchemaStepsTest, EachReleasedCacheIsJudgedThenKept) {
     EXPECT_THAT(GetSchemaVersion(db), IsOkAndHolds(kSchemaVersion));
     // So the first start forgets the owners (IdMapRestartTest).
     EXPECT_THAT(GetSourceIdMap(db), IsOkAndHolds(std::nullopt));
+    // So no start on another boot doubts it.
+    EXPECT_THAT(GetMadeOnBoot(db), IsOkAndHolds(false));
     EXPECT_THAT(Rows(db, "SELECT id, fuse_gen FROM inodes ORDER BY id", 2),
                 IsOkAndHolds(ElementsAre("1|0", "7|12345")));
   }

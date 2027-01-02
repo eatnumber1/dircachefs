@@ -665,6 +665,24 @@ default. If dcfs is restarted more often than that, the list keeps growing.
 After a reboot, or if the backing filesystem was unmounted meanwhile, the start
 reads the entries of the list again, as after a crash.
 
+**A cache made after a write had failed** cannot know of it, and the kernel goes
+on showing until a reboot what the disk does not have. So the start that makes a
+cache over ext4 asks it, and logs a WARNING if a write may have failed (see
+"What the log messages mean"). That cache is read again after the next reboot,
+each directory when it is next used. Later reboots keep it. Until the next
+reboot, a start over another mount of the source reads it again too.
+
+ext4 counts its errors until an `e2fsck`, so each cache made over one with an
+old error is read again once; run `e2fsck` to end that. If ext4 gives no answer
+(no free inode, an immutable root directory, no `/sys` for dcfs to read), a
+WARNING says so and the cache is kept.
+
+Any other filesystem is not asked, and its cache is kept. Nor does ext4 tell
+everything. If the kernel's log names a failed write of before the cache was
+made, delete the cache after the next reboot
+([docs/limitations.md](limitations.md), "A new cache may trust a write that
+failed before it").
+
 **`SIGTERM`, `SIGINT` and `SIGHUP`** also stop dcfs, but it never unmounts
 itself. The mount stays, dead (`Transport endpoint is not connected`), until you
 unmount it (`umount -l MOUNTPOINT` if it is busy). Do that before you start dcfs
@@ -1019,6 +1037,8 @@ it noticed or survived. "The kernel log" is `dmesg`.
 | WARNING `the source is on a filesystem of type T, which dcfs has no choices of its own for and no tests on: it is served the generic way, ...` | SOURCE is not on ext4, xfs, btrfs or tmpfs. dcfs has not been tested there, and cannot see a failed write that `fsync` does not report: after a power loss the cache may name what the disk lost. Test the filesystem yourself before you rely on it. |
 | WARNING `no periodic sync point, and no access time of a listing, while the time cannot be read: ...` | Something that supervises dcfs (seccomp, a tracer) refused it `clock_gettime(2)`. Requests are served. Remove what refuses the call. |
 | WARNING `the stop will not tell whether this mount is gone, ...` | A call failed at the start, or a security policy refuses `quotactl(2)`. dcfs serves as ever, but a file closed right before an unmount may make the next start read the disk. |
+| WARNING `a write to SOURCE's filesystem may have failed before this cache was made, so it is read again after the next reboot: ...` | The cache is new. The end of the line says what the filesystem told. If ext4 has counted errors, run `e2fsck` on it. |
+| WARNING `SOURCE's filesystem did not say whether a write failed before this cache was made: ...` | The cache is new, and is kept. Nothing to do, unless the kernel log names a failed write since the filesystem was mounted: then delete the cache after the next reboot. |
 | WARNING `the last run did not shut down cleanly (... a crash or power loss / the daemon died; same boot); recovered N dirty cache entries` | dcfs read again the N entries that may not have been on the disk. Nothing to do, unless it recurs: then find out why the daemon dies (the kernel log, and the syslog before the line). |
 | WARNING `the last run stopped cleanly, but (the machine rebooted meanwhile / the backing filesystem was mounted again meanwhile / a FUSE connection of an earlier run lives); recovered N dirty cache entries` | The same after a clean shutdown, which syncs nothing. Nothing to do. |
 | ERROR `could not probe recovered inode N ...` | The backing filesystem could not be read for an entry during a recovery (printed for the first ten). It is checked again when it is used. Check the backing filesystem. |

@@ -5022,14 +5022,20 @@ overlayfs, whose error stays with the file of the layer below.
 **A cache made anew on the same boot** (`Deletes`, rows F3151 and F3226) has no
 row that says any of this, and the sync that its first start owes may hear
 nothing: the kernel has told its error, or ext4's journal aborted with nothing
-running. So it says of itself that it was made on this boot (`fresh`), and a
-start on another boot knows nothing that it says (`DoubtsFresh`): one cold start
-in its life, also for a source that is only read, which never has a proof to
-wait for. A start over another mount in the same boot may see the same
-superblock, so it forgets too, and the cache stays `fresh`
-(`RemountedFresh`). `ClearedMeansSynced` leaves a fresh cache out, and
-`CrashSafe` holds of what the next boot keeps of it (`Kept`).
-`MC_writeback_new_cache_FS.cfg` holds with that.
+running. So that start asks the filesystem whether one may have failed
+(`MayHaveFailed`), which ext4 alone can tell. If one may have, the cache says of
+itself that it was made on this boot (`fresh`), and a start on another boot
+knows nothing that it says (`DoubtsFresh`): one cold start in its life. A start
+over another mount in the same boot may see the same superblock, so it forgets
+too, and the cache stays `fresh` (`RemountedFresh`). `ClearedMeansSynced` leaves
+a fresh cache out, and `CrashSafe` holds of what the next boot keeps of it
+(`Kept`). `MC_writeback_new_cache_FS.cfg` holds with that. It does not hold
+where the write of a file's data failed
+(`limitations/writeback_new_cache_xfs_data`, `_btrfs_data` and `_ext4_data`;
+ext4 tells of each but that of data it found no blocks for), nor for a type that
+dcfs knows nothing of (`limitations/writeback_new_cache_generic`, and
+`_generic_synced` of `ClearedMeansSynced`): of that one
+`MC_writeback_new_cache_generic.cfg` leaves out the two and checks the rest.
 
 Outside the model too, each in README.md, "Limitations" ("Who is told of a
 failed write"): an error that dcfs alone was told is forgotten over another
@@ -5080,10 +5086,10 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_ext4_overlap.cfg` (`Overlap`) (2026-12-26) | 7,826 | 1 s with 4 workers |
 | `MC_writeback_ext4_data_error.cfg` (2026-12-26) | 2,877,693 | 69 s with 4 workers |
 | `MC_writeback_ext4_failures.cfg` (the commit may fail too) (2026-12-26) | 1,440,055 | 23 s with 4 workers |
-| `MC_writeback_new_cache_generic.cfg` (the cache deleted; a directory's write may fail too) (2027-01-01) | 10,917,221 | 227 s |
-| `MC_writeback_new_cache_xfs.cfg` (2027-01-01) | 1,384,365 | 25 s |
-| `MC_writeback_new_cache_btrfs.cfg` (2027-01-01) | 4,739,686 | 92 s |
-| `MC_writeback_new_cache_ext4.cfg` (the commit may fail too) (2027-01-01) | 6,911,716 | 113 s |
+| `MC_writeback_new_cache_generic.cfg` (the cache deleted; a directory's write may fail too) (2027-01-02) | 6,521,583 | 129 s |
+| `MC_writeback_new_cache_xfs.cfg` (the commit may fail, no data) (2027-01-01) | 290,941 | 5 s |
+| `MC_writeback_new_cache_btrfs.cfg` (as of xfs) (2027-01-01) | 1,317,826 | 21 s |
+| `MC_writeback_new_cache_ext4.cfg` (as of xfs) (2027-01-01) | 579,159 | 8 s |
 
 **Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only
 takes away states a power loss may leave; every property quantifies over

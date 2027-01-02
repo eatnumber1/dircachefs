@@ -44,8 +44,8 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
             mount_flags_rule_atime, attributes_come_with_names,
             removal_renames_held_files, nfs4_acls, checks_the_requester,
             refuses_direct_append, passes_on_a_stale_handle, sync_scheme,
-            syncfs_leaves_commits, handle_format, root_ino,
-            exclusive_create_keeps_times, copy_ends_at_a_signal,
+            syncfs_leaves_commits, tells_of_failed_writes, handle_format,
+            root_ino, exclusive_create_keeps_times, copy_ends_at_a_signal,
             has_own_choices] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(handle_format.has_value()) << f_type;
@@ -77,6 +77,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_TRUE(exclusive_create_keeps_times) << f_type;
       EXPECT_FALSE(copy_ends_at_a_signal) << f_type;
       EXPECT_EQ(sync_scheme, SyncScheme::kEachObject) << f_type;
+      EXPECT_FALSE(tells_of_failed_writes) << f_type;
       EXPECT_EQ(has_own_choices, f_type == TMPFS_MAGIC) << f_type;
     }
   }
@@ -248,8 +249,8 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
           mount_flags_rule_atime, attributes_come_with_names,
           removal_renames_held_files, nfs4_acls, checks_the_requester,
           refuses_direct_append, passes_on_a_stale_handle, sync_scheme,
-          syncfs_leaves_commits, handle_format, root_ino,
-          exclusive_create_keeps_times, copy_ends_at_a_signal,
+          syncfs_leaves_commits, tells_of_failed_writes, handle_format,
+          root_ino, exclusive_create_keeps_times, copy_ends_at_a_signal,
           has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
     EXPECT_FALSE(handle_format.has_value());
@@ -279,6 +280,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_FALSE(exclusive_create_keeps_times);
     EXPECT_FALSE(copy_ends_at_a_signal);
     EXPECT_EQ(sync_scheme, SyncScheme::kEachObject);
+    EXPECT_FALSE(tells_of_failed_writes);
     EXPECT_TRUE(has_own_choices);
   }
 }

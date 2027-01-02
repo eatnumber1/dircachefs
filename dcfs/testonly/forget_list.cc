@@ -406,6 +406,14 @@ ForgetList MakeForgetList() {
        .harm = "a stat shows a link too many for a file whose other name the "
                "client removes later, and a listing's times move"});
   list.kept.push_back(
+      {.table = "cache_state",
+       .columns = {"made_on_boot"},
+       .predicate = "1",
+       .reason = "it alone says that no dirty row tells of the writes that "
+                 "failed before the cache was made",
+       .harm = "after a power loss a stat shows a size, a mode or a name that "
+               "the disk never had"});
+  list.kept.push_back(
       {.table = "noted_directories",
        .columns = {"seq", "handle_type", "handle", "boot_id", "connection"},
        .predicate = "1",
@@ -551,6 +559,9 @@ CacheMarks MakeCacheMarks() {
   bookkeeping("cache_state", {"missed_boot_id"},
               "whether these rows can be trusted; a fresh cache doubts until "
               "the next boot");
+  bookkeeping("cache_state", {"made_on_boot"},
+              "whether another boot can trust these rows; of a fresh cache it "
+              "cannot");
   only_here("noted_directories",
             {"handle_type", "handle", "boot_id", "connection"}, "H7");
   bookkeeping("noted_directories", {"seq"}, "the order of these rows");

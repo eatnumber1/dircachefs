@@ -155,8 +155,9 @@
 (* A new cache (rows F3151 and F3226, `Deletes`): the cache is deleted and *)
 (* made anew on the same boot, over a filesystem that may have told of its *)
 (* failure already (NewCache). No row then says what the kernel shows and  *)
-(* the disk has not, so the cache itself says that it is no older than the *)
-(* boot (`fresh`), and a start on another boot knows nothing it says       *)
+(* the disk has not. So the start asks the filesystem (MayHaveFailed), and *)
+(* if that may have failed the cache itself says that it is no older than  *)
+(* the boot (`fresh`): a start on another boot knows nothing it says       *)
 (* (DoubtsFresh).                                                          *)
 (*                                                                         *)
 (* The disk (disk.tla): each step does the I/O its state asks for, with    *)
@@ -1193,6 +1194,12 @@ SweepsCreated ==
 \* fails for as long as the filesystem does. (Not while F may be stored to
 \* with no request: its hold goes with the cache, cache_facts.txt, H6.)
 Deletes == FALSE
+\* Whether the new cache is to be doubted after this boot. An ext4 is asked: a
+\* change finds its aborted journal. It says nothing of F's data. xfs, btrfs and
+\* a type that dcfs does not know tell nothing of that either, and no cache is
+\* doubted for it, as every sound one would start cold
+\* (limitations/writeback_new_cache_*.cfg).
+MayHaveFailed == FS = "ext4" /\ ab # "ok"
 NewCache ==
     /\ Deletes /\ at \in {"idle", "down"} /\ unseen = "no"
     /\ st' = IF ab = "ok" THEN Cleaned(Items) ELSE st
@@ -1200,7 +1207,7 @@ NewCache ==
     /\ UNCHANGED <<names, ab, lost>>
     /\ ab = "ok" \/ Says("syncfs")'
     /\ Commit([rows |-> {}, need |-> "created", known |-> {}, hold |-> FALSE,
-               dfail |-> {}, fresh |-> TRUE], TRUE)
+               dfail |-> {}, fresh |-> MayHaveFailed], TRUE)
     /\ at' = "idle" /\ op' = NoOp /\ left' = {} /\ pend' = {}
     /\ flight' = "no"
     /\ UNCHANGED <<unseen, rest, diskVars>>

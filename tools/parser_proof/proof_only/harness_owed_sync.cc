@@ -8,18 +8,20 @@
 // be remounted before any call:
 // - nothing is recorded of the source while the database owes the sync;
 // - the debt goes only once all that the source held is on its disk, but for
-//   the three cases below, and by a commit that is synced itself;
+//   the cases below, and by a commit that is synced itself;
 // - a start whose sync failed fails, and leaves the debt; one that succeeds has
 //   none left;
 // - a start that owes nothing makes no sync;
+// - a new cache is read again after the next boot if its filesystem said that a
+//   write may have failed before, and only then (cache_state.made_on_boot);
 // - a start fails whose source is a directory that dcfs was told it cannot keep
 //   the names of (WhyNamesCannotBeKept).
 //
 // The debt goes with less on the disk for a source that is read-only as the
-// run starts (row F3163); for one that failed with no call saying so, an ext4
-// whose journal aborted while idle among them (row F3226); and on the generic
-// scheme where an earlier sync was told of a block that could not be written
-// (row F3151).
+// run starts (row F3163); and for one that failed with no call saying so, or
+// where an earlier sync was told of a block that could not be written. Of these
+// two the cache is read again after the next boot, but on a filesystem that has
+// no way to say so (tells_of_failed_writes) or gave no answer.
 //
 // Not covered: what else the start reads of the source before (Probe); a source
 // directory whose flags cannot be read (dcfs/backing_fault_test.cc); and that
@@ -33,6 +35,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/durable_ghost.h"
@@ -66,7 +69,13 @@ void Prove() {
   g.attributes = Any64("attributes");
   g.flags = static_cast<int>(Any32("inode-flags"));
   g.has_casefold_directories = Either("has-casefold-directories");
+  g.tells_of_failed_writes = Either("tells-of-failed-writes");
+  // As AskHowToSync has them.
+  Assume(g.tells_of_failed_writes ||
+         g.scheme != SyncScheme::kOneCommitProvedLater);
   bool owed = g.owed;
+  // StartRun's, of each cache that owes the sync.
+  g.doubted = owed;
   bool data_error = g.data_error;
 
   Storage<sqlite3::Connection> db;
@@ -83,9 +92,12 @@ void Prove() {
 
   if (owed && !g.owed) {
     Check(!data_error, "data-error-unheard");
-    Check(g.debt_cleared_as_durable || g.silent || g.told_before ||
+    bool untold = !g.tells_of_failed_writes || !g.answered;
+    Check(g.debt_cleared_as_durable ||
+              ((g.silent || g.told_before) && (g.doubted || untold)) ||
               ctx.value.source_read_only_at_start,
           "debt-cleared-not-durable");
+    Check(g.doubted == g.failed_before, "doubted-otherwise");
   }
   if (g.syncfs_failed) {
     Check(g.owed, "debt-cleared-though-failed");

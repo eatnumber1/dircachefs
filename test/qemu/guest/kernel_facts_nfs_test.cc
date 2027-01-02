@@ -3880,6 +3880,59 @@ TEST_F(NfsFactsTest, EachCloseOfTwoOpensTellsTheError) {
   }
 }
 
+// What a client shows of a file whose last write the server refused, once it
+// has synced, as a new cache does before it reads: what the server has, but
+// while it holds a write delegation its own size (fs/nfs/inode.c:
+// nfs_update_inode, `have_delegation`, Linux v6.12 and v6.18). Another boot of
+// the client ends that. No cache is doubted for it (row F4197).
+// No proof: none tried, as it is the kernel's answer.
+TEST_F(NfsDelegationFactsTest, ARefusedWriteShowsUnderADelegation) {
+  std::string filler = absl::StrCat(ServerDir(), "/filler");
+  std::string pages = absl::StrCat(ServerDir(), "/pages");
+  auto size = [](const std::string &path) -> absl::StatusOr<off_t> {
+    ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), path));
+    return st.st_size;
+  };
+  constexpr off_t kWritten = 3 * kPage;
+  for (const auto &[name, version, options, shown] :
+       {std::tuple<std::string_view, NfsClientVersion, std::string_view, off_t>{
+            "refused_v42", NfsClientVersion::kV42, "", kWritten},
+        {"refused_v3", NfsClientVersion::kV3, "nolock", 1}}) {
+    SCOPED_TRACE(name);
+    ASSERT_OK_AND_ASSIGN(std::string nfs, Remount(version, options));
+    std::string served = absl::StrCat(ServerDir(), "/", name);
+    std::string file = absl::StrCat(nfs, "/", name);
+    ASSERT_THAT(WriteFile(served, "x"), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor filler_fd,
+        BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, kFileMode));
+    absl::Cleanup remove = [&] {
+      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
+      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+    };
+    ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
+    {
+      ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                           BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY));
+      ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                           BackingOpenat(DirFd::Cwd(), file, O_WRONLY));
+      std::string data(kPage, 'w');
+      Fact(
+          absl::StrCat(name, ".write"),
+          Describe(BackingPwrite(writer, data.data(), data.size(), 2 * kPage)));
+      Fact(absl::StrCat(name, ".syncfs"), Describe(BackingSyncfs(root)));
+      Pin(absl::StrCat(name, ".syncfs_again"), Describe(BackingSyncfs(root)),
+          "OK");
+      EXPECT_THAT(size(file), IsOkAndHolds(shown));
+      // The close is told.
+      Fact(absl::StrCat(name, ".close"), Describe(writer.Close()));
+    }
+    ASSERT_OK_AND_ASSIGN(std::string cold, Remount(version, options));
+    EXPECT_THAT(size(absl::StrCat(cold, "/", name)), IsOkAndHolds(1));
+    EXPECT_THAT(size(served), IsOkAndHolds(1));
+  }
+}
+
 // The time a program gave a directory, against what is removed there later. An
 // unlink of a file that somebody holds, by O_PATH too, is a rename, and the
 // REMOVE at the last close moves the time the program set since. An rmdir finds

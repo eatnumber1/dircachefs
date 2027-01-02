@@ -1108,9 +1108,10 @@ TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
   // oldest rows, three steps each, for one at them all), and two for the names
   // of mountpoints= that the last start had, and this one, and two for how
   // the mounts of SOURCE that the two starts found map ids, and one for whether
-  // the cache had rows with no name (cache_state.unnamed_rows). A step more may
-  // read the cache's disk, which may sleep.
-  constexpr int64_t kSteps = 41;
+  // the cache had rows with no name (cache_state.unnamed_rows), and one for
+  // whether it still owes a sync, so was made now (cache_state.made_on_boot). A
+  // step more may read the cache's disk, which may sleep.
+  constexpr int64_t kSteps = 42;
   EXPECT_EQ(counter.counts().steps, kSteps);
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
                           "1 dirty entries carried as they are"),

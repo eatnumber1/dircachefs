@@ -474,6 +474,20 @@ not do. The [manual](manual.md) says how to run it.
     file of the layer below; and ext4 without a journal, where the `fsync` of
     a new file writes its directory too and may be told of that one's failure
     in its place (`fs/ext4/fsync.c:ext4_sync_parent`, Linux v6.18).
+- **A new cache may trust a write that failed before it.** After a write failed,
+  the kernel goes on showing what it wrote until the filesystem is mounted anew.
+  A cache that is deleted and made again in that time records what the kernel
+  shows. After the reboot it goes on showing it, a file's size for one, until
+  something changes the file, though the disk has it not. ext4 is asked when the
+  cache is made, and tells of most failures: that cache is read again after the
+  reboot. It does not tell of file data that it could find no blocks for ("Data
+  will be lost" in the kernel's log), of a flush of the disk's cache that
+  failed, and, over a source mounted read-only, of a journal that aborted while
+  nobody used it; and where it gives no answer (no free inode, an immutable root
+  directory, no `/sys` for dcfs to read) dcfs logs a WARNING. xfs and btrfs do
+  not tell of a file's data, and a filesystem that dcfs has no choices for is
+  not asked. If the kernel's log names such a failure, delete the cache after
+  the next reboot, not before it.
 - **On a filesystem dcfs has no choices for, and ext4 without a journal, the
   dirty set can grow until a reboot.** There a directory's failure to be written
   is told once too, so after a crash of the daemon alone every directory in the

@@ -45,13 +45,13 @@ bool HasLine(std::string_view lines, std::string_view line) {
   return absl::c_linear_search(all, line);
 }
 
-// The kernel's name of block device `device` (its uevent's DEVNAME), which
-// ext4 names its /proc/fs/ext4 directory by (s_id). Every block device's
-// uevent has it (drivers/base/core.c:dev_uevent adds DEVNAME to any device
-// with a device number and a name, Linux v6.18), so a uevent without it is
-// reported with the read errors.
-// Pinned: Ext4OptionsFactsTest.TheOptionsFileShowsTheDataModeOfAJournal
-absl::StatusOr<std::string> BlockDeviceName(dev_t device) {
+}  // namespace
+
+std::string Ext4DeviceName(std::string_view devname) {
+  return absl::StrReplaceAll(devname, {{"/", "!"}});
+}
+
+absl::StatusOr<std::string> Ext4NameOf(dev_t device) {
   ASSIGN_OR_RETURN(std::string uevent,
                    ReadProcFile(absl::StrCat("/sys/dev/block/", major(device),
                                              ":", minor(device), "/uevent")));
@@ -60,12 +60,6 @@ absl::StatusOr<std::string> BlockDeviceName(dev_t device) {
   }
   return NotFoundErrorBuilder() << "no DEVNAME in the uevent of block device "
                                 << major(device) << ":" << minor(device);
-}
-
-}  // namespace
-
-std::string Ext4DeviceName(std::string_view devname) {
-  return absl::StrReplaceAll(devname, {{"/", "!"}});
 }
 
 std::string FilesystemTypeName(int64_t f_type) {
@@ -143,7 +137,7 @@ absl::StatusOr<CacheFsFacts> ReadCacheFsFacts(const FileDescriptor &database) {
     // Pinned: Ext4OptionsFactsTest.TheOptionsFileShowsTheDataModeOfAJournal
     // Pinned: Ext4OptionsFactsTest.MountinfoHidesADefaultOfWriteback
     ASSIGN_OR_RETURN(struct stat st, BackingFstat(database));
-    ASSIGN_OR_RETURN(std::string name, BlockDeviceName(st.st_dev));
+    ASSIGN_OR_RETURN(std::string name, Ext4NameOf(st.st_dev));
     ASSIGN_OR_RETURN(
         facts.ext4_options,
         ReadProcFile(absl::StrCat("/proc/fs/ext4/", name, "/options")));
