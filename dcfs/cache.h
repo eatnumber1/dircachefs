@@ -28,14 +28,16 @@ class Cache {
 };
 
 // Holds the write lock while it lives: a local variable of a plain function,
-// for one transaction. A coroutine may not hold it: at each co_await another
-// request may run on this thread, which would wait for it for ever.
+// for one transaction. A coroutine may not hold it over a co_await: another
+// request may run on this thread there, which would wait for it for ever. The
+// mark is for the lint, which refuses that (bedrock-ends-at-pause).
 //
 // It takes the permission to wait for a disk of the source, as all who want
 // the lock would wait too. The cache's own disk is another matter: a commit
 // waits for that. It also takes what a second one needs, so clang refuses one
 // inside the other.
-class ABSL_SCOPED_LOCKABLE WriteLock {
+class [[clang::annotate("bedrock::ends_at_pause")]] ABSL_SCOPED_LOCKABLE
+    WriteLock {
  public:
   explicit WriteLock(Cache &cache ABSL_ATTRIBUTE_LIFETIME_BOUND)
       ABSL_EXCLUSIVE_LOCK_FUNCTION(cache.mutex_)
@@ -48,8 +50,9 @@ class ABSL_SCOPED_LOCKABLE WriteLock {
   WriteLock(WriteLock &&) = delete;
   WriteLock &operator=(WriteLock &&) = delete;
 
-  // The connection that writes.
-  sqlite3::Connection &db() const { return db_; }
+  // The connection that writes, while this lives: so not of a temporary.
+  sqlite3::Connection &db() const & { return db_; }
+  sqlite3::Connection &db() const && = delete;
 
  private:
   static sqlite3::Connection &Locked(Cache &cache)
