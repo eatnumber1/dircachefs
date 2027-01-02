@@ -1,0 +1,1 @@
+F4216	2027-01-01	step 8	A failed fsync is asked of the writer: the kernel tells of it once, to the connection that made it, so a reader would say that a broken cache is well. CacheFailure (dcfs/dir_cache_fs.cc), dcfs/periodic_sync.cc and dcfs/main.cc ask StorageFailure() of the one connection; they have to ask bedrock's Database.	open
