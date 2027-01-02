@@ -1337,8 +1337,8 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, CacheFill snapshot,
 
     // Else the rows with the number may be of a newer directory. The kernel
     // sends a LOOKUP again, once, and then tells the program (fs/namei.c:
-    // filename_lookup, Linux v7.3; row F4194).
-    // Read, not pinned: a program would be told ESTALE the first time
+    // filename_lookup, Linux v7.3-rc7).
+    // Pinned: FuseAbsentNameFactsTest.EstaleMakesTheKernelAskOnceMoreAndGiveThatError
     if (born == Born::kAnywhere && ctx.hidden_files.has_value() &&
         S_ISDIR(stx.stx_mode) &&
         !NoMutationSince(ctx, snapshot, GuardOfNumber(ino))) {
