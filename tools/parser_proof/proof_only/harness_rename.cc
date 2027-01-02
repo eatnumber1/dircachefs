@@ -71,10 +71,11 @@
 // (LOOKUPS_RECORD_NOTHING): they are the ones of the other runs. And so is,
 // where crux takes long, a file that is open, one that the kernel knows, and
 // one that it does not (IS_OPEN, IS_COUNTED), and one with a hidden name
-// (IS_HIDDEN), which can be opened or not (HOLD_FAILS). In the long runs
+// (IS_HIDDEN), which can be opened or not (HOLD_FAILS), and an object that
+// phase 3 can read or not (SOURCE_IS_UNREADABLE, REPLACED_IS_UNREADABLE).
 // PrepareNames is there by its contract (prepared_names.h), which runs of their
-// own prove (PREPARES; and WAIT_FOR_THE_OBJECT, names_harness.h). In those of a
-// planted mistake no hidden name waits or is in the way, and none is to be
+// own prove (PREPARES; and WAIT_FOR_THE_OBJECT, names_harness.h). In the runs
+// of a planted mistake no hidden name waits or is in the way, and none is to be
 // given back (QUIET).
 
 // Not covered: a name in mountpoints=; an object that is one of the two
@@ -321,6 +322,12 @@ void AnyObjects() {
   // The last that is read into the vector, and one that is read apart.
   replaced.unreadable = Either("unreadable");
   if (!kSourceHasARun) source.unreadable = Either("unreadable");
+#ifdef SOURCE_IS_UNREADABLE
+  source.unreadable = SOURCE_IS_UNREADABLE;
+#endif
+#ifdef REPLACED_IS_UNREADABLE
+  replaced.unreadable = REPLACED_IS_UNREADABLE;
+#endif
 }
 
 // The rarest that a run is for: an object replaced for good, where there is
