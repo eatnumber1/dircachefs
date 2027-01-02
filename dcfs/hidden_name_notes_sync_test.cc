@@ -11,9 +11,11 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/cache.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/migrate.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/io_counts.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -27,6 +29,7 @@ using sqlite3::Durability;
 int64_t Syncs() { return IoCountsNow().cache.sync_calls; }
 
 TEST(HiddenNameNotesSyncTest, WhatALaterRunMustHaveIsSynced) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(std::string dir,
                        MakeTempDirectory(testing::TempDir(), "notes_"));
   ASSERT_OK_AND_ASSIGN(
@@ -36,10 +39,11 @@ TEST(HiddenNameNotesSyncTest, WhatALaterRunMustHaveIsSynced) {
   // (A new log's header is synced in any case: sqlite3.c:walFrames, SQLite
   // 3.53.4.)
   ASSERT_THAT(db.MakeDurable(), IsOk());
+  Cache cache(db);
   int64_t before = Syncs();
   ASSERT_OK_AND_ASSIGN(
       HiddenNameNotes notes,
-      HiddenNameNotes::Open(db, []() -> absl::StatusOr<HiddenNameKey> {
+      HiddenNameNotes::Open(cache, []() -> absl::StatusOr<HiddenNameKey> {
         return HiddenNameKey();
       }));
   EXPECT_EQ(Syncs(), before + 1);

@@ -19,6 +19,7 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
+#include "dcfs/cache.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
@@ -28,10 +29,10 @@
 namespace dcfs {
 
 absl::StatusOr<HiddenFiles> HiddenFiles::Open(
-    sqlite3::Connection &db, std::string_view boot_id,
-    FileDescriptor mountstats,
+    Cache &cache, std::string_view boot_id, FileDescriptor mountstats,
     absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key) {
-  ASSIGN_OR_RETURN(HiddenNameNotes opened, HiddenNameNotes::Open(db, new_key));
+  ASSIGN_OR_RETURN(HiddenNameNotes opened,
+                   HiddenNameNotes::Open(cache, new_key));
   ASSIGN_OR_RETURN(SillyRenames renames,
                    SillyRenames::Make(std::move(mountstats)));
   return HiddenFiles(opened, boot_id, std::move(renames));
@@ -47,8 +48,9 @@ absl::Status HiddenFiles::BeginRun() {
   return absl::OkStatus();
 }
 
-absl::Status HiddenFiles::AddLate(std::span<const LateObject> objects) {
-  RETURN_IF_ERROR(notes_.NoteLate(objects, boot_id_));
+absl::Status HiddenFiles::AddLate(sqlite3::Connection &db,
+                                  std::span<const LateObject> objects) {
+  RETURN_IF_ERROR(HiddenNameNotes::NoteLate(db, objects, boot_id_));
   for (const LateObject &object : objects) {
     late_.try_emplace(object.object, object).first->second.changed |=
         object.changed;

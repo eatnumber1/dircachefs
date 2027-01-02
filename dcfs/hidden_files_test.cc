@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -20,12 +21,15 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/cache.h"
 #include "dcfs/change_clock.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/migrate.h"
 #include "dcfs/silly_renames.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/mount_stats_text.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -54,10 +58,11 @@ class HiddenFilesTest : public ::testing::Test {
   }
 
   // With the notes of the cache `db_`, which has a run once more.
-  absl::StatusOr<HiddenFiles> NewFiles() {
+  absl::StatusOr<HiddenFiles> NewFiles()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
     ASSIGN_OR_RETURN(
         HiddenNameNotes notes,
-        HiddenNameNotes::Open(db_, []() -> absl::StatusOr<HiddenNameKey> {
+        HiddenNameNotes::Open(cache_, []() -> absl::StatusOr<HiddenNameKey> {
           return HiddenNameKey();
         }));
     std::string path = absl::StrCat(testing::TempDir(), "/mountstats");
@@ -73,6 +78,7 @@ class HiddenFilesTest : public ::testing::Test {
   }
 
   sqlite3::Connection db_;
+  Cache cache_{db_};
 };
 
 NameInDirectory In(int64_t directory, const std::string &name) {
@@ -81,8 +87,10 @@ NameInDirectory In(int64_t directory, const std::string &name) {
 
 // A start needs both the notes with their key and the client's counts.
 TEST_F(HiddenFilesTest, OpensOnlyWithNotesAndCounts) {
+  AssertMayWaitForDisk();
   auto open = [&](FileDescriptor mountstats, const absl::Status &key) {
-    return HiddenFiles::Open(db_, "boot", std::move(mountstats),
+    AssertMayWaitForDisk();
+    return HiddenFiles::Open(cache_, "boot", std::move(mountstats),
                              [&]() -> absl::StatusOr<HiddenNameKey> {
                                if (!key.ok()) return key;
                                return HiddenNameKey();
@@ -102,6 +110,7 @@ TEST_F(HiddenFilesTest, OpensOnlyWithNotesAndCounts) {
 // nodeid once one is known. A name that is first found in what the request
 // itself changes may be of its making, but not one in what was found so.
 TEST_F(HiddenFilesTest, KnowsWhatALateRequestMayChange) {
+  AssertMayWaitForDisk();
   constexpr int64_t kChanged = 2;
   constexpr int64_t kFound = 3;
   constexpr int64_t kOther = 4;
@@ -111,7 +120,7 @@ TEST_F(HiddenFilesTest, KnowsWhatALateRequestMayChange) {
   ChangeClock answers;
   AnswerMark mark(answers, {{kChanged, kFound}});
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
-  ASSERT_THAT(files.AddLate({{changed, found}}), IsOk());
+  ASSERT_THAT(files.AddLate(db_, {{changed, found}}), IsOk());
   ASSERT_OK_AND_ASSIGN(HiddenFiles next, NewFiles());
   ASSERT_THAT(next.BeginRun(), IsOk());
   for (HiddenFiles *run : {&files, &next}) {
@@ -135,6 +144,7 @@ TEST_F(HiddenFilesTest, KnowsWhatALateRequestMayChange) {
 
 // Each name counts once, for its own file, until it goes.
 TEST_F(HiddenFilesTest, KnowsTheNamesOfEachFile) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   EXPECT_EQ(files.LinksOf(1), 0u);
   EXPECT_THAT(files.NamesOf(1), IsEmpty());
@@ -158,6 +168,7 @@ TEST_F(HiddenFilesTest, KnowsTheNamesOfEachFile) {
 }
 
 TEST_F(HiddenFilesTest, MakesANameThatItKnowsAndNotesItsDirectory) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   HiddenNameFile file = {.ino = 1,
                          .handle = {.handle_type = 1, .bytes = {1}},
@@ -189,6 +200,7 @@ TEST_F(HiddenFilesTest, MakesANameThatItKnowsAndNotesItsDirectory) {
 
 // A name of an earlier run waits, unless a program of its mount may have it.
 TEST_F(HiddenFilesTest, TakesInANameThatItFinds) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   HiddenFiles::HiddenName found = {.ino = 1, .name = In(2, "a")};
   EXPECT_TRUE(files.Found(1, found.name));
@@ -217,6 +229,7 @@ TEST_F(HiddenFilesTest, TakesInANameThatItFinds) {
 // wait at the kernel's FORGET, as a program of the earlier mount may have it,
 // and is not let go before that, as one of this run's may.
 TEST_F(HiddenFilesTest, ANameOfAnEarlierRunNeedsBothGone) {
+  AssertMayWaitForDisk();
   constexpr int64_t kId = 9;
   HiddenNameFile file = {.ino = 1,
                          .handle = {.handle_type = 1, .bytes = {1}},
@@ -244,6 +257,7 @@ TEST_F(HiddenFilesTest, ANameOfAnEarlierRunNeedsBothGone) {
 }
 
 TEST_F(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   for (std::string name : {"a", "b"}) {
     files.Add(1, In(1, name));
@@ -259,6 +273,7 @@ TEST_F(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
 
 // Another name that waits in the directory does not make this one wait.
 TEST_F(HiddenFilesTest, EachNameWaitsByItself) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   HiddenFiles::HiddenName prior = {.ino = 1, .name = In(1, "a")};
   files.Add(1, prior.name);
@@ -281,6 +296,7 @@ TEST_F(HiddenFilesTest, ANameIsThatOfItsFileInItsDirectory) {
 }
 
 TEST_F(HiddenFilesTest, WithoutItsNotesItForgetsNone) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   ASSERT_THAT(db_.Exec("INSERT INTO noted_directories (handle_type, handle, "
                        "boot_id, connection) VALUES (1 << 40, x'00', 'boot', "
@@ -291,6 +307,7 @@ TEST_F(HiddenFilesTest, WithoutItsNotesItForgetsNone) {
 
 // The first time that is kept is that of the program's last change.
 TEST_F(HiddenFilesTest, KeepsTheFirstTimeUntilAProgramsChange) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   constexpr absl::Time kFirst = absl::FromUnixSeconds(1);
   constexpr uint64_t kIno = 7;
@@ -309,6 +326,7 @@ TEST_F(HiddenFilesTest, KeepsTheFirstTimeUntilAProgramsChange) {
 }
 
 TEST_F(HiddenFilesTest, RemembersANameThatIsToComeBack) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   FileHandle directory = {.handle_type = 1, .bytes = {2}};
   auto is_of = [](uint64_t ino) {
@@ -329,6 +347,7 @@ TEST_F(HiddenFilesTest, RemembersANameThatIsToComeBack) {
 }
 
 TEST_F(HiddenFilesTest, KnowsByWhichNamesAFileWasOpened) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   files.Opened(1, In(1, "a"));
   EXPECT_TRUE(files.MayBeOpenBy(1, In(1, "a")));
@@ -351,6 +370,7 @@ TEST_F(HiddenFilesTest, KnowsByWhichNamesAFileWasOpened) {
 // A directory that may have a name of the client's is suspect with its files,
 // and so is what is recorded of them, until it is known to have none.
 TEST_F(HiddenFilesTest, SuspectsADirectoryAndItsFilesUntilItHasNone) {
+  AssertMayWaitForDisk();
   constexpr int64_t kDirectory = 2;
   constexpr int64_t kFile = 3;
   constexpr int64_t kOther = 4;

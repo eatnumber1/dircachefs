@@ -17,11 +17,15 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/sqlite.h"
+#include "dcfs/cache.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_names.h"
 
@@ -66,14 +70,15 @@ struct LateObject {
 absl::Status ForgetSettledObjects(sqlite3::Connection &db,
                                   std::string_view boot_id);
 
+// Each call but NoteLate takes the write lock of the cache, for itself alone.
 class HiddenNameNotes {
  public:
-  // Those of the cache in `db`, whose schema is there (Migrate). If it has no
-  // key yet it gets the one that `new_key` gives, durably: nothing is made with
-  // a key that a power loss could take. `db` outlives them.
+  // Those of `cache`, whose schema is there (Migrate). If it has no key yet it
+  // gets the one that `new_key` gives, durably: nothing is made with a key that
+  // a power loss could take. `cache` outlives them.
   static absl::StatusOr<HiddenNameNotes> Open(
-      sqlite3::Connection &db,
-      absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key);
+      Cache &cache, absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Never logged.
   const HiddenNameKey &key() const { return key_; }
@@ -93,39 +98,47 @@ class HiddenNameNotes {
   // A run begins on `boot_id`, before the cache takes it for its last
   // (cache_state.boot_id). It is durable then, as is all that an earlier run
   // left here.
-  absl::StatusOr<Before> BeginRun(std::string_view boot_id);
+  absl::StatusOr<Before> BeginRun(std::string_view boot_id)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Notes `noted`, before a hidden name is made there. A kill takes nothing of
   // it; `durability` says whether a power loss may. If this fails, a later run
   // may not find the names of that directory.
-  absl::Status Note(const NotedDirectory &noted,
-                    sqlite3::Durability durability);
+  absl::Status Note(const NotedDirectory &noted, sqlite3::Durability durability)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // `directory` has no hidden name any more, or is gone: its notes of every run
   // go. A power loss may bring them back, which costs a listing.
-  absl::Status Forget(const FileHandle &directory);
+  absl::Status Forget(const FileHandle &directory)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // The directories noted, by every run, in the order of their notes.
-  absl::StatusOr<std::vector<NotedDirectory>> Directories();
+  absl::StatusOr<std::vector<NotedDirectory>> Directories()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Before `taken` is taken from its file, and once it need not come back, each
   // durably. A run has one at a time: FailedPrecondition for a second.
-  absl::Status Take(const TakenName &taken);
-  absl::Status GiveBack();
-  absl::StatusOr<std::optional<TakenName>> Taken();
+  absl::Status Take(const TakenName &taken)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+  absl::Status GiveBack() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+  absl::StatusOr<std::optional<TakenName>> Taken()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
-  // Notes `objects` for every later run on `boot_id`. A kill takes nothing of
-  // it; a power loss may, and ends the boot.
-  absl::Status NoteLate(std::span<const LateObject> objects,
-                        std::string_view boot_id);
+  // Notes `objects` for every later run on `boot_id`, in `db`, which is the
+  // cache's: with the caller's transaction, if it is in one. A kill takes
+  // nothing of it; a power loss may, and ends the boot.
+  static absl::Status NoteLate(sqlite3::Connection &db,
+                               std::span<const LateObject> objects,
+                               std::string_view boot_id);
   // Those noted on the boot of the run that began last (BeginRun).
-  absl::StatusOr<std::vector<LateObject>> Late();
+  absl::StatusOr<std::vector<LateObject>> Late()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
  private:
-  HiddenNameNotes(sqlite3::Connection &db, HiddenNameKey key)
-      : db_(&db), key_(key) {}
+  HiddenNameNotes(Cache &cache ABSL_ATTRIBUTE_LIFETIME_BOUND, HiddenNameKey key)
+      : cache_(&cache), key_(key) {}
 
-  sqlite3::Connection *absl_nonnull const db_;
+  Cache *absl_nonnull const cache_;
   HiddenNameKey key_;
 };
 
