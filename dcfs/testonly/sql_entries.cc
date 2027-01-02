@@ -28,6 +28,7 @@
 #include "absl/base/log_severity.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -1227,16 +1228,18 @@ SqlOutcome WithHeldMount(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
-// The notes of hidden names (dcfs/hidden_name_notes.h). An entry opens them
-// first, which makes the key.
+// The notes of hidden names (dcfs/hidden_name_notes.h). An entry that needs the
+// object opens them first, which makes the key.
 constexpr char kKeyByte = 7;
 
-absl::StatusOr<HiddenNameNotes> OpenNotes(Context &ctx) {
-  return HiddenNameNotes::Open(ctx.db, []() -> absl::StatusOr<HiddenNameKey> {
-    HiddenNameKey key;
-    key.bytes.fill(kKeyByte);
-    return key;
-  });
+absl::StatusOr<HiddenNameNotes> OpenNotes(Context &ctx)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  return HiddenNameNotes::Open(ctx.cache,
+                               []() -> absl::StatusOr<HiddenNameKey> {
+                                 HiddenNameKey key;
+                                 key.bytes.fill(kKeyByte);
+                                 return key;
+                               });
 }
 
 // The key that is there stays; what is none is an error.
@@ -1315,8 +1318,7 @@ constexpr int64_t kLateIno = 3;
 
 // NoteLate: one row of the object, whose `changed` never goes back to 0.
 SqlOutcome WithLateObject(const SqlDb &db, std::span<const SqlCell> args) {
-  SqlOutcome out = WithAKey(db);
-  if (out.code != absl::StatusCode::kOk) return out;
+  SqlOutcome out{.after = db};
   for (const SqlRow &row : SqlRowsOf(out.after, "late_objects")) {
     if (!IsOfHandle(row, args)) continue;
     if (Number(args[2]) == 1) row["changed"] = int64_t{1};
@@ -2489,6 +2491,7 @@ std::vector<SqlEntry> MakeHiddenNameEntries() {
                .arguments = "inbb",
                .function = [](Context &ctx, std::span<const SqlCell> args)
                    -> absl::StatusOr<std::vector<SqlCells>> {
+                 AssertMayWaitForDisk();
                  ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
                  RETURN_IF_ERROR(notes.Note(
                      {.directory = HandleOf(args[0], args[1]),
@@ -2510,6 +2513,7 @@ std::vector<SqlEntry> MakeHiddenNameEntries() {
                .arguments = "in",
                .function = [](Context &ctx, std::span<const SqlCell> args)
                    -> absl::StatusOr<std::vector<SqlCells>> {
+                 AssertMayWaitForDisk();
                  ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
                  RETURN_IF_ERROR(notes.Forget(HandleOf(args[0], args[1])));
                  return std::vector<SqlCells>{};
@@ -2527,6 +2531,7 @@ std::vector<SqlEntry> MakeHiddenNameEntries() {
       .arguments = "",
       .function = [](Context &ctx, std::span<const SqlCell>)
           -> absl::StatusOr<std::vector<SqlCells>> {
+        AssertMayWaitForDisk();
         ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
         ASSIGN_OR_RETURN(std::vector<NotedDirectory> all, notes.Directories());
         std::vector<SqlCells> rows;
@@ -2541,26 +2546,23 @@ std::vector<SqlEntry> MakeHiddenNameEntries() {
       .spec = EveryNote,
       .first = durable,
       .equivalent = ordered});
-  entries.push_back(
-      SqlEntry{.name = "HiddenNameNotes::NoteLate",
-               .group = SqlGroup::kHeldMounts,
-               .tables = {"late_objects"},
-               .statements = {kSqlGetHiddenNameKey, kSqlSetHiddenNameKey,
-                              kSqlNoteLateObject},
-               .arguments = "ind",
-               .function = [](Context &ctx, std::span<const SqlCell> args)
-                   -> absl::StatusOr<std::vector<SqlCells>> {
-                 ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
-                 LateObject late = {.object = HandleOf(args[0], args[1]),
-                                    .ino = kLateIno,
-                                    .changed = Number(args[2]) == 1};
-                 RETURN_IF_ERROR(notes.NoteLate({{late}}, "3"));
-                 return std::vector<SqlCells>{};
-               },
-               .spec = WithLateObject,
-               .first = durable,
-               .equivalent = one_key,
-               .ids = {1, 2}});
+  entries.push_back(SqlEntry{
+      .name = "HiddenNameNotes::NoteLate",
+      .group = SqlGroup::kHeldMounts,
+      .tables = {"late_objects"},
+      .statements = {kSqlNoteLateObject},
+      .arguments = "ind",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        LateObject late = {.object = HandleOf(args[0], args[1]),
+                           .ino = kLateIno,
+                           .changed = Number(args[2]) == 1};
+        RETURN_IF_ERROR(HiddenNameNotes::NoteLate(ctx.db, {{late}}, "3"));
+        return std::vector<SqlCells>{};
+      },
+      .spec = WithLateObject,
+      .first = durable,
+      .ids = {1, 2}});
   entries.push_back(SqlEntry{
       .name = "HiddenNameNotes::Late",
       .group = SqlGroup::kHeldMounts,
@@ -2570,6 +2572,7 @@ std::vector<SqlEntry> MakeHiddenNameEntries() {
       .arguments = "",
       .function = [](Context &ctx, std::span<const SqlCell>)
           -> absl::StatusOr<std::vector<SqlCells>> {
+        AssertMayWaitForDisk();
         ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
         ASSIGN_OR_RETURN(std::vector<LateObject> all, notes.Late());
         std::vector<SqlCells> rows;

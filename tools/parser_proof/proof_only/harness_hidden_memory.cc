@@ -38,10 +38,12 @@
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/silly_renames.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/hidden_memory_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -308,7 +310,9 @@ struct Late {
 };
 
 absl::Status AddLate(HiddenFiles &files, const LateObject &object) {
-  return files.AddLate(SpanOf(&object, 1));
+  // Only for the note, whose stand-in uses none.
+  Storage<sqlite3::Connection> db;
+  return files.AddLate(db.value, SpanOf(&object, 1));
 }
 
 LateObject ObjectOf(int64_t id) {
@@ -386,6 +390,7 @@ bool ProveTaken(HiddenFiles &files) {
     files.Resume(first);
   }
   bool was_taken = taken.has_value();
+  AssertMayWaitForDisk();
   g_hidden_memory.refuses = Either("refused");
   absl::Status noted =
       kStep == Step::kTake ? files.Take(second, {}) : files.GiveBack();

@@ -69,6 +69,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/session_loop.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
@@ -98,6 +99,7 @@ using ::testing::UnorderedElementsAre;
 // that has its O_PATH descriptor, as natively, with no link. One that has
 // another name, and that nothing has opened by this one, needs none.
 TEST_F(DirCacheFSTest, ARemovedFileStaysByAHiddenNameUntilItsForget) {
+  AssertMayWaitForDisk();
   WriteFile(Path("a"), "text");
   ASSERT_THAT(
       BackingLinkat(DirFd::Cwd(), Path("a"), DirFd::Cwd(), Path("b"), 0),
@@ -955,6 +957,7 @@ TEST_F(DirCacheFSTest, AReplacementAsksWhatBecameOfACallThatFailed) {
 // A later run looks for the connection that this one had when it hid a file:
 // while it lives a program may have the file.
 TEST_F(DirCacheFSTest, ANoteOfAHiddenNameHasTheRunsConnection) {
+  AssertMayWaitForDisk();
   WriteFile(Path("file"));
   Start();
   HideRemovedFiles();
@@ -1423,6 +1426,7 @@ TEST_F(DirCacheFSTest, ADirectoryWithoutAHandleIsNotTakenForGone) {
 // that a program has moves to the directory above, one that nobody needs goes.
 // A rename of another directory over it does the same.
 TEST_F(DirCacheFSTest, ADirectoryOfHiddenNamesCanBeRemoved) {
+  AssertMayWaitForDisk();
   struct Case {
     std::string dir;
     bool by_rename = false;
@@ -2340,7 +2344,7 @@ class SuspicionChangeTest
     LateObject late[] = {{.object = row.handle,
                           .ino = row.attr.backing_ino,
                           .changed = changed}};
-    ASSERT_THAT(hidden_->AddLate(late), IsOk());
+    ASSERT_THAT(hidden_->AddLate(db_, late), IsOk());
     if (!told) return;
     hidden_->NoteHandle(AnswerMark(ctx_.answers, id), id, row.handle);
   }

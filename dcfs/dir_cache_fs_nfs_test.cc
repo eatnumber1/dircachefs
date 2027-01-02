@@ -167,6 +167,7 @@ class LeftHiddenNamesTest : public DirCacheFSTest {
   // cache whose last run was on `cache_boot_id`.
   absl::Status Find(std::string_view boot_id,
                     std::optional<std::string_view> cache_boot_id = "boot") {
+    AssertMayWaitForDisk();
     ASSIGN_OR_RETURN(sqlite3::Statement * last, db_.Prepared(kSqlSetBootId));
     RETURN_IF_ERROR(last->Bind(1, cache_boot_id));
     RETURN_IF_ERROR(last->ExecuteOnce());
@@ -205,6 +206,7 @@ class LeftHiddenNamesTest : public DirCacheFSTest {
 };
 
 TEST_F(LeftHiddenNamesTest, AfterACrashTheyGoOnceNoProgramHasTheFiles) {
+  AssertMayWaitForDisk();
   LeaveNames();
   ASSERT_THAT(Find("boot"), IsOk());
   EXPECT_TRUE(hidden_->HasPrior());
@@ -307,6 +309,7 @@ TEST_F(HiddenNamesOfALiveMountTest, WithoutHiddenNamesNothingWaitsForIt) {
 }
 
 TEST_F(HiddenNamesOfALiveMountTest, AStopLeavesThem) {
+  AssertMayWaitForDisk();
   ASSERT_NO_FATAL_FAILURE(StartBesideIt());
   fs_->NoteMountGone();
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
@@ -498,6 +501,7 @@ TEST_F(LeftHiddenNamesTest, ACacheThatMissedRemovalsListsBeforeItRecords) {
 class LateRequestTest : public LeftHiddenNamesTest {
  protected:
   void SetUp() override {
+    AssertMayWaitForDisk();
     LeftHiddenNamesTest::SetUp();
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
     WriteFile(Path("d/old"), "text");
@@ -837,7 +841,7 @@ TEST_F(LateRequestTest, AnObjectWithTheNumberAloneIsNotIt) {
   ++other_type.object.handle_type;
   LateObject other_bytes = {.object = row.handle, .ino = row.attr.backing_ino};
   ++other_bytes.object.bytes.back();
-  ASSERT_THAT(hidden_->AddLate({{other_type, other_bytes}}), IsOk());
+  ASSERT_THAT(hidden_->AddLate(db_, {{other_type, other_bytes}}), IsOk());
   ASSERT_THAT(FindLateRows(ctx_, *hidden_), IsOk());
   EXPECT_FALSE(hidden_->IsLate(d_));
 }
@@ -888,6 +892,7 @@ TEST_F(LateRequestTest, WhatCannotBeNotedIsNotPutThere) {
 // The note goes with the transaction that records the object, if that fails (on
 // a full disk, say), and is made again with the next.
 TEST_F(LateRequestTest, WhatIsRecordedLaterIsNotedThen) {
+  AssertMayWaitForDisk();
   KillInTheRename();
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse BEFORE INSERT ON "
                        "directories BEGIN SELECT RAISE(FAIL, 'refused'); END"),
@@ -896,15 +901,16 @@ TEST_F(LateRequestTest, WhatIsRecordedLaterIsNotedThen) {
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse"), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId made, Id("made", d_));
   ASSERT_OK_AND_ASSIGN(AttrAndHandle row, GetAttrAndHandle(ctx_, made));
-  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, HiddenNameNotes::Open(db_, [] {
-                         return HiddenNameKey();
-                       }));
+  ASSERT_OK_AND_ASSIGN(
+      HiddenNameNotes notes,
+      HiddenNameNotes::Open(ctx_.cache, [] { return HiddenNameKey(); }));
   EXPECT_THAT(notes.Late(),
               IsOkAndHolds(Contains(Field(&LateObject::object, row.handle))));
 }
 
 // A directory that is gone takes its note with it.
 TEST_F(LeftHiddenNamesTest, ANotedDirectoryThatIsGoneIsForgotten) {
+  AssertMayWaitForDisk();
   LeaveNames();
   ASSERT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, HiddenIn(Path("d")));
@@ -921,11 +927,13 @@ TEST_F(LeftHiddenNamesTest, ANotedDirectoryThatIsGoneIsForgotten) {
 // So does one that goes while the start looks into it. Where it cannot be read
 // there is no start: the names could be told to a program.
 TEST_F(LeftHiddenNamesTest, ANotedDirectoryThatGoesMeanwhileIsForgotten) {
+  AssertMayWaitForDisk();
   LeaveNames();
   ASSERT_OK_AND_ASSIGN(std::vector<NotedDirectory> noted,
                        hidden_->Directories());
   ASSERT_THAT(noted, SizeIs(1));
   auto note = [&] {
+    AssertMayWaitForDisk();
     return hidden_->Note(noted.front().directory, sqlite3::Durability::kNormal);
   };
   // Where two runs noted it, it is still listed once.
@@ -970,6 +978,7 @@ TEST_F(LeftHiddenNamesTest, ANotedDirectoryThatGoesMeanwhileIsForgotten) {
 // A run that ended between the two renames of a replacement: the file gets its
 // name back, unless the other one has it already.
 TEST_F(LeftHiddenNamesTest, AStartGivesANameBackThatWasTaken) {
+  AssertMayWaitForDisk();
   for (std::string_view name : {"d", "e"}) {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
   }
@@ -999,6 +1008,7 @@ TEST_F(LeftHiddenNamesTest, AStartGivesANameBackThatWasTaken) {
 // A stop leaves them if the mount is there, and a program may have the files;
 // with the mount gone it leaves none, nor a note.
 TEST_F(LeftHiddenNamesTest, AStopLeavesThemToPrograms) {
+  AssertMayWaitForDisk();
   LeaveNames();
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
@@ -1008,6 +1018,7 @@ TEST_F(LeftHiddenNamesTest, AStopLeavesThemToPrograms) {
 // Nor has dcfs a file open as its name goes, which the NFS client would keep
 // then; and the directory gets its time back.
 TEST_F(LeftHiddenNamesTest, AStopWithTheMountGoneLeavesNone) {
+  AssertMayWaitForDisk();
   LeaveNames();
   constexpr timespec kLongAgo = {.tv_sec = 1'000'000'000, .tv_nsec = 7};
   timespec times[] = {kLongAgo, kLongAgo};

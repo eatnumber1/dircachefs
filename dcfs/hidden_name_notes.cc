@@ -17,6 +17,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
+#include "dcfs/cache.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/sql_statements.h"
@@ -82,6 +83,17 @@ absl::StatusOr<FileHandle> HandleAt(sqlite3::Statement &row, int first) {
   return handle;
 }
 
+absl::StatusOr<std::optional<TakenName>> ReadTaken(sqlite3::Connection &db) {
+  return OneRow<TakenName>(
+      db, kSqlGetTakenName,
+      [](sqlite3::Statement &row) -> absl::StatusOr<TakenName> {
+        ASSIGN_OR_RETURN(FileHandle directory, HandleAt(row, 2));
+        return TakenName{.directory = std::move(directory),
+                         .name = row.Column<std::string>(0),
+                         .hidden_name = row.Column<std::string>(1)};
+      });
+}
+
 }  // namespace
 
 absl::Status ForgetSettledObjects(sqlite3::Connection &db,
@@ -93,22 +105,25 @@ absl::Status ForgetSettledObjects(sqlite3::Connection &db,
 }
 
 absl::StatusOr<HiddenNameNotes> HiddenNameNotes::Open(
-    sqlite3::Connection &db,
-    absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key) {
+    Cache &cache, absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key) {
+  WriteLock lock(cache);
+  sqlite3::Connection &db = lock.db();
   ASSIGN_OR_RETURN(std::optional<HiddenNameKey> key, ReadKey(db));
   if (!key.has_value()) {
     ASSIGN_OR_RETURN(key, new_key());
     RETURN_IF_ERROR(db.Transaction([&] { return WriteKey(db, *key); },
                                    sqlite3::Durability::kSync));
   }
-  return HiddenNameNotes(db, *key);
+  return HiddenNameNotes(cache, *key);
 }
 
 absl::StatusOr<HiddenNameNotes::Before> HiddenNameNotes::BeginRun(
     std::string_view boot_id) {
+  WriteLock lock(*cache_);
+  sqlite3::Connection &db = lock.db();
   ASSIGN_OR_RETURN(
       std::optional<Before> before,
-      OneRow<Before>(*db_, kSqlGetBootsOfRuns, [&](sqlite3::Statement &row) {
+      OneRow<Before>(db, kSqlGetBootsOfRuns, [&](sqlite3::Statement &row) {
         auto last = row.Column<std::optional<std::string>>(0);
         auto missed = row.Column<std::optional<std::string>>(1);
         return Before{
@@ -121,25 +136,26 @@ absl::StatusOr<HiddenNameNotes::Before> HiddenNameNotes::BeginRun(
   }
   std::optional<std::string_view> missed;
   if (before->cache_missed_removals) missed = boot_id;
-  RETURN_IF_ERROR(db_->Transaction([&]() -> absl::Status {
+  RETURN_IF_ERROR(db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(sqlite3::Statement * write,
-                     db_->Prepared(kSqlSetMissedBootId));
+                     db.Prepared(kSqlSetMissedBootId));
     RETURN_IF_ERROR(write->Bind(1, missed));
     RETURN_IF_ERROR(write->ExecuteOnce());
-    return ForgetSettledObjects(*db_, boot_id);
+    return ForgetSettledObjects(db, boot_id);
   }));
   // Not a kSync transaction, which syncs nothing if the boot is the same: the
   // run before may have been killed between a commit and its sync, and this one
   // goes by what it read.
-  RETURN_IF_ERROR(db_->MakeDurable());
+  RETURN_IF_ERROR(db.MakeDurable());
   return *before;
 }
 
 absl::Status HiddenNameNotes::Note(const NotedDirectory &noted,
                                    sqlite3::Durability durability) {
-  RETURN_IF_ERROR(db_->Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                     db_->Prepared(kSqlNoteDirectory));
+  WriteLock lock(*cache_);
+  sqlite3::Connection &db = lock.db();
+  RETURN_IF_ERROR(db.Transaction([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlNoteDirectory));
     RETURN_IF_ERROR(BindHandle(*stmt, 1, noted.directory));
     RETURN_IF_ERROR(stmt->Bind(3, noted.boot_id));
     RETURN_IF_ERROR(stmt->Bind(4, int64_t{noted.connection}));
@@ -147,22 +163,26 @@ absl::Status HiddenNameNotes::Note(const NotedDirectory &noted,
   }));
   // Not a kSync transaction: if the note is there it writes nothing, and then
   // syncs nothing either.
-  return durability == sqlite3::Durability::kSync ? db_->MakeDurable()
+  return durability == sqlite3::Durability::kSync ? db.MakeDurable()
                                                   : absl::OkStatus();
 }
 
 absl::Status HiddenNameNotes::Forget(const FileHandle &directory) {
-  return db_->Transaction([&]() -> absl::Status {
+  WriteLock lock(*cache_);
+  sqlite3::Connection &db = lock.db();
+  return db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                     db_->Prepared(kSqlForgetNotedDirectory));
+                     db.Prepared(kSqlForgetNotedDirectory));
     RETURN_IF_ERROR(BindHandle(*stmt, 1, directory));
     return stmt->ExecuteOnce();
   });
 }
 
 absl::StatusOr<std::vector<NotedDirectory>> HiddenNameNotes::Directories() {
+  WriteLock lock(*cache_);
+  sqlite3::Connection &db = lock.db();
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                   db_->Prepared(kSqlListNotedDirectories));
+                   db.Prepared(kSqlListNotedDirectories));
   std::vector<NotedDirectory> all;
   RETURN_IF_ERROR(
       stmt->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
@@ -177,15 +197,16 @@ absl::StatusOr<std::vector<NotedDirectory>> HiddenNameNotes::Directories() {
 }
 
 absl::Status HiddenNameNotes::Take(const TakenName &taken) {
-  return db_->Transaction(
+  WriteLock lock(*cache_);
+  sqlite3::Connection &db = lock.db();
+  return db.Transaction(
       [&]() -> absl::Status {
-        ASSIGN_OR_RETURN(std::optional<TakenName> before, Taken());
+        ASSIGN_OR_RETURN(std::optional<TakenName> before, ReadTaken(db));
         if (before.has_value()) {
           return FailedPreconditionErrorBuilder()
                  << "another name has not come back yet";
         }
-        ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                         db_->Prepared(kSqlTakeName));
+        ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlTakeName));
         RETURN_IF_ERROR(BindHandle(*stmt, 1, taken.directory));
         RETURN_IF_ERROR(stmt->Bind(3, BlobOf(taken.name)));
         RETURN_IF_ERROR(stmt->Bind(4, BlobOf(taken.hidden_name)));
@@ -195,20 +216,23 @@ absl::Status HiddenNameNotes::Take(const TakenName &taken) {
 }
 
 absl::Status HiddenNameNotes::GiveBack() {
-  return db_->Transaction(
+  WriteLock lock(*cache_);
+  sqlite3::Connection &db = lock.db();
+  return db.Transaction(
       [&]() -> absl::Status {
         ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                         db_->Prepared(kSqlGiveNameBack));
+                         db.Prepared(kSqlGiveNameBack));
         return stmt->ExecuteOnce();
       },
       sqlite3::Durability::kSync);
 }
 
-absl::Status HiddenNameNotes::NoteLate(std::span<const LateObject> objects,
+absl::Status HiddenNameNotes::NoteLate(sqlite3::Connection &db,
+                                       std::span<const LateObject> objects,
                                        std::string_view boot_id) {
-  return db_->Transaction([&]() -> absl::Status {
+  return db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                     db_->Prepared(kSqlNoteLateObject));
+                     db.Prepared(kSqlNoteLateObject));
     for (const LateObject &late : objects) {
       RETURN_IF_ERROR(BindHandle(*stmt, 1, late.object));
       RETURN_IF_ERROR(stmt->Bind(3, late.ino));
@@ -221,8 +245,9 @@ absl::Status HiddenNameNotes::NoteLate(std::span<const LateObject> objects,
 }
 
 absl::StatusOr<std::vector<LateObject>> HiddenNameNotes::Late() {
-  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                   db_->Prepared(kSqlListLateObjects));
+  WriteLock lock(*cache_);
+  sqlite3::Connection &db = lock.db();
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlListLateObjects));
   std::vector<LateObject> all;
   RETURN_IF_ERROR(
       stmt->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
@@ -237,14 +262,8 @@ absl::StatusOr<std::vector<LateObject>> HiddenNameNotes::Late() {
 }
 
 absl::StatusOr<std::optional<TakenName>> HiddenNameNotes::Taken() {
-  return OneRow<TakenName>(
-      *db_, kSqlGetTakenName,
-      [](sqlite3::Statement &row) -> absl::StatusOr<TakenName> {
-        ASSIGN_OR_RETURN(FileHandle directory, HandleAt(row, 2));
-        return TakenName{.directory = std::move(directory),
-                         .name = row.Column<std::string>(0),
-                         .hidden_name = row.Column<std::string>(1)};
-      });
+  WriteLock lock(*cache_);
+  return ReadTaken(lock.db());
 }
 
 }  // namespace dcfs
