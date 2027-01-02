@@ -17205,37 +17205,11 @@ call_proof(
     parts = 4,
     plants = [
         (
-            "told_of_what_was_told",
-            "told-of-too-much",
-            "               .sync_flags = open_flags & O_SYNC,\n" +
-            "               .write_errors_seen = SampleWriteError(ctx_, id)});\n" +
-            "\n" +
-            "  return req.ReplyOpen(opened);\n",
-            "               .sync_flags = open_flags & O_SYNC,\n" +
-            "               .write_errors_seen = 0});\n" +
-            "\n" +
-            "  return req.ReplyOpen(opened);\n",
-        ),
-        (
-            "declined_one_not_flushed",
-            "another-flush",
-            "          .no_flush =\n" +
-            "              !writable || (backing_id.has_value() && !CloseCanFail(writable))};\n",
-            "          .no_flush = !CloseCanFail(writable)};\n",
-        ),
-        (
             "declined_readers_close_flushed",
             "another-flush",
             "          .no_flush =\n" +
             "              !writable || (backing_id.has_value() && !CloseCanFail(writable))};\n",
             "          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};\n",
-        ),
-        (
-            "readers_close_flushed",
-            "another-flush",
-            "          .no_flush =\n" +
-            "              !writable || (backing_id.has_value() && !CloseCanFail(writable))};\n",
-            "          .no_flush = backing_id.has_value() && !CloseCanFail(!writable)};\n",
         ),
         (
             "a_suspect_file",
@@ -17252,72 +17226,10 @@ call_proof(
             "backing.cc",
         ),
         (
-            "flags_read_of_any_refused_one",
-            "flags-read",
-            "  if (StatusToErrno(refused) != EPERM) return refused;\n",
-            "",
-        ),
-        (
-            "flags_never_read",
-            "flags-read",
-            "  if (StatusToErrno(refused) != EPERM) return refused;\n",
-            "  if (!refused.ok()) return refused;\n",
-        ),
-        (
-            "server_asked_about_reading_alone",
-            "asked-for-another-right",
-            "AskAsCaller(state, req, id, AccessModeOf(open_flags)));\n",
-            "AskAsCaller(state, req, id, AccessModeOf(open_flags & " +
-            "O_CREAT)));\n",
-        ),
-        (
-            "execution_asked_about_as_reading",
-            "asked-for-another-right",
-            "  if ((flags & kForExec) != 0) return X_OK;\n",
-            "  if ((flags & kForExec) != 0) return R_OK;\n",
-        ),
-        (
             "shared_one_may_write",
             "shared-may-write",
             "open_node(O_RDONLY | O_CLOEXEC));\n",
             "open_node(O_RDWR | O_CLOEXEC));\n",
-        ),
-        (
-            "refused_caller_told_another",
-            "another-errno",
-            "  RETURN_IF_ERROR(AskAsCaller(state, req, id, " +
-            "AccessModeOf(open_flags)));\n" +
-            "  if (constexpr",
-            "  if (!AskAsCaller(state, req, id, " +
-            "AccessModeOf(open_flags)).ok()) {\n" +
-            "    return ErrnoToStatus(EACCES, \"\");\n" +
-            "  }\n" +
-            "  if (constexpr",
-        ),
-        (
-            "unread_row_told_as_another",
-            "another-errno",
-            "  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(state, " +
-            "id));\n" +
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
-            "  // The kernel calls opendir()",
-            "  absl::StatusOr<ReplyAttr> row = RequireAttrOrRemoved(state, " +
-            "id);\n" +
-            "  if (!row.ok()) return ErrnoToStatus(ENOENT, \"\");\n" +
-            "  ReplyAttr reply = *row;\n" +
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
-            "  // The kernel calls opendir()",
-        ),
-        (
-            "unread_attributes_told_as_another",
-            "another-errno",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
-            "  // The kernel calls opendir()",
-            "  absl::StatusOr<ReplyAttr> fresh = FreshAttr(state, id, " +
-            "reply);\n" +
-            "  if (!fresh.ok()) return ErrnoToStatus(EIO, \"\");\n" +
-            "  reply = *fresh;\n" +
-            "  // The kernel calls opendir()",
         ),
         (
             "unopened_file_told_as_another",
@@ -17334,20 +17246,6 @@ call_proof(
             "    if (!writable) {",
         ),
         (
-            "refused_writer_told_another",
-            "another-errno",
-            "    return allowed;\n",
-            "    return ErrnoToStatus(EIO, \"\");\n",
-        ),
-        (
-            "failed_mark_told_as_another",
-            "another-errno",
-            "HoldRow::kNotWritten);\n" +
-            "      return status;\n",
-            "HoldRow::kNotWritten);\n" +
-            "      return ErrnoToStatus(EIO, \"\");\n",
-        ),
-        (
             "the_marks_failure_told",
             "another-errno",
             "        << removed;\n" +
@@ -17355,94 +17253,6 @@ call_proof(
             "        << removed;\n" +
             "    return removed;\n",
             "file_holds.cc",
-        ),
-        (
-            "direct_append_told_as_not_there",
-            "another-errno",
-            "    return ErrnoToStatus(EINVAL, \"an open with O_DIRECT " +
-            "and O_APPEND\");",
-            "    return ErrnoToStatus(EOPNOTSUPP, \"an open with " +
-            "O_DIRECT and O_APPEND\");",
-        ),
-        (
-            "direct_append_refused_everywhere",
-            "refused-for-nothing",
-            "      ctx_.filesystem.refuses_direct_append &&\n",
-            "",
-        ),
-        (
-            "direct_append_served",
-            "not-refused",
-            "      (open_flags & kDirectAppend) == kDirectAppend) {\n" +
-            "    return ErrnoToStatus(EINVAL,",
-            "      (open_flags & kDirectAppend) == O_RDONLY) {\n" +
-            "    return ErrnoToStatus(EINVAL,",
-        ),
-        (
-            "may_wait_for_a_lease",
-            "another-access",
-            "(flags & (O_ACCMODE | O_APPEND | O_NONBLOCK)) | O_CLOEXEC",
-            "(flags & (O_ACCMODE | O_APPEND)) | O_CLOEXEC",
-        ),
-        (
-            "appends_where_no_flag_asks_for_it",
-            "another-access",
-            "    flags &= ~O_APPEND;\n",
-            "",
-        ),
-        (
-            "mark_taken_for_a_writer",
-            "a-writer-takes-the-mark",
-            "  if (writable) {\n" +
-            "    CountWriter(state, id, *file);\n",
-            "  if (writable) {\n" +
-            "    ctx_.mark->Remove().IgnoreError();\n" +
-            "    CountWriter(state, id, *file);\n",
-        ),
-        (
-            "another_inode_told",
-            "line-of-another-inode",
-            "      LOG(ERROR) << op << \": the drop of inode \" << id\n",
-            "      LOG(ERROR) << op << \": the drop of inode \" << id " +
-            "+ 1\n",
-        ),
-        (
-            "another_failure_told",
-            "line-of-another-failure",
-            "                 << \"'s cached attributes failed with \" " +
-            "<< dropped\n",
-            "                 << \"'s cached attributes failed with \" " +
-            "<< absl::OkStatus()\n",
-        ),
-        (
-            "another_line_told",
-            "another-line",
-            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
-            "  LOG(WARNING) << \"opened\";\n" +
-            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
-        ),
-        (
-            "uncompared_open_not_told",
-            "uncompared-not-said",
-            "  WarnUncached(ctx_, id, now.status(),\n" +
-            "               \"could not read the attributes before the " +
-            "first open for \"\n" +
-            "               \"writing, which counts as one that " +
-            "stored\");\n",
-            "  LOG_IF(INFO, !now.ok()) << id;\n",
-        ),
-        (
-            "refused_root_not_told",
-            "refused-root-not-said",
-            "  NoteIfRootIsRefused(ctx_, opened.status());\n" +
-            "  return opened;\n" +
-            "}\n" +
-            "\n" +
-            "absl::Status DirCacheFS::NameRefusingFlag",
-            "  return opened;\n" +
-            "}\n" +
-            "\n" +
-            "absl::Status DirCacheFS::NameRefusingFlag",
         ),
         (
             "unopened_file_not_told",
@@ -17464,18 +17274,6 @@ call_proof(
             "  LOG_IF(WARNING, first)\n",
             "  LOG_IF(INFO, first)\n",
             "file_holds.cc",
-        ),
-        (
-            "attributes_kept_untold",
-            "undropped-not-said",
-            "      LOG(ERROR) << op << \": the drop of inode \"",
-            "      LOG(INFO) << op << \": the drop of inode \"",
-        ),
-        (
-            "none_kept_though_a_close_tells",
-            "no-write-descriptor",
-            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
-            "  if (shared.backing_id.has_value()) return absl::OkStatus();\n",
         ),
         (
             "entry_left",
@@ -17543,41 +17341,11 @@ call_proof(
             "      GiveBackFailedOpen(state, mark, id, writable, HoldRow::kMaybeWritten);",
         ),
         (
-            "handle_of_a_reader",
-            "the-handles-file",
-            "      OpenFile{.ino = id,\n" +
-            "               .writable = writable,",
-            "      OpenFile{.ino = id,\n" +
-            "               .writable = shared,",
-        ),
-        (
-            "not_a_written_file",
-            "not-a-written-file",
-            "  written_.Add(mark, id);\n" +
-            "  return absl::OkStatus();",
-            "  return absl::OkStatus();",
-        ),
-        (
-            "written_before_the_mark",
-            "failed-written-file",
-            "  absl::Status begun =\n" +
-            "      BeginWrites(\n",
-            "  if (!removed) written_.Add(mark, id);\n" +
-            "  absl::Status begun =\n" +
-            "      BeginWrites(\n",
-        ),
-        (
             "row_given_back_not_marked",
             "written-to-and-not-dirty",
             "  if (removed && !removed_.identities().Reinstated(id)) " +
             "return absl::OkStatus();\n",
             "  if (removed) return absl::OkStatus();\n",
-        ),
-        (
-            "kernels_attributes_kept",
-            "dropped-before-the-mark",
-            "    DropKernelAttrs(std::to_array({id}), \"Open\");\n",
-            "",
         ),
         (
             "failed_mark_ignored",
@@ -17591,54 +17359,22 @@ call_proof(
             "&& shared) {\n" +
             "      // The open is failing",
         ),
-        (
-            "failed_writer_left",
-            "open-for-write",
-            "EndFailedWriter(mark, id, *file);\n" +
-            "  }\n" +
-            "  // Others'",
-            "file->DropWriterState();\n" +
-            "  }\n" +
-            "  // Others'",
-        ),
-        (
-            "handle_of_a_failed_open",
-            "failed-opens-handle",
-            "      // The open is failing, so no Release will ever come " +
-            "for it.\n",
-            "      open_files_.Open(OpenFile{.ino = id});\n",
-        ),
-        (
-            "a_refresh_that_an_interrupt_ends",
-            "refresh-looks-for-an-interrupt",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
-            "  // The kernel calls opendir()",
-            "  ASSIGN_OR_RETURN(\n" +
-            "      reply, FreshAttr(state, id, reply, " +
-            "InterruptionPoint(\"a\")));\n" +
-            "  // The kernel calls opendir()",
-        ),
-        (
-            "an_interrupt_looked_for",
-            "looks-for-an-interrupt",
-            "  if (!shared) {\n" +
-            "    // Unknown on read",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, state, InterruptionPoint(\"a\")));\n" +
-            "  if (!shared) {\n" +
-            "    // Unknown on read",
-        ),
     ],
     replaced = NFS_FILE_STUBS + OPEN_STUBS,
     # The run that shows each: 1 is to read, 2 to write a removed object.
     shown_in = {
+        "a_dead_mounts_reader": 1,
+        "a_suspect_file": 1,
         "declined_readers_close_flushed": 1,
         "failed_hold_ignored": 1,
         "mark_left": 1,
         "missing_hold_forgotten": 1,
         "row_given_back_not_marked": 2,
         "servers_atime_overlooked": 1,
+        "shared_one_may_write": 1,
         "the_marks_failure_told": 1,
         "unopened_file_not_told": 1,
+        "unopened_file_told_as_another": 3,
         "unopened_file_told_each_second": 1,
         "unrecorded_open_not_told": 1,
     },
@@ -17666,6 +17402,8 @@ call_proof(
     lines = [2],
     not_inlined = NFS_FILE_MEMBERS,
     parts = 4,
+    # Also those that open_first would find, which has the same checks: a run of
+    # it takes crux five times as long. It has those that only a first open has.
     plants = [
         (
             "not_asked_beside_a_writer",
@@ -17817,15 +17555,284 @@ call_proof(
             "\n" +
             "namespace {",
         ),
+        (
+            "told_of_what_was_told",
+            "told-of-too-much",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, id)});\n" +
+            "\n" +
+            "  return req.ReplyOpen(opened);\n",
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = 0});\n" +
+            "\n" +
+            "  return req.ReplyOpen(opened);\n",
+        ),
+        (
+            "declined_one_not_flushed",
+            "another-flush",
+            "          .no_flush =\n" +
+            "              !writable || (backing_id.has_value() && !CloseCanFail(writable))};\n",
+            "          .no_flush = !CloseCanFail(writable)};\n",
+        ),
+        (
+            "readers_close_flushed",
+            "another-flush",
+            "          .no_flush =\n" +
+            "              !writable || (backing_id.has_value() && !CloseCanFail(writable))};\n",
+            "          .no_flush = backing_id.has_value() && !CloseCanFail(!writable)};\n",
+        ),
+        (
+            "flags_read_of_any_refused_one",
+            "flags-read",
+            "  if (StatusToErrno(refused) != EPERM) return refused;\n",
+            "",
+        ),
+        (
+            "flags_never_read",
+            "flags-read",
+            "  if (StatusToErrno(refused) != EPERM) return refused;\n",
+            "  if (!refused.ok()) return refused;\n",
+        ),
+        (
+            "server_asked_about_reading_alone",
+            "asked-for-another-right",
+            "AskAsCaller(state, req, id, AccessModeOf(open_flags)));\n",
+            "AskAsCaller(state, req, id, AccessModeOf(open_flags & " +
+            "O_CREAT)));\n",
+        ),
+        (
+            "execution_asked_about_as_reading",
+            "asked-for-another-right",
+            "  if ((flags & kForExec) != 0) return X_OK;\n",
+            "  if ((flags & kForExec) != 0) return R_OK;\n",
+        ),
+        (
+            "refused_caller_told_another",
+            "another-errno",
+            "  RETURN_IF_ERROR(AskAsCaller(state, req, id, " +
+            "AccessModeOf(open_flags)));\n" +
+            "  if (constexpr",
+            "  if (!AskAsCaller(state, req, id, " +
+            "AccessModeOf(open_flags)).ok()) {\n" +
+            "    return ErrnoToStatus(EACCES, \"\");\n" +
+            "  }\n" +
+            "  if (constexpr",
+        ),
+        (
+            "unread_row_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(state, " +
+            "id));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
+            "  // The kernel calls opendir()",
+            "  absl::StatusOr<ReplyAttr> row = RequireAttrOrRemoved(state, " +
+            "id);\n" +
+            "  if (!row.ok()) return ErrnoToStatus(ENOENT, \"\");\n" +
+            "  ReplyAttr reply = *row;\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
+            "  // The kernel calls opendir()",
+        ),
+        (
+            "unread_attributes_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
+            "  // The kernel calls opendir()",
+            "  absl::StatusOr<ReplyAttr> fresh = FreshAttr(state, id, " +
+            "reply);\n" +
+            "  if (!fresh.ok()) return ErrnoToStatus(EIO, \"\");\n" +
+            "  reply = *fresh;\n" +
+            "  // The kernel calls opendir()",
+        ),
+        (
+            "failed_mark_told_as_another",
+            "another-errno",
+            "HoldRow::kNotWritten);\n" +
+            "      return status;\n",
+            "HoldRow::kNotWritten);\n" +
+            "      return ErrnoToStatus(EIO, \"\");\n",
+        ),
+        (
+            "direct_append_told_as_not_there",
+            "another-errno",
+            "    return ErrnoToStatus(EINVAL, \"an open with O_DIRECT " +
+            "and O_APPEND\");",
+            "    return ErrnoToStatus(EOPNOTSUPP, \"an open with " +
+            "O_DIRECT and O_APPEND\");",
+        ),
+        (
+            "direct_append_refused_everywhere",
+            "refused-for-nothing",
+            "      ctx_.filesystem.refuses_direct_append &&\n",
+            "",
+        ),
+        (
+            "direct_append_served",
+            "not-refused",
+            "      (open_flags & kDirectAppend) == kDirectAppend) {\n" +
+            "    return ErrnoToStatus(EINVAL,",
+            "      (open_flags & kDirectAppend) == O_RDONLY) {\n" +
+            "    return ErrnoToStatus(EINVAL,",
+        ),
+        (
+            "may_wait_for_a_lease",
+            "another-access",
+            "(flags & (O_ACCMODE | O_APPEND | O_NONBLOCK)) | O_CLOEXEC",
+            "(flags & (O_ACCMODE | O_APPEND)) | O_CLOEXEC",
+        ),
+        (
+            "appends_where_no_flag_asks_for_it",
+            "another-access",
+            "    flags &= ~O_APPEND;\n",
+            "",
+        ),
+        (
+            "mark_taken_for_a_writer",
+            "a-writer-takes-the-mark",
+            "  if (writable) {\n" +
+            "    CountWriter(state, id, *file);\n",
+            "  if (writable) {\n" +
+            "    ctx_.mark->Remove().IgnoreError();\n" +
+            "    CountWriter(state, id, *file);\n",
+        ),
+        (
+            "another_inode_told",
+            "line-of-another-inode",
+            "      LOG(ERROR) << op << \": the drop of inode \" << id\n",
+            "      LOG(ERROR) << op << \": the drop of inode \" << id " +
+            "+ 1\n",
+        ),
+        (
+            "another_failure_told",
+            "line-of-another-failure",
+            "                 << \"'s cached attributes failed with \" " +
+            "<< dropped\n",
+            "                 << \"'s cached attributes failed with \" " +
+            "<< absl::OkStatus()\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
+            "  LOG(WARNING) << \"opened\";\n" +
+            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
+        ),
+        (
+            "uncompared_open_not_told",
+            "uncompared-not-said",
+            "  WarnUncached(ctx_, id, now.status(),\n" +
+            "               \"could not read the attributes before the " +
+            "first open for \"\n" +
+            "               \"writing, which counts as one that " +
+            "stored\");\n",
+            "  LOG_IF(INFO, !now.ok()) << id;\n",
+        ),
+        (
+            "refused_root_not_told",
+            "refused-root-not-said",
+            "  NoteIfRootIsRefused(ctx_, opened.status());\n" +
+            "  return opened;\n" +
+            "}\n" +
+            "\n" +
+            "absl::Status DirCacheFS::NameRefusingFlag",
+            "  return opened;\n" +
+            "}\n" +
+            "\n" +
+            "absl::Status DirCacheFS::NameRefusingFlag",
+        ),
+        (
+            "attributes_kept_untold",
+            "undropped-not-said",
+            "      LOG(ERROR) << op << \": the drop of inode \"",
+            "      LOG(INFO) << op << \": the drop of inode \"",
+        ),
+        (
+            "handle_of_a_reader",
+            "the-handles-file",
+            "      OpenFile{.ino = id,\n" +
+            "               .writable = writable,",
+            "      OpenFile{.ino = id,\n" +
+            "               .writable = shared,",
+        ),
+        (
+            "not_a_written_file",
+            "not-a-written-file",
+            "  written_.Add(mark, id);\n" +
+            "  return absl::OkStatus();",
+            "  return absl::OkStatus();",
+        ),
+        (
+            "written_before_the_mark",
+            "failed-written-file",
+            "  absl::Status begun =\n" +
+            "      BeginWrites(\n",
+            "  if (!removed) written_.Add(mark, id);\n" +
+            "  absl::Status begun =\n" +
+            "      BeginWrites(\n",
+        ),
+        (
+            "kernels_attributes_kept",
+            "dropped-before-the-mark",
+            "    DropKernelAttrs(std::to_array({id}), \"Open\");\n",
+            "",
+        ),
+        (
+            "failed_writer_left",
+            "open-for-write",
+            "EndFailedWriter(mark, id, *file);\n" +
+            "  }\n" +
+            "  // Others'",
+            "file->DropWriterState();\n" +
+            "  }\n" +
+            "  // Others'",
+        ),
+        (
+            "handle_of_a_failed_open",
+            "failed-opens-handle",
+            "      // The open is failing, so no Release will ever come " +
+            "for it.\n",
+            "      open_files_.Open(OpenFile{.ino = id});\n",
+        ),
+        (
+            "a_refresh_that_an_interrupt_ends",
+            "refresh-looks-for-an-interrupt",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
+            "  // The kernel calls opendir()",
+            "  ASSIGN_OR_RETURN(\n" +
+            "      reply, FreshAttr(state, id, reply, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  // The kernel calls opendir()",
+        ),
+        (
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  if (!shared) {\n" +
+            "    // Unknown on read",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, state, InterruptionPoint(\"a\")));\n" +
+            "  if (!shared) {\n" +
+            "    // Unknown on read",
+        ),
     ],
     replaced = NFS_FILE_STUBS + OPEN_STUBS,
     # The run that shows each: 1 is to read, 2 to write a removed object.
     shown_in = {
+        "a_refresh_that_an_interrupt_ends": 1,
         "a_removed_objects_error_not_noted": 2,
         "a_writers_hold_written_twice": 2,
+        "an_interrupt_looked_for": 1,
         "any_unmarked_hold_joined": 1,
+        "direct_append_refused_everywhere": 1,
+        "direct_append_served": 1,
+        "direct_append_told_as_not_there": 1,
+        "execution_asked_about_as_reading": 1,
+        "handle_of_a_reader": 1,
         "missing_hold_not_written": 1,
         "missing_hold_told_as_another": 1,
+        "readers_close_flushed": 1,
+        "refused_caller_told_another": 1,
+        "server_asked_about_reading_alone": 1,
+        "told_of_what_was_told": 1,
+        "unread_attributes_told_as_another": 1,
+        "unread_row_told_as_another": 1,
         "unwritten_hold_not_told": 1,
         "unwritten_hold_told_each_time": 1,
     },
