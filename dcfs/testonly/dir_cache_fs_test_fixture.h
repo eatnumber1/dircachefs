@@ -422,7 +422,11 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_THAT(SetSourceIdMap(db_, id_map_), ::absl_testing::IsOk());
     }
     // As the disk is served, unless a test means another way.
-    if (scheme_.has_value()) ctx_.filesystem.sync_scheme = *scheme_;
+    if (scheme_.has_value()) {
+      ctx_.filesystem.sync_scheme = *scheme_;
+      ctx_.filesystem.name_brings_object =
+          *scheme_ == SyncScheme::kEachObjectAndAsk;  // As xfs.
+    }
     if (counted_nodeids_) ctx_.filesystem.handle_format = std::nullopt;
     // The path's mount, as StartRun is told of it: a clone's is in no
     // namespace, and its flags cannot be read.

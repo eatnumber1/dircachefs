@@ -22762,6 +22762,12 @@ SYNC_WALKS_PLANTS = {
     ],
     4: [
         (
+            "a_name_that_brings_no_object_trusted",
+            "a-name-that-brings-nothing",
+            " && ctx.filesystem.name_brings_object) {",
+            ") {",
+        ),
+        (
             "a_new_object_of_an_earlier_stretch_forgotten",
             "a-row-not-looked-at",
             "  if (part_ == Part::kChangedDirectories && !new_objects_) {",
@@ -34245,6 +34251,7 @@ HIDDEN_STEPS = {
             "_ZN4dcfs14IsGoneOnServerERNS_7ContextERNS_7RequestEl",
             "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
         ],
+        plant_defines = ["PLANTED"],
         plants = plants,
         replaced = HIDDEN_STEPS_REPLACED,
         rewrite = ANY_STACK_REWRITE,

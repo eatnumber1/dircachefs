@@ -2359,6 +2359,7 @@ WRITEBACK = ["disk.tla"]
         "generic_names",
         "generic_directory",
         "generic_unsyncable_names",
+        "nfs_names",
         "generic_data_error",
         "ext4_names",
         "xfs_names",

@@ -43,9 +43,10 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
             attributes_come_with_names, removal_renames_held_files, nfs4_acls,
             checks_the_requester, refuses_direct_append,
             passes_on_a_stale_handle, sync_scheme, syncfs_leaves_commits,
-            tells_of_failed_writes, disk_record, handle_format, root_ino,
-            exclusive_create_keeps_times, copy_ends_at_a_signal,
-            has_own_choices] = BackingFilesystemFor(f_type, release);
+            name_brings_object, tells_of_failed_writes, disk_record,
+            handle_format, root_ino, exclusive_create_keeps_times,
+            copy_ends_at_a_signal, has_own_choices] =
+          BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(handle_format.has_value()) << f_type;
       EXPECT_FALSE(root_ino.has_value()) << f_type;
@@ -72,6 +73,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_FALSE(passes_on_a_stale_handle) << f_type;
       EXPECT_FALSE(removal_renames_held_files) << f_type;
       EXPECT_FALSE(syncfs_leaves_commits) << f_type;
+      EXPECT_FALSE(name_brings_object) << f_type;
       EXPECT_TRUE(exclusive_create_keeps_times) << f_type;
       EXPECT_FALSE(copy_ends_at_a_signal) << f_type;
       EXPECT_EQ(sync_scheme, SyncScheme::kEachObject) << f_type;
@@ -102,6 +104,7 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
   EXPECT_FALSE(generic.passes_on_a_stale_handle);
   EXPECT_FALSE(generic.removal_renames_held_files);
   EXPECT_FALSE(generic.syncfs_leaves_commits);
+  EXPECT_FALSE(generic.name_brings_object);
   EXPECT_TRUE(generic.exclusive_create_keeps_times);
   EXPECT_FALSE(generic.copy_ends_at_a_signal);
   EXPECT_EQ(generic.sync_scheme, SyncScheme::kEachObject);
@@ -111,6 +114,10 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
 TEST(BackingFilesystemTest, EachTypeIsSyncedItsOwnWay) {
   EXPECT_EQ(BackingFilesystemFor(XFS_SUPER_MAGIC, kNewKernel).sync_scheme,
             SyncScheme::kEachObjectAndAsk);
+  EXPECT_TRUE(
+      BackingFilesystemFor(XFS_SUPER_MAGIC, kNewKernel).name_brings_object);
+  EXPECT_FALSE(
+      BackingFilesystemFor(EXT4_SUPER_MAGIC, kNewKernel).name_brings_object);
   EXPECT_EQ(BackingFilesystemFor(BTRFS_SUPER_MAGIC, kNewKernel).sync_scheme,
             SyncScheme::kOneCommit);
 }
@@ -247,10 +254,10 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
           two_named_xattrs, xattrs_of_flags, mount_flags_rule_atime,
           attributes_come_with_names, removal_renames_held_files, nfs4_acls,
           checks_the_requester, refuses_direct_append, passes_on_a_stale_handle,
-          sync_scheme, syncfs_leaves_commits, tells_of_failed_writes,
-          disk_record, handle_format, root_ino, exclusive_create_keeps_times,
-          copy_ends_at_a_signal, has_own_choices] =
-        BackingFilesystemFor(NFS_SUPER_MAGIC, release);
+          sync_scheme, syncfs_leaves_commits, name_brings_object,
+          tells_of_failed_writes, disk_record, handle_format, root_ino,
+          exclusive_create_keeps_times, copy_ends_at_a_signal,
+          has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
     EXPECT_FALSE(disk_record.has_value());
     EXPECT_FALSE(handle_format.has_value());
@@ -276,6 +283,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_TRUE(passes_on_a_stale_handle);
     EXPECT_TRUE(removal_renames_held_files);
     EXPECT_TRUE(syncfs_leaves_commits);
+    EXPECT_TRUE(name_brings_object);
     EXPECT_FALSE(exclusive_create_keeps_times);
     EXPECT_FALSE(copy_ends_at_a_signal);
     EXPECT_EQ(sync_scheme, SyncScheme::kEachObject);
