@@ -3396,6 +3396,95 @@ CACHED_ANSWER_KNOWN_BUGS = {
     for bug, violation in CACHED_ANSWER_KNOWN_BUGS.items()
 ]
 
+# The kept read model (kept_read.tla; README.md, "The kept read model"): a
+# reader's transaction that stays until the cache changes shows no old state,
+# and holds back no log.
+tlc_test(
+    name = "kept_read_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_kept_read.cfg",
+    resources = "default",
+    spec = "kept_read.tla",
+)
+
+tlc_test(
+    name = "kept_read_longer_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_kept_read_longer.cfg",
+    resources = "default",
+    spec = "kept_read.tla",
+)
+
+tlc_test(
+    name = "kept_read_old_marks_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_kept_read_old_marks.cfg",
+    resources = "default",
+    spec = "kept_read.tla",
+)
+
+tlc_test(
+    name = "kept_read_live_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_kept_read_live.cfg",
+    resources = "default",
+    spec = "kept_read.tla",
+)
+
+# A transaction is kept, the log starts over, and a reader has to share a mark
+# that is older than what it sees.
+[
+    tlc_test(
+        name = "kept_read_reach_%s_test" % reach,
+        size = "small",
+        timeout = "short",
+        config = "MC_kept_read_reach_%s.cfg" % reach,
+        expect_violation = "Invariant %s is violated" % witness,
+        resources = tlc_class("kept_read_reach_%s_test" % reach),
+        spec = "kept_read.tla",
+    )
+    for reach, witness in {
+        "keep": "KeepUnreached",
+        "old_mark": "SharedOldMarkUnreached",
+        "start_over": "StartOverUnreached",
+    }.items()
+]
+
+# Its known bugs: each rule left out.
+KEPT_READ_KNOWN_BUGS = {
+    "kept_read_fault_keeps_transaction": "Invariant ReaderUsable is violated",
+    "kept_read_fault_waits_holding": "Temporal properties were violated",
+    "kept_read_keeps_while_changing": "Invariant NotBeforeTold is violated",
+    "kept_read_no_visit": "Invariant LogBounded is violated",
+    "kept_read_no_visit_after_copy": "Invariant LogBounded is violated",
+    "kept_read_number_after_begin": "Invariant NotBeforeAnswered is violated",
+    "kept_read_number_goes_back": "Invariant NotBeforeAnswered is violated",
+    "kept_read_number_left_odd": "Invariant NumberRests is violated",
+    "kept_read_raise_after_show": "Invariant NotBeforeTold is violated",
+    "kept_read_show_before_sync": "Invariant SyncedBeforeShown is violated",
+    "kept_read_visit_skips_busy": "Invariant LogBounded is violated",
+    "kept_read_visit_without_mutex": "Invariant OneState is violated",
+    "kept_read_visited_once": "Invariant LogStartsOver is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["kept_read.tla"],
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
+        spec = "known_bugs/%s.tla" % bug,
+    )
+    for bug, violation in KEPT_READ_KNOWN_BUGS.items()
+]
+
 # What it leaves out: a change behind dcfs amid a reply.
 tlc_test(
     name = "limitation_kept_listing_behind_in_flight_test",

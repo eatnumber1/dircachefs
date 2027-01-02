@@ -54,10 +54,26 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "interrupt_reach_RN_probe_test": "small",  # 215
     "kept_listing_reach_dropped_test": "small",
     "kept_listing_reach_kept_test": "small",
+    "kept_read_reach_keep_test": "small",  # 465
+    "kept_read_reach_old_mark_test": "default",  # 247,792
+    "kept_read_reach_start_over_test": "small",  # 27,472
     "known_bug_atime_fill_while_held_test": "small",  # not yet measured
     "known_bug_atime_held_fill_no_touch_test": "small",  # 5,400
     "known_bug_atime_open_keeps_attrs_test": "small",  # 906
     "known_bug_atime_release_always_clean_test": "small",  # not yet measured
+    "known_bug_kept_read_fault_keeps_transaction_test": "small",  # 13
+    "known_bug_kept_read_fault_waits_holding_test": "small",  # 19,834
+    "known_bug_kept_read_keeps_while_changing_test": "small",  # 34,038
+    "known_bug_kept_read_no_visit_after_copy_test": "small",  # 31,601
+    "known_bug_kept_read_no_visit_test": "small",  # 11,850
+    "known_bug_kept_read_number_after_begin_test": "small",  # 88,234
+    "known_bug_kept_read_number_goes_back_test": "small",  # 42,061
+    "known_bug_kept_read_number_left_odd_test": "small",  # 19
+    "known_bug_kept_read_raise_after_show_test": "small",  # 7,870
+    "known_bug_kept_read_show_before_sync_test": "small",  # 15
+    "known_bug_kept_read_visit_skips_busy_test": "default",  # 124,518
+    "known_bug_kept_read_visit_without_mutex_test": "small",  # 2,640
+    "known_bug_kept_read_visited_once_test": "default",  # 797,376
     "known_bug_recovery_skips_late_close_test": "small",  # not yet measured
     "known_bug_held_mark_writer_leaves_unmarked_test": "small",  # not yet measured
     "known_bug_held_mark_cold_unknown_unmarked_test": "small",  # not yet measured
