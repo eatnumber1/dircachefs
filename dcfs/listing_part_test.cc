@@ -120,12 +120,14 @@ PROVED_TEST(ListingPartTest, ARequestProbesFewNames) {
 
 // Whatever a name's row was and the directory says of it: a name that a program
 // must not see is not given unprobed, a row that another object may have taken
-// does not stay, and nothing is probed that need not be.
+// does not stay, one that says that its object may not be synced is not lost,
+// and nothing is probed that need not be.
 PROVED_TEST(ListingPartTest, ANameMetHasTheRowThatTheReadingShows) {
   NameMet name = {.ino = Any64("inode number"),
                   .is_boundary = Either("a boundary's stub"),
                   .may_be_hidden = Either("may be dcfs's own"),
-                  .may_be_the_clients = Either("may be the NFS client's")};
+                  .may_be_the_clients = Either("may be the NFS client's"),
+                  .may_be_unsynced = Either("may be not synced")};
   if (Either("leads to an object")) {
     name.leads_to = Either("this one") ? name.ino : Any64("its number");
   }
@@ -140,7 +142,9 @@ PROVED_TEST(ListingPartTest, ANameMetHasTheRowThatTheReadingShows) {
   EXPECT_TRUE(stays == is_right);
   EXPECT_TRUE(!listed || !name.may_be_hidden);
   EXPECT_TRUE(!listed || !name.may_be_the_clients);
-  EXPECT_TRUE(!unknown || name.may_be_hidden || name.may_be_the_clients);
+  EXPECT_TRUE(!listed || !name.may_be_unsynced);
+  EXPECT_TRUE(!unknown || name.may_be_hidden || name.may_be_the_clients ||
+              name.may_be_unsynced);
   SOMETIMES(stays && !name.is_boundary);
   SOMETIMES(listed && name.leads_to.has_value());
   SOMETIMES(unknown);

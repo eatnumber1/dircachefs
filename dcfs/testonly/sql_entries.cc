@@ -135,6 +135,19 @@ SqlOutcome WhetherDirComplete(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// IsNameLeftUnknown: whether the name has a row that says nothing of it.
+SqlOutcome WhetherNameIsLeftUnknown(const SqlDb &db,
+                                    std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  bool left = SqlCount(out.after, "dentries", [&](const SqlRow &row) {
+                return row.Int("parent") == Number(args[0]) &&
+                       row["name"] == args[1] &&
+                       MustBeProbed(row, ListingOf::kNames);
+              }) > 0;
+  out.rows = {{int64_t{left}}};
+  return out;
+}
+
 // ListUnknownRows: the names of a directory after a cursor that a listing of
 // `of` must probe, in the order of their rows, as many as asked for.
 SqlSpec UnknownRowsAfter(ListingOf of) {
@@ -3226,6 +3239,20 @@ std::vector<SqlEntry> MakeNameEntries() {
       .spec = EnsuresName,
       // A present name, which must stay so, has an inode (the CHECK).
       .vary = {"dentries.inode"}});
+  entries.push_back(SqlEntry{
+      .name = "IsNameLeftUnknown",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries"},
+      .statements = {kSqlIsNameLeftUnknown},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(
+            bool left, IsNameLeftUnknown(ctx, Number(args[0]), Text(args[1])));
+        return std::vector<SqlCells>{{int64_t{left}}};
+      },
+      .spec = WhetherNameIsLeftUnknown,
+      .vary = {"dentries.inode", "dentries.d_ino"}});
   entries.push_back(SqlEntry{
       .name = "MoveDentryToTheEnd",
       .group = SqlGroup::kNames,
