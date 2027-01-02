@@ -71,10 +71,11 @@
 // (LOOKUPS_RECORD_NOTHING): they are the ones of the other runs. And so is,
 // where crux takes long, a file that is open, one that the kernel knows, and
 // one that it does not (IS_OPEN, IS_COUNTED), and one with a hidden name
-// (IS_HIDDEN), which can be opened or not (HOLD_FAILS). In the long runs no
-// hidden name waits or is in the way, and no name is to be given back (QUIET):
-// what is done about one leaves no more than a state that such a run may begin
-// with. For one kind that is so of each directory in turn (QUIET_IN).
+// (IS_HIDDEN), which can be opened or not (HOLD_FAILS). In the long runs
+// PrepareNames is there by its contract (prepared_names.h), which runs of their
+// own prove (PREPARES; and WAIT_FOR_THE_OBJECT, names_harness.h). In those of a
+// planted mistake no hidden name waits or is in the way, and none is to be
+// given back (QUIET).
 
 // Not covered: a name in mountpoints=; an object that is one of the two
 // directories (the kernel sends no such rename); a new name that is the old
@@ -118,6 +119,9 @@
 #ifdef NFS
 #include "tools/parser_proof/nfs_names_ghost.h"
 #endif
+#ifdef PREPARES
+#include "tools/parser_proof/prepared_names.h"
+#endif
 
 namespace dcfs {
 namespace {
@@ -138,9 +142,9 @@ constexpr bool kExchange = true;
 constexpr bool kExchange = false;
 #endif
 #ifdef A_DIRECTORY
-constexpr bool kReplacesADirectory = true;
+[[maybe_unused]] constexpr bool kReplacesADirectory = true;
 #else
-constexpr bool kReplacesADirectory = false;
+[[maybe_unused]] constexpr bool kReplacesADirectory = false;
 #endif
 #ifdef ENDS_AT_A_LOOKUP
 constexpr bool kEndsAtALookup = true;
@@ -238,7 +242,11 @@ void AnyObjects() {
   source.is_dir = kDirectoriesThen == DirectoriesThen::kOnlyTheMovedIsGone ||
                   Either("directory");
 #endif
+#ifdef REPLACES_A_DIRECTORY
+  replaced.is_dir = REPLACES_A_DIRECTORY;
+#else
   replaced.is_dir = kExchange ? Either("directory") : kReplacesADirectory;
+#endif
 #ifdef NFS
   if (kOfOneKind) source.is_dir = replaced.is_dir;
 #endif
@@ -296,10 +304,6 @@ void AnyObjects() {
     directory.quiet = directory.none_taken = true;
   }
 #endif
-#ifdef QUIET_IN
-  g_nfs_names.directories[QUIET_IN].quiet = true;
-  g_nfs_names.directories[QUIET_IN].none_taken = true;
-#endif
 #ifdef ONCE_EMPTIED
   g_nfs_names.once_emptied = OnceEmptied::ONCE_EMPTIED;
   g_names.first_errno = ENOTEMPTY;
@@ -339,7 +343,7 @@ void AnyObjects() {
 
 #ifdef NFS
 // What is so of the names besides, on NFS.
-void CheckTheNamesOnNfs(bool success) {
+[[maybe_unused]] void CheckTheNamesOnNfs(bool success) {
   for (size_t name = 0; name < kNames; ++name) {
     if (g_names.asked) CheckNameWasPrepared(name);
     if (success) CheckTimeIsTheServers(name);
@@ -357,7 +361,7 @@ void CheckTheNamesOnNfs(bool success) {
         "clients-name-not-looked-for");
 }
 // ... and of the object that lost the new name.
-void CheckTheReplacedOnNfs(bool success) {
+[[maybe_unused]] void CheckTheReplacedOnNfs(bool success) {
   if (!kReplaces || kSameObject || !g_names.asked || g_names.flags != 0) return;
   const Object &replaced = g_names.objects[kDestination];
   bool row_gone = !g_names.db.rows[kDestination].present;
@@ -386,7 +390,7 @@ void CheckTheReplacedOnNfs(bool success) {
 #endif
 
 // (The kernel's rule: an exchange has no other flag.)
-bool TakesTheFlags() {
+[[maybe_unused]] bool TakesTheFlags() {
   constexpr uint32_t kFlags =
       RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT;
   uint32_t flags = g_names.flags;
@@ -394,8 +398,8 @@ bool TakesTheFlags() {
              Any((flags & RENAME_EXCHANGE) == 0, flags == RENAME_EXCHANGE));
 }
 
-void Prove() {
-  Request state;
+// What the harness begins with.
+void AnyStart() {
   uint32_t flags = Any32("flags");
   g_names.flags =
       kExchange ? flags | RENAME_EXCHANGE : flags & ~uint32_t{RENAME_EXCHANGE};
@@ -417,6 +421,35 @@ void Prove() {
   AnyObjects();
   for (size_t name = 0; name < kNames; ++name) MayKnowTheName(name);
   AnyRest();
+}
+
+#ifdef PREPARES
+// The contract of PrepareNames (prepared_names.h), from any state from which a
+// rename is proved.
+void Prove() {
+  Request state;
+  AnyStart();
+  NamesState before;
+  absl::Status answer = Serve([&](DirCacheFS &fs, FuseRequest &) {
+    AssertMayWaitForDisk();
+    before = {.names = g_names, .nfs = g_nfs_names};
+    return PrepareNames(&fs, state,
+                        {{.directory = kIds[kOldDirectory], .name = "a"},
+                         {.directory = kIds[kSecondDirectory], .name = "b"}});
+  });
+  CheckIsPrepared(before, answer);
+#ifdef VACUITY_ACCEPT
+  Check(!(answer.ok() && g_names.disk_has_a_failed_one), "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  Check(answer.ok() || !g_names.disk_has_a_failed_one, "vacuity-refuse");
+#endif
+}
+#else
+// The whole request.
+void Prove() {
+  Request state;
+  AnyStart();
 
   absl::Status answer = Serve([&state](DirCacheFS &fs, FuseRequest &request) {
     AssertMayWaitForDisk();
@@ -451,6 +484,7 @@ void Prove() {
   Check(answer.ok() || !(g_names.asked || kNoSyscall), "vacuity-refuse");
 #endif
 }
+#endif
 
 }  // namespace
 }  // namespace dcfs

@@ -160,8 +160,16 @@ inline void PutHiddenFiles(Context &ctx) {
     // (Of a rename it is the object that the new name holds.)
     bool is_there = !g_names.makes_an_object && !g_names.one_object &&
                     !g_names.objects[kDestination].is_dir;
+#ifdef WAIT_FOR_THE_OBJECT
+    // (A bit for each of the two directories, a run for each set.)
+    bool waits_for_it = ((WAIT_FOR_THE_OBJECT >> at) & 1) != 0;
+    Assume(Any(!waits_for_it, is_there));
+    directory.waits = Any(directory.waits, waits_for_it);
+    directory.waits_for_the_object = waits_for_it;
+#else
     directory.waits_for_the_object =
         directory.waits && is_there && Either("waits-for-the-object");
+#endif
     Assume(Any(!directory.waits_for_the_object,
                g_names.objects[kDestination].links != 0));
     directory.taken =
