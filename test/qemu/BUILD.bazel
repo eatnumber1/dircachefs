@@ -3852,6 +3852,35 @@ kernel_facts_test(
     ],
 )
 
+# dcfs refuses a SOURCE on a FUSE filesystem, unasked (guest/fuse_source_test.cc).
+qemu_cc_test(
+    name = "fuse_source_test",
+    size = "small",
+    srcs = ["guest/fuse_source_test.cc"],
+    deps = [
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:mount_fds",
+        "//dcfs/testonly:own_request",
+        "//dcfs/testonly:seeded_bitgen",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:sqlite",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # How a FUSE server can put off a removal of security.capability to the change
 # it is for (guest/kernel_facts_capability_removal_test.cc, F1046), also under
 # an overlayfs whose upper is on it, without dcfs: on 6.12, 6.18 and the latest
