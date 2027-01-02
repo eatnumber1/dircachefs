@@ -5,11 +5,16 @@
 #include <cstdint>
 #include <vector>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
+#include "ringwork/co.h"
+#include "ringwork/mutex.h"
 
 namespace dcfs {
 
@@ -53,7 +58,21 @@ class FileHolds {
   // (CacheMark::Remove; formal/full_cache.tla), or at once if no read moves an
   // access time (ReadsMoveNoAtime). Fails, with what kept the row from being
   // written, only if the mark cannot be removed.
-  absl::Status HoldForReading(const AnswerMark &mark, InodeId id, bool joins);
+  absl::Status HoldForReading(const AnswerMark &mark, InodeId id, bool joins)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+
+  // The two that change the cache's mark, which there has to be. Neither is
+  // begun in a transaction: it may wait for the other, which may wait for the
+  // write lock. An error of OpenUnmarked means that the request was cancelled.
+  //
+  // For HoldForReading, whose caller has marked `id`: takes the mark away and
+  // has `id` unmarked. False if the mark cannot be removed.
+  co::Co<absl::StatusOr<bool>> OpenUnmarked(InodeId id)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+  // Makes the mark, once every row is durable. False, and no mark, if a hold is
+  // unmarked.
+  co::Co<absl::StatusOr<bool>> MakeMark()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // `id`'s row, which it wants, could not be written.
   void NoteUnmarked(const AnswerMark &mark, InodeId id);
@@ -74,6 +93,10 @@ class FileHolds {
   bool NoteNoLongerKept(InodeId id);
 
   Context &ctx_;
+  // The order of the cache's mark (formal/full_cache_two.tla): its maker keeps
+  // it from the look for unmarked holds until the mark is durable, and an open
+  // that takes the mark away until its file is in unmarked_.
+  co::Mutex mark_order_;
   // The inodes whose BackingFile has writable_refs > 0 (see
   // Context::open_for_write).
   absl::flat_hash_set<int64_t> writing_;

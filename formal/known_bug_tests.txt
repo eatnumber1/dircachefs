@@ -194,7 +194,7 @@ listing_reads_none | //dcfs:dir_cache_fs_listing_test ReadingInPartsTest.AListin
 listing_recover_deletes | //dcfs:metadata_cache_test MetadataCacheTest.AReaderGetsEachNameOnceOverARecovery
 listing_renumbers | //dcfs:metadata_cache_test MetadataCacheTest.ListDirCursorSurvivesRenameOverAndFailedRemove
 full_cache_dead_reader_ignored | //dcfs:dir_cache_fs_sync_test FullCacheTest.NoFileIsKnownWhileADeadMountMayRead
-full_cache_look_again | planned: F4256
+full_cache_look_again | //dcfs:file_holds_test MarkOrderTest.AnOpenThatComesAsTheMarkIsMadeTakesItAway
 full_cache_mark_early | //dcfs:dir_cache_fs_sync_test FullCacheTest.TheMarkWaitsForEveryRow
 full_cache_mark_not_synced | //dcfs:dir_cache_fs_sync_test FullCacheTest.WithTheMarkNotDurablyGoneTheOpenFails
 full_cache_mark_with_dead_reader | //dcfs:dir_cache_fs_sync_test FullCacheTest.NoFileIsKnownWhileADeadMountMayRead
@@ -203,7 +203,7 @@ full_cache_no_sync_owed | //dcfs:dir_cache_fs_sync_test FullCacheTest.AStartWith
 full_cache_record_not_synced | //dcfs:dir_cache_fs_sync_test FullCacheTest.TheRowsAreDurableBeforeTheMark
 full_cache_retry_keeps_row | //dcfs:dir_cache_fs_sync_test FullCacheTest.ALateRecordMakesTheRowUnknownAndTheMarkAgain
 full_cache_row_trusted | //dcfs:dir_cache_fs_sync_test FullCacheTest.AStartWithoutTheMarkForgetsEveryFileAndSyncs
-full_cache_two_at_once | planned: F4256
+full_cache_two_at_once | //dcfs:file_holds_test MarkOrderTest.AnOpenThatComesAsTheMarkIsMadeTakesItAway
 full_cache_version_first | //dcfs:migrate_test MigrateMarkTest.TheMarkIsMadeBeforeTheVersionSaysThatThereIsOne
 nfs_removal_asked_if_used | planned: F1628
 nfs_removal_by_number | planned: F1628

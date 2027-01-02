@@ -17758,9 +17758,9 @@ call_proof(
             "the_marks_failure_told",
             "another-errno",
             "        << removed;\n" +
-            "    return held;\n",
+            "    co_return false;\n",
             "        << removed;\n" +
-            "    return removed;\n",
+            "    co_return removed;\n",
             "file_holds.cc",
         ),
         (
@@ -17837,10 +17837,8 @@ call_proof(
             "missing_hold_forgotten",
             "missing-hold-not-kept",
             "  unmarked_.insert(id);\n" +
-            "  return absl::OkStatus();\n" +
-            "}\n\nabsl::Status FileHolds::ReconcileRow",
-            "  return absl::OkStatus();\n" +
-            "}\n\nabsl::Status FileHolds::ReconcileRow",
+            "  co_return true;\n",
+            "  co_return true;\n",
             "file_holds.cc",
         ),
         (
@@ -20429,10 +20427,8 @@ call_proof(
             "missing_hold_forgotten",
             "missing-hold-not-kept",
             "  unmarked_.insert(id);\n" +
-            "  return absl::OkStatus();\n" +
-            "}\n\nabsl::Status FileHolds::ReconcileRow",
-            "  return absl::OkStatus();\n" +
-            "}\n\nabsl::Status FileHolds::ReconcileRow",
+            "  co_return true;\n",
+            "  co_return true;\n",
             "file_holds.cc",
         ),
     ],

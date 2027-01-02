@@ -7194,7 +7194,8 @@ The rules:
 7. Once two requests overlap (row F4256), one at a time has the mark: who makes
    it, from before the look for holds without a row until the mark is durable;
    an open that cannot be recorded, from before the mark is removed until dcfs
-   remembers the file. Today one request is served whole, which is the same.
+   remembers the file (`FileHolds::MakeMark` and `OpenUnmarked`). Today one
+   request is served whole, so neither waits.
    Who has this order of the mark may wait for the database's write lock, so
    who has that lock may not ask for the order.
 
