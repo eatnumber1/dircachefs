@@ -6,6 +6,7 @@
 // included.
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -17,8 +18,10 @@
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/dirty_ages.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/tried_lock.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/periodic_sync_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -184,6 +187,13 @@ void NoteDirtyAges(Context &ctx) {
   Check(ctx.dirty.moved_seq == ctx.dirty.seq, "ages-without-the-last-rows");
   g_periodic.aged = true;
 }
+std::optional<absl::Time> DirtyAges::FirstSeen(uint64_t) const {
+  Check(g_periodic.aged, "seen-before-it-is-noted");
+  const FirstSeenAt &seen =
+      this == g_periodic.ages ? g_periodic.any_seen : g_periodic.atime_seen;
+  if (!seen.known) return std::nullopt;
+  return seen.at;
+}
 DirtyBounds OldEnough(const Context &, absl::Time now) {
   Check(now == g_periodic.now, "old-at-another-time");
   Check(g_periodic.aged, "ages-not-noted");
@@ -311,6 +321,26 @@ bool LogsNow(void *absl_nonnull, double seconds) {
   g_periodic.log_every = static_cast<int>(seconds);
   g_periodic.logs_now = Either("logs-now");
   return g_periodic.logs_now;
+}
+
+// The lock of the steps, which another may hold. (Clang checks that nobody
+// takes a step, or gives it back, without it.)
+bool TriedToLock(TriedLock *absl_nonnull lock) __asm__(
+    "_ZN4dcfs9TriedLock7TryLockEv");
+bool TriedToLock(TriedLock *absl_nonnull) {
+  Check(*g_periodic.was_held, "tried-before-it-is-said");
+  g_periodic.tried_to_step = true;
+  g_periodic.another_steps = Either("another-steps");
+  return !g_periodic.another_steps;
+}
+void GaveBack(TriedLock *absl_nonnull lock) __asm__(
+    "_ZN4dcfs9TriedLock6UnlockEv");
+void GaveBack(TriedLock *absl_nonnull) {
+  // Another finds it held at the last moment.
+  if (Either("another-asks")) {
+    g_periodic.another_asked = true;
+    *g_periodic.was_held = true;
+  }
 }
 
 // A static of a function, made once: there is one thread.

@@ -59,8 +59,9 @@ class SyncPoint {
   // Whether rows wait for a proof, this one's or an earlier one's.
   bool SomeWait() const { return AwaitsProof() || beside_unproved_; }
   bool Proved(const Context &ctx) const {
-    return ctx.dirty.proved_at > committed_at_.seq;
+    return ctx.dirty.proved_at > ProvedPast();
   }
+  uint64_t ProvedPast() const { return committed_at_.seq; }
   // The oldest rows a point of one commit has left that a later one may sync,
   // those made or changed since it began among them.
   absl::StatusOr<OldestDirty> Left(Context &ctx) const;

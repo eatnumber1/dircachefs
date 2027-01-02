@@ -2481,6 +2481,26 @@ cc_library(
     ],
 )
 
+# A time as one number, for an atomic.
+cc_library(
+    name = "time_ticks",
+    hdrs = ["time_ticks.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = ["@absl//absl/time"],
+)
+
+# A lock that nobody waits for.
+cc_library(
+    name = "tried_lock",
+    srcs = ["tried_lock.cc"],
+    hdrs = ["tried_lock.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+    ],
+)
+
 # When the daemon syncs the backing filesystem and the cache (F3167).
 cc_library(
     name = "periodic_sync",
@@ -2490,11 +2510,14 @@ cc_library(
     deps = [
         ":backing",
         ":context",
+        ":dirty_ages",
         ":disk_wait",
         ":metadata_cache",
         ":protocol_events",
         ":sync_failures",
         ":sync_point",
+        ":time_ticks",
+        ":tried_lock",
         "@absl//absl/base:core_headers",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:any_invocable",
@@ -2864,6 +2887,8 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:restore_faults",
     "//dcfs/testonly:schema_before_mark",
     ":change_clock",
+    ":disk_wait",
+    ":periodic_sync",
     ":sync_point",
     "@absl//absl/strings:str_format",
     "@bedrock//bedrock:clock_reading",
@@ -4687,6 +4712,7 @@ cc_library(
         ":silly_renames",
         ":subvolume",
         ":time_convert",
+        ":time_ticks",
         ":unmapped_mount",
         ":written_files",
         ":xfs_generation",
@@ -5869,6 +5895,9 @@ shared_state_test(
     name = "shared_state_test",
     size = "small",
     timeout = "short",
+    locks = {
+        "dcfs::TriedLock": "an absl::Mutex that is only ever tried",
+    },
     # Of C: what they write of ours counts as written.
     not_read = [
         "@@liburing+//:uring",
