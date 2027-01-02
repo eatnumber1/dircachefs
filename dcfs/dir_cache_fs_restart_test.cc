@@ -2599,17 +2599,17 @@ TEST_F(DeadConnectionTest, AKeptFilesRowDrivesNoSyncPoint) {
   // One of this run's rows drives one, and what it leaves none.
   ASSERT_EQ(Mkdir(kRootInode, "n").first.error, 0);
   ASSERT_NO_FATAL_FAILURE(an_expiry_later());
-  EXPECT_EQ(syncs.count, 1) << "a mutation's row";
+  EXPECT_EQ(syncs.count, 2) << "a mutation's rows, the root's and n's";
   EXPECT_THAT(Dirty(), ElementsAre(f));
   ASSERT_NO_FATAL_FAILURE(an_expiry_later());
-  EXPECT_EQ(syncs.count, 1) << "the kept row alone";
+  EXPECT_EQ(syncs.count, 2) << "the kept row alone";
 
   EndConnection(kConnection);
   fs_->CheckDeadConnections(request_);
   // From now on: what the dead mount last stored is as young.
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   ASSERT_NO_FATAL_FAILURE(an_expiry_later());
-  EXPECT_EQ(syncs.count, 2) << "the connection has gone";
+  EXPECT_EQ(syncs.count, 3) << "the connection has gone";
   EXPECT_THAT(Dirty(), IsEmpty());
 }
 

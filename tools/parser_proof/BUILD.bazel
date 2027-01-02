@@ -22253,6 +22253,12 @@ SYNC_WALKS_PLANTS = {
     ],
     4: [
         (
+            "a_name_that_brings_no_object_trusted",
+            "a-name-that-brings-nothing",
+            " && ctx.filesystem.name_brings_object) {",
+            ") {",
+        ),
+        (
             "a_new_object_of_an_earlier_stretch_forgotten",
             "a-row-not-looked-at",
             "  if (part_ == Part::kChangedDirectories && !new_objects_) {",

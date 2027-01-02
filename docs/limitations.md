@@ -493,6 +493,8 @@ not do. The [manual](manual.md) says how to run it.
   is told once too, so after a crash of the daemon alone every directory in the
   dirty set stays in it, with what changes below it, until the machine starts
   again: nothing is served wrongly, and the start after a power loss reads more.
+  Each new symlink, FIFO, socket and device node stays in it too: it has no
+  `fsync`, and its directory's keeps its name alone.
   A program's own sync (`DCFS_IOC_SYNC`) takes nothing out of the dirty set
   there.
 - **A full disk fails requests.** With the backing filesystem full, a change

@@ -45,6 +45,8 @@ struct SyncTableGhost {
   uint64_t began = 0;
   // Whether the point found a new object there as it began.
   bool any_new = false;
+  // BackingFilesystem::name_brings_object.
+  bool name_brings_object = false;
   // The walk of the new objects has begun; and that of the others.
   bool new_objects = false;
   bool others = false;
