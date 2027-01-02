@@ -36,6 +36,8 @@
 # bedrock-unseen-lock-call: a harness names a private method through a pointer
 # to it, and clang does not see the marks of what a pointer calls. It serves
 # nobody, and calls it where it has taken the permission (disk_wait.h).
+# bedrock-ends-at-pause: planted mistakes, by which the test of this list shows
+# that the lint refuses a co_await under the cache's write lock (dcfs/cache.h).
 bench/dcfs_bench.cc|BM_Lookup|pointer_without_nullability|1
 bench/dcfs_bench.cc|BM_OpenClose|pointer_without_nullability|1
 bench/dcfs_bench.cc|BM_Readdir|capturing_mutating_lambda|1
@@ -254,6 +256,8 @@ dcfs/dir_cache_fs_times_test.cc|TEST_F|const_local_value|23
 dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|1
 dcfs/dir_cache_fs_times_test.cc|TEST_F|status_without_builder|1
 dcfs/dir_cache_fs_xattr_test.cc|TEST_F|status_dropped|1
+dcfs/disk_wait_refused.cc|AwaitedForNoDiskUnderTheLock|bedrock-ends-at-pause|1
+dcfs/disk_wait_refused.cc|AwaitedUnderTheLock|bedrock-ends-at-pause|1
 dcfs/file_holds.h|Writing|bedrock-unstable-element|1
 dcfs/fsck.cc|FsckMain|const_local_value|1
 dcfs/fsck.cc|FstabOptions|const_local_value|1

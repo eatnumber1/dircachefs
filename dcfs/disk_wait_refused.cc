@@ -3,6 +3,7 @@
 // test: with -verify it fails unless clang gives just the warnings expected
 // here. No proof can say this, as it is about the compiler.
 #include <type_traits>
+#include <utility>
 
 #include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
@@ -109,6 +110,13 @@ absl::Status TakesTheLock(Cache &cache)
   return absl::OkStatus();
 }
 
+template <typename Lock>
+concept GivesTheConnection = requires { std::declval<Lock>().db(); };
+
+static_assert(GivesTheConnection<WriteLock &>);
+// A temporary is gone before the reference is used.
+static_assert(!GivesTheConnection<WriteLock>);
+
 // It would wait for itself.
 absl::Status TwiceTheLock(Cache &cache)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
@@ -130,6 +138,16 @@ co::Co<absl::Status> AwaitedUnderTheLock(Cache &cache)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   WriteLock lock(cache);
   co_return co_await Coroutine();  // expected-warning {{requires holding}}
+}
+
+co::Co<absl::Status> AsksForNoDisk() { co_return absl::OkStatus(); }
+
+// Clang takes this one. The lint refuses both, and its list
+// (tools/style_checks_allow.txt) says so: it fails if it finds one no more.
+co::Co<absl::Status> AwaitedForNoDiskUnderTheLock(Cache &cache)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  WriteLock lock(cache);
+  co_return co_await AsksForNoDisk();
 }
 
 // One made before the lock cannot be awaited under it: an await takes what it
