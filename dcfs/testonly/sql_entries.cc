@@ -7362,7 +7362,7 @@ SqlEntry MakeFsckEntry() {
                          .values = whole,
                          .cache_states = states}},
       .equivalent = FsckEquivalents(),
-      .schema = "PRAGMA ignore_check_constraints = ON",
+      .pragmas = "PRAGMA ignore_check_constraints = ON",
       .own_database =
           "its scopes give cache_state rows, and a shared "
           "database has one"};
