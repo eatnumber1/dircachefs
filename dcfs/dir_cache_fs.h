@@ -1026,10 +1026,12 @@ class DirCacheFS : private Bookkeeping {
   void HoldUntilForget(Request &request, const AnswerMark &mark, InodeId id,
                        const FileDescriptor &fd);
   // The descriptor to read `id`'s attributes from while the cache's
-  // MayStoreUnseen holds: the shared one while it is open, else the O_PATH
-  // one written_ holds from its last close. None otherwise, or past the
-  // cap (FreshAttr then stats it by handle, recording nothing).
-  absl::optional_ref<const FileDescriptor> UnseenFdOf(InodeId id) const;
+  // MayStoreUnseen holds: the shared one while it is open (`open`, its
+  // OpenFdOf), else the O_PATH one written_ holds from its last close. None
+  // otherwise, or past the cap (FreshAttr then stats it by handle, recording
+  // nothing).
+  absl::optional_ref<const FileDescriptor> UnseenFdOf(InodeId id,
+                                                      const HeldFd &open) const;
 
   // The attribute timeout to reply for `id`, of `mode`: 0 while KernelMayWrite
   // holds, it is a removed object (removed_), or a dead mount may read it
@@ -1645,9 +1647,8 @@ class DirCacheFS : private Bookkeeping {
                            InodeId newparent, std::string_view newname)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
-  // The fd of some outstanding open of `id`, if any: a reference into
-  // open_files_, valid until that next changes.
-  absl::optional_ref<const FileDescriptor> OpenFdOf(InodeId id) const;
+  // The fd of some outstanding open of `id`, if any.
+  HeldFd OpenFdOf(InodeId id) const;
   // `id`'s shared backing descriptor, for the protocol events.
   SharedFd SharedFdOf(InodeId id) const;
   // What dcfs keeps for nodeid `id` (lookups_, removed_, written_, open
@@ -1805,9 +1806,9 @@ class DirCacheFS : private Bookkeeping {
 
   // Whether a failing open may have written its hold's held_inodes row:
   // a CREATE may (a read-only one's HoldInode, after its reference was
-  // counted); an OPEN may not (its only give-back follows a writable open's
-  // BeginWriting, which writes no such row and rolled back, and its cold
-  // read-only HoldInode runs, and is undone, before it counts).
+  // counted); an OPEN may not (a writable one's BeginWriting writes no such
+  // row and rolled back, one that joins others leaves the hold theirs, and a
+  // cold read-only one's HoldInode runs, and is undone, before it counts).
   enum class HoldRow { kNotWritten, kMaybeWritten };
 
   // An OPEN or CREATE of `id` (`writable` or not) failing after it counted
