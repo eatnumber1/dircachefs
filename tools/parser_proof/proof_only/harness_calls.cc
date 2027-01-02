@@ -16,6 +16,10 @@
 //   call, on a buffer of FSLABEL_MAX bytes that holds the input and then zeros;
 //   what is told is that buffer as the filesystem left it, and the errno its
 //   own;
+// - FilesystemIoctlFd of FS_IOC_GETFSLABEL: two calls, or one that fails; what
+//   is told is every byte that the filesystem wrote and there is room for, and
+//   no other, however many it writes; if the label changes between the two, no
+//   more than one of them wrote, each byte written by one of them;
 // - StopFilesystemFd: a flag that could not be read goes down as no address.
 //
 // Not covered: a hint of size 0, which the kernel takes for all up to the
@@ -69,6 +73,7 @@ enum class Call : uint8_t {
   kIoctlAsCaller,
   kSetFlags,
   kFilesystemIoctl,
+  kLabel,
   kStop
 };
 constexpr Call kCall = Call::CALL;
@@ -197,6 +202,7 @@ absl::Status ProveIoctl(const Credentials &caller, const FileDescriptor &fd,
   size_t out_size = sizes.out;
   g_calls.request = kCall == Call::kSetFlags ? FS_IOC_SETFLAGS : Any32("cmd");
   auto cmd = static_cast<unsigned int>(g_calls.request);
+  if (kCall == Call::kFilesystemIoctl) Assume(cmd != FS_IOC_GETFSLABEL);
   std::string_view in(bytes.data(), sizes.in);
   if (kCall == Call::kFilesystemIoctl) {
     absl::StatusOr<IoctlAnswer> answer =
@@ -221,6 +227,37 @@ absl::Status ProveIoctls(const Credentials &caller, const FileDescriptor &fd) {
     if (Either("these-sizes")) return ProveIoctl(caller, fd, sizes);
   }
   return ProveIoctl(caller, fd, all.back());
+}
+
+bool IsWritten(const WrittenLabel &label, size_t at, char byte) {
+  return at < label.size && label.bytes.at(at) == byte;
+}
+
+absl::Status ProveLabel(const Credentials &caller, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
+  g_calls.request = FS_IOC_GETFSLABEL;
+  g_calls.on_label = true;
+  absl::StatusOr<IoctlAnswer> answer =
+      FilesystemIoctlFd(caller, fd, FS_IOC_GETFSLABEL, "", kLabelRoom);
+  Check(answer.ok() != g_calls.refused, "another-errno");
+  if (!answer.ok()) return answer.status();
+  Check(answer->result == ResultOfTheCall(), "another-result");
+  // (The bytes of a failure are told to nobody: harness_ioctl.cc.)
+  if (answer->result != 0) return absl::OkStatus();
+  Check(g_calls.calls == 2, "not-two-calls");
+  const auto &[first, second] = g_calls.labels;
+  size_t told = answer->out.size();
+  Check(told <= kLabelRoom && (told <= first.size || told <= second.size),
+        "more-than-was-written");
+  Check(!g_calls.label_stays || told == first.size || told == kLabelRoom,
+        "less-than-was-written");
+  for (size_t i = 0; i < kLabelRoom; ++i) {
+    if (i >= told) continue;
+    char byte = answer->out[i];
+    Check(IsWritten(first, i, byte) || IsWritten(second, i, byte),
+          "other-bytes");
+  }
+  return absl::OkStatus();
 }
 
 absl::Status ProveStop(const Credentials &caller, const FileDescriptor &fd) {
@@ -254,6 +291,8 @@ absl::Status ProveCall(const Credentials &caller, const FileDescriptor &fd,
     case Call::kSetFlags:
     case Call::kFilesystemIoctl:
       return ProveIoctls(caller, fd);
+    case Call::kLabel:
+      return ProveLabel(caller, fd);
     case Call::kStop:
       return ProveStop(caller, fd);
   }
@@ -266,7 +305,8 @@ void Prove() {
   if (kCall == Call::kCopy || kCall == Call::kFallocate) {
     g_calls.required = uint64_t{1} << CAP_FSETID;
   }
-  if (kCall == Call::kFilesystemIoctl || kCall == Call::kStop) {
+  if (kCall == Call::kFilesystemIoctl || kCall == Call::kLabel ||
+      kCall == Call::kStop) {
     g_calls.root = RootCapabilities::kItsOwn;
   }
   if (kCall == Call::kSetFlags) {
@@ -285,7 +325,7 @@ void Prove() {
 
   [[maybe_unused]] bool done = ProveCall(caller, fd.value, other.value).ok();
 
-  if (kCall != Call::kRead) {
+  if (kCall != Call::kRead && kCall != Call::kLabel) {
     Check(g_calls.calls == (g_calls.refused ? 0 : 1), "not-one-call");
   }
 #ifdef VACUITY_ACCEPT
