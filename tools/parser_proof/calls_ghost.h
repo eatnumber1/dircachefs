@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "dcfs/as_caller.h"
 
@@ -27,6 +28,17 @@ inline constexpr std::array<size_t, 8> kWatched = {0,  7,  8,  23,
 
 // The most that a read here asks for.
 inline constexpr size_t kMostRead = 3;
+
+// The room of a get of the label here: as many bytes as a string of libc++
+// holds in itself. Of fewer, some of those are unset, and crux cannot read a
+// word of the string once it was cut at a length that is not known.
+inline constexpr size_t kLabelRoom = sizeof(std::string) - 2;
+// What one call wrote of a label: how many bytes, and of those the first that
+// there is room for.
+struct WrittenLabel {
+  size_t size = 0;
+  std::array<char, kLabelRoom> bytes = {};
+};
 
 struct CallsGhost {
   // The switch: whose, with what, whether one is asked for at all, whether it
@@ -62,6 +74,12 @@ struct CallsGhost {
   // Those bytes after an ioctl, and a count of a copy.
   std::array<char, kWatched.size()> out = {};
   uint64_t count = 0;
+
+  // Whether the ioctl gets the label; what each of the two calls wrote, and
+  // whether the label is the same at both.
+  bool on_label = false;
+  bool label_stays = false;
+  std::array<WrittenLabel, 2> labels = {};
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern CallsGhost g_calls __asm__("proof_calls_ghost");

@@ -2,6 +2,7 @@
 // The ioctls that DirCacheFS answers itself, passes on or refuses.
 
 #include <asm-generic/errno.h>
+#include <asm-generic/ioctl.h>
 #include <endian.h>
 #include <fcntl.h>
 #include <linux/capability.h>
@@ -17,6 +18,7 @@
 #include <sys/statvfs.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstdarg>
@@ -257,7 +259,10 @@ Reply AsRootWithoutCapSysAdmin(absl::FunctionRef<Reply()> request) {
 // much of its argument the backing filesystem writes, dcfs's reply has no more
 // than the request has room for. The ioctls the kernel makes itself are in
 // TheKernelsOwnIoctlsAreAnsweredWithExactlyTheirBytes, and FS_IOC_SHUTDOWN is
-// answered with no bytes.
+// answered with no bytes. Nor has it more than the filesystem wrote, which of a
+// label each type decides for itself (f2fs writes the text alone, exfat the
+// text and a NUL, nilfs2 81 bytes: Linux v7.3-rc7): the kernel would copy the
+// rest over what the caller has behind its buffer.
 TEST_F(DirCacheFSTest, AnIoctlsReplyIsNoLongerThanItsRoom) {
   WriteFile(Path("f"));
   Start();
@@ -267,25 +272,40 @@ TEST_F(DirCacheFSTest, AnIoctlsReplyIsNoLongerThanItsRoom) {
   auto [opened, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(opened.error, 0);
   struct Written {
-    uint32_t cmd;
-    size_t bytes;  // of its argument, by the backing filesystem
+    uint32_t cmd = 0;
+    size_t bytes = 0;  // of its argument, by the backing filesystem
+    int calls = 1;
   };
   for (const Written &written :
        {Written{.cmd = FS_IOC_GETVERSION, .bytes = sizeof(int)},
         Written{.cmd = FITRIM, .bytes = sizeof(struct fstrim_range)},
-        Written{.cmd = FS_IOC_GETFSLABEL, .bytes = FSLABEL_MAX}}) {
-    for (uint32_t room : {0u, 1u}) {
+        Written{.cmd = FS_IOC_GETFSLABEL, .bytes = 0, .calls = 2},
+        Written{.cmd = FS_IOC_GETFSLABEL, .bytes = 3, .calls = 2},
+        Written{.cmd = FS_IOC_GETFSLABEL, .bytes = 81, .calls = 2},
+        Written{.cmd = FS_IOC_GETFSLABEL, .bytes = FSLABEL_MAX, .calls = 2}}) {
+    for (uint32_t room : {0u, 1u, _IOC_SIZE(written.cmd)}) {
       for (int err : {0, ENOSPC}) {
-        SCOPED_TRACE(absl::StrCat(written.cmd, " ", room, " ", err));
+        SCOPED_TRACE(
+            absl::StrCat(written.cmd, " ", written.bytes, " ", room, " ", err));
         auto unprobe = ProbeIoctl(written.cmd, err);
         FsIoctl().answer = std::string(written.bytes, 'x');
         Reply reply = Ioctl(f, written.cmd, "", room);
         EXPECT_EQ(IoctlResult(reply), -err);
-        EXPECT_EQ(FsIoctl().calls, 1);
-        EXPECT_LE(IoctlOutput(reply).size(), room);
+        EXPECT_EQ(FsIoctl().calls, err == 0 ? written.calls : 1);
+        EXPECT_LE(IoctlOutput(reply).size(),
+                  std::min<size_t>(room, written.bytes));
       }
     }
   }
+  // A label is asked for twice. If only the second call fails, its error is the
+  // answer, and nothing of the buffer goes back.
+  auto unprobe = ProbeIoctl(FS_IOC_GETFSLABEL, ENOSPC);
+  FsIoctl().fail_at = 2;
+  FsIoctl().answer = "xxx";
+  Reply reply = Ioctl(f, FS_IOC_GETFSLABEL, "", FSLABEL_MAX);
+  EXPECT_EQ(FsIoctl().calls, 2);
+  EXPECT_EQ(IoctlResult(reply), -ENOSPC);
+  EXPECT_THAT(IoctlOutput(reply), IsEmpty());
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
