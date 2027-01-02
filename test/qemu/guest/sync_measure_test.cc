@@ -127,8 +127,10 @@ TEST(SyncMeasureTest, OnePointAfterEachChange) {
       ASSERT_OK_AND_ASSIGN(Seen s2, disk.Read());
       ASSERT_THAT(disk.Quiesce(), IsOk());
       ASSERT_OK_AND_ASSIGN(Seen s3, disk.Read());
-      auto of = [](auto &after, auto &before, const char *key) {
-        return after[key] - before[key];
+      auto of = [](const std::map<std::string, int64_t> &after,
+                   const std::map<std::string, int64_t> &before,
+                   const std::string &key) {
+        return after.at(key) - before.at(key);
       };
       constexpr char kCalls[] = "backing_calls";
       constexpr char kSyncs[] = "io.backing.sync_calls";
