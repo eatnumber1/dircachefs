@@ -366,10 +366,21 @@ absl::Status StatFile(Context &ctx) {
   g_hidden.directory_gone = !is_there && Either("directory-gone");
   g_hidden.may_be_old = true;
   Assume(g_hidden.links < UINT32_MAX);
+  uint64_t size = Any64("size");
+#ifdef PLANTED
+  // Each mistake is about a doubt, and one file with one is enough to find it,
+  // sooner: crux takes many times as long where a check fails.
+  Assume(g_hidden.doubted);
+  g_hidden.links = 2;
+  size = 0;
+  g_hidden.opened_by_name = true;
+  g_hidden.time_was_kept = g_hidden.time_kept = false;
+  g_hidden.source_directory = kDirectory;
+#endif
   struct statx stx = {};
   stx.stx_ino = kFileIno;
   stx.stx_nlink = g_hidden.links + (is_there ? 1 : 0);
-  stx.stx_size = Any64("size");
+  stx.stx_size = size;
 
   absl::StatusOr<struct statx> settled =
       SettleStat(ctx, state, FileDescriptor(), stx);

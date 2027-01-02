@@ -11,7 +11,8 @@
 // changed since their create, then, if there is a new object, at all the
 // directories, and last at the others. In each of these walks it passes a row
 // once. The new objects whose directories' fsyncs cover them go only after the
-// changed directories, and before the others. A directory that was synced is
+// changed directories, and before the others; where a name does not bring its
+// object, none is asked for. A directory that was synced is
 // come back to, a row that is found to stand for nothing goes in the same step,
 // the point counts what it clears itself, and it ends.
 
@@ -27,6 +28,7 @@
 // filesystem that is asked for a name, which only ends a step.
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -127,6 +129,13 @@ void CheckEnd(const SyncPoint &point) {
   Check(point.cleared() == covered, "count");
 }
 
+// Whether a row is a new object that its directory's fsync covers.
+bool AnyCovered() {
+  return std::ranges::any_of(g_table.rows, [](const GhostRow &one) {
+    return one.there && one.fate == Fate::kCoveredNew;
+  });
+}
+
 void Prove(const std::array<size_t, kTableRows> &cases) {
   AssertMayWaitForDisk();
   Request state;
@@ -152,6 +161,10 @@ void Prove(const std::array<size_t, kTableRows> &cases) {
   Storage<Context> ctx;
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
+
+  // Where no name brings its object, none is covered.
+  g_table.name_brings_object = AnyCovered() || Either("name-brings-object");
+  ctx.value.filesystem.name_brings_object = g_table.name_brings_object;
 
   SyncPoint point(DirtyBounds{.mutation = 1, .atime = 1});
   bool more = true;

@@ -78,7 +78,8 @@ class SyncPoint {
   enum class Part {
     kStart,
     // An fsync of each object: the directories changed since their create; the
-    // new objects those cover, and the new directories none does; the rest.
+    // new objects those cover (BackingFilesystem::name_brings_object), and the
+    // new directories none does; the rest.
     kChangedDirectories,
     kNewObjects,
     kOthers,
