@@ -20318,8 +20318,9 @@ cc_library(
 # The symbols that make_stubs.cc defines.
 MAKE_STUBS = [
     "_ZN4dcfs10DirCacheFS11CreateChildERNS_7RequestElNSt3__117basic_string_v" +
-    "iewIcNS3_11char_traitsIcEEEENS_7DiskRefIFN4absl12lts_202608176StatusERK" +
-    "NS_8MutationERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
+    "iewIcNS3_11char_traitsIcEEEENS_7DiskRefIFN4absl12lts_202608178StatusOrI" +
+    "NS_7NameWasEEERKNS_8MutationERKN7bedrock14FileDescriptorEEEEPKNS_11Fuse" +
+    "RequestEb",
     "_ZN4dcfs10DirCacheFS11RequireAttrEl",
     "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ERNS_7RequestElRK5statxN4absl12lt" +
     "s_2026081712optional_refIS4_EE",
@@ -31581,30 +31582,32 @@ MAKE_PLANTS = {
         (
             "made_as_another",
             "make-caller",
-            "return MknodAt(ctx_, request, mutation, caller, parent_fd,",
-            "return MknodAt(ctx_, request, mutation, Credentials{}, parent_fd,",
+            "MknodAt(ctx_, request, mutation, caller,\n",
+            "MknodAt(ctx_, request, mutation, Credentials{},\n",
             "dir_cache_fs_names.cc",
         ),
         (
             "ended_before_the_make",
             "under-no-mutation",
-            "  absl::Status created = do_create(mutation, parent_fd);\n",
+            "  absl::StatusOr<NameWas> created = do_create(mutation, " +
+            "parent_fd);\n",
             "  mutation.End();\n" +
-            "  absl::Status created = do_create(mutation, parent_fd);\n",
+            "  absl::StatusOr<NameWas> created = do_create(mutation, " +
+            "parent_fd);\n",
             "dir_cache_fs.cc",
         ),
         (
             "made_with_another_mode",
             "make-mode",
-            "name, mode, rdev);",
-            "name, S_IFREG, rdev);",
+            "name, mode, rdev));",
+            "name, S_IFREG, rdev));",
             "dir_cache_fs_names.cc",
         ),
         (
             "made_with_another_device",
             "make-device",
-            "name, mode, rdev);",
-            "name, mode, rdev + 1);",
+            "name, mode, rdev));",
+            "name, mode, rdev + 1));",
             "dir_cache_fs_names.cc",
         ),
         (
@@ -31752,9 +31755,9 @@ MAKE_PLANTS = {
             "another_flag",
             "create-flags",
             "open_flags, request.mode)\n" +
-            "                        .status();",
+            "                            .status();",
             "open_flags | O_TRUNC, request.mode)\n" +
-            "                        .status();",
+            "                            .status();",
         ),
         (
             "not_opened_but_another_error",
@@ -31833,17 +31836,16 @@ MAKE_PLANTS = {
         (
             "the_open_of_what_is_there_not_told",
             "another-errno",
-            "                return OpenFileAt(ctx_, state, mutation, " +
-            "caller, parent_fd,\n" +
-            "                                  name, open_flags, " +
-            "request.kill_suidgid)\n" +
-            "                    .status();\n",
-            "                OpenFileAt(ctx_, state, mutation, caller, " +
+            "  RETURN_IF_ERROR(OpenFileAt(ctx_, state, mutation, caller, " +
             "parent_fd,\n" +
-            "                           name, open_flags, " +
+            "                             request.name, open_flags, " +
             "request.kill_suidgid)\n" +
-            "                    .IgnoreError();\n" +
-            "                return status;\n",
+            "                      .status());\n",
+            "  OpenFileAt(ctx_, state, mutation, caller, parent_fd, " +
+            "request.name,\n" +
+            "             open_flags, request.kill_suidgid)\n" +
+            "      .IgnoreError();\n" +
+            "  if (!status.ok()) return status;\n",
         ),
         (
             "the_callers_capability_not_told",
@@ -31854,20 +31856,19 @@ MAKE_PLANTS = {
         (
             "a_new_file_asked_for_and_another_opened",
             "another-errno",
-            "                if (!may_be_there || StatusToErrno(status) != " +
-            "EEXIST) {\n" +
-            "                  return status;\n" +
-            "                }\n",
-            "                if (StatusToErrno(status) != EEXIST) return " +
-            "status;\n" +
-            "                if (!may_be_there) return " +
-            "ErrnoToStatus(ELOOP, \"\");\n",
+            "  if (!may_be_there || StatusToErrno(status) != EEXIST) {\n" +
+            "    return status;\n" +
+            "  }\n",
+            "  if (StatusToErrno(status) != EEXIST) return status;\n" +
+            "  if (!may_be_there) return ErrnoToStatus(ELOOP, \"\");\n",
         ),
         (
             "opened_for_a_program",
             "open-what-is-there",
-            "        if (req.CallerIsShownAProgram(opts_.proc_dir)) {\n",
-            "        if (!req.CallerIsShownAProgram(opts_.proc_dir)) {\n",
+            "  if (req.CallerIsShownAProgram(opts_.proc_dir)) {\n" +
+            "    return ErrnoToStatus(ELOOP",
+            "  if (!req.CallerIsShownAProgram(opts_.proc_dir)) {\n" +
+            "    return ErrnoToStatus(ELOOP",
         ),
     ],
     "make_node_that_fails": [
@@ -31896,7 +31897,7 @@ MAKE_PLANTS = {
             "    mutation.End();\n" +
             "    return AnswerToFailedMake(request, asked_again, parent, " +
             "name,\n" +
-            "                              std::move(created));\n" +
+            "                              std::move(created).status());\n" +
             "  }\n",
             "  static_cast<void>(asked_again);\n",
             "dir_cache_fs.cc",
@@ -31935,14 +31936,14 @@ MAKE_PLANTS = {
             "                   OpenNode(ctx_, request, parent, O_RDONLY | " +
             "O_DIRECTORY));\n" +
             "  ctx_.events->MutationSyscallStarting(ctx_);\n" +
-            "  absl::Status created",
+            "  absl::StatusOr<NameWas> created",
             "  absl::StatusOr<FileDescriptor> opened =\n" +
             "      OpenNode(ctx_, request, parent, O_RDONLY | O_DIRECTORY);\n" +
             "  if (!opened.ok()) return ErrnoToStatus(EIO, \"an open " +
             "failed\");\n" +
             "  FileDescriptor parent_fd = *std::move(opened);\n" +
             "  ctx_.events->MutationSyscallStarting(ctx_);\n" +
-            "  absl::Status created",
+            "  absl::StatusOr<NameWas> created",
             "dir_cache_fs.cc",
         ),
     ],
@@ -31952,7 +31953,7 @@ MAKE_PLANTS = {
             "another-errno",
             "    return AnswerToFailedMake(request, asked_again, parent, " +
             "name,\n" +
-            "                              std::move(created));",
+            "                              std::move(created).status());",
             "    return AnswerToFailedMake(request, asked_again, parent, " +
             "name,\n" +
             "                              ErrnoToStatus(EIO, \"a make " +

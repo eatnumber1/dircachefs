@@ -74,6 +74,10 @@ inline const ProcDir &NoProcDir() {
 // The daemon's lifetime table: its descriptors and its removed rows.
 using DaemonLifetimes = LifetimeTable<FileDescriptor, CachedAttr>;
 
+// Whether the syscall of a successful create made the name, or opened what had
+// it. (Without O_TRUNC that open starts no journal handle: MutationReturned.)
+enum class NameWas { kAbsent, kThere };
+
 // DirCacheFS is the low-level FUSE filesystem: every op below reads and
 // writes through the metadata cache and backing.h against `ctx_`, never
 // touching the backing filesystem or ctx_.mounts directly itself -- that is
@@ -1546,10 +1550,19 @@ class DirCacheFS : private Bookkeeping {
   // writable access mode).
   absl::StatusOr<NewChild> CreateChild(
       Request &request, InodeId parent, std::string_view name,
-      DiskRef<absl::Status(const Mutation &mutation,
-                           const FileDescriptor &parent_fd)>
+      DiskRef<absl::StatusOr<NameWas>(const Mutation &mutation,
+                                      const FileDescriptor &parent_fd)>
           do_create,
       const FuseRequest *absl_nullable asked_again, bool open_for_write = false)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+
+  // Create's syscall: makes the file, or, where a name that the kernel had as
+  // absent is there and the caller did not forbid it, opens what has it.
+  absl::StatusOr<NameWas> CreateOrOpen(Request &state, FuseRequest &req,
+                                       const Mutation &mutation,
+                                       const Credentials &caller,
+                                       const FileDescriptor &parent_fd,
+                                       const CreateRequest &request)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // The error to reply to a make of `name` in `parent`, a create's or a link's,
