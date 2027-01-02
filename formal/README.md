@@ -6681,6 +6681,7 @@ out.
 | `refusal_kept` | `DirAttrsTrue` | an unlink, the `FORGET`; the server removes the hidden name and says that it failed (rule 7) |
 | `mark_cleared` | `LeftoverIsMarked` | an unlink, a sync point (rule 8) |
 | `suspect_cleared` | `NoGhostName` | the client keeps the name of a mapped file that was replaced; a sync point, a kill: the next run records that name, and the client removes it (rule 8) |
+| `stop_trusted` | `NoGhostName` | the client keeps the name of a mapped file that was replaced; a stop that ends the run clean: the next one does not expect such a name, records it, and the client removes it (rule 8; the code before row F4235) |
 | `not_searched` | `RepliesTrue` | an unlink of one of two names, a crash; a stat is told two (rule 8) |
 | `count_kept` | `RepliesTrue` | a file is closed while the client still reads it, and one of its two names is removed: the client keeps a name of its own; a crash; a stat is told the count from before (rule 9) |
 | `server_count` | `FileAttrsTrue` | an unlink of one of two names; the server's count is recorded (rule 9) |

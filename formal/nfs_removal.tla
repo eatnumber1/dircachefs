@@ -203,13 +203,14 @@
 (* dcfs leaves the page cache, so a note needs a sync for a power loss     *)
 (* only; no other client changes the export.                               *)
 (*                                                                         *)
-(* Left out: a request of a client that has lost its power, or of a dcfs   *)
-(* that was killed, carried out after the next start has looked; a LINK    *)
-(* (gone_rows.tla has the count with one); an export that is changed by    *)
-(* others; the times of D's parent while D is there; and what dcfs.tla has:*)
-(* requests that overlap, the fast path of                                 *)
-(* phase 1, fills and their guards. dcfs serves one request at a time      *)
-(* here, as it does.                                                       *)
+(* Left out: that a start after a clean stop on the same boot takes the    *)
+(* dirty rows as they are (dcfs_steps.tla, StartTrusts): here each start   *)
+(* makes them unknown; a request of a client that has lost its power, or   *)
+(* of a dcfs that was killed, carried out after the next start has looked; *)
+(* a LINK (gone_rows.tla has the count with one); an export that is        *)
+(* changed by others; the times of D's parent while D is there; and what   *)
+(* dcfs.tla has: requests that overlap, the fast path of phase 1, fills    *)
+(* and their guards. dcfs serves one request at a time here, as it does.   *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, TLC
 
@@ -321,6 +322,8 @@ BugRefusalKept == "refusal_kept" \in Bugs
 BugMarkCleared == "mark_cleared" \in Bugs
 \* Rule 8: or while D is suspect.
 BugSuspectCleared == "suspect_cleared" \in Bugs
+\* Rule 8: a stop while D is suspect ends the run clean.
+BugStopTrusted == "stop_trusted" \in Bugs
 \* Rule 8: a start serves before it has listed what is dirty.
 BugNotSearched == "not_searched" \in Bugs
 \* Rule 9: a start keeps the count of a dirty row.
@@ -398,7 +401,7 @@ ASSUME /\ MaxDowns \in Nat
              "reaps_by_count", "records_clients", "records_hidden",
              "refusal_kept", "removed_early", "removes_unfit",
              "restore_dropped", "restore_unasked", "rows_left", "server_count",
-             "stale_retires", "stop_removes", "suspect_cleared",
+             "stale_retires", "stop_removes", "stop_trusted", "suspect_cleared",
              "time_forgotten", "time_not_put_back", "times_kept",
              "times_unlisted", "unlinks", "waits_unchecked"}
 
@@ -1599,7 +1602,7 @@ Stopping ==
     /\ AtStop = {} \/ Refusals # {}
     /\ mtime # "owed"
     /\ Stopped
-    /\ begun' = (suspect # {})
+    /\ begun' = (suspect # {} /\ ~BugStopTrusted)
     /\ UNCHANGED <<name, late, reading, dir, moved, asked, old, ust,
                    uat, by, serving, held, noted, synced, before, intent,
                    db, disk, off, set, mtime, aged, raised, blind, connected>>
