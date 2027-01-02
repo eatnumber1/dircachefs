@@ -387,6 +387,44 @@ TEST_F(LeftHiddenNamesTest, AStartListsForNamesOfTheClient) {
   EXPECT_THAT(Find("later boot", "later boot"), Not(IsOk()));
 }
 
+// A stop may come while the client has such a name, which it then removes with
+// no dcfs to see it. The stop is clean, and the next start takes the cache's
+// rows as they are, but it lists for such names all the same.
+// No proof: what the start finds is the kernel's answers. Tried:
+// formal/nfs_removal.tla, which has the rule
+// (known_bugs/nfs_removal_stop_trusted) and not these rows.
+TEST_F(LeftHiddenNamesTest, AStartAfterACleanStopListsForThemToo) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  WriteFile(Path("d/file"));
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("d/file"), DirFd::Cwd(),
+                            Path("e/.nfs01"), 0),
+              IsOk());
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  // As a start leaves it (Start() is without one the first time).
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
+  ASSERT_THAT(MarkDirty(ctx_, {{e}}), IsOk());
+  ASSERT_THAT(StopAndStart("boot"), IsOk());
+  ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  ASSERT_TRUE(hidden_->MayHaveClientsName(e));
+  ASSERT_EQ(Lookup(d, "file").second.attr.nlink, 2u);
+
+  EndSession(se_);
+  se_ = nullptr;
+  ASSERT_THAT(EndRun(), IsOk());
+  ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("e/.nfs01"), 0), IsOk());
+  ASSERT_THAT(StopAndStart("boot"), IsOk());
+  ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  EXPECT_EQ(Lookup(e, ".nfs01").second.nodeid, 0u);
+  EXPECT_EQ(Lookup(d, "file").second.attr.nlink, 1u);
+  EXPECT_THAT(List(e, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+}
+
 // The client may remove its last name in a directory, and a program the
 // directory, once a start has listed it and before it looks that name up: that
 // fails no start. (Of a name that goes alone the lookup says only that there is
