@@ -45,6 +45,11 @@ actions:
       # A pull request from a fork gets no key, so it fails here at once, and
       # ci.yml runs its whole suite on GitHub's runners for it.
       - run: printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${BUILDBUDDY_API_KEY:?this is a fork; to submit it, push its commits to a branch of this repository}" "common:remote --bes_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >"$HOME/.bazelrc"
+      # A server ends after 3 hours without work, and for one in a machine that was
+      # saved longer ago they are over when it wakes. BuildBuddy says the same to
+      # the `bazel` of its own (enterprise/server/cmd/ci_runner/main.go), which
+      # tools/bazel does not start.
+      - run: echo "startup --max_idle_secs=0" >>"$HOME/.bazelrc"
       # The presubmit has two Bazel servers (the coverage stages' is the second),
       # each with an output base: the contents cache lets them share what one of
       # them unpacked. `common` is for `bazel query`, which takes no `build` line.
