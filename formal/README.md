@@ -6452,8 +6452,8 @@ file's handle names the directory it was read in; once the file has moved and
 the server has dropped its dentry, the handle answers `ESTALE` and the file is
 there (`fs/exportfs/expfs.c:exportfs_decode_fh_raw`). On any export the server
 also says `ESTALE` for an inode that it cannot read
-(`fs/nfsd/nfsfh.c:nfsd_set_fh_dentry`). `handle` is that in the model, and
-`ServerForgets` comes at any moment.
+(`fs/nfsd/nfsfh.c:nfsd_set_fh_dentry`). In the model (`SaysStale`) a read by the
+handle may say it at any moment, and the next one not.
 
 dcfs asks for an export with `no_subtree_check`, the default of `exports(5)`.
 With `subtree_check` a file that was renamed into another directory answers
@@ -6529,7 +6529,6 @@ changed.
 | `late` | the dentries whose `REMOVE` by the client is on its way | `nfs_do_call_unlink` |
 | `reading` | the dentries that a `READ` or a `WRITE` of the client's holds, though the file it was for is closed | `struct nfs_open_context` |
 | `dir`, `moved` | the directory: there, removed (the model then goes on in the one above), or that removed too; the hidden names that went up | |
-| `handle` | dcfs's handle of the file: read in this directory, read in another one the file was moved from, or that and no longer good | `subtree_check` |
 | `asked`, `old` | the client has the file's link count from before a `REMOVE` | `nfs_dentry_iput` |
 | `ust`, `uat`, `by` | each program's use of the file (an `O_PATH` descriptor, an open, a mapping, or a file of a dead mount), the dentry it is on, and the name it opened it by, which dcfs does not know | passthrough files |
 | `known`, `used` | the kernel can still open the file; the dentries that dcfs opened it on since then | no `FORGET` yet |
