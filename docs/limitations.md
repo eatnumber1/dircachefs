@@ -484,10 +484,12 @@ not do. The [manual](manual.md) says how to run it.
   will be lost" in the kernel's log), of a flush of the disk's cache that
   failed, and, over a source mounted read-only, of a journal that aborted while
   nobody used it; and where it gives no answer (no free inode, an immutable root
-  directory, no `/sys` for dcfs to read) dcfs logs a WARNING. xfs and btrfs do
-  not tell of a file's data, and a filesystem that dcfs has no choices for is
-  not asked. If the kernel's log names such a failure, delete the cache after
-  the next reboot, not before it.
+  directory, no `/sys` for dcfs to read) dcfs logs a WARNING. xfs and btrfs are
+  asked of each file when dcfs first sees it, and a file whose size on the disk
+  is another one is read again after the reboot; a cache that dcfs 0.4 or an
+  older one made has not asked. A filesystem that dcfs has no choices for is not
+  asked. If the kernel's log names such a failure, delete the cache after the
+  next reboot, not before it.
 - **On a filesystem dcfs has no choices for, and ext4 without a journal, the
   dirty set can grow until a reboot.** There a directory's failure to be written
   is told once too, so after a crash of the daemon alone every directory in the

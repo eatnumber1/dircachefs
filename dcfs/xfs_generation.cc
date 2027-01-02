@@ -41,7 +41,11 @@ struct IoctlRequest<XFS_IOC_BULKSTAT> {
 
 namespace dcfs {
 
-absl::StatusOr<uint32_t> XfsGeneration(const FileDescriptor &fd, uint64_t ino) {
+namespace {
+
+// What xfs says of the inode `ino` (XfsGeneration, XfsSizeOnDisk).
+absl::StatusOr<struct xfs_bstat> RecordOf(const FileDescriptor &fd,
+                                          uint64_t ino) {
   struct xfs_bstat record = {};
   __u64 asked = ino;
   __s32 count = 0;
@@ -54,7 +58,19 @@ absl::StatusOr<uint32_t> XfsGeneration(const FileDescriptor &fd, uint64_t ino) {
   request.ocount = &count;
   RETURN_IF_ERROR(
       BackingIoctl<XFS_IOC_FSBULKSTAT_SINGLE>(fd, &request).status());
+  return record;
+}
+
+}  // namespace
+
+absl::StatusOr<uint32_t> XfsGeneration(const FileDescriptor &fd, uint64_t ino) {
+  ASSIGN_OR_RETURN(struct xfs_bstat record, RecordOf(fd, ino));
   return record.bs_gen;
+}
+
+absl::StatusOr<uint64_t> XfsSizeOnDisk(const FileDescriptor &fd, uint64_t ino) {
+  ASSIGN_OR_RETURN(struct xfs_bstat record, RecordOf(fd, ino));
+  return static_cast<uint64_t>(record.bs_size);
 }
 
 absl::StatusOr<uint64_t> XfsRootInode(const FileDescriptor &fd) {

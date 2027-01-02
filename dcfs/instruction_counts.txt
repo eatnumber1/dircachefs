@@ -15,7 +15,7 @@
 op/lookup 1909693
 op/getattr 1045758
 op/create 46077473
-op/write4k 8480376
+op/write4k 8394229
 op/fsync 198079
 op/readdir100 79171565
 op/rename 53290015
@@ -85,21 +85,21 @@ fn/create	462675	walIndexAppend
 fn/write4k	1717200	__memset_avx2_unaligned_erms
 fn/write4k	1227815	sqlite3VdbeExec
 fn/write4k	315900	bedrock::ParseProcStatus(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-fn/write4k	300174	_int_malloc
-fn/write4k	196500	free
-fn/write4k	193002	__memcpy_avx_unaligned_erms
+fn/write4k	252064	_int_malloc
+fn/write4k	196900	free
+fn/write4k	192014	__memcpy_avx_unaligned_erms
 fn/write4k	185600	pthread_mutex_lock
 fn/write4k	158800	absl::lts_20260817::ByChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
 fn/write4k	130400	sqlite3BtreeInsert
 fn/write4k	127600	__pthread_mutex_unlock_usercnt
-fn/write4k	123702	malloc
-fn/write4k	116639	sqlite3BtreeIndexMoveto
-fn/write4k	115200	sqlite3VdbeRecordCompareWithSkip
+fn/write4k	123502	malloc
+fn/write4k	113779	sqlite3BtreeIndexMoveto
+fn/write4k	113000	sqlite3VdbeRecordCompareWithSkip
 fn/write4k	107100	sqlite3Malloc
-fn/write4k	104310	__memchr_avx2
-fn/write4k	96500	btreeBeginTrans
-fn/write4k	89900	sqlite3_step
+fn/write4k	103700	__memchr_avx2
+fn/write4k	95900	btreeBeginTrans
 fn/write4k	88755	getPageNormal
+fn/write4k	86300	sqlite3_step
 fn/write4k	85300	sqlite3VdbeHalt
 fn/write4k	82100	sqlite3_reset
 fn/fsync	25600	free

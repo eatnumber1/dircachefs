@@ -3163,6 +3163,7 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
                   (["accept"] if "EARLY_CALLS" not in defines and
                                  name != "upsert_inode_removed" else []),
         deps = [
+            "//dcfs:backing_filesystem",
             "//dcfs:file_handle",
             "//dcfs:handle_identity",
             "//dcfs:hidden_name_notes",
@@ -3197,7 +3198,8 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
   identity.stx_mtime.tv_nsec = UINT32_MAX;
   if (StatxTimesAreTimes(stx)) {
     RETURN_IF_ERROR(
-        UpsertInode(ctx, snapshot, handle, identity, backing_gen, born)
+        UpsertInode(ctx, snapshot, handle, identity, backing_gen, on_disk,
+                    born)
             .status());
   }
 """ + _RECORDS_AN_OBJECT,
@@ -3237,6 +3239,29 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
                     "if (!CanFill(ctx, snapshot, result.id)) {",
                     "if (!CanFill(ctx, snapshot, result.id) && " +
                     "result.id == 0) {",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_made_lost",
+            [
+                "LOST",
+                "MADE",
+            ],
+            [
+                (
+                    "believed",
+                    "what-the-disk-has",
+                    "if (on_disk == StatOnDisk::kNotKnownToDiffer) " +
+                    "return absl::OkStatus();",
+                    "if (on_disk != StatOnDisk::kDiffers || id != 0) " +
+                    "return absl::OkStatus();",
+                ),
+                (
+                    "believed_after_a_sync",
+                    "what-the-disk-has",
+                    "return MarkDirty(ctx, {{id}}, DirtyNeeds::kFailed);",
+                    "return MarkDirty(ctx, {{id}}, DirtyNeeds::kWritten);",
                 ),
             ],
         ),
