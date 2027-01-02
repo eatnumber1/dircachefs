@@ -41,6 +41,7 @@
 #include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
@@ -119,12 +120,13 @@ class TraceRecorderTest : public ::testing::Test {
   // A row for a backing object, with a handle derived from `ino`.
   absl::StatusOr<InodeId> Make(uint64_t ino, uint16_t mode) {
     std::string bytes = absl::StrCat("h", ino);
-    ASSIGN_OR_RETURN(UpsertResult row,
-                     UpsertInode(ctx_, BeginFill(ctx_),
-                                 FileHandle{.handle_type = 1,
-                                            .bytes = std::vector<uint8_t>(
-                                                bytes.begin(), bytes.end())},
-                                 Stx(ino, mode), 0));
+    ASSIGN_OR_RETURN(
+        UpsertResult row,
+        UpsertInode(ctx_, BeginFill(ctx_),
+                    FileHandle{.handle_type = 1,
+                               .bytes = std::vector<uint8_t>(bytes.begin(),
+                                                             bytes.end())},
+                    Stx(ino, mode), 0, StatOnDisk::kNotKnownToDiffer));
     return row.id;
   }
 

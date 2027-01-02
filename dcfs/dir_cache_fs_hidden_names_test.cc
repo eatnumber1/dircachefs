@@ -1561,7 +1561,8 @@ TEST_F(DirCacheFSTest, NothingIsRecordedOfADirectoryFromBeforeItsRemoval) {
     if (c.unread) observers_->Remove(&unread);
     ASSERT_EQ(error, 0);
     absl::Status recorded =
-        UpsertInode(ctx_, snapshot, read.handle, stx, /*backing_gen=*/0)
+        UpsertInode(ctx_, snapshot, read.handle, stx, /*backing_gen=*/0,
+                    StatOnDisk::kNotKnownToDiffer)
             .status();
     EXPECT_EQ(StatusToErrno(recorded), ESTALE) << recorded;
   }
