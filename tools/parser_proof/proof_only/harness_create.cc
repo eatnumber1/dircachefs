@@ -72,6 +72,15 @@
 namespace dcfs {
 namespace {
 
+// Where crux has a run for a create that may write and one for a create that
+// only reads, for its time: which this one is for. Else a run has both, and a
+// writer is the rarer.
+#ifdef PART
+constexpr bool kWrites = PART == 0;
+#else
+[[maybe_unused]] constexpr bool kWrites = true;
+#endif
+
 void CheckReplied(const Context &ctx, DirCacheFS &fs, const Before &before,
                   const SharedFd &now, uint32_t flags) {
   bool writes = (flags & O_ACCMODE) != O_RDONLY;
@@ -142,6 +151,9 @@ void Prove() {
   NamedRequest request;
   uint32_t flags = Any32("open-flags");
   bool writes = (flags & O_ACCMODE) != O_RDONLY;
+#ifdef PART
+  Assume(writes == kWrites);
+#endif
   g_make.only_reads = !writes;
   g_make.needs_no_row =
       before.reads_move_nothing || (before.refs > 0 && g_open.mutation_row);
@@ -150,7 +162,8 @@ void Prove() {
   absl::Status answer =
       fs.Create(state, request.value(), kParent, {.name = "f", .flags = flags});
 #ifdef VACUITY_REFUSE
-  if (g_open.replies == 0 && writes && g_open.marked) {
+  if (g_open.replies == 0 && writes == kWrites &&
+      (writes ? g_open.marked : g_make.given_back)) {
     Check(false, "vacuity-refuse");
   }
 #endif
@@ -178,7 +191,7 @@ void Prove() {
         "open-for-write");
   CheckTheInvariant(fs, before);
 #ifdef VACUITY_ACCEPT
-  if (answer.ok() && writes) Check(false, "vacuity-accept");
+  if (answer.ok() && writes == kWrites) Check(false, "vacuity-accept");
 #endif
 }
 

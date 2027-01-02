@@ -61,6 +61,8 @@ absl::Status OpenFiles::Close(uint64_t handle) {
   RET_CHECK(!writable || file.writable_refs > 0)
       << "writable_refs underflow for inode " << ino;
   --file.refs;
+  ++file.changes;
+  file.was_closed = true;
   // No writer of this run is left to write through it (review L-a); a
   // readers' shared fd stays.
   if (writable && --file.writable_refs == 0) file.DropWriterState();

@@ -73,6 +73,8 @@
 //
 // Not covered:
 // - Create, Tmpfile and their undo;
+// - an undo that is the file's last close, as another open ended meanwhile
+//   (DirCacheFSTest.ARefusedOpenThatIsTheLastEndsTheHold);
 // - a commit that fails but is durable;
 // - a dcfs without a mark (Context::mark is null), as a unit test has;
 // - which writer's descriptor is kept (O_APPEND, access mode 3);

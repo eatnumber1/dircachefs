@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/backing.h"
@@ -93,11 +94,12 @@ absl::Status Unheard(Context &, Request &, const int &fd) {
 
 // What harness_release_record.cc proves of it.
 absl::Status
-RecordReleased(Context &ctx, Request &, InodeId id, const int &fd, bool written, bool, struct statx *absl_nullable fetched) __asm__(
+RecordReleased(Context &ctx, Request &, InodeId id, const int &fd, bool written, bool, absl::FunctionRef<bool()> end_hold, struct statx *absl_nullable fetched) __asm__(
     "_ZN4dcfs17FillReleasedAttrsERNS_7ContextERNS_7RequestElRKN7bedrock14"
-    "FileDescriptorEbbP5statx");
+    "FileDescriptorEbbN4absl12lts_2026081711FunctionRefIFbvEEEP5statx");
 absl::Status RecordReleased(Context &ctx, Request &, InodeId id, const int &fd,
                             bool written, bool,
+                            absl::FunctionRef<bool()> end_hold,
                             struct statx *absl_nullable fetched) {
   Check(id == g_open.id, "record-inode");
   CheckIsOpen(fd);
@@ -106,7 +108,7 @@ absl::Status RecordReleased(Context &ctx, Request &, InodeId id, const int &fd,
   if (!OpenFails("statx-of-record") && fetched != nullptr) {
     *fetched = ReadTheFile();
   }
-  if (!g_open.exists) return absl::OkStatus();
+  if (!end_hold() || !g_open.exists) return absl::OkStatus();
   if (OpenFails("record")) {
     g_stop.record_failed = true;
     return AnyErrno();

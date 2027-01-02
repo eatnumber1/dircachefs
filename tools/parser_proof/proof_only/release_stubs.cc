@@ -174,6 +174,7 @@ RawStatx ReleaseStatx(DirFd, std::string_view, int, unsigned int) __asm__(
 RawStatx ReleaseStatx(DirFd fd, std::string_view, int, unsigned int) {
   CheckMayRead(fd.descriptor());
   Check(!g_release.asked, "a-second-statx");
+  Check(!g_release.hold_ends, "read-after-the-hold");
   g_release.asked = true;
   RawStatx raw = {.status = Inlined(0), .value = g_release.stx};
   if (Either("statx")) {
@@ -295,6 +296,7 @@ absl::StatusOr<XattrSet> ReadXattrs(Context &, Request &,
   // The capability is read under the statx's snapshot
   // (formal/dcfs_atime.tla, FRStat).
   Check(g_release.answered, "xattrs-before-the-statx");
+  Check(!g_release.hold_ends, "read-after-the-hold");
   Check(!g_release.dead, "xattrs-of-a-dead-mounts-file");
   g_release.xattrs_read = true;
   if (Either("read-xattrs")) {
