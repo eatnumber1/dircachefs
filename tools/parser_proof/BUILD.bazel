@@ -16721,27 +16721,27 @@ call_proof(
         (
             "gone_connection_left",
             "held-mounts-row",
-            "          RETURN_IF_ERROR(RemoveHeldMount(ctx.db, " +
+            "            RETURN_IF_ERROR(RemoveHeldMount(lock.db(), " +
             "*gone_connection));\n",
             "",
         ),
         (
             "gone_connection_passed_over",
             "held-mounts-row",
-            "          RETURN_IF_ERROR(RemoveHeldMount(ctx.db, " +
+            "            RETURN_IF_ERROR(RemoveHeldMount(lock.db(), " +
             "*gone_connection));\n",
-            "          RemoveHeldMount(ctx.db, " +
+            "            RemoveHeldMount(lock.db(), " +
             "*gone_connection).IgnoreError();\n",
         ),
         (
             "not_synced",
             "commit-not-synced",
-            "        return SetCleanShutdown(ctx.db, true);\n" +
-            "      },\n" +
-            "      sqlite3::Durability::kSync));\n",
-            "        return SetCleanShutdown(ctx.db, true);\n" +
-            "      },\n" +
-            "      sqlite3::Durability::kNormal));\n",
+            "          return SetCleanShutdown(lock.db(), true);\n" +
+            "        },\n" +
+            "        sqlite3::Durability::kSync));\n",
+            "          return SetCleanShutdown(lock.db(), true);\n" +
+            "        },\n" +
+            "        sqlite3::Durability::kNormal));\n",
         ),
         (
             "durable_rows_kept",
@@ -16751,7 +16751,7 @@ call_proof(
             "  // Model: StopFlag.\n",
         ),
     ],
-    replaced = LOG_STUBS + SMALL_TABLE_STUB + [
+    replaced = LOG_STUBS + MUTEX_STUBS + SMALL_TABLE_STUB + [
         "_ZN4dcfs14RecordFailuresERNS_7ContextE",
         "_ZN4dcfs15RemoveHeldMountERN7bedrock7sqlite310ConnectionEj",
         "_ZN4dcfs16SetCleanShutdownERN7bedrock7sqlite310ConnectionEb",
@@ -16763,6 +16763,7 @@ call_proof(
     source = "proof_only/harness_finish_run.cc",
     stubs = [
         ":finish_stubs",
+        ":mutex_stubs",
         "@bedrock//bedrock/proof:log_stubs",
         ":small_table_stub",
     ],
@@ -16771,6 +16772,7 @@ call_proof(
         ":finish_ghost",
         "//dcfs:context",
         "//dcfs:metadata_cache",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
         "@bedrock//bedrock:sqlite",
@@ -16785,25 +16787,29 @@ call_proof(
         (
             "the_debt_left",
             "started-with-the-debt",
-            "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
-            "wed(ctx.db, false); },\n" +
-            "                                     sqlite3::Durability::" +
-            "kSync));\n",
+            "  {\n" +
+            "    WriteLock lock(ctx.cache);\n" +
+            "    RETURN_IF_ERROR(\n" +
+            "        lock.db().Transaction([&] { return SetSyncOwed(" +
+            "lock.db(), false); },\n" +
+            "                              sqlite3::Durability::kSync));\n" +
+            "  }\n",
             "  if (owed) return absl::OkStatus();\n" +
-            "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
-            "wed(ctx.db, false); },\n" +
-            "                                     sqlite3::Durability::" +
-            "kSync));\n",
+            "  {\n" +
+            "    WriteLock lock(ctx.cache);\n" +
+            "    RETURN_IF_ERROR(\n" +
+            "        lock.db().Transaction([&] { return SetSyncOwed(" +
+            "lock.db(), false); },\n" +
+            "                              sqlite3::Durability::kSync));\n" +
+            "  }\n",
         ),
         (
             "cleared_without_a_wal_fsync",
             "debt-cleared-not-synced",
-            "SetSyncOwed(ctx.db, false); },\n" +
-            "                                     sqlite3::Durability::" +
-            "kSync));",
-            "SetSyncOwed(ctx.db, false); },\n" +
-            "                                     sqlite3::Durability::" +
-            "kNormal));",
+            "SetSyncOwed(lock.db(), false); },\n" +
+            "                              sqlite3::Durability::kSync));",
+            "SetSyncOwed(lock.db(), false); },\n" +
+            "                              sqlite3::Durability::kNormal));",
         ),
         (
             "a_failed_sync_passed_over",
@@ -16817,14 +16823,20 @@ call_proof(
             "debt-cleared-not-durable",
             "  RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) " +
             "<< \"the sync the start owes\";\n" +
-            "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
-            "wed(ctx.db, false); },\n" +
-            "                                     sqlite3::Durability::" +
-            "kSync));\n",
-            "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
-            "wed(ctx.db, false); },\n" +
-            "                                     sqlite3::Durability::" +
-            "kSync));\n" +
+            "  {\n" +
+            "    WriteLock lock(ctx.cache);\n" +
+            "    RETURN_IF_ERROR(\n" +
+            "        lock.db().Transaction([&] { return SetSyncOwed(" +
+            "lock.db(), false); },\n" +
+            "                              sqlite3::Durability::kSync));\n" +
+            "  }\n",
+            "  {\n" +
+            "    WriteLock lock(ctx.cache);\n" +
+            "    RETURN_IF_ERROR(\n" +
+            "        lock.db().Transaction([&] { return SetSyncOwed(" +
+            "lock.db(), false); },\n" +
+            "                              sqlite3::Durability::kSync));\n" +
+            "  }\n" +
             "  RETURN_IF_ERROR(SyncEveryBacking(ctx, request)) " +
             "<< \"the sync the start owes\";\n",
         ),
@@ -16864,10 +16876,11 @@ call_proof(
             "",
         ),
     ],
-    replaced = DURABLE_STUBS + FIRST_START_STUBS,
+    replaced = DURABLE_STUBS + FIRST_START_STUBS + MUTEX_STUBS,
     source = "proof_only/harness_owed_sync.cc",
     stubs = [
         ":durable_stubs",
+        ":mutex_stubs",
         "@bedrock//bedrock/proof:log_stubs",
         ":first_start_stubs",
     ],
@@ -26145,8 +26158,10 @@ START_PLANTS = {
         (
             "mapping_not_recorded",
             "ids-not-recorded",
-            "        RETURN_IF_ERROR(SetSourceIdMap(\n            ctx.db, " +
-            "IdMapRecord(ctx.mounts.source_id_map(), ctx.overflow_ids)));\n",
+            "          RETURN_IF_ERROR(SetSourceIdMap(\n" +
+            "              lock.db(),\n" +
+            "              IdMapRecord(ctx.mounts.source_id_map(), " +
+            "ctx.overflow_ids)));\n",
             "",
         ),
         (
@@ -26192,7 +26207,7 @@ START_PLANTS = {
         (
             "last_mapping_still_recorded",
             "ids-under-another-record",
-            "    return ForgetSourceIdMap(ctx.db);\n",
+            "    return ForgetSourceIdMap(lock.db());\n",
             "    return absl::OkStatus();\n",
         ),
     ],
@@ -26208,22 +26223,23 @@ START_PLANTS = {
         (
             "clean_left",
             "clean-while-running",
-            "      [&]() -> absl::Status {\n" +
-            "        RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));\n" +
-            "        if (rebooted) {",
-            "      [&]() -> absl::Status {\n        if (rebooted) {",
+            "        [&]() -> absl::Status {\n" +
+            "          RETURN_IF_ERROR(SetCleanShutdown(lock.db(), false));\n" +
+            "          if (rebooted) {",
+            "        [&]() -> absl::Status {\n          if (rebooted) {",
         ),
         (
             "not_durable",
             "start-not-durable",
-            "      },\n      sqlite3::Durability::kSync));\n  // No row an",
-            "      }));\n  // No row an",
+            "        },\n        sqlite3::Durability::kSync));\n  }\n" +
+            "  // No row an",
+            "        }));\n  }\n  // No row an",
         ),
         (
             "live_mounts_dropped",
             "live-mount-dropped",
-            "        if (rebooted) {\n          // Every row",
-            "        if (clean) {\n          // Every row",
+            "          if (rebooted) {\n            // Every row",
+            "          if (clean) {\n            // Every row",
         ),
         (
             "failed_close_ignored",
@@ -26297,7 +26313,7 @@ START_PLANTS = {
         (
             "boot_not_named",
             "boot-not-named",
-            "        RETURN_IF_ERROR(SetBootId(ctx.db, boot_id));\n",
+            "          RETURN_IF_ERROR(SetBootId(lock.db(), boot_id));\n",
             "",
         ),
         (
@@ -26309,8 +26325,8 @@ START_PLANTS = {
         (
             "dead_mounts_kept",
             "held-mount",
-            "        if (rebooted) {\n          // Every row",
-            "        if (rebooted && clean) {\n          // Every row",
+            "          if (rebooted) {\n            // Every row",
+            "          if (rebooted && clean) {\n            // Every row",
         ),
         (
             "died_on_another_boot",
@@ -26337,10 +26353,11 @@ START_PLANTS = {
         (
             "names_not_recorded",
             "names-not-recorded",
-            "        return SetClosedMountpoints(ctx.db, mountpoints);",
-            "        return mountpoints.empty()\n" +
-            "                   ? SetClosedMountpoints(ctx.db, mountpoints)\n" +
-            "                   : absl::OkStatus();",
+            "          return SetClosedMountpoints(lock.db(), mountpoints);",
+            "          return mountpoints.empty()\n" +
+            "                     ? SetClosedMountpoints(lock.db(), " +
+            "mountpoints)\n" +
+            "                     : absl::OkStatus();",
         ),
     ],
     "died_same_name": [
@@ -26429,7 +26446,7 @@ START_PLANTS = {
         (
             "unrecorded_reads_not_synced",
             "sync-not-owed",
-            "    return SetSyncOwed(ctx.db, true);\n",
+            "    return SetSyncOwed(lock.db(), true);\n",
             "    return absl::OkStatus();\n",
         ),
         (
@@ -26459,7 +26476,7 @@ START_PLANTS = {
         (
             "mount_not_named",
             "mount-not-named",
-            "        RETURN_IF_ERROR(SetMountId(ctx.db, mount_id));\n",
+            "          RETURN_IF_ERROR(SetMountId(lock.db(), mount_id));\n",
             "",
         ),
         (
@@ -26527,9 +26544,10 @@ START_PLANTS = {
             start + "_" + rows,
             [],
         ),
-        replaced = START_STUBS + NO_SQLITE_STUBS,
+        replaced = START_STUBS + MUTEX_STUBS + NO_SQLITE_STUBS,
         source = "proof_only/harness_start_run.cc",
         stubs = [
+            ":mutex_stubs",
             ":no_sqlite_stubs",
             "@bedrock//bedrock/proof:log_stubs",
             ":start_stubs",
@@ -26588,9 +26606,11 @@ START_NFS_PLANTS = {
         ],
         last = [":start_text_stubs"],
         plants = START_NFS_PLANTS.get(start, []),
-        replaced = START_STUBS + NO_SQLITE_STUBS + START_LATE_STUBS,
+        replaced = START_STUBS + MUTEX_STUBS + NO_SQLITE_STUBS +
+                   START_LATE_STUBS,
         source = "proof_only/harness_start_run.cc",
         stubs = [
+            ":mutex_stubs",
             ":no_sqlite_stubs",
             "@bedrock//bedrock/proof:log_stubs",
             ":start_stubs",

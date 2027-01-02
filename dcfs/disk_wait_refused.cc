@@ -7,6 +7,7 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/cache.h"
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
 #include "dcfs/inline_io.h"
@@ -21,22 +22,6 @@
 
 namespace dcfs {
 namespace {
-
-// What the write lock of the cache is to do with the permission: it gives it up
-// while it is held.
-class ABSL_SCOPED_LOCKABLE WriteLock {
- public:
-  // Clang does not look at a default one that does nothing.
-  // NOLINTBEGIN(modernize-use-equals-default)
-  // Not ABSL_UNLOCK_FUNCTION: after that clang does not give it back.
-  WriteLock() __attribute__((release_capability(kMayWaitForDisk))) {}
-  ~WriteLock() ABSL_UNLOCK_FUNCTION() {}
-  // NOLINTEND(modernize-use-equals-default)
-  WriteLock(const WriteLock &) = delete;
-  WriteLock &operator=(const WriteLock &) = delete;
-  WriteLock(WriteLock &&) = delete;
-  WriteLock &operator=(WriteLock &&) = delete;
-};
 
 absl::Status Statx() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   return absl::OkStatus();
@@ -61,9 +46,9 @@ absl::Status WithARequest(Request &request) {
   return Ask(request);  // expected-warning {{requires holding}}
 }
 
-absl::Status WithARequestUnderTheLock(Request &request)
+absl::Status WithARequestUnderTheLock(Cache &cache, Request &request)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-  WriteLock lock;
+  WriteLock lock(cache);
   return Ask(request);  // expected-warning {{requires holding}}
 }
 
@@ -72,29 +57,31 @@ absl::Status PassesOn(DiskRef<absl::Status()> ask)
   return ask();
 }
 
-absl::Status AroundTheLock() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+absl::Status AroundTheLock(Cache &cache)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   absl::Status before = Statx();
   {
-    WriteLock lock;
+    WriteLock lock(cache);
   }
   before.Update(Marked());
   return before;
 }
 
-absl::Status UnderTheLock() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-  WriteLock lock;
+absl::Status UnderTheLock(Cache &cache)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  WriteLock lock(cache);
   return Statx();  // expected-warning {{requires holding}}
 }
 
-absl::Status ByAnotherUnderTheLock()
+absl::Status ByAnotherUnderTheLock(Cache &cache)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-  WriteLock lock;
+  WriteLock lock(cache);
   return Marked();  // expected-warning {{requires holding}}
 }
 
-absl::Status PassedOnUnderTheLock(DiskRef<absl::Status()> ask)
+absl::Status PassedOnUnderTheLock(Cache &cache, DiskRef<absl::Status()> ask)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-  WriteLock lock;
+  WriteLock lock(cache);
   return ask();  // expected-warning {{requires holding}}
 }
 
@@ -110,14 +97,38 @@ absl::Status ByAnUnmarkedLambda()
   }));
 }
 
+absl::Status WithTheConnection(Cache &cache)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  WriteLock lock(cache);
+  return lock.db().Transaction([] { return absl::OkStatus(); });
+}
+
+absl::Status TakesTheLock(Cache &cache)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  WriteLock lock(cache);
+  return absl::OkStatus();
+}
+
+// It would wait for itself.
+absl::Status TwiceTheLock(Cache &cache)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  WriteLock lock(cache);
+  return TakesTheLock(cache);  // expected-warning {{requires holding}}
+}
+
+absl::Status TheLockWithoutThePermission(Cache &cache) {
+  WriteLock lock(cache);  // expected-warning {{was not held}}
+  return absl::OkStatus();
+}  // expected-warning {{still held}}
+
 co::Co<absl::Status> Coroutine()
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   co_return Statx();
 }
 
-co::Co<absl::Status> AwaitedUnderTheLock()
+co::Co<absl::Status> AwaitedUnderTheLock(Cache &cache)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
-  WriteLock lock;
+  WriteLock lock(cache);
   co_return co_await Coroutine();  // expected-warning {{requires holding}}
 }
 
@@ -130,11 +141,11 @@ co::Co<absl::StatusOr<int>> Answer()
   co_return 0;
 }
 
-absl::Status MadeBeforeTheLock()
+absl::Status MadeBeforeTheLock(Cache &cache)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   InlineIo io;
   co::Request<absl::StatusOr<int>> made(io, Answer());
-  WriteLock lock;
+  WriteLock lock(cache);
   absl::StatusOr<int> answer =
       AnswerAtOnce(io, made);  // expected-warning {{requires holding}}
   return answer.status();

@@ -1842,7 +1842,8 @@ absl::Status Startup(Context &ctx, Request &request, FileDescriptor source_fd,
 // no later start need look at it, and the kernel gives the number out again
 // (row F4045).
 absl::Status FinishRun(Context &ctx,
-                       std::optional<uint32_t> gone_connection = std::nullopt);
+                       std::optional<uint32_t> gone_connection = std::nullopt)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Applies the fields `update` selects (SetattrRequest::changes, from a
 // setattr request) to `id` on the backing filesystem, via an O_PATH fd

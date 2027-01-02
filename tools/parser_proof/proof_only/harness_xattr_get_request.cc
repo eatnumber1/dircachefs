@@ -170,14 +170,15 @@ void Prove() {
   ForEachObject({}, ProveRequest);
   ForEachObject({.gone = true}, ProveRequest);
   ProveRequest({.object = Object::kStub});
-  ForEachFailure({.cache = Cache::kDoesNot}, ProveRequest);
-  ForEachFailure({.cache = Cache::kKnows}, ProveRequest);
+  ForEachFailure({.cache = CacheSays::kDoesNot}, ProveRequest);
+  ForEachFailure({.cache = CacheSays::kKnows}, ProveRequest);
   if (kName == Name::kAcl || kName == Name::kDefaultAcl) {
     for (bool known_outside : {false, true}) {
       ForEachObject({.guarded = true, .known_outside = known_outside},
                     ProveRequest);
     }
-    ForEachFailure({.cache = Cache::kDoesNot, .guarded = true}, ProveRequest);
+    ForEachFailure({.cache = CacheSays::kDoesNot, .guarded = true},
+                   ProveRequest);
   }
   if (kName == Name::kMadeAcl) {
     ForEachObject({.mode_says_all = true}, ProveRequest);
@@ -189,7 +190,7 @@ void Prove() {
                       .known_outside = known_outside});
       }
       ProveRequest({.object = object,
-                    .cache = Cache::kDoesNot,
+                    .cache = CacheSays::kDoesNot,
                     .failing_read = ReadStep::kKnownOutside,
                     .guarded = true});
     }

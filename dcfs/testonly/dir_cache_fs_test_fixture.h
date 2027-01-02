@@ -132,6 +132,7 @@
 #include "dcfs/silly_renames.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
@@ -1471,6 +1472,11 @@ class DirCacheFSTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(SillyRenames renames,
                          SillyRenames::Make(std::move(stats)));
     ctx.hidden_files.emplace(notes, boot_id, std::move(renames));
+  }
+  // The end of the run of `ctx_` (FinishRun).
+  absl::Status EndRun() {
+    AssertMayWaitForDisk();
+    return FinishRun(ctx_);
   }
   // A new daemon on `boot_id`, as main.cc starts it, after a stop that was not
   // clean, over a source whose removed files are hidden.

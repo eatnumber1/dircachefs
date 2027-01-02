@@ -496,7 +496,7 @@ class LateRequestTest : public LeftHiddenNamesTest {
   void StopCleanly() {
     EndSession(se_);
     se_ = nullptr;
-    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    ASSERT_THAT(EndRun(), IsOk());
   }
   void DoTheRename() {
     ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("d/old"), DirFd::Cwd(),
