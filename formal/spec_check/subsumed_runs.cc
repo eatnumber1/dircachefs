@@ -15,6 +15,16 @@
 namespace dcfs {
 namespace {
 
+constexpr std::string_view kEpochModel = "formal/dcfs.tla";
+
+// The other models with a VIEW. Of each it is counted that the view has as many
+// values in a run without it as a run with it has states; the comment says
+// where the numbers are.
+constexpr std::string_view kCountedViews[] = {
+    // formal/README.md, "What the large configurations leave out".
+    "formal/nfs_removal.tla",
+};
+
 // Whether `larger` checks all that `smaller` does.
 bool Subsumes(const ConfiguredRun &larger, const ConfiguredRun &smaller) {
   const TlcRun::Target &target = larger.run.target;
@@ -65,16 +75,32 @@ std::vector<std::string> SubsumedRuns(std::span<const ConfiguredRun> runs) {
   return lines;
 }
 
-std::vector<std::string> ViewsWithoutEpochProperty(
+std::vector<std::string> ViewsWithoutTheirCheck(
     std::span<const ConfiguredRun> runs) {
   constexpr std::string_view kProperty = "EpochSnapshotCurrent";
   absl::btree_set<std::string> lines;
   for (const ConfiguredRun &run : runs) {
     const std::string &config = run.run.config;
-    if (run.view.empty() || run.properties.contains(kProperty) ||
-        absl::StrContains(config, "known_bugs/")) {
+    if (run.view.empty() || absl::StrContains(config, "known_bugs/")) continue;
+    if (run.run.spec != kEpochModel &&
+        !absl::c_linear_search(run.run.sources, kEpochModel)) {
+      if (!absl::c_linear_search(kCountedViews, run.run.spec)) {
+        lines.insert(absl::StrCat(
+            config, " has a VIEW, and nothing shows that the view of ",
+            run.run.spec,
+            " is exact; fix: count its values in a run without it, and add "
+            "the model and the place of the count to kCountedViews in "
+            "formal/spec_check/subsumed_runs.cc"));
+      }
+      if (!run.properties.empty()) {
+        lines.insert(absl::StrCat(
+            config, " has a VIEW and checks the temporal property ",
+            *run.properties.begin(),
+            "; fix: check it in a configuration with no VIEW"));
+      }
       continue;
     }
+    if (run.properties.contains(kProperty)) continue;
     lines.insert(absl::StrCat(config, " has a VIEW and does not check ",
                               kProperty, "; fix: add ", kProperty,
                               " to its PROPERTIES; see formal/MC.tla, "
