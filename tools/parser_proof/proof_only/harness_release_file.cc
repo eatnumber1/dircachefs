@@ -214,6 +214,15 @@ Released AnyOpen(World &world, Before &before, const Case &which) {
   if (open.known) {
     LookupCounts(fs).emplace(kId, 1);
   }
+#ifdef PLANTED
+  // (A reader's release that leaves an open looks at none of this. A mistake
+  // that makes it do so is found without, and sooner: crux takes many times as
+  // long where a check fails.)
+  if (!which.writable && !which.last) {
+    Assume(open.known && !before.written && !before.removed);
+    Assume(!open.unread_removal && !open.lost_a_name);
+  }
+#endif
   before.kernel = g_open.kernel;
   // (It begins true: Context.)
   world.ctx().dirty.any = false;

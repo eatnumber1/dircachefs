@@ -159,7 +159,7 @@ class World {
 
   void MakeFile(DirCacheFS &fs) {
     bool writes = Either("writes");
-    BackingFile file{.fd = NewDescriptor(kSharedFd, O_RDONLY),
+    BackingFile file{.fd = HeldFd(NewDescriptor(kSharedFd, O_RDONLY)),
                      .backing_id = std::nullopt,
                      .writable_refs = writes ? 1 : 0,
                      .refs = 1};
@@ -196,7 +196,7 @@ class World {
   }
 
   void MakeOther() {
-    BackingFile file{.fd = NewDescriptor(kOtherFd, O_RDONLY),
+    BackingFile file{.fd = HeldFd(NewDescriptor(kOtherFd, O_RDONLY)),
                      .backing_id = std::nullopt,
                      .refs = 1};
     new (&other_file_.value)

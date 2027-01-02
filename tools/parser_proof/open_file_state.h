@@ -257,7 +257,7 @@ inline void OpenAlready(Context &ctx, DirCacheFS &fs,
   std::optional<BackingId> registration;
   absl::StatusOr<BackingId> registered = BackingId::Register(device, object);
   if (registered.ok()) registration.emplace(*std::move(registered));
-  BackingFile file{.fd = std::move(object),
+  BackingFile file{.fd = HeldFd(std::move(object)),
                    .backing_id = std::move(registration),
                    .writable_refs = before.writable_refs,
                    .refs = before.refs};
