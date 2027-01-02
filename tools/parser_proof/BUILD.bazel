@@ -19203,6 +19203,7 @@ call_proof(
     asserts = False,
     last = [":log_ghost_stubs"],
     not_inlined = STOP_MEMBERS,
+    parts = 2,
     plants = [
         (
             "another_inode_told",

@@ -177,6 +177,9 @@ void AnyStop(World &world) {
   g_found.may_ask = g_found.may_end && !g_stop.mount_gone &&
                     g_found.before.kernel.registered && depth.exact &&
                     depth.at_least == 0;
+#ifdef PART
+  Assume(g_found.may_ask == (PART == 1));
+#endif
   // (It begins true: Context.)
   world.ctx().dirty.any = false;
   g_open.failed = g_open.reopen_failed = false;
