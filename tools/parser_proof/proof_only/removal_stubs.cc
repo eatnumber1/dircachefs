@@ -261,7 +261,8 @@ struct {
   InodeId id = kRemovedChild;
   uint64_t count = 1;
 } g_lookups;
-RawOpenFile g_open = {.fd = -1};
+RawHeldFd g_open_fd;
+RawOpenFile g_open = {.fd = &g_open_fd};
 OpenFileSlot g_open_slot = {.id = kRemovedChild, .file = &g_open};
 constexpr signed char kFull = 1;
 
@@ -611,7 +612,7 @@ RawStatx Phase3Statx(Context &, Request &, InodeId id, FdRef fd) {
   CheckMayRead();
   if (id == g_removal.child) {
     Check(fd.has_value() && (g_removal.open || g_removal.held), "statx-child");
-    Check((static_cast<const void *>(&*fd) == &g_open.fd) == g_removal.open,
+    Check((static_cast<const void *>(&*fd) == &g_open_fd.fd) == g_removal.open,
           "statx-other-descriptor");
   }
   RawStatx raw = {.status = Inlined(0), .value = StatxOf(id)};
