@@ -103,6 +103,7 @@
 #include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/part.h"
 #include "tools/parser_proof/release_counts_ghost.h"
 #ifdef NFS
 #include "tools/parser_proof/nfs_file_ghost.h"
@@ -113,10 +114,33 @@ namespace {
 
 constexpr uint64_t kHandle = 3;
 
+// One of the cases that the runs are for: crux does not end in time on all of
+// them together (proofs.bzl, `parts`).
+struct Case {
+  bool writable = false;
+  // No other open is there.
+  bool last = false;
+  // The kernel has the inode's number. (Without a value: it may or may not.)
+  std::optional<bool> known = std::nullopt;
+  // The file is a written one. (So too.)
+  std::optional<bool> written = std::nullopt;
+};
+constexpr auto kCases = std::to_array<Case>({
+    {.writable = true, .last = true, .known = true, .written = true},
+    {.writable = true, .last = true, .known = false},
+    {.writable = false, .last = true, .known = true, .written = true},
+    {.writable = false, .last = true, .known = true, .written = false},
+    {.writable = false, .last = true, .known = false, .written = true},
+    {.writable = false, .last = true, .known = false, .written = false},
+    {.writable = true, .last = false},
+    {.writable = false, .last = false},
+    // Of a removed object.
+    {.writable = true, .last = true, .known = true, .written = false},
+});
+
 // What the harness adds to the state of the file.
 struct Released {
   bool writable = false;
-  // The kernel has the inode's number.
   bool known = false;
   // The first of the writers there are found the file so.
   std::optional<struct statx> before_writes;
@@ -143,10 +167,10 @@ void AnyEarlierRemoval(World &world, Released &open) {
 }
 
 // The open that is released, one of those there are.
-Released AnyOpen(World &world, Before &before) {
+Released AnyOpen(World &world, Before &before, const Case &which) {
   DirCacheFS &fs = world.fs();
   Released open;
-  open.writable = Either("writable");
+  open.writable = which.writable;
   if (open.writable) {
     Assume(before.writable_refs > 0);
   } else {
@@ -175,7 +199,8 @@ Released AnyOpen(World &world, Before &before) {
           "no-room");
   }
   AnyEarlierRemoval(world, open);
-  open.known = Either("known-to-the-kernel");
+  open.known =
+      which.known.has_value() ? *which.known : Either("known-to-the-kernel");
   if (open.known) {
     LookupCounts(fs).emplace(kId, 1);
   }
@@ -188,8 +213,7 @@ Released AnyOpen(World &world, Before &before) {
 // Whether a refused delete of the file has a descriptor of it.
 bool RefusedHolds(DirCacheFS &fs) {
   auto refused = RefusedDeletes(fs).find(kId);
-  return refused != RefusedDeletes(fs).end() &&
-         refused->second.held.has_value();
+  return refused != RefusedDeletes(fs).end() && refused->second.held != nullptr;
 }
 
 void CheckNoNewRefusal(DirCacheFS &fs, const Before &before) {
@@ -358,7 +382,7 @@ void CheckWhatIsNoted(DirCacheFS &fs) {
         "released-and-not-owed");
 }
 
-void Prove() {
+void Prove(const Case &which) {
   AssertMayWaitForDisk();
   Request state;
   World world(Any64("max-held"));
@@ -367,8 +391,10 @@ void Prove() {
   PutHiddenFiles(world.ctx());
 #endif
   Before before = AnyFile(world.ctx(), fs, world.device(), /*others=*/true);
+  Assume((before.refs == 1) == which.last);
+  Assume(before.written == which.written.value_or(before.written));
   bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
-  Released open = AnyOpen(world, before);
+  Released open = AnyOpen(world, before, which);
   g_open.failed = false;
   g_open.begins = 0;
   g_open.unheld = g_open.no_reopen = 0;
@@ -429,12 +455,16 @@ void Prove() {
         "names-of-a-closed-file");
 #endif
 #ifdef VACUITY_ACCEPT
-  if (answer.ok() && g_counts.deleted && RemovedObjects(fs).Contains(kId)) {
+  // (The row of a removed object is deleted already.)
+  bool has_a_row = !which.writable || which.written.value_or(true);
+  if (answer.ok() &&
+      (!which.last || !has_a_row ||
+       (g_counts.deleted && RemovedObjects(fs).Contains(kId) == open.known))) {
     Check(false, "vacuity-accept");
   }
 #endif
 #ifdef VACUITY_REFUSE
-  if (!answer.ok() && now.refs > 0 && g_open.writes_ended == 1) {
+  if (!answer.ok() && (g_open.writes_ended == 1) == which.writable) {
     Check(false, "vacuity-refuse");
   }
 #endif
@@ -445,6 +475,8 @@ void Prove() {
 }  // namespace dcfs
 
 int main() {
-  dcfs::Prove();
+  for (const dcfs::Case &which : dcfs::kCases) {
+    if (dcfs::IsOfPart<PART, PARTS>()) dcfs::Prove(which);
+  }
   return 0;
 }

@@ -26,6 +26,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/open_files.h"
 #include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
@@ -80,18 +81,16 @@ class PendingDeletesTest : public ::testing::Test {
     had_descriptor_.clear();
     deletes_.Retry(
         request_, [&](InodeId id) { return id == open; },
-        PendingDeletes::Retire(
-            [&](InodeId id,
-                std::optional<FileDescriptor> &held) -> absl::Status {
-              tried.push_back(id);
-              had_descriptor_.push_back(held.has_value());
-              if (refuses) {
-                return bedrock::InternalErrorBuilder() << "refused";
-              }
-              held.reset();
-              deletes_.Drop(id);
-              return absl::OkStatus();
-            }));
+        PendingDeletes::Retire([&](InodeId id, HeldFd &held) -> absl::Status {
+          tried.push_back(id);
+          had_descriptor_.push_back(held != nullptr);
+          if (refuses) {
+            return bedrock::InternalErrorBuilder() << "refused";
+          }
+          held = HeldFd();
+          deletes_.Drop(id);
+          return absl::OkStatus();
+        }));
     return tried;
   }
 
@@ -107,8 +106,8 @@ class PendingDeletesTest : public ::testing::Test {
 };
 
 TEST_F(PendingDeletesTest, ARefusedDeleteIsTriedUntilItWorks) {
-  deletes_.NoteRefused(kOther, std::nullopt);
-  deletes_.NoteRefused(kFile, FileWithNoName());
+  deletes_.NoteRefused(kOther, HeldFd());
+  deletes_.NoteRefused(kFile, HeldFd(FileWithNoName()));
   EXPECT_THAT(Retry(/*refuses=*/true), ElementsAre(kFile, kOther));
   EXPECT_THAT(Retry(), ElementsAre(kFile, kOther));
   EXPECT_THAT(had_descriptor_, ElementsAre(true, false));
@@ -116,14 +115,14 @@ TEST_F(PendingDeletesTest, ARefusedDeleteIsTriedUntilItWorks) {
 }
 
 TEST_F(PendingDeletesTest, OneThatIsDroppedIsNotTriedAgain) {
-  deletes_.NoteRefused(kFile, FileWithNoName());
+  deletes_.NoteRefused(kFile, HeldFd(FileWithNoName()));
   deletes_.Drop(kFile);
   EXPECT_THAT(Retry(), IsEmpty());
 }
 
 // Only the descriptors go with the kernel's last FORGET.
 TEST_F(PendingDeletesTest, ARefusedDeleteOutlivesTheNodeid) {
-  deletes_.NoteRefused(kFile, FileWithNoName());
+  deletes_.NoteRefused(kFile, HeldFd(FileWithNoName()));
   deletes_.NoteUnread(kOther, FileWithNoName());
   deletes_.Forgotten(kFile);
   deletes_.Forgotten(kOther);
@@ -132,7 +131,7 @@ TEST_F(PendingDeletesTest, ARefusedDeleteOutlivesTheNodeid) {
 }
 
 TEST_F(PendingDeletesTest, TheRowOfALaterObjectIsNotDeleted) {
-  deletes_.NoteRefused(kFile, std::nullopt);
+  deletes_.NoteRefused(kFile, HeldFd());
   ASSERT_THAT(db_.Exec(absl::StrCat(
                   "UPDATE inodes SET fuse_gen = 2 WHERE id = ", kFile)),
               IsOk());
@@ -140,15 +139,16 @@ TEST_F(PendingDeletesTest, TheRowOfALaterObjectIsNotDeleted) {
 }
 
 TEST_F(PendingDeletesTest, AnObjectWithANameAgainKeepsItsRow) {
-  deletes_.NoteRefused(kFile, FileWithAName());
+  deletes_.NoteRefused(kFile, HeldFd(FileWithAName()));
   EXPECT_THAT(Retry(), IsEmpty());
   // A directory's count is not of its names.
-  deletes_.NoteRefused(kFile, Opened(::testing::TempDir(), O_DIRECTORY));
+  deletes_.NoteRefused(kFile,
+                       HeldFd(Opened(::testing::TempDir(), O_DIRECTORY)));
   EXPECT_THAT(Retry(), ElementsAre(kFile));
 }
 
 TEST_F(PendingDeletesTest, OneThatCannotBeReadWaits) {
-  deletes_.NoteRefused(kFile, FileDescriptor());
+  deletes_.NoteRefused(kFile, HeldFd(FileDescriptor()));
   deletes_.NoteUnread(kOther, FileDescriptor());
   EXPECT_THAT(Retry(), IsEmpty());
   // Both are still there.

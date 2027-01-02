@@ -13,6 +13,7 @@
 #include "absl/status/status.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
+#include "tools/parser_proof/open_file_slot.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
 
 namespace dcfs {
@@ -26,16 +27,10 @@ inline constexpr off_t kRowSize = 10;
 // The size as the object is now. Chosen: any number that kRowSize is not.
 inline constexpr off_t kSizeNow = 20;
 
-// An entry of DirCacheFS::removed_, as it lies in memory.
-struct RemovedRecord {
-  InodeId id = kRequestInode;
-  CachedAttr row;
-  int fd = kRequestRemovedFd;
-  bool named = false;
-};
-
 struct LinkRemovedGhost {
-  RemovedRecord record;
+  // The object's entry in DirCacheFS::removed_, and the file that it holds.
+  RawOpenFile held = {.fd = kRequestRemovedFd};
+  RemovedSlot record = {.id = kRequestInode, .row = {}, .fd = &held};
   // Of whatever fails.
   int error = 0;
 

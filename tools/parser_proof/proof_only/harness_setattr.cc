@@ -99,6 +99,7 @@
 #include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
+#include "dcfs/removed_files.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/cache_invariant.h"
@@ -120,6 +121,9 @@
 
 namespace dcfs {
 namespace {
+
+// What the stubs of the table take for a slot of it (open_file_slot.h).
+static_assert(sizeof(RemovedSlot) == sizeof(RemovedFiles::Table::value_type));
 
 // The run takes one of these (WHAT): the cases of all in one take crux far
 // longer than apart.
@@ -383,7 +387,9 @@ void ARemovedOne() {
                .ctime = absl::FromUnixSeconds(kChangedBefore)};
   row.st.st_mode = g_setattr.before.mode;
   row.st.st_nlink = 0;
-  g_removed_record.fd = kRequestRemovedFd;
+  static RawOpenFile descriptor;
+  descriptor.fd = kRequestRemovedFd;
+  g_removed_record.fd = &descriptor;
 }
 
 enum class Line : uint8_t { kUnrecorded };
