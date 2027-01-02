@@ -4732,6 +4732,7 @@ absl::Status DirCacheFS::OpenInode(Request &state, FuseRequest &req, InodeId id,
                                     /*joins=*/true);
   }
   if (!allowed.ok()) {
+    if (file->was_closed && file->refs == 1) allowed = absl::AbortedError("closed");
     file.LetGo();
     GiveBackFailedOpen(state, AnswerMark(ctx_.answers, id), id,
                        /*writable=*/false, HoldRow::kNotWritten);
