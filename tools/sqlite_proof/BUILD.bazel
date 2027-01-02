@@ -882,10 +882,21 @@ snapshot_proof(
     plants = [
         (
             "the_end_not_seen",
-            "a-statement-after-the-end",
+            # The commit hook of the connection keeps that statement from
+            # committing, and leaves the transaction that it began open.
+            "another-transaction-after-the-end",
             "@bedrock//bedrock:sqlite.cc",
             "if (savepoint_depth_ > 0 && !InTransaction()) {",
             "if (savepoint_depth_ > 99 && !InTransaction()) {",
+        ),
+        (
+            # An inner transaction that finds nothing to nest in reports OK.
+            "nothing_to_nest_in",
+            "a-statement-after-the-end",
+            "@bedrock//bedrock:sqlite.cc",
+            "RETURN_IF_ERROR(Exec(absl::StrCat(\"SAVEPOINT sp_\", depth)));",
+            "if (!InTransaction()) return absl::OkStatus();\n    " +
+            "RETURN_IF_ERROR(Exec(absl::StrCat(\"SAVEPOINT sp_\", depth)));",
         ),
     ],
     source = "proof_only/harness_transaction.cc",
@@ -896,7 +907,7 @@ snapshot_proof(
     ],
 )
 
-_AFTER_ITS_END = """if (!InTransaction()) {
+_AFTER_ITS_END = """if (!InTransaction() || state_->ended_in_body) {
     status.Update(InternalErrorBuilder()"""
 
 _RESETS_EACH = """sqlite3_reset(stmt);
@@ -906,7 +917,7 @@ _ENDS_IT = "undo_failed_ = RollBack(/*depth=*/0);"
 
 _BODY_IS_OVER = """absl::Status status = body();
   --savepoint_depth_;
-  if (!InTransaction()) {"""
+  if (!InTransaction() || state_->ended_in_body) {"""
 
 # The setup has made a read transaction, which has to be OK, before this
 # connection changes its first row.
