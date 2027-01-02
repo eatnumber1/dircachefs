@@ -37,6 +37,11 @@ Problems ScheduleProblems(std::string_view buildbuddy);
 // through Bazel's repo contents cache.
 Problems UnpacksTwice(std::string_view buildbuddy);
 
+// What makes the saved machine useless to Bazel. A server ends once it was idle
+// for 3 hours, and to one that wakes in a machine saved this morning, that time
+// has passed: it ends, and the next one reads and analyzes the tree anew.
+Problems ServerProblems(std::string_view buildbuddy);
+
 // What is wrong with the step that analyzes the module of test/non_root_module,
 // which depends on this repository. No test can: Bazel runs none in another
 // module. The step comes after the checkout of the tip, and before the
