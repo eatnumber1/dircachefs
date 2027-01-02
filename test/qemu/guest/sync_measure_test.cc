@@ -25,10 +25,11 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/dcfs_mount.h"
-#include "test/qemu/guest/spinup_actions.h"
+#include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/spinup_disk.h"
 #include "test/qemu/guest/spinup_ratchet_judge.h"
 
@@ -60,10 +61,6 @@ absl::StatusOr<std::map<std::string, int64_t>> Lines() {
   return lines;
 }
 
-absl::Status Run(std::vector<std::string> command) {
-  return RunCommand(command);
-}
-
 absl::Status CreateAs(const std::string &path, int flags,
                       std::string_view data, bool fsync) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
@@ -88,9 +85,9 @@ TEST(SyncMeasureTest, OnePointAfterEachChange) {
                        StartDcfsMount({.source = "/src",
                                        .mountpoint = "/mnt",
                                        .cache_db = "/tmp/measure-cache/c.db"}));
-  auto barrier = [] {
-    return Run({kTestutil, "barrier", kCounters, "/mnt"});
-  };
+  ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
+  DaemonCounters daemon = {.counters = kCounters, .mount = "/mnt", .pid = pid};
+  auto barrier = [&daemon] { return Barrier(daemon); };
   std::string page(4096, 'a');
   struct Change {
     std::string what;
@@ -107,7 +104,7 @@ TEST(SyncMeasureTest, OnePointAfterEachChange) {
   };
   for (const Change &change : changes) {
     for (int count : {1, 10}) {
-      ASSERT_THAT(Run({kTestutil, "sync-point", "/mnt", "--", "/bin/true"}),
+      ASSERT_THAT(RunCommand({kTestutil, "sync-point", "/mnt", "--", "/bin/true"}),
                   IsOk());
       ASSERT_THAT(disk.Quiesce(), IsOk());
       ASSERT_THAT(disk.Quiesce(), IsOk());
@@ -120,7 +117,7 @@ TEST(SyncMeasureTest, OnePointAfterEachChange) {
       ASSERT_THAT(barrier(), IsOk());
       ASSERT_OK_AND_ASSIGN(auto c1, Lines());
       ASSERT_OK_AND_ASSIGN(Seen s1, disk.Read());
-      ASSERT_THAT(Run({kTestutil, "sync-point", "/mnt", "--", "/bin/true"}),
+      ASSERT_THAT(RunCommand({kTestutil, "sync-point", "/mnt", "--", "/bin/true"}),
                   IsOk());
       ASSERT_THAT(barrier(), IsOk());
       ASSERT_OK_AND_ASSIGN(auto c2, Lines());

@@ -801,7 +801,6 @@ cc_library(
         deps = [
             ":daemon_costs",
             ":dcfs_mount",
-            ":spinup_actions",
             ":spinup_disk",
             ":spinup_ratchet_judge",
             "@absl//absl/status",
@@ -815,6 +814,7 @@ cc_library(
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "@bedrock//bedrock/testonly:files",
             "@bedrock//bedrock/testonly:process",
+            "@bedrock//test/qemu:guest",
             "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
