@@ -58,6 +58,8 @@ struct CacheDisk {
   std::string_view fs;
   std::string_view device;
   std::string_view options;
+  // What a start says while the disk is full.
+  std::string_view refusal;
 };
 
 class FullCacheReadTest : public ::testing::TestWithParam<CacheDisk> {
@@ -298,12 +300,12 @@ TEST_P(FullCacheReadTest, AStartSaysThatTheDiskIsFull) {
   ASSERT_NO_FATAL_FAILURE(FillCache());
   ASSERT_THAT(mount_->Unmount(), IsOk());
   mount_.reset();
-  EXPECT_THAT(StartDcfsMount({.source = source_,
-                              .mountpoint = mnt_,
-                              .cache_db = absl::StrCat(cache_, "/db")})
-                  .status(),
-              StatusIs(absl::StatusCode::kInternal,
-                       HasSubstr("database or disk is full")));
+  EXPECT_THAT(
+      StartDcfsMount({.source = source_,
+                      .mountpoint = mnt_,
+                      .cache_db = absl::StrCat(cache_, "/db")})
+          .status(),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr(GetParam().refusal)));
 }
 
 // fsck needs no space to look at a killed daemon's cache.
@@ -408,14 +410,27 @@ TEST_P(FullCacheReadTest, WithSpaceAgainWhatWasReadIsRecorded) {
   ExpectMovedAtime("/b");
 }
 
-constexpr CacheDisk kTmpfs = {
-    .fs = "tmpfs", .device = "tmpfs", .options = "size=16m"};
-constexpr CacheDisk kExt4 = {
-    .fs = "ext4", .device = "/dev/dcfs-scsi/sda", .options = ""};
-constexpr CacheDisk kXfs = {
-    .fs = "xfs", .device = "/dev/dcfs-scsi/sdb", .options = ""};
+// SQLITE_FULL: the start has to write to the database.
+constexpr std::string_view kDatabaseIsFull = "database or disk is full";
+constexpr CacheDisk kTmpfs = {.fs = "tmpfs",
+                              .device = "tmpfs",
+                              .options = "size=16m",
+                              .refusal = kDatabaseIsFull};
+constexpr CacheDisk kExt4 = {.fs = "ext4",
+                             .device = "/dev/dcfs-scsi/sda",
+                             .options = "",
+                             .refusal = kDatabaseIsFull};
+constexpr CacheDisk kXfs = {.fs = "xfs",
+                            .device = "/dev/dcfs-scsi/sdb",
+                            .options = "",
+                            .refusal = kDatabaseIsFull};
+// btrfs writes a copy of what is written over, so the first step of a start
+// finds no room: the log is written over itself (OpenCacheDatabase).
 constexpr CacheDisk kBtrfs = {
-    .fs = "btrfs", .device = "/dev/dcfs-scsi/sdc", .options = ""};
+    .fs = "btrfs",
+    .device = "/dev/dcfs-scsi/sdc",
+    .options = "",
+    .refusal = "No space left on device; the log of the cache database "};
 
 std::string FsName(const ::testing::TestParamInfo<CacheDisk> &disk) {
   return std::string(disk.param.fs);
