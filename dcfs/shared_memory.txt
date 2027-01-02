@@ -1,6 +1,17 @@
 # What two requests share in dcfs, of which at least one writes it: PAIR OWNER.
 # Each thread asks for a file or a directory of its own, and what it asks for
-# is cached. `create` is the change. See bedrock's README.
+# is cached. `create` is a change, and `open_to_write` is an OPEN with O_RDWR.
+# See bedrock's README.
+#
+# An OPEN is the first of its file, and a FORGET the last look-up's.
+#
+# Seven more were measured on 2027-01-02, each beside one of its kind, and have
+# no pair here. READ, WRITE and STATFS call the source and share only what
+# open_to_write does. The last RELEASE of a file shares only what its OPEN does,
+# and after an open_to_write also WrittenFiles::held_ and dirty.some_left_out.
+# RELEASEDIR shares the table of the directories, as `opendir` does. GETXATTR
+# and READLINK share the connection's and the loop's alone. Of the other
+# requests, such as SETATTR and UNLINK, nothing is measured.
 #
 # It is of two threads that are each on a CPU of its own. Two requests on one
 # CPU also share what dcfs keeps for each CPU, which is not here: the counts
@@ -8,8 +19,8 @@
 # their mutex (SharedEstimate::answers_).
 #
 # dcfs has one thread today, so its requests take turns. The mutexes that a
-# cached one takes are of its CPU or of its object, so no two here want the
-# same. One that step 8 adds gets its row then.
+# cached GETATTR, LOOKUP or READDIRPLUS takes are of its CPU or of its object,
+# so no two here want the same. One that step 8 adds gets its row then.
 # shrink-only: lines
 
 # The one connection to the cache, with which SQLite does one thing at a
@@ -92,6 +103,42 @@ lookup+readdirplus memory of sqlite3PagerOpen
 lookup+readdirplus memory of sqlite3VdbeCreate
 lookup+readdirplus memory of sqlite3VdbeMakeReady
 lookup+readdirplus memory of sqlite3WalOpen
+open+open bedrock::sqlite3::ConnectionState.ended_in_body
+open+open bedrock::sqlite3::WalState.committed_since_durable
+open+open bedrock::sqlite3::WalState.kept_locks.commits
+open+open bedrock::sqlite3::WalState.wrote_frames
+open+open dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.db_.savepoint_depth_
+open+open memory of growOpArray
+open+open memory of openDatabase
+open+open memory of pcache1Alloc
+open+open memory of pcache1Create
+open+open memory of pcache1InitBulk
+open+open memory of setupLookaside
+open+open memory of sqlite3BtreeOpen
+open+open memory of sqlite3PagerOpen
+open+open memory of sqlite3VdbeCreate
+open+open memory of sqlite3VdbeMakeReady
+open+open memory of sqlite3WalOpen
+open+open memory of walIndexPageRealloc
+open_to_write+open_to_write bedrock::sqlite3::ConnectionState.ended_in_body
+open_to_write+open_to_write bedrock::sqlite3::WalState.committed_since_durable
+open_to_write+open_to_write bedrock::sqlite3::WalState.kept_locks.commits
+open_to_write+open_to_write bedrock::sqlite3::WalState.wrote_frames
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.db_.savepoint_depth_
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.db_.sync_transaction_
+open_to_write+open_to_write memory of growOpArray
+open_to_write+open_to_write memory of openDatabase
+open_to_write+open_to_write memory of pcache1Alloc
+open_to_write+open_to_write memory of pcache1Create
+open_to_write+open_to_write memory of pcache1InitBulk
+open_to_write+open_to_write memory of setupLookaside
+open_to_write+open_to_write memory of sqlite3BtreeOpen
+open_to_write+open_to_write memory of sqlite3DbStrNDup
+open_to_write+open_to_write memory of sqlite3PagerOpen
+open_to_write+open_to_write memory of sqlite3VdbeCreate
+open_to_write+open_to_write memory of sqlite3VdbeMakeReady
+open_to_write+open_to_write memory of sqlite3WalOpen
+open_to_write+open_to_write memory of walIndexPageRealloc
 opendir+opendir memory of growOpArray
 opendir+opendir memory of openDatabase
 opendir+opendir memory of pcache1Create
@@ -126,8 +173,64 @@ readdirplus+readdirplus memory of sqlite3VdbeCreate
 readdirplus+readdirplus memory of sqlite3VdbeMakeReady
 readdirplus+readdirplus memory of sqlite3WalOpen
 
-# The statistics of spin-ups. A CREATE looks at the disks' counters, and
-# takes from each CPU what its answers left since the last look, if any did.
+# What SQLite has once for the whole program: the count of its memory and the
+# mutexes of that. It stays when each thread has its own connection.
+open+open pthreadMutexAlloc.staticMutexes+200
+open+open pthreadMutexAlloc.staticMutexes+208
+open+open pthreadMutexAlloc.staticMutexes+40
+open+open pthreadMutexAlloc.staticMutexes+48
+open+open sqlite3Stat+0
+open+open sqlite3Stat+16
+open+open sqlite3Stat+72
+open_to_write+open_to_write pthreadMutexAlloc.staticMutexes+200
+open_to_write+open_to_write pthreadMutexAlloc.staticMutexes+208
+open_to_write+open_to_write pthreadMutexAlloc.staticMutexes+40
+open_to_write+open_to_write pthreadMutexAlloc.staticMutexes+48
+open_to_write+open_to_write sqlite3Stat+0
+open_to_write+open_to_write sqlite3Stat+16
+open_to_write+open_to_write sqlite3Stat+72
+
+# The flag that each OPEN for writing and each change clears. It is no atomic,
+# so with more threads than one that is a race.
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.source_read_only_at_start
+
+# Which files change while an answer is made (ChangeClock).
+open+open dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.answers.inflight
+open+open dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.answers.seq
+open+open dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.answers.touched
+open+open memory of dcfs::ChangeClock::Begin+0
+open+open memory of dcfs::ChangeClock::Begin+8
+open+open memory of dcfs::ChangeClock::Move+0
+open+open memory of dcfs::ChangeClock::Move+8
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.answers.inflight
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.answers.seq
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.answers.touched
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.fills.inflight
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.fills.seq
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.fills.touched
+open_to_write+open_to_write memory of dcfs::ChangeClock::Begin+0
+open_to_write+open_to_write memory of dcfs::ChangeClock::Begin+8
+open_to_write+open_to_write memory of dcfs::ChangeClock::Move+0
+open_to_write+open_to_write memory of dcfs::ChangeClock::Move+24
+open_to_write+open_to_write memory of dcfs::ChangeClock::Move+8
+
+# That the kernel refused a file passthrough, which the log says once. Each
+# refusal writes it. The test's device is /dev/null, which refuses each file;
+# where the kernel takes them, no OPEN writes it.
+open+open dcfs::DirCacheFS.registrar_.told_file_refused_
+open_to_write+open_to_write dcfs::DirCacheFS.registrar_.told_file_refused_
+
+# The statistics of spin-ups. Who has called the source looks at the disks'
+# counters, and who let go of a file does too. A look takes from each CPU what
+# its answers left since the last one, if any did.
+forget+forget dcfs::DirCacheFS.spinups_.estimate_.mutex_
+forget+forget dcfs::DirCacheFS.spinups_.estimate_.noted_
+forget+forget dcfs::DirCacheFS.spinups_.last_ios_.completed
+forget+forget dcfs::DirCacheFS.spinups_.last_ios_.in_flight
+forget+forget dcfs::DirCacheFS.spinups_.last_look_
+forget+forget dcfs::DirCacheFS.spinups_.let_go_
+forget+forget dcfs::DirCacheFS.spinups_.look_
+forget+forget dcfs::DirCacheFS.spinups_.wanted_
 getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.backing_calls
 getattr+create dcfs::DirCacheFS.spinups_.backing_calls_
 lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.backing_calls
@@ -139,10 +242,31 @@ lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].value.spare
 lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].value.spared.first
 lookup+create dcfs::DirCacheFS.spinups_.estimate_.answers_.shards_[].value.spared.last
 lookup+create dcfs::DirCacheFS.spinups_.estimate_.noted_
+open+open dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.backing_calls
+open+open dcfs::DirCacheFS.last_backing_access_
+open+open dcfs::DirCacheFS.spinups_.backing_calls_
+open+open dcfs::DirCacheFS.spinups_.estimate_.mutex_
+open+open dcfs::DirCacheFS.spinups_.estimate_.noted_
+open+open dcfs::DirCacheFS.spinups_.last_ios_.completed
+open+open dcfs::DirCacheFS.spinups_.last_ios_.in_flight
+open+open dcfs::DirCacheFS.spinups_.last_look_
+open+open dcfs::DirCacheFS.spinups_.look_
+open+open dcfs::DirCacheFS.spinups_.wanted_
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.backing_calls
+open_to_write+open_to_write dcfs::DirCacheFS.last_backing_access_
+open_to_write+open_to_write dcfs::DirCacheFS.spinups_.backing_calls_
+open_to_write+open_to_write dcfs::DirCacheFS.spinups_.estimate_.mutex_
+open_to_write+open_to_write dcfs::DirCacheFS.spinups_.estimate_.noted_
+open_to_write+open_to_write dcfs::DirCacheFS.spinups_.last_ios_.completed
+open_to_write+open_to_write dcfs::DirCacheFS.spinups_.last_ios_.in_flight
+open_to_write+open_to_write dcfs::DirCacheFS.spinups_.last_look_
+open_to_write+open_to_write dcfs::DirCacheFS.spinups_.look_
+open_to_write+open_to_write dcfs::DirCacheFS.spinups_.wanted_
 readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.backing_calls
 readdirplus+create dcfs::DirCacheFS.spinups_.backing_calls_
 
-# What a CREATE leaves for the next sync point, which each request asks for.
+# What a change leaves for the next sync point, for which each request asks. An
+# OPEN for writing is one.
 getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.any
 getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.moved_seq
 getattr+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.proved_at
@@ -151,12 +275,25 @@ lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_
 lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.moved_seq
 lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.proved_at
 lookup+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.seq
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.durable
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.moved_at
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.moved_seq
+open_to_write+open_to_write dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.seq
+open_to_write+open_to_write memory of dcfs::BeginMutation+0
+open_to_write+open_to_write memory of dcfs::BeginMutation+16 (if the first is before)
+open_to_write+open_to_write memory of dcfs::BeginMutation+24
+open_to_write+open_to_write memory of dcfs::BeginMutation+8 (if the second is before)
 readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.any
 readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.moved_seq
 readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.proved_at
 readdirplus+create dcfs::(anonymous namespace)::SharedMemoryGuest_PrintsWhatIsShared_Test.ctx_.dirty.seq
 
 # The loop, which has one request at a time. Goes when each thread has a loop.
+forget+forget dcfs::(anonymous namespace)::Session.loop.unanswered_
+forget+forget dcfs::(anonymous namespace)::Session.loop.work_left_
+forget+forget dcfs::(anonymous namespace)::Session.served_unique
+forget+forget memory of dcfs::SessionLoop::ServeMessage+0
+forget+forget memory of dcfs::SessionLoop::ServeMessage+8
 getattr+create dcfs::(anonymous namespace)::Session.loop.serving_
 getattr+create dcfs::(anonymous namespace)::Session.loop.unanswered_
 getattr+create dcfs::(anonymous namespace)::Session.loop.work_left_
@@ -220,6 +357,24 @@ lookup+readdirplus dcfs::SessionLoop::Served.caller
 lookup+readdirplus dcfs::SessionLoop::Served.unique
 lookup+readdirplus memory of dcfs::SessionLoop::ServeMessage+0
 lookup+readdirplus memory of dcfs::SessionLoop::ServeMessage+8
+open+open dcfs::(anonymous namespace)::Session.loop.serving_
+open+open dcfs::(anonymous namespace)::Session.loop.unanswered_
+open+open dcfs::(anonymous namespace)::Session.loop.work_left_
+open+open dcfs::(anonymous namespace)::Session.served_unique
+open+open dcfs::SessionLoop::Served
+open+open dcfs::SessionLoop::Served.caller
+open+open dcfs::SessionLoop::Served.unique
+open+open memory of dcfs::SessionLoop::ServeMessage+0
+open+open memory of dcfs::SessionLoop::ServeMessage+8
+open_to_write+open_to_write dcfs::(anonymous namespace)::Session.loop.serving_
+open_to_write+open_to_write dcfs::(anonymous namespace)::Session.loop.unanswered_
+open_to_write+open_to_write dcfs::(anonymous namespace)::Session.loop.work_left_
+open_to_write+open_to_write dcfs::(anonymous namespace)::Session.served_unique
+open_to_write+open_to_write dcfs::SessionLoop::Served
+open_to_write+open_to_write dcfs::SessionLoop::Served.caller
+open_to_write+open_to_write dcfs::SessionLoop::Served.unique
+open_to_write+open_to_write memory of dcfs::SessionLoop::ServeMessage+0
+open_to_write+open_to_write memory of dcfs::SessionLoop::ServeMessage+8
 opendir+opendir dcfs::(anonymous namespace)::Session.loop.serving_
 opendir+opendir dcfs::(anonymous namespace)::Session.loop.unanswered_
 opendir+opendir dcfs::(anonymous namespace)::Session.loop.work_left_
@@ -248,9 +403,12 @@ readdirplus+readdirplus dcfs::SessionLoop::Served.unique
 readdirplus+readdirplus memory of dcfs::SessionLoop::ServeMessage+0
 readdirplus+readdirplus memory of dcfs::SessionLoop::ServeMessage+8
 
-# What is open, and what the kernel looked up. An OPENDIR and a CREATE change
-# it, and the other request changes it too or asks for it.
+# What is open, and what the kernel looked up. OPEN, OPENDIR, CREATE and
+# FORGET change it, and the other request changes it too or asks for it.
 # (AlignedType is a node of the table directories_.)
+# `malloc` is memory that each got in turn, for a use of its own.
+forget+forget control bytes of the table of absl::container_internal::map_slot_type<long, unsigned long>
+forget+forget dcfs::DirCacheFS.lookups_.lookups_
 getattr+create control bytes of the table of absl::container_internal::map_slot_type<long, unsigned long>
 getattr+create dcfs::DirCacheFS.holds_.writing_
 getattr+create dcfs::DirCacheFS.lookups_.lookups_
@@ -266,6 +424,41 @@ lookup+create dcfs::DirCacheFS.lookups_.lookups_
 lookup+create dcfs::DirCacheFS.written_.entries_
 lookup+create memory of dcfs::FileHolds::BeginWriting+8
 lookup+create memory of dcfs::WrittenFiles::Add+8
+open+open dcfs::DirCacheFS.holds_.held_
+open+open dcfs::DirCacheFS.open_files_.files_
+open+open dcfs::DirCacheFS.open_files_.next_handle_
+open+open dcfs::DirCacheFS.open_files_.opens_
+open+open malloc
+open+open memory of dcfs::FileHolds::Hold+0
+open+open memory of dcfs::FileHolds::Hold+8
+open+open memory of dcfs::OpenFiles::Add+0
+open+open memory of dcfs::OpenFiles::Add+16 (if the first is before)
+open+open memory of dcfs::OpenFiles::Add+24
+open+open memory of dcfs::OpenFiles::Add+8 (if the second is before)
+open+open memory of dcfs::OpenFiles::Open+0
+open+open memory of dcfs::OpenFiles::Open+8
+open_to_write+open_to_write dcfs::DirCacheFS.holds_.held_
+open_to_write+open_to_write dcfs::DirCacheFS.holds_.writing_
+open_to_write+open_to_write dcfs::DirCacheFS.open_files_.files_
+open_to_write+open_to_write dcfs::DirCacheFS.open_files_.next_handle_
+open_to_write+open_to_write dcfs::DirCacheFS.open_files_.opens_
+open_to_write+open_to_write dcfs::DirCacheFS.written_.entries_
+open_to_write+open_to_write malloc
+open_to_write+open_to_write memory of dcfs::FileHolds::BeginWriting+0
+open_to_write+open_to_write memory of dcfs::FileHolds::BeginWriting+16 (if the second is before)
+open_to_write+open_to_write memory of dcfs::FileHolds::BeginWriting+24
+open_to_write+open_to_write memory of dcfs::FileHolds::BeginWriting+8 (if the first is before)
+open_to_write+open_to_write memory of dcfs::FileHolds::Hold+0
+open_to_write+open_to_write memory of dcfs::FileHolds::Hold+8
+open_to_write+open_to_write memory of dcfs::OpenFiles::Add+0
+open_to_write+open_to_write memory of dcfs::OpenFiles::Add+16 (if the first is before)
+open_to_write+open_to_write memory of dcfs::OpenFiles::Add+24
+open_to_write+open_to_write memory of dcfs::OpenFiles::Add+8 (if the second is before)
+open_to_write+open_to_write memory of dcfs::OpenFiles::Open+0
+open_to_write+open_to_write memory of dcfs::OpenFiles::Open+24
+open_to_write+open_to_write memory of dcfs::OpenFiles::Open+8
+open_to_write+open_to_write memory of dcfs::WrittenFiles::Add+0
+open_to_write+open_to_write memory of dcfs::WrittenFiles::Add+8
 opendir+opendir absl::container_internal::AlignedType<8ul>.pointer
 opendir+opendir dcfs::DirCacheFS.open_files_.directories_
 opendir+opendir dcfs::DirCacheFS.open_files_.next_handle_

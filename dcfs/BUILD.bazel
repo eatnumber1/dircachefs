@@ -3371,6 +3371,9 @@ shared_memory_guest_test(
         "readdirplus+readdirplus",
         "readdirplus+create",
         "opendir+opendir",
+        "open+open",
+        "open_to_write+open_to_write",
+        "forget+forget",
     ],
     deps = DIR_CACHE_FS_TEST_DEPS,
 )

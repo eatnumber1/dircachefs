@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/functional/any_invocable.h"
@@ -74,6 +75,9 @@ struct Own {
   InodeId file = kRootInode;
   InodeId directory = kRootInode;
   int created = 0;
+  // For a request that is not the same again for the same file: files that the
+  // kernel has looked up once, one for each turn.
+  std::vector<InodeId> files;
   // Even numbers for the first thread, and odd ones for the second.
   uint64_t unique = 0;
   // The last reply.
@@ -141,17 +145,8 @@ class SharedMemoryGuest : public DirCacheFSTest {
   void Share(std::string_view pair) {
     std::pair<std::string_view, std::string_view> kinds =
         absl::StrSplit(pair, '+');
-    for (size_t i = 0; i < own_.size(); ++i) {
-      own_.at(i).unique = i;
-      own_.at(i).name = absl::StrCat("own", i);
-      WriteFile(Path(own_.at(i).name));
-      std::string directory = absl::StrCat("directory", i);
-      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(directory), kDirMode),
-                  IsOk());
-      for (std::string_view name : {"a", "b", "c"}) {
-        WriteFile(Path(absl::StrCat(directory, "/", name)));
-      }
-    }
+    ASSERT_NO_FATAL_FAILURE(MakeFiles(0, kinds.first));
+    ASSERT_NO_FATAL_FAILURE(MakeFiles(1, kinds.second));
     Start();
     // As in the daemon: no checker, whose hooks are the test's.
     Observe(ctx_, &NoProtocolEvents());
@@ -171,6 +166,9 @@ class SharedMemoryGuest : public DirCacheFSTest {
       auto [reply, entry] = Lookup(kRootInode, own_.at(i).name);
       ASSERT_EQ(reply.error, 0);
       own_.at(i).file = static_cast<InodeId>(entry.nodeid);
+      if (IsOnce(i == 0 ? kinds.first : kinds.second)) {
+        ASSERT_NO_FATAL_FAILURE(LookUpFiles(own_.at(i)));
+      }
     }
     bedrock::AnswerInTurn([&](int thread) -> absl::AnyInvocable<void()> {
       thread_cpu = thread;
@@ -185,6 +183,32 @@ class SharedMemoryGuest : public DirCacheFSTest {
   }
 
  private:
+  // Whether a request of `kind` is another one the second time: an OPEN of a
+  // file that is open does less.
+  static bool IsOnce(std::string_view kind) {
+    return kind == "open" || kind == "open_to_write" || kind == "forget";
+  }
+
+  // In the source: what thread `i`, which makes requests of `kind`, has.
+  void MakeFiles(size_t i, std::string_view kind) {
+    Own &own = own_.at(i);
+    own.unique = i;
+    own.name = absl::StrCat("own", i);
+    WriteFile(Path(own.name));
+    std::string directory = absl::StrCat("directory", i);
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(directory), kDirMode),
+                IsOk());
+    for (std::string_view name : {"a", "b", "c"}) {
+      WriteFile(Path(absl::StrCat(directory, "/", name)));
+    }
+    if (!IsOnce(kind)) return;
+    std::string turns = absl::StrCat(own.name, "turns");
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(turns), kDirMode), IsOk());
+    for (int turn = 0; turn < kFiles; ++turn) {
+      WriteFile(Path(absl::StrCat(turns, "/", turn)));
+    }
+  }
+
   // What main.cc gives dcfs besides: the loop, the sync timer and the counters
   // of the disks, which do nothing here.
   void BeAsInTheDaemon() {
@@ -196,6 +220,45 @@ class SharedMemoryGuest : public DirCacheFSTest {
         []() -> absl::StatusOr<DiskIos> { return DiskIos(); }, now);
   }
 
+  // At least as many as AnswerInTurn has each thread answer.
+  static constexpr int kFiles = 8;
+
+  void LookUpFiles(Own &own) {
+    ASSERT_OK_AND_ASSIGN(InodeId turns, Id(absl::StrCat(own.name, "turns")));
+    ASSERT_THAT(ListAndProbe(ctx_, turns), IsOk());
+    for (int turn = 0; turn < kFiles; ++turn) {
+      auto [reply, entry] = Lookup(turns, absl::StrCat(turn));
+      ASSERT_EQ(reply.error, 0);
+      own.files.push_back(static_cast<InodeId>(entry.nodeid));
+    }
+  }
+
+  // A file of `own`'s that no turn had yet.
+  static InodeId Next(Own &own) {
+    CHECK(!own.files.empty());
+    InodeId file = own.files.back();
+    own.files.pop_back();
+    return file;
+  }
+
+  void Open(Own &own, InodeId file, int flags) {
+    std::string body;
+    struct fuse_open_in in = {};
+    in.flags = static_cast<uint32_t>(flags);
+    AppendBytes(body, in);
+    Ask(own, FUSE_OPEN, file, body);
+  }
+
+  // Has the kernel let go of a file that it has looked up once.
+  void Forget(Own &own) {
+    std::string body;
+    AppendBytes(body, fuse_forget_in{.nlookup = 1});
+    own.unique += own_.size();
+    // It has no reply.
+    session_->loop.ServeMessage(RequestMessage(
+        own.unique, FUSE_FORGET, static_cast<uint64_t>(Next(own)), body, 0, 0));
+  }
+
   void Do(std::string_view kind, Own &own) {
     std::string body;
     if (kind == "getattr") {
@@ -203,6 +266,12 @@ class SharedMemoryGuest : public DirCacheFSTest {
       Ask(own, FUSE_GETATTR, own.file, body);
     } else if (kind == "lookup") {
       Ask(own, FUSE_LOOKUP, own.directory, std::string_view("a\0", 2));
+    } else if (kind == "open") {
+      Open(own, Next(own), O_RDONLY);
+    } else if (kind == "open_to_write") {
+      Open(own, Next(own), O_RDWR);
+    } else if (kind == "forget") {
+      Forget(own);
     } else if (kind == "opendir") {
       AppendBytes(body, fuse_open_in{});
       Ask(own, FUSE_OPENDIR, own.directory, body);
