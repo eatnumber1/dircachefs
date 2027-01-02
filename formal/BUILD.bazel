@@ -3827,6 +3827,7 @@ NFS_REMOVAL_VIOLATIONS = {
     "known_bugs/nfs_removal_server_count": "FileAttrsTrue",
     "known_bugs/nfs_removal_stale_retires": "RetiredUnused",
     "known_bugs/nfs_removal_stop_removes": "TimesStay",
+    "known_bugs/nfs_removal_stop_trusted": "NoGhostName",
     "known_bugs/nfs_removal_suspect_cleared": "NoGhostName",
     "known_bugs/nfs_removal_time_forgotten": "MtimeStays",
     "known_bugs/nfs_removal_time_not_put_back": "MtimeStays",

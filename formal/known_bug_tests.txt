@@ -256,6 +256,7 @@ nfs_removal_rows_left | planned: F1628
 nfs_removal_server_count | planned: F1628
 nfs_removal_stale_retires | planned: F1628
 nfs_removal_stop_removes | planned: F1628
+nfs_removal_stop_trusted | //dcfs:dir_cache_fs_nfs_test LeftHiddenNamesTest.AStartAfterACleanStopListsForThemToo
 nfs_removal_suspect_cleared | planned: F1628
 nfs_removal_time_forgotten | planned: F1628
 nfs_removal_time_not_put_back | planned: F1628
