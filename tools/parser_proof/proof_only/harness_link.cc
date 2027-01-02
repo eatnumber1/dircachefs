@@ -57,7 +57,7 @@
 // file that the kernel does not know (PendingDeletes), so not of this one.
 
 // Not covered: a name in mountpoints=, or an object that was
-// removed (LinkRemoved); a file with no name that is not open; one
+// removed (harness_link_removed.cc); a file with no name that is not open; one
 // that dcfs reads through a descriptor that it keeps after the last close (its
 // list of written files, written_, is empty here); a drop of the kernel's
 // attributes that fails, which dcfs only logs; the statements of BeginLink, for
