@@ -3484,29 +3484,37 @@ co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx,
 
 namespace {
 
+// Whether `name` in `dir` may be of a new object that no sync point has
+// covered, though one has covered `dir`: where a directory's fsync brings its
+// names alone, and a create that failed half-way left the name without a row of
+// its object (formal/writeback.tla, MarksUnmade).
+absl::StatusOr<bool> MayBeUnsynced(Context &ctx, InodeId dir,
+                                   std::string_view name) {
+  if (ctx.filesystem.sync_scheme != SyncScheme::kEachObject ||
+      ctx.filesystem.name_brings_object) {
+    return false;
+  }
+  return IsNameLeftUnknown(ctx, dir, name);
+}
+
 // Born dirty (step 23.11, the fill rule; docs/design.md, "Born-dirty
 // create"): a row a fill inserts while `dir` has a mutation's mark gets its
 // own mark, in the same transaction. The object may be a create's whose
 // phase 3 never recorded it (a daemon crash, or CreatedButNotCompleted),
 // not durable until a sync point covers it, which is also what clears
 // `dir`'s mark; clean, its row would serve a lost object by nodeid after a
-// power loss. Where the fsync of `dir` brings its names alone, a point that
-// found no row of the object has not covered it: there `name`, which is as
-// that create left it, tells (formal/writeback.tla, MarksUnmade).
-// `dir_marked` caches `dir`'s mark for the transaction (read at the first
-// insert; it cannot change inside it). A row already there keeps whatever mark
-// it has.
+// power loss. `dir_marked` caches `dir`'s mark for the transaction (read at
+// the first insert; it cannot change inside it). A row already there keeps
+// whatever mark it has.
 absl::Status MarkBorn(Context &ctx, InodeId dir, std::string_view name,
                       InodeId id, std::optional<bool> &dir_marked) {
   if (!dir_marked.has_value()) {
     ASSIGN_OR_RETURN(dir_marked, HasMutationMark(ctx, dir));
   }
-  bool marks = *dir_marked;
-  if (!marks && ctx.filesystem.sync_scheme == SyncScheme::kEachObject &&
-      !ctx.filesystem.name_brings_object) {
-    ASSIGN_OR_RETURN(marks, IsNameLeftUnknown(ctx, dir, name));
+  if (!*dir_marked) {
+    ASSIGN_OR_RETURN(bool unsynced, MayBeUnsynced(ctx, dir, name));
+    if (!unsynced) return absl::OkStatus();
   }
-  if (!marks) return absl::OkStatus();
   // Model: FillMarks (the fill's commit, FLCommit).
   return MarkDirty(ctx, {{id}});
 }
@@ -3517,8 +3525,9 @@ absl::Status MarkBorn(Context &ctx, InodeId dir, std::string_view name,
 absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
                             const UpsertResult &row,
                             std::optional<bool> &dir_marked) {
-  if (row.created)
+  if (row.created) {
     RETURN_IF_ERROR(MarkBorn(ctx, dir, name, row.id, dir_marked));
+  }
   if (!ctx.hidden_files.has_value() || !MayHaveNameOfClient(ctx, name)) {
     return absl::OkStatus();
   }
@@ -3692,6 +3701,9 @@ absl::Status RecordListedName(Context &ctx, InodeId dir,
   if (found.kind == LookupResult::Kind::kFound) {
     ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, found.id));
     met.leads_to = attr.backing_ino;
+  }
+  if (found.kind == LookupResult::Kind::kUnknown) {
+    ASSIGN_OR_RETURN(met.may_be_unsynced, MayBeUnsynced(ctx, dir, name.name));
   }
   RowOfNameMet row = RowOf(met);
   if (row == RowOfNameMet::kStays) return absl::OkStatus();

@@ -1590,6 +1590,7 @@ TEST_F(SyncPointTest, ANewObjectIsSyncedItselfWhereItsNameDoesNotBringIt) {
 TEST_F(SyncPointTest, AnObjectWithNoRowAtThePointIsMarkedWhenItGetsOne) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("old"), 0755), IsOk());
   Start();
+  Watch();
   for (bool lists : {false, true}) {
     SCOPED_TRACE(lists);
     std::string name = lists ? "listed" : "looked up";
@@ -1605,7 +1606,7 @@ TEST_F(SyncPointTest, AnObjectWithNoRowAtThePointIsMarkedWhenItGetsOne) {
     }
     InodeId made = Look(name);
     EXPECT_THAT(Dirty(), ElementsAre(made));
-    Watch();
+    TakeSynced();
     SyncAll();
     EXPECT_THAT(TakeSynced(), ElementsAre(made));
     EXPECT_THAT(Dirty(), IsEmpty());

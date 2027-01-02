@@ -536,14 +536,20 @@ call_proof(
         (
             "a_hidden_name_listed",
             "'!listed || !name.may_be_hidden'",
-            "if (name.may_be_hidden || name.may_be_the_clients)",
-            "if (name.may_be_the_clients)",
+            "name.may_be_hidden || ",
+            "",
         ),
         (
             "a_name_of_the_clients_listed",
             "'!listed || !name.may_be_the_clients'",
-            "if (name.may_be_hidden || name.may_be_the_clients)",
-            "if (name.may_be_hidden)",
+            " || name.may_be_the_clients",
+            "",
+        ),
+        (
+            "an_unsynced_object_forgotten",
+            "'!listed || !name.may_be_unsynced'",
+            " || name.may_be_unsynced",
+            "",
         ),
         (
             "another_objects_row_stays",
@@ -553,7 +559,8 @@ call_proof(
         ),
         (
             "each_name_probed",
-            "'!unknown || name.may_be_hidden || name.may_be_the_clients'",
+            "'!unknown || name.may_be_hidden || name.may_be_the_clients || " +
+            "name.may_be_unsynced'",
             "return RowOfNameMet::kListed;",
             "return RowOfNameMet::kUnknown;",
         ),
