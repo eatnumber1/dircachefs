@@ -240,6 +240,8 @@ struct Names {
   bool in_flight = false;
   // One of BeginGuardsOnly is too, which ends before that one.
   bool guards_only = false;
+  // And the one of it that names the number of the directory that goes, on NFS.
+  bool number_named = false;
   // Whether the syscall was made, and whether it said OK.
   bool asked = false;
   bool done = false;

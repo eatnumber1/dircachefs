@@ -5,11 +5,15 @@
 // or a new one, with its handle and statx. REUSED: the file's number, another
 // generation. ON_EXT4: ext4's handle. OVERLAPPED (a fill that may not fill):
 // unknown attributes, the file's row keeps its own, link count included.
+// REMOVED, on NFS: a directory, and one with its number was removed since the
+// fill began: ESTALE, unless dcfs made it just now (MADE_HERE).
 // An error is of a failed call and leaves no new row, inodes 2 and 4 as before.
+#include <asm-generic/errno.h>
 #include <linux/stat.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -17,7 +21,12 @@
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/hidden_names.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/silly_renames.h"
+#include "tools/parser_proof/cleared.h"
+#include "tools/parser_proof/xattr_context.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 #include "tools/sqlite_proof/proof_only/os_ghost.h"
 
@@ -27,12 +36,26 @@ namespace {
 constexpr WorldRow kFile = kWorldRows.back();
 constexpr WorldRow kOther = kWorldRows[1];
 constexpr int kHandleType = 1;
+// Our choice: room in guards_only for more than the one number.
+constexpr size_t kRoom = 8;
 
 #ifdef ON_EXT4
 constexpr bool kOnExt4 = true;
 #else
 constexpr bool kOnExt4 = false;
 #endif
+
+#ifdef REMOVED
+constexpr bool kRemoved = true;
+#else
+constexpr bool kRemoved = false;
+#endif
+#ifdef MADE_HERE
+constexpr Born kBorn = Born::kHereBelow;
+#else
+constexpr Born kBorn = Born::kAnywhere;
+#endif
+constexpr bool kRefused = kRemoved && kBorn == Born::kAnywhere;
 
 // The object's number and generation, but the file's own if it is the file.
 constexpr uint8_t kNewIno = 70;
@@ -70,7 +93,7 @@ constexpr bool kOverlapped = false;
 #ifdef EARLY_CALLS
 constexpr int64_t kFirstCall = 0;
 constexpr int64_t kEndOfCalls = 10;
-#elif defined(REUSED)
+#elif defined(REUSED) && (!defined(REMOVED) || defined(MADE_HERE))
 constexpr int64_t kFirstCall = 10;
 constexpr int64_t kEndOfCalls = INT64_MAX;
 #else
@@ -84,7 +107,7 @@ constexpr WorldRow kNow = {
     .valid = true,
     .backing_ino = kFileStays && !kFound ? kNewIno : kFile.backing_ino,
     .backing_gen = kFound ? kFile.backing_gen : kNewGen,
-    .mode = 0100640,
+    .mode = kRemoved ? 040750 : 0100640,
     .nlink = 72,
     .uid = 73,
     .gid = 74,
@@ -153,6 +176,23 @@ void CheckOthers(Context &ctx, bool same, bool stay) {
         "the-files-name");
 }
 
+}  // namespace
+
+// The hidden files of an NFS source, which no check asks for anything.
+void EndOfSetup() {
+  if (!kRemoved) return;
+  absl::StatusOr<HiddenNameNotes> notes =
+      HiddenNameNotes::Open(World().db, [] { return HiddenNameKey{}; });
+  Check(notes.ok(), "setup: notes");
+  auto *silly_renames = new Storage<SillyRenames>;
+  World().hidden_files.emplace(*notes, "",
+                               std::move(*Cleared(silly_renames->value)));
+  // Room for the number (harness_guards_only.cc says why).
+  World().fills.guards_only.reserve(kRoom);
+}
+
+namespace {
+
 // Not covered: what harness_get_row.cc does not; a statx of other numbers, with
 // a time that is no time, or without one of birth; an object that another
 // handle or time of birth tells from the row with its number, or a row without
@@ -160,9 +200,9 @@ void CheckOthers(Context &ctx, bool same, bool stay) {
 // whose nodeid is made of it; an object that a removed record holds
 // (Context::removed); xfs's and btrfs's handles; what StartClean drops of an
 // earlier object of the nodeid; a call in an open transaction, as it is made;
-// an NFS source (Context::hidden_files), whose handles are noted; and the rules
-// for mountpoint names, without which it is one whether the object was born
-// here (Born::kHere).
+// the handles that an NFS source notes (HiddenFiles::late); and the rules for
+// mountpoint names, without which it is one whether the object was born here
+// (Born::kHere).
 void Prove() {
   struct statx stx = StatxOf(kNow);
   FileHandle handle = Handle();
@@ -174,13 +214,19 @@ void Prove() {
   CacheFill snapshot = BeginFill(World());
   // As after a prune of FillGuards::touched: every older fill is refused.
   if (kOverlapped) World().fills.floor = snapshot.seq + 1;
+  if (kRemoved) {
+    BeginGuardsOnly(World(), {{GuardOfNumber(kNow.backing_ino)}}).End();
+  }
   g_os.armed = true;
   absl::StatusOr<UpsertResult> recorded =
-      UpsertInode(World(), snapshot, handle, stx, kNow.backing_gen);
+      UpsertInode(World(), snapshot, handle, stx, kNow.backing_gen, kBorn);
   g_os.armed = false;
   Check(!World().db.InTransaction(), "left-open");
+  Check(!kRefused || !recorded.ok(), "recorded-by-an-old-number");
   if (!recorded.ok()) {
-    Check(g_os.failed && !absl::IsNotFound(recorded.status()),
+    bool refused =
+        kRefused && recorded.status().code() == absl::ErrnoToStatusCode(ESTALE);
+    Check((g_os.failed || refused) && !absl::IsNotFound(recorded.status()),
           "an-error-with-no-failure");
     CheckOthers(World(), /*same=*/true, /*stay=*/true);
     CheckOthers(Reader(), /*same=*/true, /*stay=*/true);

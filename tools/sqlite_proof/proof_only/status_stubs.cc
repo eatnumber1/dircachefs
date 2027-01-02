@@ -41,6 +41,14 @@ absl::Status InvalidArgument(std::string_view, std::source_location) {
   return {absl::StatusCode::kInvalidArgument, ""};
 }
 
+// bedrock::ErrnoToStatus, whose errno is in a payload.
+absl::Status StatusOfErrno(int error_number, std::string_view) __asm__(
+    "_ZN7bedrock13ErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traits"
+    "IcEEEE");
+absl::Status StatusOfErrno(int error_number, std::string_view) {
+  return {absl::ErrnoToStatusCode(error_number), ""};
+}
+
 // MakeSqliteStatus of bedrock/sqlite.cc, a local function (snapshot_proof.bzl).
 absl::Status StatusOfSqlite(int code,
                             std::string_view) __asm__("proof_sqlite_status");
