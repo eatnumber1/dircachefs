@@ -141,6 +141,23 @@ absl::StatusOr<std::string> WalSalts(sqlite3::Connection &db) {
   return salts;
 }
 
+// A start refuses at once while an administrator's sqlite3 session has the
+// database open, and says so: the instance lock shows no such program.
+// No proof: none was tried, as SQLite's own locks decide which error it is.
+TEST(OpenCacheDatabaseTest, SaysThatAnotherProgramHasTheDatabaseOpen) {
+  std::string path =
+      absl::StrCat(::testing::TempDir(), "open_elsewhere.sqlite");
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection session,
+                       sqlite3::ConnectionFactory{.path = path}.Open());
+  ASSERT_THAT(session.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+  EXPECT_THAT(OpenCacheDatabase(path),
+              StatusIs(absl::StatusCode::kUnavailable,
+                       AllOf(HasSubstr("database is locked"),
+                             HasSubstr("another program"), HasSubstr(path))));
+  ASSERT_THAT(session.Close(), IsOk());
+  EXPECT_THAT(OpenCacheDatabase(path), IsOk());
+}
+
 // The first commit of a start that finds frames in the WAL, as any start
 // after an unclean stop does, writes them under a new WAL header: Migrate
 // begins with a TRUNCATE checkpoint, so that commit (here Migrate's own, an
