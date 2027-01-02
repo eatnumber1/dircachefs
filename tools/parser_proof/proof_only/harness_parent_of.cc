@@ -41,6 +41,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/subvolume.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/parent_ghost.h"
@@ -111,6 +112,7 @@ void CheckFound(InodeId parent) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   AnyWorld();

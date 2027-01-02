@@ -6,6 +6,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "bedrock/proof/proved_test.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "ringwork/co.h"
@@ -52,6 +53,7 @@ co::Co<absl::StatusOr<unsigned>> AwaitsOften() {
 // No proof: tried crux-llvm, which can only run this one case, as here: nothing
 // in it is unknown.
 TEST(InlineIoTest, ARequestThatIsPutOffIsAnsweredToo) {
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<unsigned>> request(io, AwaitsOften());
   EXPECT_THAT(AnswerAtOnce(io, request),

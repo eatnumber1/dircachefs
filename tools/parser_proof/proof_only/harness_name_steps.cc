@@ -56,6 +56,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/kernel_proof/name_calls.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
@@ -208,6 +209,7 @@ int64_t OfTheStandIn(NameTree &tree, NamedKind made, bool exclusive) {
 }
 
 absl::Status OfTheStub() {
+  AssertMayWaitForDisk();
   Request state;
   Storage<Context> ctx;
   Storage<Mutation> mutation;

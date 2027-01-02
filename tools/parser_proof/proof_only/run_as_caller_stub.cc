@@ -6,19 +6,18 @@
 
 #include <cstdint>
 
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "bedrock/capability_set.h"
 #include "bedrock/credentials.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/disk_wait.h"
 #include "tools/parser_proof/io_ghost.h"
 
 namespace dcfs {
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root,
-                         absl::FunctionRef<void()> body) {
+                         RootCapabilities root, DiskRef<void()> body) {
   Check(&caller == g_io.caller, "switch-caller");
   // A write keeps CAP_FSETID: the kernel has removed what a write removes.
   Check(required.ToKernel() == uint64_t{1} << CAP_FSETID, "switch-required");

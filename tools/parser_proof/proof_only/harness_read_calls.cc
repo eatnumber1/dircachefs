@@ -43,6 +43,7 @@
 #include "dcfs/context.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/read_calls_ghost.h"
@@ -98,6 +99,7 @@ Answer AnswerOf(co::Request<Answer> &run) {
 }
 
 void ProveSync(Context &ctx, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   g_calls.datasync = Either("datasync");
   Request request{.first_backing_call = "first"};
   // (An open and a sync.)
@@ -109,6 +111,7 @@ void ProveSync(Context &ctx, const FileDescriptor &fd) {
 
 // What AskSymlink says of the object that is asked for.
 absl::StatusOr<std::string> AskedSymlink(Context &ctx) {
+  AssertMayWaitForDisk();
   SymlinkQuestion question;
   question.id = kReadInode;
   question.row.handle.handle_type = kReadHandleType;
@@ -120,6 +123,7 @@ absl::StatusOr<std::string> AskedSymlink(Context &ctx) {
 }
 
 absl::StatusOr<std::string> AskedByFd(Context &ctx, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   Request request{.first_backing_call = "first"};
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> run(io,
@@ -157,6 +161,7 @@ void ProveSymlinks(Context &ctx, const FileDescriptor &fd) {
 }
 
 void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   AttrsQuestion question;
   question.id = kReadInode;
   // The calls of one that is not held.
@@ -183,6 +188,7 @@ void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
 }
 
 void ProveStatFd(Context &ctx, const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   g_calls.every_attribute = true;
   g_calls.size = Any64("size");
   Request request{.first_backing_call = "first"};
@@ -199,6 +205,7 @@ void ProveStatFd(Context &ctx, const FileDescriptor &fd) {
 // itself is asked for after a prefix that has no handler.)
 void ProveNoHandler(Context &ctx, std::string_view name,
                     std::string_view asked) {
+  AssertMayWaitForDisk();
   g_xattr = {};
   g_xattr.fd = static_cast<int>(ReadFd::kMount);
   g_xattr.count = 1;

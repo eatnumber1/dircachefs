@@ -62,6 +62,7 @@
 #include "dcfs/mountpoints.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/subvolume.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/list_and_probe.h"
@@ -642,6 +643,7 @@ TEST_F(DirCacheFSTest, AnAutomountPointIsAStubAnsweredFromTheCache) {
 // The start's look at the names of mountpoints: a directory is told by
 // its handle, another filesystem's is only that, and nothing else will do.
 TEST_F(DirCacheFSTest, AMountpointsNameIsADirectory) {
+  AssertMayWaitForDisk();
   for (std::string_view name : {"plain", "share", "sub"}) {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
   }

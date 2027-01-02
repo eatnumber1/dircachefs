@@ -64,6 +64,7 @@
 #include "dcfs/lifetime.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
@@ -194,6 +195,7 @@ void CheckLog(bool warned) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   g_log = {.named = kLines};
   AnyRelease();

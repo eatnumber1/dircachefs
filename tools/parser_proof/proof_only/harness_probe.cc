@@ -56,6 +56,7 @@
 #include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/probe_ghost.h"
@@ -147,6 +148,7 @@ void CheckStarted(const Context &ctx) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   Request state;
   g_probe.last_run_died = Either("died");
   g_probe.each_object = Either("each-object");

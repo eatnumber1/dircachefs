@@ -14,7 +14,6 @@
 #include <string_view>
 
 #include "absl/base/nullability.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
@@ -23,6 +22,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/disk_wait.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
@@ -301,8 +301,7 @@ co::Co<absl::StatusOr<size_t>> WaitForNames(std::string_view path,
 
 // Refused, or the body once as the caller (dcfs/as_caller_test.cc).
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root,
-                         absl::FunctionRef<void()> body) {
+                         RootCapabilities root, DiskRef<void()> body) {
   Check(g_xattr.has_caller && caller.uid == kCaller &&
             caller.gid == kCallersGroup && caller.groups.size() == 1 &&
             caller.groups[0] == kCallersOtherGroup,

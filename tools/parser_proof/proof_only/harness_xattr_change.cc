@@ -47,6 +47,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
@@ -115,6 +116,7 @@ struct Answer {
 };
 
 Answer Ask(const Credentials &caller, By by) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   std::string_view name = g_xattr_change.name.view();

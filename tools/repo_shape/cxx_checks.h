@@ -25,6 +25,11 @@ std::vector<Refusal> FilesystemChoices(const SourceTree &tree);
 // each with a reason, name co::Blocking. Tests may.
 std::vector<Refusal> BlockingSteps(const SourceTree &tree);
 
+// No code of the product but dcfs/disk_wait.h tells clang's thread safety
+// analysis to believe that a lock is held, or to look away: clang would believe
+// it under the cache's write lock too. Tests may.
+std::vector<Refusal> BelievedLocks(const SourceTree &tree);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_REPO_SHAPE_CXX_CHECKS_H_

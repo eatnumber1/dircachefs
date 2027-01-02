@@ -37,6 +37,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/sync_commit_ghost.h"
 #include "tools/parser_proof/sync_object_ghost.h"
@@ -113,6 +114,7 @@ struct Ran {
 };
 
 void Step(Context &ctx, SyncPoint &point, Ran &ran) {
+  AssertMayWaitForDisk();
   // Not the first, so that no clock is read for it.
   Request state{.first_backing_call = "an earlier call"};
   if (ran.ended || ran.failed) return;

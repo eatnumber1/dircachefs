@@ -38,6 +38,7 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/time_convert.h"
 #include "ringwork/co.h"
 
@@ -326,6 +327,7 @@ absl::Status CheckListings(Context &ctx, std::vector<std::string> &found) {
 // ReadXattrFdSized, for a caller that is no coroutine.
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
     const FileDescriptor &fd, std::string_view name, size_t size) {
+  AssertMayWaitForDisk();
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadXattrFdSized(fd, name, size));
@@ -350,6 +352,7 @@ absl::StatusOr<std::optional<std::string>> XattrValue(const FileDescriptor &fd,
 // The names of `fd`'s object's extended attributes, read as dcfs reads them
 // (ListXattrsFdSized).
 absl::StatusOr<Names> XattrNames(const FileDescriptor &fd) {
+  AssertMayWaitForDisk();
   ASSIGN_OR_RETURN(XattrBytes sized, ListXattrsFdSized(fd, 0));
   Names names;
   if (sized.length == 0) return names;

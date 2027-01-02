@@ -91,6 +91,7 @@
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/silly_renames.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/hidden_step_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -163,6 +164,7 @@ void CheckAnyhow() {
 
 absl::Status Hide(Context &ctx, HiddenFiles &hidden_files,
                   const Credentials &caller) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   FileLosingName file = AnyFile();
@@ -202,6 +204,7 @@ bool MayGoWithout(bool has_another) {
 
 absl::Status Replace(Context &ctx, HiddenFiles &hidden_files,
                      const Credentials &caller) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   FileLosingName file = AnyFile();
@@ -248,6 +251,7 @@ absl::Status Replace(Context &ctx, HiddenFiles &hidden_files,
 }
 
 absl::Status Settle(Context &ctx, HiddenFiles &hidden_files) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   // As an earlier try left it, of which this is proved too.
@@ -289,6 +293,7 @@ absl::Status Settle(Context &ctx, HiddenFiles &hidden_files) {
 }
 
 absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_hidden.known = true;
@@ -313,6 +318,7 @@ absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
 }
 
 absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_hidden.moves = true;
@@ -349,6 +355,7 @@ absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
 
 // `links` are those that no hidden name is among.
 absl::Status StatFile(Context &ctx) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_hidden.known = Either("hidden-before");
@@ -382,6 +389,7 @@ absl::Status StatFile(Context &ctx) {
 }
 
 absl::Status StatDirectory(Context &ctx, HiddenFiles &hidden_files) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   constexpr int64_t kTimeOfDcfs = kTimeOfPrograms + 1;
@@ -435,6 +443,7 @@ absl::Status CheckAsked(const absl::StatusOr<bool> &answer, bool is_so) {
 }
 
 absl::Status AskName(Context &ctx) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_hidden.at_name = AnyHeld();
@@ -444,6 +453,7 @@ absl::Status AskName(Context &ctx) {
 }
 
 absl::Status AskAsBefore(Context &ctx) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request own{.first_backing_call = "first"};
   using Kind = LookupResult::Kind;
@@ -461,6 +471,7 @@ absl::Status AskAsBefore(Context &ctx) {
 }
 
 absl::Status AskUnlessDone(Context &ctx) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   g_hidden.at_name = AnyHeld();

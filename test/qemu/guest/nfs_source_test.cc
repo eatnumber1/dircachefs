@@ -47,6 +47,8 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/nfs_client.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -211,7 +213,7 @@ class NfsSourceTest : public DcfsCthon04Test {
     MountFds mounts;
     absl::BitGen rng = SeededBitGen();
     Context ctx{.db = db, .mounts = mounts, .rng = rng};
-    Request request;
+    OwnRequest request;
     std::string source = Outside(kNfs);
     ASSIGN_OR_RETURN(
         FileDescriptor opened,
@@ -366,6 +368,7 @@ TEST_F(NfsSourceTest, ACacheOfAnotherExportOfTheSameFsidIsRefused) {
     // The same export, mounted again: its root is as it was.
     ASSERT_THAT(Serve(kThisDisk), IsOk());
     EXPECT_THAT(Start(), IsOk());
+    AssertMayWaitForDisk();  // The test holds no lock.
     EXPECT_THAT(
         CompareWithSource({.source = mount,
                            .cache_db = absl::StrCat("/cache/", child_),

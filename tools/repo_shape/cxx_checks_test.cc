@@ -159,5 +159,36 @@ TEST(BlockingSteps, RefusesARowWithoutAReasonOrThereTwice) {
   }
 }
 
+// No proof: tried in the first one, whose SourceTree this has too.
+TEST(BelievedLocks, RefusesAnAssertOfTheProduct) {
+  for (std::string_view mark :
+       {"ABSL_ASSERT_EXCLUSIVE_LOCK(kMayWaitForDisk)",
+        "ABSL_ASSERT_SHARED_LOCK(mutex_)", "ABSL_NO_THREAD_SAFETY_ANALYSIS",
+        "__attribute__((assert_capability(kMayWaitForDisk)))"}) {
+    EXPECT_THAT(TextsOfRealRules(BelievedLocks(With(
+                    "dcfs/x.cc", absl::StrCat("void F() ", mark, " {}\n")))),
+                ElementsAre(AllOf(StartsWith("dcfs/x.cc:1: "),
+                                  HasSubstr("NoLockHeld"))))
+        << mark;
+  }
+}
+
+// No proof: tried in the first one, whose SourceTree this has too.
+TEST(BelievedLocks, PassesOverTestsItsOwnHeaderAndOtherMarks) {
+  constexpr std::string_view kAssert =
+      "void F() ABSL_ASSERT_EXCLUSIVE_LOCK(kMayWaitForDisk) {}\n";
+  for (std::string_view path :
+       {"dcfs/x_test.cc", "dcfs/testonly/x.h", "dcfs/disk_wait.h"}) {
+    EXPECT_THAT(TextsOfRealRules(BelievedLocks(With(path, kAssert))), IsEmpty())
+        << path;
+  }
+  EXPECT_THAT(
+      TextsOfRealRules(BelievedLocks(
+          With("dcfs/x.cc",
+               "// ABSL_NO_THREAD_SAFETY_ANALYSIS\n"
+               "void F() ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);\n"))),
+      IsEmpty());
+}
+
 }  // namespace
 }  // namespace dcfs

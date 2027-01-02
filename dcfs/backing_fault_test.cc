@@ -84,9 +84,11 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/capabilities.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
@@ -553,7 +555,7 @@ class BackingFaultTest : public ::testing::Test {
   // ReadSymlinkFd, for a caller that is no coroutine.
   static absl::StatusOr<std::string> TargetOf(const FileDescriptor &link) {
     NoCache none;
-    Request request;
+    OwnRequest request;
     InlineIo io;
     co::Request<absl::StatusOr<std::string>> run(
         io, ReadSymlinkFd(none.ctx, request, link));
@@ -684,6 +686,7 @@ TEST_F(BackingFaultTest, TheCapabilityCheckNamesOneMissingFromTheEffectiveSet) {
 // goes on (fail closed: the call is not made with a capability the caller may
 // lack).
 TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
+  AssertMayWaitForDisk();
   // chosen: any id but 0.
   constexpr uid_t kNonRoot = 1000;
   GetFaultState().capget_errno = EACCES;
@@ -699,6 +702,7 @@ TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
 
 // The object's owner and mode are read first: nothing is set without them.
 TEST_F(BackingFaultTest, ASetattrOfNoDescriptorIsAnError) {
+  AssertMayWaitForDisk();
   EXPECT_EQ(
       StatusToErrno(SetAttrFd(
           none_.mutation,
@@ -711,6 +715,7 @@ TEST_F(BackingFaultTest, ASetattrOfNoDescriptorIsAnError) {
 // the switch of its fsuid took it away, which reads the capabilities first:
 // where capget(2) fails, the chown fails with its errno.
 TEST_F(BackingFaultTest, ANonRootChownWithCapFsetidFailsWhereCapgetFails) {
+  AssertMayWaitForDisk();
   // chosen: any id but 0.
   constexpr uid_t kNonRoot = 1000;
   GetFaultState().capget_errno = EACCES;
@@ -747,6 +752,7 @@ absl::Status MakeSetgidOutsideRootsGroups(const FileDescriptor &fd) {
 // set, which it reads first: where capget(2) fails, the chown fails with its
 // errno, makes no backing syscall, and the process goes on.
 TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
   GetFaultState().capget_errno = EACCES;
   absl::Status chowned = SetAttrFd(
@@ -766,6 +772,7 @@ TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
 // else between the chown and that raise (a failure after the chown runs as
 // the wrong credentials until the process exits). The thread holds it again.
 TEST_F(BackingFaultTest, ARootChownRaisesCapFsetidFromTheSetsReadBefore) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets before, syscalls::capget());
   ASSERT_TRUE(before.effective.Has(CAP_FSETID));
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
@@ -899,6 +906,7 @@ void ExpectsAnExitAtOnce(const FileDescriptor &dir,
 TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainExits) {
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
   ExpectsAnExitAtOnce(tmpdir_fd_, [&] {
+    AssertMayWaitForDisk();
     GetFaultState().capset_errno = EPERM;
     // The lowering's capset.
     GetFaultState().capset_calls_before_errno = 1;
@@ -936,6 +944,7 @@ constexpr uid_t kNonRootCaller = 1000;
 // one capget(2), one capset that lowers them, one that puts them back: the
 // cost docs/design.md ("Caller credentials") states.
 TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   Credentials caller{.uid = kNonRootCaller,
                      .gid = kNonRootCaller,
@@ -966,6 +975,7 @@ TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
 // for it: Credentials::capabilities) keeps it over the call, and still goes
 // without the daemon's CAP_SYS_ADMIN, which it lacks.
 TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   Credentials caller{.uid = kNonRootCaller,
                      .gid = kNonRootCaller,
@@ -988,6 +998,7 @@ TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
 // CAP_FSETID. The fixture's file system may lack the flags (ENOTTY): the
 // sets are lowered and put back either way.
 TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   absl::StatusOr<std::string> flags =
       IoctlFd(none_.mutation,
@@ -1010,6 +1021,7 @@ TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
 // send SIGIO, which ends the daemon: without the signal in its place it
 // fails.
 TEST_F(BackingFaultTest, NoLeaseWithoutItsSignal) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
   ASSERT_THAT(file_fd_.Close(), IsOk());
@@ -1025,6 +1037,7 @@ TEST_F(BackingFaultTest, NoLeaseWithoutItsSignal) {
 // Read, not pinned: ENOMEM takes a kernel that has no memory left, and no test
 // can make that for this one allocation.
 TEST_F(BackingFaultTest, ALeaseThatFailsIsNoAnswer) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
   ASSERT_THAT(file_fd_.Close(), IsOk());
@@ -1038,6 +1051,7 @@ TEST_F(BackingFaultTest, ALeaseThatFailsIsNoAnswer) {
 // capability: a setxattr (AsCaller) makes no capset(2), even where
 // capget(2) would fail.
 TEST_F(BackingFaultTest, ARootCallerKeepsItsCapabilities) {
+  AssertMayWaitForDisk();
   if (absl::Status set = SetXattr("user.probe", "v"); !set.ok()) {
     GTEST_SKIP() << "user xattrs unsupported here: " << set;
   }
@@ -1063,6 +1077,7 @@ TEST_F(BackingFaultTest, ARootCallerKeepsItsCapabilities) {
 // dcfs without CAP_SETFCAP: the kernel checks the caller's on the FUSE side.
 TEST_F(BackingFaultTest,
        ACallerWithoutCapSetfcapCanHaveAFileCapabilityRemoved) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   vfs_cap_data capability{};
   capability.magic_etc = VFS_CAP_REVISION_2;
@@ -1096,6 +1111,7 @@ TEST_F(BackingFaultTest,
 TEST_F(BackingFaultTest, CapabilitiesThatCannotBePutBackExit) {
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   ExpectsAnExitAtOnce(tmpdir_fd_, [&] {
+    AssertMayWaitForDisk();
     FaultState &st = GetFaultState();
     st.capset_errno = EPERM;
     // The lowering.
@@ -1213,7 +1229,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   // What a test passes to the functions that it calls itself.
-  Request request_;
+  OwnRequest request_;
   // The identity trace of IdentityResolvedTellsAnEpochZeroRowFromAnother,
   // declared before recorder_, which writes to it.
   std::string path_;
@@ -1506,7 +1522,7 @@ class StartFaultTest : public BackingFaultTest {
     ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
     MountFds mounts;
     Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
-    Request request;
+    OwnRequest request;
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
     ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx, request, source));
     ASSERT_THAT(Migrate(db, root), IsOk());
@@ -1635,7 +1651,7 @@ class StartFaultTest : public BackingFaultTest {
     ASSIGN_OR_RETURN(FileDescriptor no_atime, OpenSource());
     ctx.mounts.SetNoAtime(std::move(no_atime), /*id_map=*/"");
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    Request request;
+    OwnRequest request;
     return Startup(ctx, request, std::move(source), boot, kMount);
   }
 
@@ -1837,7 +1853,7 @@ TEST_F(StartFaultTest, AHandlesObjectIsRecordedWholeOrNotAtAll) {
   ASSERT_OK_AND_ASSIGN(InodeId link, id_of("dir/link"));
   ASSERT_OK_AND_ASSIGN(InodeId directory, id_of("clean/read/new"));
   auto lookups = [&](Context &ctx) -> absl::Status {
-    Request request;
+    OwnRequest request;
     FaultState &st = GetFaultState();
     st.sqlite_counting = false;
     RETURN_IF_ERROR(StartOn(ctx, kBoot));

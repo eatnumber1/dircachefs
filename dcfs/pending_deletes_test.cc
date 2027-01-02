@@ -26,6 +26,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -79,16 +80,18 @@ class PendingDeletesTest : public ::testing::Test {
     had_descriptor_.clear();
     deletes_.Retry(
         request_, [&](InodeId id) { return id == open; },
-        [&](InodeId id, std::optional<FileDescriptor> &held) -> absl::Status {
-          tried.push_back(id);
-          had_descriptor_.push_back(held.has_value());
-          if (refuses) {
-            return bedrock::InternalErrorBuilder() << "refused";
-          }
-          held.reset();
-          deletes_.Drop(id);
-          return absl::OkStatus();
-        });
+        PendingDeletes::Retire(
+            [&](InodeId id,
+                std::optional<FileDescriptor> &held) -> absl::Status {
+              tried.push_back(id);
+              had_descriptor_.push_back(held.has_value());
+              if (refuses) {
+                return bedrock::InternalErrorBuilder() << "refused";
+              }
+              held.reset();
+              deletes_.Drop(id);
+              return absl::OkStatus();
+            }));
     return tried;
   }
 
@@ -97,7 +100,7 @@ class PendingDeletesTest : public ::testing::Test {
   absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   // What a test passes to the functions that it calls itself.
-  Request request_;
+  OwnRequest request_;
   PendingDeletes deletes_{ctx_};
   // Whether each delete of the last Retry had the object's descriptor.
   std::vector<bool> had_descriptor_;

@@ -110,6 +110,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/kernel_proof/attribute_calls.h"
 #include "tools/parser_proof/attribute_change_ghost.h"
@@ -437,6 +438,7 @@ void CheckIsTheSame(const AttributeObject &one, const AttributeObject &other) {
 }
 
 void Prove() {
+  AssertMayWaitForDisk();
   AttributeWorld &world = g_attributes;
   FileDescriptor fd;
   FileDescriptor writer;

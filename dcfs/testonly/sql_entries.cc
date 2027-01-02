@@ -54,6 +54,7 @@
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fsck_source.h"
@@ -63,6 +64,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/subvolume.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/sql_exhaustive.h"
 #include "gtest/gtest.h"
 
@@ -4578,6 +4580,7 @@ SqlOutcome AtimeTouched(const SqlDb &db, std::span<const SqlCell> args) {
 // clock a fixed one for the run.
 absl::StatusOr<std::vector<SqlCells>> RunTouchAtime(
     Context &ctx, std::span<const SqlCell> args) {
+  AssertMayWaitForDisk();
   AtimePolicy policy = ctx.atime;
   absl::AnyInvocable<ClockReading() const> fine = std::move(ctx.fine_now);
   absl::Cleanup restore = [&] {
@@ -4591,8 +4594,10 @@ absl::StatusOr<std::vector<SqlCells>> RunTouchAtime(
   };
   struct timespec now{.tv_sec = Number(args[kNowDaysArgument]) * kDaySeconds,
                       .tv_nsec = Number(args[kNowNanosecondsArgument])};
-  ASSIGN_OR_RETURN(AtimeTouch touch,
-                   TouchAtime(ctx, Number(args[0]), now, [] { return true; }));
+  ASSIGN_OR_RETURN(
+      AtimeTouch touch,
+      TouchAtime(ctx, Number(args[0]), now,
+                 DiskRef<absl::StatusOr<bool>()>([] { return true; })));
   return std::vector<SqlCells>{{static_cast<int64_t>(touch)}};
 }
 

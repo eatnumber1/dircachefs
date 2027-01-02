@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -16,6 +17,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/file_handle.h"
 
 namespace dcfs {
@@ -26,7 +28,8 @@ namespace dcfs {
 // (ProbeRoot's).
 absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
     const BackingFilesystem &filesystem, const FileDescriptor &source_fd,
-    std::span<const std::string> names);
+    std::span<const std::string> names)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 }  // namespace dcfs
 

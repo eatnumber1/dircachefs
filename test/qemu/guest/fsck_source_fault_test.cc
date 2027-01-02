@@ -48,6 +48,7 @@
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fsck_source.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -584,6 +585,7 @@ class FsckSourceFaultTest : public ::testing::Test {
   }
 
   Compared Compare(int fail_at = 0, bool repair = false) const {
+    AssertMayWaitForDisk();  // The test holds no lock.
     Compared compared;
     GetFaultState().calls = 0;
     GetFaultState().fail_at = fail_at;

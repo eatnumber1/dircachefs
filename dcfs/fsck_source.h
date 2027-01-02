@@ -47,10 +47,12 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 
 namespace dcfs {
@@ -109,7 +111,8 @@ struct SourceComparison {
 // compared: a cache of another source or schema, or one an earlier mount of
 // which still lives, through which a program may change the source meanwhile.
 absl::StatusOr<SourceComparison> CompareWithSource(
-    const SourceToCompare &what, absl::FunctionRef<void(std::string_view)> say);
+    const SourceToCompare &what, absl::FunctionRef<void(std::string_view)> say)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // How many inodes the cache has. For CompareWithSource, and the exhaustive test
 // of its statement.

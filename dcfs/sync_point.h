@@ -7,12 +7,13 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_set.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "dcfs/context.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 
 namespace dcfs {
@@ -40,7 +41,8 @@ class SyncPoint {
   // (object_failure); a written file's is marked (MarkSyncFailed). Fails if the
   // backing filesystem has stopped (CheckStillRunning) or the cache's database
   // does; the caller then ends the point.
-  absl::StatusOr<bool> Step(Context &ctx, Request &request);
+  absl::StatusOr<bool> Step(Context &ctx, Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Whether it has done all it can until a change of dcfs's own proves that
   // its commit succeeded (SyncScheme::kOneCommitProvedLater); whether one has.
@@ -98,20 +100,25 @@ class SyncPoint {
   enum class Looked { kNothingLeft, kPassedOne, kSynced };
 
   // Whether there is more after this step's share.
-  absl::StatusOr<bool> LookOn(Context &ctx, Request &request);
+  absl::StatusOr<bool> LookOn(Context &ctx, Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Does the next piece of the part it is in, a walk's next `most` rows, or
   // goes on to the next part.
-  absl::StatusOr<Looked> Look(Context &ctx, Request &request, int most);
+  absl::StatusOr<Looked> Look(Context &ctx, Request &request, int most)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // What a part's walk does with a row: kPassedOne or kSynced.
-  using LookAtRow = absl::FunctionRef<absl::StatusOr<Looked>(const DirtyRow &)>;
+  using LookAtRow = DiskRef<absl::StatusOr<Looked>(const DirtyRow &)>;
   // Looks at the rows of `kind` in the next stretch, of `most` rows, up to one
   // it syncs; kNothingLeft at the table's end.
   absl::StatusOr<Looked> Walk(Context &ctx, int most, DirtyKind kind,
-                              LookAtRow look);
+                              LookAtRow look)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<Looked> LookAtDirectory(Context &ctx, Request &request,
-                                         const DirtyRow &row);
+                                         const DirtyRow &row)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<Looked> LookAtOther(Context &ctx, Request &request,
-                                     const DirtyRow &row);
+                                     const DirtyRow &row)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<Looked> LookAtFsynced(Context &ctx, Request &request,
                                        const DirtyRow &row);
   // One commit's.
@@ -122,16 +129,20 @@ class SyncPoint {
   bool NeedsOwnFsync(const DirtyRow &row) const;
   void NoteLeft(const DirtyRow &row);
   absl::StatusOr<Looked> WriteOut(Context &ctx, Request &request,
-                                  const DirtyRow &row);
+                                  const DirtyRow &row)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<bool> WriteData(Context &ctx, Request &request,
-                                 const DirtyRow &row);
+                                 const DirtyRow &row)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<Looked> SyncWritten(Context &ctx, Request &request,
-                                     const DirtyRow &row);
+                                     const DirtyRow &row)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Begins the part `next`: kNothingLeft if it is the end.
   Looked GoTo(Part next);
   // kStart: the scheme's first walk. kCommit.
   Part Begin(Context &ctx);
-  absl::StatusOr<Looked> Commit(Context &ctx, Request &request);
+  absl::StatusOr<Looked> Commit(Context &ctx, Request &request)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // `row` is done with, and the walk goes past it.
   Looked Pass(const DirtyRow &row);
 
@@ -145,9 +156,11 @@ class SyncPoint {
   // above it whose turn comes first; nullopt if it has to wait.
   absl::StatusOr<std::optional<DirtyRow>> TopDirty(Context &ctx,
                                                    Request &request,
-                                                   const DirtyRow &directory);
+                                                   const DirtyRow &directory)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<InodeId> Above(Context &ctx, Request &request,
-                                InodeId directory);
+                                InodeId directory)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Whether the commit covered `row`, nothing having changed it since, nor
   // since a file's own call that came before the commit.
   bool Committed(const Context &ctx, const DirtyRow &row) const;
@@ -159,14 +172,17 @@ class SyncPoint {
   // Runs `sync`, dcfs's call that may tell that `object`'s data was not
   // written, on it: whether it succeeded. An error keeps the row, a written
   // file's marked.
-  absl::StatusOr<bool> Try(
-      Context &ctx, Request &request, const DirtyRow &object,
-      absl::FunctionRef<absl::Status(const FileDescriptor &)> sync);
+  absl::StatusOr<bool> Try(Context &ctx, Request &request,
+                           const DirtyRow &object,
+                           DiskRef<absl::Status(const FileDescriptor &)> sync)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // One object's part: whether its row went. A file's on NFS does not yet.
   absl::StatusOr<bool> Sync(Context &ctx, Request &request,
-                            const DirtyRow &object);
+                            const DirtyRow &object)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<bool> FsyncAndClear(Context &ctx, Request &request,
-                                     const DirtyRow &object);
+                                     const DirtyRow &object)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The point goes on past what failed for one object.
   void NoteFailure(InodeId id, absl::Status failed);
   // Clears the rows of the new objects of a stretch that their directories'

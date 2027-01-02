@@ -39,6 +39,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/inline_io.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
@@ -142,6 +143,7 @@ void CheckAnswer(const Object &object, const Xattrs &answer) {
 }
 
 absl::StatusOr<Xattrs> ReadThem(Context &ctx) {
+  AssertMayWaitForDisk();
   // Its first call was made: the time of that is not asked for again.
   Request state{.first_backing_call = "first"};
   if constexpr (kWaiting) {

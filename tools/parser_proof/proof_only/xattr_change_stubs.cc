@@ -22,6 +22,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -140,6 +141,7 @@ co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(
 co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(Context &ctx,
                                                       Request &request,
                                                       InodeId id) {
+  AssertMayWaitForDisk();
   co_return OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW);
 }
 

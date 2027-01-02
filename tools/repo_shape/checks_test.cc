@@ -64,6 +64,9 @@ absl::btree_map<std::string, Fault> Faults() {
   return {
       {"agents_md_rules_say_when",
        {.path = "docs/rules/style/a.md", .text = "x\n"}},
+      {"believed_locks",
+       {.path = "dcfs/a.cc",
+        .text = "int F() ABSL_NO_THREAD_SAFETY_ANALYSIS;\n"}},
       {"blocking_steps",
        {.path = "dcfs/a.cc", .text = "int F() { co::Blocking(g); }\n"}},
       {"carried_copies",

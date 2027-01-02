@@ -17,7 +17,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -28,6 +27,7 @@
 #include <vector>
 
 #include "absl/base/log_severity.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/flags/parse.h"
@@ -343,6 +343,8 @@ void SayHowTheMountIsLeft(const FileDescriptor &proc,
   SayMountLeft(*mountinfo, mountpoint, device);
 }
 
+}  // namespace
+
 // Everything one mount needs, as the wrapper parsed it.
 struct MountRequest {
   const HelperArgs &args;
@@ -358,6 +360,8 @@ struct MountRequest {
   // directory.
   DaemonDirs &dirs;
 };
+
+namespace {
 
 // The text of the last ERROR logged while it lives: SessionLoop logs why it
 // refuses the kernel's FUSE_INIT (DirCacheFS::Init's reason, or the
@@ -402,7 +406,8 @@ struct MountChoice {
 // mounted) the mount is tried, and a failure says so. Both are usage errors
 // that leave nothing behind: nothing is made before this.
 absl::StatusOr<MountChoice> ChooseMount(const FileDescriptor &source_fd,
-                                        const HelperOptions &options) {
+                                        const HelperOptions &options)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   MountChoice choice;
   ASSIGN_OR_RETURN(MountFlags backing_flags, SourceMountFlags(source_fd));
   absl::StatusOr<MountFlags> flags =
@@ -446,7 +451,8 @@ struct PreparedDaemon {
 // RunDaemon, whose code after the mount resolves no path.
 absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
                                              const std::string &cache_db,
-                                             const HelperOptions &options) {
+                                             const HelperOptions &options)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   // The backing tree is reached through `source_fd`, the clone, alone from
   // here on: never through a path again, which is what makes mounting dcfs
   // back over SOURCE itself (a supported configuration) safe.
@@ -653,7 +659,8 @@ absl::Status HandOver(StartupReporter &reporter, FileDescriptor mount,
 // if anything does, and else that dcfs has no support for NFS yet. `root` is
 // SOURCE's root.
 absl::Status RefuseNfs(const HeldSourceMount &source,
-                       const FileDescriptor &root) {
+                       const FileDescriptor &root)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   ASSIGN_OR_RETURN(std::string options, SuperblockOptions(source));
   RETURN_IF_ERROR(RefuseMountOptions(options));
   RETURN_IF_ERROR(RefuseDirectoryDelegations(
@@ -690,10 +697,12 @@ absl::Status LeaveCallersSession(const HelperOptions &options) {
   return syscalls::setsid().status();
 }
 
+}  // namespace
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
-  AssertMayWaitForDisk();
+  NoLockHeld().AssertMayWaitForDisk();
   const HelperArgs &args = request.args;
   const HelperOptions &options = request.options;
   if (!options.cache_db.has_value()) {
@@ -790,8 +799,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Which instance of the backing filesystem this run serves: SOURCE's own
   // mount, held for the run.
   ASSIGN_OR_RETURN(uint64_t mount_id, SourceMountId(held_source));
-  auto look_at = std::bind_front(LookAtObject, std::ref(ctx), std::ref(start),
-                                 std::cref(look_through));
+  // No request can wait for what Migrate holds: MountFuse makes the connection
+  // that they come by, and runs after it.
+  auto look_at = [&](const CachedObject &object) {
+    NoLockHeld().AssertMayWaitForDisk();  // Only a source on NFS gets here.
+    return LookAtObject(ctx, start, look_through, object);
+  };  // Not called for a source with a filesystem UUID (RefuseNfs).
   auto may_start_cold = [&](std::string_view why) {
     return RefuseColdStartOverLiveMount(db, cache_db, fusectl, why);
   };
@@ -947,7 +960,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // wake-ups are the requests and the watch above), before the failure is
   // read: their late close commits.
   loop.SetEndCheck([&fs] {
-    AssertMayWaitForDisk();
+    NoLockHeld().AssertMayWaitForDisk();
     Request check;  // Its own: no request asked for it.
     fs.CheckDeadConnections(check);
     return fs.CacheFailure();
@@ -1033,6 +1046,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       << "dcfs stopped, as the storage of its cache failed";
   return DaemonOutcome(served, last_error.has_value() ? last_error->text : "");
 }
+
+namespace {
 
 // Why dcfs refuses to run as anyone but root (docs/manual.md, "Requirements";
 // decision 12): each of these needs a privilege no user has.

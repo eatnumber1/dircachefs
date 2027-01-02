@@ -5,8 +5,10 @@
 #include <optional>
 #include <utility>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/status/statusor.h"
 #include "bedrock/ret_check.h"
+#include "dcfs/disk_wait.h"
 #include "ringwork/co.h"
 #include "ringwork/inbox.h"
 #include "ringwork/io.h"
@@ -34,7 +36,8 @@ class InlineIo final : public co::Io {
 // of Context::mounts, which is not thread-safe and which the calls read.
 template <typename T>
 absl::StatusOr<T> AnswerAtOnce(InlineIo &io,
-                               co::Request<absl::StatusOr<T>> &request) {
+                               co::Request<absl::StatusOr<T>> &request)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
   request.Start();
   while (!request.result().has_value()) {
     RET_CHECK(io.turns().any_put_off());

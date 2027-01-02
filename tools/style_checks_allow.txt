@@ -33,6 +33,9 @@
 # void pass (the same sites as the failure_dropped rows of a void cast, plus
 # casts of results that are no Status). Mend a site in a commit of its own
 # and take its row out.
+# bedrock-unseen-lock-call: a harness names a private method through a pointer
+# to it, and clang does not see the marks of what a pointer calls. It serves
+# nobody, and calls it where it has taken the permission (disk_wait.h).
 bench/dcfs_bench.cc|BM_Lookup|pointer_without_nullability|1
 bench/dcfs_bench.cc|BM_OpenClose|pointer_without_nullability|1
 bench/dcfs_bench.cc|BM_Readdir|capturing_mutating_lambda|1
@@ -921,6 +924,18 @@ test/qemu/guest/kernel_facts_test.cc|EventsOfAWriteAndOfAControl|status_without_
 test/qemu/guest/kernel_facts_test.cc|ReadSysctl|status_without_builder|1
 test/qemu/guest/kernel_facts_test.cc|TEST|status_without_builder|1
 tools/gated_files_main.cc|main|char_pointer_string|1
+tools/parser_proof/open_file_state.h|MemberOf|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_commit.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_commit.cc|Of|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_directory.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_directory.cc|Of|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_file.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_file.cc|Of|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_top_dirty.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_sync_top_dirty.cc|Of|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/harness_written_stop.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/sync_table_stubs.cc|<file scope>|bedrock-unseen-lock-call|1
+tools/parser_proof/proof_only/sync_table_stubs.cc|Of|bedrock-unseen-lock-call|1
 tools/release/bundle_main.cc|main|pointer_without_nullability|1
 tools/release/bundle_main.cc|Run|status_without_builder|1
 tools/release/notices.cc|<file scope>|cppcoreguidelines-use-enum-class|1

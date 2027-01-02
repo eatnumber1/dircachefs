@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
@@ -18,6 +17,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/disk_wait.h"
 #include "tools/kernel_proof/space_calls.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/space_change_ghost.h"
@@ -38,8 +38,7 @@ void CheckMayChange(const FileDescriptor &fd) {
 }  // namespace
 
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
-                         RootCapabilities root,
-                         absl::FunctionRef<void()> body) {
+                         RootCapabilities root, DiskRef<void()> body) {
   Check(!g_space_world.as_caller, "switch-in-a-switch");
   Check(caller.uid == g_space_world.caller, "another-caller");
   // The kernel's FUSE side had the privileges removed that a write removes

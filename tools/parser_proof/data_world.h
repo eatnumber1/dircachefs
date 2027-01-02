@@ -25,6 +25,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 
@@ -142,6 +143,7 @@ class World {
 
  private:
   static FileDescriptor NewDescriptor(int number, int flags) {
+    AssertMayWaitForDisk();
     g_data.fds.next = number;
     FileDescriptor none;
     return *ReopenFd(none, flags);
