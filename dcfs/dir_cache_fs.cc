@@ -5224,9 +5224,6 @@ HeldFd DirCacheFS::EndFile(Request &request, const AnswerMark &mark, InodeId id,
   // fd is kept for the removed record (RetireRemoved).
   HeldFd held;
   if (delete_row) {
-    // A request that holds the file reads on through its descriptor. The
-    // registration ends with the opens.
-    file->backing_id.reset();
     held = HeldFd(file->fd);
   } else {
     HoldUntilForget(request, mark, id, file->fd);

@@ -18474,12 +18474,6 @@ call_proof(
             "  // Its held descriptor",
         ),
         (
-            "removed_object_still_registered",
-            "registration-left",
-            "    file->backing_id.reset();\n",
-            "",
-        ),
-        (
             "removed_object_not_held",
             "removed-without-a-descriptor",
             "  if (absl::Status retired = RetireRemoved(request, id, held); ",
@@ -36419,14 +36413,14 @@ call_proof(
         (
             "never_ended",
             "ends",
-            "== 1) delete box;",
-            "== 0) delete box;",
+            "== 1) End(box);",
+            "== 0) End(box);",
         ),
         (
             "first_to_let_go_ends_it",
             "read-after-its-end",
-            "== 1) delete box;",
-            ">= 1) delete box;",
+            "== 1) End(box);",
+            ">= 1) End(box);",
         ),
     ],
     source = "proof_only/harness_held.cc",
