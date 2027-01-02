@@ -6740,6 +6740,7 @@ text_proof(
         ":exact_memory_stubs",
     ],
     lib = "//dcfs:mounts_below",
+    parts = 4,
     plants = [
         (
             "a_number_that_starts_so",
@@ -6760,8 +6761,11 @@ text_proof(
             "return std::string(mount->mount_options);",
         ),
     ],
+    # Run 1 has a first number of one byte and a second of two.
+    shown_in = {"a_number_that_starts_so": 1},
     source = "proof_only/harness_forced_read_only.cc",
     deps = [
+        ":part",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock/proof:crucible",
     ],
@@ -6805,6 +6809,7 @@ text_proof(
     ],
     source = "proof_only/harness_forced_read_only.cc",
     deps = [
+        ":part",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock/proof:crucible",
     ],
