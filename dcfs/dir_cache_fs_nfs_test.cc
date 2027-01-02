@@ -1951,6 +1951,25 @@ TEST_F(NamesBelowTest, ANameWithoutARowGetsOneAtTheStart) {
   EXPECT_FALSE(Known(old_));
 }
 
+// One made in a request that a crash cut off is not known to be on the disk. A
+// start that gives it a row marks that (MarkBorn), so that after a power loss
+// which took it nobody is told of it, who has its handle still.
+// No proof: it is the order of two starts over one database. Tried:
+// formal/dcfs_borndirty.tla has the rule for each row that a fill makes
+// (FillMarks), and no start with a name.
+TEST_F(NamesBelowTest, ANameThatACrashLeftUnrecordedGetsAMarkedRow) {
+  ASSERT_THAT(MarkDirty(ctx_, {{kRootInode}}), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("made"), 0755), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"made"}, Stop::kCrash));
+  InodeId made = Find(kRootInode, "made");
+  EXPECT_NE(Needs(made), kNoMark);
+
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("made"), AT_REMOVEDIR),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"made"}, Stop::kCrash, "later boot"));
+  EXPECT_EQ(Getattr(made).first.error, -ESTALE);
+}
+
 // A listing's reply holds some of the names, and an empty one ends it: the
 // kernel reads on until the child's comes, wherever it is.
 TEST_F(NamesBelowTest, AWalkReadsPastTheNamesOfOthers) {
