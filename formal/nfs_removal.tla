@@ -473,7 +473,8 @@ VARIABLES
     kdir, kfile,  \* the attributes of D and of file 1 in the cache of the
               \* kernel above dcfs: "none", "good" or "stale"
     (* dcfs.                                                               *)
-    pc,       \* the step of the request being served, "idle" or "down"
+    pc,       \* the step of the request being served, "idle", "down" or,
+              \* after an orderly stop, "stopped"
     cur,      \* the entry being removed or replaced; else Target
     mine,     \* the entries that have a hidden name dcfs knows
     waits,    \* those of them that wait for the directory's next change
@@ -582,7 +583,7 @@ TypeOK ==
     /\ used \subseteq Places
     /\ serving \in Places /\ held \subseteq Places \ {Nowhere}
     /\ {kdir, kfile} \subseteq {"none", "good", "stale"}
-    /\ pc \in {"idle", "down", "u_hold", "u_rename", "u_plain", "r_hold",
+    /\ pc \in {"idle", "down", "stopped", "u_hold", "u_rename", "u_plain", "r_hold",
                "r_hide", "r_back", "r_link", "r_rename", "r_rename2",
                "record", "failed", "rmdir", "rmdir_held", "over",
                "rmdir_moved", "over_moved", "rmdir_done", "stopping", "finish"}
@@ -718,11 +719,12 @@ ClientsInD == {e \in Clients : InD(e)}
 (* Requests on D. A request's steps run with nothing else served.          *)
 
 Idle == pc = "idle"
-Runs == pc # "down"
+Down == pc \in {"down", "stopped"}
+Runs == ~Down
 (* A count is not asked for while there is a hidden name that dcfs could   *)
 (* not note, and the cache was deleted (the limitation cache_deleted).     *)
 Sighted == Runs /\ (blind => Extra \notin Leftovers)
-InRequest == pc \notin {"idle", "down"}
+InRequest == pc \notin {"idle", "down", "stopped"}
 InRmdir == pc \in {"rmdir", "rmdir_held", "over", "rmdir_moved", "over_moved"}
 \* It has moved a hidden name to the parent.
 HasMoved == pc \in {"rmdir_moved", "over_moved"}
@@ -1559,7 +1561,7 @@ Unmounted ==
 
 Stopped ==
     /\ downs < MaxDowns /\ downs' = downs + 1
-    /\ pc' = "down" /\ cur' = Target
+    /\ cur' = Target
     /\ mine' = {} /\ prior' = {} /\ waits' = {}
     /\ suspect' = {} /\ unsearched' = {}
     /\ known' = FALSE /\ used' = {} /\ ending' = FALSE
@@ -1576,8 +1578,8 @@ DcfsEnds ==
             [u \in Users |-> IF Lives(u) THEN uat[u] ELSE Nowhere],
             Nowhere, {})
 Crash ==
-    /\ pc # "down"
-    /\ Stopped
+    /\ ~Down
+    /\ Stopped /\ pc' = "down"
     /\ DcfsEnds /\ connected' = (connected \/ MountStays)
     /\ mtime' = CutOff
     /\ UNCHANGED <<begun, noted, synced, before, intent, name, dir,
@@ -1601,7 +1603,7 @@ Stopping ==
     /\ pc = "stopping"
     /\ AtStop = {} \/ Refusals # {}
     /\ mtime # "owed"
-    /\ Stopped
+    /\ Stopped /\ pc' = "stopped"
     \* The next start looks for names of the client's after a stop as well
     \* (FindNamesOfEarlierRuns, HiddenNameNotes::Before::on_this_boot).
     /\ begun' = ~BugStopTrusted
@@ -1622,7 +1624,7 @@ Become(form, now) ==
 (* Another mount of the export, while dcfs is down: file 2's hidden name   *)
 (* goes, and a copy of the file has it, which is a user's.                 *)
 Copy ==
-    /\ Copies /\ pc = "down" /\ name[Source] = "hidden"
+    /\ Copies /\ Down /\ name[Source] = "hidden"
     /\ \E new \in {"copy", "reused"} :
           ServerNames([name EXCEPT ![Source] = new])
     /\ off' = off \ {Source} /\ aged' = aged \ {Source}
@@ -1640,7 +1642,7 @@ Unnoted == /\ "note" \in Refusals /\ name[Extra] = "hidden"
 (* has made every change it answered durable (a `sync` export). No time of *)
 (* the directory's moves for a name that is only seen from now on.         *)
 PowerLoss ==
-    /\ Stopped
+    /\ Stopped /\ pc' = "down"
     /\ ust' = [u \in Users |-> "none"]
     /\ uat' = [u \in Users |-> Nowhere] /\ by' = uat'
     /\ serving' = Nowhere /\ held' = {}
@@ -1668,12 +1670,16 @@ PowerLoss ==
 (* left. The deleted cache knows nothing. Without the key the hidden names *)
 (* of the run before are files like any other. (The directory's times did  *)
 (* not move for that.)                                                     *)
+\* After an orderly stop on the same boot, with no mount of it left, the rows
+\* are taken as they are (dcfs_steps.tla, StartTrusts).
+Carries == pc = "stopped" /\ ~connected
 Start ==
-    /\ pc = "down"
+    /\ Down
     /\ \E empty \in IF CacheDeleted THEN BOOLEAN ELSE {FALSE},
           lost \in IF KeyLost THEN BOOLEAN ELSE {FALSE} :
          /\ lost => empty
-         /\ LET new(d) == Retired(Recovered(d), Nowhere)
+         /\ LET new(d) == Retired(IF Carries THEN d ELSE Recovered(d),
+                                  Nowhere)
                 seen == IF empty THEN ~BugNotDoubted ELSE begun
                 kept(notes) == IF lost THEN {} ELSE notes
                 made == [attr |-> "unknown", file |-> "unknown",
@@ -1797,7 +1803,7 @@ Spec == Init /\ [][Next]_vars
 (* spent, and only these three (Stopped, Start) read what is for the next  *)
 (* run. They are PowerLoss's `disk`, `synced` and `before`, and Start's    *)
 (* `begun`, `noted` and `before`.                                          *)
-LastRun == downs = MaxDowns /\ pc # "down"
+LastRun == downs = MaxDowns /\ ~Down
 
 (* All that an invariant reads of `disk`: CountIsABound, LeftoverIsMarked. *)
 Bound(d) == <<d.count, d.dirty, d.file = "retired">>
