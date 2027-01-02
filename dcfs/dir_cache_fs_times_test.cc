@@ -34,6 +34,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -76,10 +77,13 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/atime_fixture.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/cost_counter.h"
@@ -88,6 +92,7 @@
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
+#include "dcfs/testonly/own_request.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -2448,6 +2453,49 @@ TEST_F(ClockTest, WithoutAClockThePeriodicSyncPointWaits) {
   Tick();
   EXPECT_EQ(syncs.count, 1);
   EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// A request that as a sync point begins finds the timer come, and asks for a
+// step beside it, on a thread of its own.
+struct AsksBeside {
+  void operator()() {
+    ++begun;
+    sync.OnSyncTimer();
+    std::thread(&AsksBeside::Ask, this).join();
+  }
+
+  void Ask() {
+    OwnRequest other;
+    told_more = Step(other, [] {});
+  }
+
+  bool Step(Request &request, absl::FunctionRef<void()> as_one_begins) {
+    AssertMayWaitForDisk();
+    return sync.RunDueSyncPoint(request, now, DiskRef<void()>(as_one_begins));
+  }
+
+  PeriodicSync &sync;
+  ClockReading now;
+  int begun = 0;
+  bool told_more = true;
+};
+
+// A request that finds something to do while another takes a step of a sync
+// point waits for nothing and leaves it to that one, which is told that there
+// is more: the sync timer that came meanwhile must not be lost.
+// No proof: it is about two threads, and crux has one. Tried: point_begins (of
+// harness_periodic_sync.cc), which proves each side alone: one that finds the
+// lock held does nothing and has said that it came, and the one that holds it
+// hears it.
+TEST_F(ClockTest, ARequestLeavesItsStepToTheOneThatTakesOne) {
+  Start();
+  PeriodicSync sync(ctx_, clock_.TimeNow());
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  AsksBeside beside{.sync = sync, .now = ctx_.now()};
+  EXPECT_TRUE(beside.Step(request_, beside));
+  EXPECT_FALSE(beside.told_more) << "it took a step beside the other";
+  EXPECT_FALSE(beside.Step(request_, beside)) << "the timer came for no row";
+  EXPECT_EQ(beside.begun, 1);
 }
 
 // A sync point that has begun when the clock fails does nothing more, keeps

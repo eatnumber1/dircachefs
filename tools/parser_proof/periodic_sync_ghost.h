@@ -5,10 +5,12 @@
 #ifndef TOOLS_PARSER_PROOF_PERIODIC_SYNC_GHOST_H_
 #define TOOLS_PARSER_PROOF_PERIODIC_SYNC_GHOST_H_
 
+#include <atomic>
 #include <cstdint>
 
 #include "absl/base/nullability.h"
 #include "absl/time/time.h"
+#include "dcfs/dirty_ages.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sync_point.h"
 
@@ -19,6 +21,13 @@ enum class CountedBy : uint8_t { kNothing, kCleared, kDriving, kUntried };
 
 // The object that a point says may be gone, if one does.
 inline constexpr InodeId kGoneObject = 7;
+
+// When a row was first seen, if it was: no std::optional, as a copy of an empty
+// one would read a time that nobody set.
+struct FirstSeenAt {
+  bool known = false;
+  absl::Time at;
+};
 
 struct PeriodicSyncGhost {
   // The call's time, which the harness gives.
@@ -41,6 +50,11 @@ struct PeriodicSyncGhost {
   // and those of the point that took the step.
   bool aged = false;
   DirtyBounds old;
+  // When the oldest row of each kind was first seen, and the ages of the
+  // changes among those that are asked.
+  FirstSeenAt any_seen;
+  FirstSeenAt atime_seen;
+  const DirtyAges *absl_nullable ages = nullptr;
   DirtyBounds tried;
   bool some_wait = false;
   // The earlier point that it was given for the step, whether it knew that one
@@ -88,6 +102,13 @@ struct PeriodicSyncGhost {
   absl::Time timer_due;
   int timers_set = 0;
   absl::Duration timer_after;
+  // The note of who found the lock of the steps held; whether that was tried,
+  // whether another held it, and whether another tried it in vain just before
+  // it was given back.
+  std::atomic<bool> *absl_nullable was_held = nullptr;
+  bool tried_to_step = false;
+  bool another_steps = false;
+  bool another_asked = false;
   // What the daemon was told of the work that is left.
   int told_worked = 0;
   bool told_more = false;

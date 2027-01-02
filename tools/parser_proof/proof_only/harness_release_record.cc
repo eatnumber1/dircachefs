@@ -67,6 +67,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
+#include "dcfs/time_ticks.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
@@ -236,9 +237,9 @@ void Prove() {
   ctx.value.removed = &removed.value;
   ctx.value.now = Clock;
   bool warned = Either("warned-within-the-minute");
-  // In WarningTicks (backing.cc).
-  ctx.value.last_uncached_warning = -int64_t{warned ? kMinute - 1 : kMinute} *
-                                    Context::kWarningTicksPerSecond;
+  // In TimeTicks.
+  ctx.value.last_uncached_warning =
+      -int64_t{warned ? kMinute - 1 : kMinute} * kTicksPerSecond;
   ctx.value.dead_held.insert(dead_id);
   ctx.value.events = &events;
   ctx.value.files_unseen = Either("files-unseen");

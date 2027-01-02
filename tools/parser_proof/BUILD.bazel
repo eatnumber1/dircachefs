@@ -1245,6 +1245,13 @@ call_proof(
                     "if (pair.seq >= seq) return pair.at;",
                     "if (pair.seq >= seq) return pairs_.back().at;",
                 ),
+                (
+                    "old_a_second_too_early",
+                    "'seq == 0 || now - *seen >= kWait || " +
+                    "ages.OldEnough(now, kWait) < seq'",
+                    "    if (now - pair.at < wait) break;",
+                    "    if (now - pair.at + absl::Seconds(1) < wait) break;",
+                ),
             ],
         ),
         (
@@ -4505,6 +4512,7 @@ call_proof(
         "//dcfs:disk_wait",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
+        "//dcfs:time_ticks",
         "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/base:nullability",
     ],
@@ -18098,6 +18106,7 @@ call_proof(
         ":raw_answer",
         "//dcfs:metadata_cache",
         "//dcfs:passthrough_registrar",
+        "//dcfs:time_ticks",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
         "@bedrock//bedrock:clock_reading",
@@ -24591,6 +24600,7 @@ cc_library(
     name = "periodic_sync_ghost",
     hdrs = ["periodic_sync_ghost.h"],
     deps = [
+        "//dcfs:dirty_ages",
         "//dcfs:metadata_cache",
         "//dcfs:sync_point",
         "@absl//absl/base:nullability",
@@ -24607,13 +24617,14 @@ cc_library(
         ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:dirty_ages",
         "//dcfs:metadata_cache",
         "//dcfs:sync_point",
+        "//dcfs:tried_lock",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/synchronization",
         "@absl//absl/time",
         "@bedrock//bedrock:sqlite",
     ],
@@ -24632,6 +24643,8 @@ PERIODIC_SYNC_DEPS = [
     "//dcfs:protocol_events",
     "//dcfs:sync_failures",
     "//dcfs:sync_point",
+    "//dcfs:time_ticks",
+    "//dcfs:tried_lock",
     "@absl//absl/base:nullability",
     "@absl//absl/random",
     "@absl//absl/time",
@@ -24666,6 +24679,9 @@ PERIODIC_SYNC_STUBS = LOG_STUBS + MUTEX_STUBS + [
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN7bedrock7sqlite310Connection11MakeDurableEv",
     "_ZN4dcfs9OldEnoughERKNS_7ContextEN4absl12lts_202608174TimeE",
+    "_ZNK4dcfs9DirtyAges9FirstSeenEm",
+    "_ZN4dcfs9TriedLock6UnlockEv",
+    "_ZN4dcfs9TriedLock7TryLockEv",
     "_ZN4dcfs9SyncPoint4StepERNS_7ContextERNS_7RequestEPKS0_",
     "_ZNK7bedrock7sqlite310Connection14StorageFailureEv",
     "_ZNK7bedrock7sqlite310Connection21CommittedSinceDurableEv",
@@ -24685,15 +24701,151 @@ call_proof(
         (
             "a_point_at_each_request",
             "begins",
-            "    bool within = period > absl::ZeroDuration() && now - " +
-            "last_sync_ < period;\n",
-            "    bool within = period < absl::ZeroDuration();\n",
+            "  return period > absl::ZeroDuration() && TimeTicks(now - period) " +
+            "< last_sync_;\n",
+            "  return period < absl::ZeroDuration() && " +
+            "TimeTicks(now) < last_sync_;\n",
+        ),
+        (
+            "a_lock_for_each_answer",
+            "a-lock-for-nothing",
+            "(MayHaveStep(*now) || WantsTimer(*now)) &&\n" +
+            "              TakeStep(",
+            "TakeStep(",
+        ),
+        (
+            "a_lock_for_no_row_without_a_period",
+            "a-lock-for-nothing",
+            "  if (dirty.any_seq == 0 && dirty.atime_seq == 0) return false;\n",
+            "  if (dirty.any_seq == 0 && dirty.atime_seq == 0) return true;\n",
+        ),
+        (
+            "an_access_time_not_seen_without_the_lock",
+            "begins",
+            "  if (dirty.any_seq == 0 && dirty.atime_seq == 0) return false;\n",
+            "  if (dirty.any_seq == 0) return false;\n",
+        ),
+        (
+            "a_lock_within_an_expiry_of_the_last_point",
+            "a-lock-for-nothing",
+            "  if (!HasPassed(last_sync_, kernel.expiry, now)) return false;\n",
+            "",
+        ),
+        (
+            "a_lock_for_a_row_too_young",
+            "a-lock-for-nothing",
+            "          HasPassed(aged_.any_seen, kernel.Wait(), now)) ||\n",
+            "          now > absl::UnixEpoch()) ||\n",
+        ),
+        (
+            "a_lock_for_an_access_time_too_young",
+            "a-lock-for-nothing",
+            "kernel.AtimeWait(), now));\n",
+            "kernel.expiry, now));\n",
+        ),
+        (
+            "a_new_row_not_seen_without_the_lock",
+            "begins",
+            "  if (dirty.seq != aged_.seq || " +
+            "dirty.any_seq != aged_.any_seq ||\n",
+            "  if (dirty.any_seq != aged_.any_seq ||\n",
+        ),
+        (
+            "another_oldest_row_not_seen_without_the_lock",
+            "begins",
+            "  if (dirty.seq != aged_.seq || " +
+            "dirty.any_seq != aged_.any_seq ||\n",
+            "  if (dirty.seq != aged_.seq ||\n",
+        ),
+        (
+            "another_oldest_access_time_not_seen_without_the_lock",
+            "begins",
+            "dirty.any_seq != aged_.any_seq ||\n" +
+            "      dirty.atime_seq != aged_.atime_seq) {\n",
+            "dirty.any_seq != aged_.any_seq) {\n",
+        ),
+        (
+            "the_ages_of_each_kind_taken_for_the_others",
+            "ages-not-shown",
+            "SeenTicks(dirty.ages, dirty.any_seq)",
+            "SeenTicks(dirty.atime_ages, dirty.any_seq)",
+        ),
+        (
+            "ages_noted_and_not_shown",
+            "ages-not-shown",
+            "  aged_.seq = dirty.seq;\n",
+            "",
+        ),
+        (
+            "a_timer_that_came_not_seen_without_the_lock",
+            "begins",
+            " || timer_came_) {\n",
+            ") {\n",
+        ),
+        (
+            "tried_and_not_said",
+            "tried-before-it-is-said",
+            "  was_held_.exchange(true);\n",
+            "",
+        ),
+        (
+            "said_and_taken_back",
+            "not-heard",
+            "  if (!steps_.TryLock()) return false;\n",
+            "  if (!steps_.TryLock()) {\n" +
+            "    was_held_.exchange(false);\n" +
+            "    return false;\n" +
+            "  }\n",
+        ),
+        (
+            "said_once_it_was_tried_in_vain",
+            "tried-before-it-is-said",
+            "  was_held_.exchange(true);\n" +
+            "  if (!steps_.TryLock()) return false;\n",
+            "  if (!steps_.TryLock()) {\n" +
+            "    was_held_.exchange(true);\n" +
+            "    return false;\n" +
+            "  }\n",
+        ),
+        (
+            "heard_only_before_the_lock_is_given_back",
+            "more",
+            "  steps_.Unlock();\n" +
+            "  return was_held_.exchange(false) || more;\n",
+            "  more = was_held_.exchange(false) || more;\n" +
+            "  steps_.Unlock();\n" +
+            "  return more;\n",
+        ),
+        (
+            "more_though_nobody_asked",
+            "more",
+            "  was_held_.exchange(false);\n",
+            "",
+        ),
+        (
+            "a_proof_to_come_not_shown",
+            "a-proof-not-shown",
+            "unproved_.has_value() ? unproved_->ProvedPast() : kNoProof,",
+            "kNoProof,",
         ),
         (
             "a_point_once_the_period_is_long_past",
             "begins",
-            " && now - last_sync_ < period;\n",
-            " && now - last_sync_ <= period;\n",
+            "TimeTicks(now - period) < last_sync_;\n",
+            "TimeTicks(now - period) <= last_sync_;\n",
+        ),
+        (
+            "a_point_late_by_the_rest_of_a_second",
+            "begins",
+            "absl::Seconds(seconds + 1) > wait",
+            "absl::Seconds(seconds) > wait",
+        ),
+        (
+            "a_lock_early_by_the_rest_of_a_second",
+            "a-lock-for-nothing",
+            "         HasPassedExactly(since, wait, now);\n",
+            "         (HasPassedExactly(since, wait, now) || " +
+            "now > absl::UnixEpoch());\n",
         ),
         (
             "a_timer_wakes_a_disk_for_nothing",
@@ -24704,22 +24856,23 @@ call_proof(
         (
             "a_timer_though_the_kernel_writes_nothing",
             "begins",
-            "      if (period == absl::ZeroDuration()) return false;\n",
+            "      if (ctx_.writeback.period == absl::ZeroDuration()) return " +
+            "false;\n",
             "",
         ),
         (
             "a_point_at_each_request_without_a_period",
             "begins",
-            "      (!SyncDue(old) || now - last_sync_ < " +
-            "kernel.expiry)) {\n",
+            "      (!SyncDue(old) || TimeTicks(now - kernel.expiry) < " +
+            "last_sync_)) {\n",
             "      !SyncDue(old)) {\n",
         ),
         (
             "a_point_for_no_row_without_a_period",
             "begins",
-            "      (!SyncDue(old) || now - last_sync_ < " +
-            "kernel.expiry)) {\n",
-            "      now - last_sync_ < kernel.expiry) {\n",
+            "      (!SyncDue(old) || TimeTicks(now - kernel.expiry) < " +
+            "last_sync_)) {\n",
+            "      TimeTicks(now - kernel.expiry) < last_sync_) {\n",
         ),
         (
             "a_beginning_not_told",
@@ -24730,8 +24883,8 @@ call_proof(
         (
             "a_beginning_not_noted",
             "last-sync",
-            "  last_sync_ = now;\n",
-            "  if (SyncDue(old)) last_sync_ = now;\n",
+            "  last_sync_ = TimeTicks(now);\n",
+            "  if (SyncDue(old)) last_sync_ = TimeTicks(now);\n",
         ),
         (
             "a_step_for_no_row",
@@ -24750,9 +24903,9 @@ call_proof(
         (
             "another_line_told",
             "another-line",
-            "  last_sync_ = now;\n" +
+            "  last_sync_ = TimeTicks(now);\n" +
             "  as_one",
-            "  last_sync_ = now;\n" +
+            "  last_sync_ = TimeTicks(now);\n" +
             "  LOG(WARNING) << \"a point begins\";\n" +
             "  as_one",
         ),
@@ -24770,15 +24923,21 @@ call_proof(
         (
             "ages_not_noted",
             "ages-not-noted",
+            "  NoteAges();\n",
+            "",
+        ),
+        (
+            "first_seen_before_the_ages_are_noted",
+            "seen-before-it-is-noted",
             "  NoteDirtyAges(ctx_);\n" +
-            "  DirtyBounds old",
-            "  DirtyBounds old",
+            "  const DirtyState",
+            "  const DirtyState",
         ),
         (
             "rows_as_old_as_the_last_point",
             "old-at-another-time",
             "  DirtyBounds old = OldEnough(ctx_, now);\n",
-            "  DirtyBounds old = OldEnough(ctx_, last_sync_);\n",
+            "  DirtyBounds old = OldEnough(ctx_, TimeOfTicks(last_sync_));\n",
         ),
         (
             "the_last_row_without_an_age",
@@ -24789,7 +24948,7 @@ call_proof(
         (
             "a_timer_that_came_for_ever",
             "timer-came-noted",
-            "if (std::exchange(timer_came_, false)) {",
+            "if (timer_came_.exchange(false)) {",
             "if (timer_came_) {",
         ),
     ],
@@ -24812,9 +24971,9 @@ call_proof(
         (
             "a_timer_noted_that_nobody_set",
             "timer-kept",
-            "  if (!set_timer_ || ctx_",
-            "  timer_due_ = now;\n" +
-            "  if (!set_timer_ || ctx_",
+            "  if (!WantsTimer(now)) return;\n",
+            "  timer_due_ = TimeTicks(now);\n" +
+            "  if (!WantsTimer(now)) return;\n",
         ),
     ],
     replaced = PERIODIC_SYNC_STUBS,
@@ -24840,6 +24999,18 @@ call_proof(
             "    absl::StatusOr<bool> stepped =\n" +
             "        point_was_proved_ ? absl::StatusOr<bool>(false) : " +
             "point.Step(\n",
+        ),
+        (
+            "an_ended_point_shown",
+            "a-point-not-shown",
+            "  under_way_.store(sync_point_.has_value(), ",
+            "  under_way_.store(true, ",
+        ),
+        (
+            "a_point_not_seen_without_the_lock",
+            "steps",
+            "  if (under_way_ || ",
+            "  if (",
         ),
         (
             "told_of_a_point_that_goes_on",
@@ -24868,7 +25039,7 @@ call_proof(
             "a_success_as_old_as_the_point",
             "the-last-success",
             "    failures_.Succeeded(now);\n",
-            "    failures_.Succeeded(last_sync_);\n",
+            "    failures_.Succeeded(TimeOfTicks(last_sync_));\n",
         ),
         (
             "kept_after_its_end",
@@ -24893,7 +25064,7 @@ call_proof(
             "a_point_stopped_without_a_word",
             "not-once-a-minute",
             "    LogNoTime(now);\n",
-            "    if (!sync_point_.has_value()) LogNoTime(now);\n",
+            "    if (!under_way_) LogNoTime(now);\n",
         ),
         (
             "the_proof_noted_for_ever",
@@ -24952,7 +25123,7 @@ call_proof(
             "a_timer_from_the_last_point",
             "timer-at-another-time",
             "SyncTimerDue(ctx_, now);",
-            "SyncTimerDue(ctx_, last_sync_);",
+            "SyncTimerDue(ctx_, TimeOfTicks(last_sync_));",
         ),
         (
             "the_one_that_waits_lost",
@@ -25083,6 +25254,12 @@ call_proof(
     last = PERIODIC_SYNC_LAST,
     plants = [
         (
+            "a_proof_not_seen_without_the_lock",
+            "steps",
+            "ctx_.dirty.proved_at > proved_past_",
+            "ctx_.dirty.proved_at < proved_past_",
+        ),
+        (
             "left_waiting",
             "steps",
             "      unproved_->Proved(ctx_)) {\n",
@@ -25113,7 +25290,7 @@ call_proof(
             "the_last_points_age_told",
             "another-age-said",
             "absl::FormatDuration(now - *line->last_good)",
-            "absl::FormatDuration(now - last_sync_)",
+            "absl::FormatDuration(now - TimeOfTicks(last_sync_))",
         ),
         (
             "a_success_not_noted",
@@ -25157,29 +25334,27 @@ call_proof(
         (
             "a_timer_for_no_row",
             "timer-for-no-row",
-            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;\n",
+            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return false;\n",
             "",
         ),
         (
             "a_timer_set_again",
             "timer",
-            "  if (timer_due_ <= due) return;\n",
+            "  if (timer_due_ <= ticks) return;\n",
             "",
         ),
         (
             "no_timer_for_an_access_time",
             "timer",
-            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;\n",
-            "  if (!ctx_.dirty.any) return;\n",
+            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return false;\n",
+            "  if (!ctx_.dirty.any) return false;\n",
         ),
         (
             "a_timer_though_there_is_no_period",
             "timer",
-            " || ctx_.writeback.period == absl::ZeroDuration()) " +
-            "return;\n" +
-            "  if (!ctx_.dirty",
-            ") return;\n" +
-            "  if (!ctx_.dirty",
+            "  if (!set_timer_ || ctx_.writeback.period == " +
+            "absl::ZeroDuration()) {\n",
+            "  if (!set_timer_) {\n",
         ),
         (
             "a_timer_too_late",
@@ -25208,16 +25383,16 @@ call_proof(
         (
             "the_last_row_without_its_time",
             "last-row-noted",
-            "    dirty.moved_at = now;\n",
+            "    dirty.moved_at = *now;\n",
             "",
         ),
         (
             "a_timer_set_before_the_end",
             "timer",
-            "  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);\n" +
-            "  if (!more) SetSyncTimer(*now);\n",
-            "  SetSyncTimer(*now);\n" +
-            "  bool more = GoOnWithSyncPoint(request, *now, as_one_begins);\n",
+            "  bool more = GoOnWithSyncPoint(request, now, as_one_begins);\n" +
+            "  if (!more) SetSyncTimer(now);\n",
+            "  SetSyncTimer(now);\n" +
+            "  bool more = GoOnWithSyncPoint(request, now, as_one_begins);\n",
         ),
     ],
     replaced = PERIODIC_SYNC_STUBS,
@@ -25255,7 +25430,7 @@ call_proof(
             "last-sync",
             "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n",
             "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n" +
-            "  last_sync_ = now;\n",
+            "  last_sync_ = TimeTicks(now);\n",
         ),
         (
             "synced_twice",
@@ -25413,8 +25588,8 @@ call_proof(
         (
             "the_first_period_from_never",
             "first-period",
-            "started_(started), last_sync_(started) {}\n",
-            "started_(started), last_sync_(absl::InfinitePast()) {}\n",
+            "started_(started), last_sync_(TimeTicks(started)) {}\n",
+            "started_(started), last_sync_(0) {}\n",
         ),
         (
             "a_timer_that_came_not_noted",
@@ -25481,7 +25656,10 @@ call_proof(
             "point-kept",
             "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n",
             "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n" +
-            "  sync_point_.reset();\n",
+            "  if (steps_.TryLock()) {\n" +
+            "    sync_point_.reset();\n" +
+            "    steps_.Unlock();\n" +
+            "  }\n",
         ),
     ],
     replaced = PERIODIC_SYNC_STUBS,
