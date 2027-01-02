@@ -134,6 +134,7 @@ STAYING_FAMILIES = {
         "spinup_ratchet_tt_lazytime_test",
         "spinup_ratchet_tt_noatime_test",
         "spinup_ratchet_tt_relatime_test",
+        "sync_measure_test",
         "write_test",
     ],
     # crash, power cut, failing disk or sync: what a restart finds, per sync
