@@ -5029,13 +5029,17 @@ knows nothing that it says (`DoubtsFresh`): one cold start in its life. A start
 over another mount in the same boot may see the same superblock, so it forgets
 too, and the cache stays `fresh` (`RemountedFresh`). `ClearedMeansSynced` leaves
 a fresh cache out, and `CrashSafe` holds of what the next boot keeps of it
-(`Kept`). `MC_writeback_new_cache_FS.cfg` holds with that. It does not hold
-where the write of a file's data failed
-(`limitations/writeback_new_cache_xfs_data`, `_btrfs_data` and `_ext4_data`;
-ext4 tells of each but that of data it found no blocks for), nor for a type that
-dcfs knows nothing of (`limitations/writeback_new_cache_generic`, and
-`_generic_synced` of `ClearedMeansSynced`): of that one
-`MC_writeback_new_cache_generic.cfg` leaves out the two and checks the rest.
+(`Kept`). `MC_writeback_new_cache_FS.cfg` holds with that. Where the write of a
+file's data failed, xfs and btrfs each have the size of the disk beside the one
+that the kernel shows. So they are asked when a file's row is made
+(`AsksTheDisk`), and the row of one that differs is born as after a failed
+`fsync`: dirty until another boot. `MC_writeback_new_cache_xfs_data.cfg` and
+`_btrfs_data.cfg` hold with that. It does not hold on ext4, which tells of each
+such write but that of data it found no blocks for
+(`limitations/writeback_new_cache_ext4_data`), nor for a type that dcfs knows
+nothing of (`limitations/writeback_new_cache_generic`, and `_generic_synced` of
+`ClearedMeansSynced`): of that one `MC_writeback_new_cache_generic.cfg` leaves
+out the two and checks the rest.
 
 Outside the model too, each in README.md, "Limitations" ("Who is told of a
 failed write"): an error that dcfs alone was told is forgotten over another
@@ -5152,7 +5156,8 @@ one phase catches.
 | `lazytime_read` | the same: none of a file whose access time alone has changed | a read, the root's `fsync`, a change that proves it |
 | `unseen_no_bit`, `unseen_no_bit_btrfs` | row F3025: no written bit on a row made while a mapping may store | a row cleared, marked again by a chmod, and cleared by the root's `fsync` (the commit) with a store's size in memory |
 | `fresh_trusted` | ext4: a start on another boot believes a cache made on the last one (the code until row F3151) | the journal aborts with nothing running, the cache is deleted, and the sync it owes returns 0 |
-| `fresh_until_remount` | xfs: the first start that doubts a fresh cache, also over another mount in the same boot, ends the doubt | F's data was not written; after the remount the kernel still shows its size |
+| `new_file_trusted`, `new_file_trusted_btrfs` | xfs, btrfs: a file's first record says nothing of what the disk has (the code until row F3151) | F's data is not written, the cache is deleted, and F is recorded with the size that the kernel shows |
+| `fresh_until_remount` | ext4: the first start that doubts a fresh cache, also over another mount in the same boot, ends the doubt | the journal aborted with nothing running; after the remount the kernel still shows the change |
 | `trusts_expiry` | (never built) a row goes because the expiry has passed | a point before the kernel has written |
 | `trusts_write` | (never built) a row goes once the kernel has written its object | a point after the write and before the commit |
 

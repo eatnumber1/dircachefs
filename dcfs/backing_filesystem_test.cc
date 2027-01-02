@@ -44,9 +44,10 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
             mount_flags_rule_atime, attributes_come_with_names,
             removal_renames_held_files, nfs4_acls, checks_the_requester,
             refuses_direct_append, passes_on_a_stale_handle, sync_scheme,
-            syncfs_leaves_commits, tells_of_failed_writes, handle_format,
-            root_ino, exclusive_create_keeps_times, copy_ends_at_a_signal,
-            has_own_choices] = BackingFilesystemFor(f_type, release);
+            syncfs_leaves_commits, tells_of_failed_writes, disk_record,
+            handle_format, root_ino, exclusive_create_keeps_times,
+            copy_ends_at_a_signal, has_own_choices] =
+          BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(handle_format.has_value()) << f_type;
       EXPECT_FALSE(root_ino.has_value()) << f_type;
@@ -78,6 +79,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_FALSE(copy_ends_at_a_signal) << f_type;
       EXPECT_EQ(sync_scheme, SyncScheme::kEachObject) << f_type;
       EXPECT_FALSE(tells_of_failed_writes) << f_type;
+      EXPECT_FALSE(disk_record.has_value()) << f_type;
       EXPECT_EQ(has_own_choices, f_type == TMPFS_MAGIC) << f_type;
     }
   }
@@ -249,10 +251,12 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
           mount_flags_rule_atime, attributes_come_with_names,
           removal_renames_held_files, nfs4_acls, checks_the_requester,
           refuses_direct_append, passes_on_a_stale_handle, sync_scheme,
-          syncfs_leaves_commits, tells_of_failed_writes, handle_format,
-          root_ino, exclusive_create_keeps_times, copy_ends_at_a_signal,
-          has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
+          syncfs_leaves_commits, tells_of_failed_writes, disk_record,
+          handle_format, root_ino, exclusive_create_keeps_times,
+          copy_ends_at_a_signal, has_own_choices] =
+        BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
+    EXPECT_FALSE(disk_record.has_value());
     EXPECT_FALSE(handle_format.has_value());
     EXPECT_FALSE(root_ino.has_value());
     EXPECT_FALSE(syncfs_fails_when_stopped) << release;
