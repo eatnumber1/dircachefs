@@ -530,3 +530,10 @@ late_requests_one_run | //dcfs:dir_cache_fs_nfs_test LateRequestTest.LaterRunsOf
 late_requests_put_recorded | //dcfs:dir_cache_fs_nfs_test LateRequestTest.SoAreThoseOfWhatThisRunPutsThere
 late_requests_read_recorded | //dcfs:dir_cache_fs_nfs_test LateRequestTest.WhatItMayChangeIsAskedOfTheServerEachTime
 late_requests_unmarked | //dcfs:dir_cache_fs_hidden_names_test DirCacheFSTest.ATimeIsPutBackOnceItsDirectoryIsMarked
+overflow_ids_no_look | limitation: F4281
+overflow_ids_kept_by_value | limitation: F4281
+overflow_ids_look_forgotten | limitation: F4281
+overflow_ids_by_value | planned: F4281
+overflow_ids_kept_from_row | planned: F4281
+overflow_ids_recorded_though_failed | limitation: F4281
+overflow_ids_though_failed | //dcfs:dir_cache_fs_times_test IdmappedSourceTest.ARequestFollowsAChangeOfTheSettings
