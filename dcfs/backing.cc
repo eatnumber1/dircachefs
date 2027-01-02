@@ -7874,6 +7874,9 @@ absl::Status NoteMountpoints(Context &ctx,
         RowOfBackingObject(ctx, on_backing->handle, on_backing->backing_gen,
                            on_backing->stx));
     if (!id.has_value()) {
+      // No mark (MarkBorn) where a crash has left the root's: the row says
+      // nothing of the directory while its name is set, and the first record
+      // that does comes with one (formal/names_below.tla, rules A and C).
       ASSIGN_OR_RETURN(UpsertResult row,
                        UpsertInode(ctx, snapshot, on_backing->handle,
                                    on_backing->stx, on_backing->backing_gen));
