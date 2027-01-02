@@ -4087,6 +4087,32 @@ FULL_CACHE_VIOLATIONS = {
     for config, invariant in FULL_CACHE_VIOLATIONS.items()
 ]
 
+# The same with two requests (full_cache_two.tla; F4256): one makes the mark
+# again while another opens the file and cannot record it. The rule that keeps
+# them apart, the witness that other opens overlap, and two things that do not
+# do in its place.
+[
+    tlc_test(
+        name = "%s_test" % config.replace(
+            "known_bugs/",
+            "known_bug_",
+        ).removeprefix("MC_"),
+        size = "small",
+        timeout = "moderate",
+        srcs = ["full_cache.tla"] + (["full_cache_two.tla"] if config.startswith("known_bugs/") else []),
+        config = "%s.cfg" % config,
+        expect_violation = violation,
+        resources = "small",
+        spec = "%s.tla" % (config if config.startswith("known_bugs/") else "full_cache_two"),
+    )
+    for config, violation in {
+        "MC_full_cache_two": "",
+        "MC_full_cache_two_reach": "Invariant OpenBesideMakerUnreached is violated",
+        "known_bugs/full_cache_look_again": "Invariant RowTrue is violated",
+        "known_bugs/full_cache_two_at_once": "Invariant RowTrue is violated",
+    }.items()
+]
+
 # Two models by induction, at every value of their constants (README.md, "The
 # proofs by induction"): the invariant holds at the start, and each step keeps
 # it. The last of each three must fail: with a known bug, and without the

@@ -7191,6 +7191,12 @@ The rules:
 6. A cache of a version that had no mark gets one, durably, before the commit
    that says its schema has one. A start judges only such a cache by the
    mark's absence. A new cache is made in the same order.
+7. Once two requests overlap (row F4256), one at a time has the mark: who makes
+   it, from before the look for holds without a row until the mark is durable;
+   an open that cannot be recorded, from before the mark is removed until dcfs
+   remembers the file. Today one request is served whole, which is the same.
+   Who has this order of the mark may wait for the database's write lock, so
+   who has that lock may not ask for the order.
 
 | Property | Says |
 |---|---|
@@ -7223,6 +7229,15 @@ again. Each known bug leaves out one rule:
 | `record_not_synced` | `RowTrue` | 5: the records are not durable |
 | `mark_with_dead_reader` | `RowTrue` | 5: the dead mount's readers |
 | `version_first` | `NoNeedlessForget` | 6 |
+| `two_at_once` | `RowTrue` | 7: nothing keeps them apart. The maker finds every hold recorded; an open removes the mark and is answered; the maker makes it |
+| `look_again` | `RowTrue` | 7: the open is remembered before it removes the mark, and the maker looks once more right before its call. An open that comes during that call finds no mark, syncs, and is answered; then the call makes the mark |
+
+Rule 7 is in a module of its own, `full_cache_two.tla`, which extends this one:
+there the making of the mark is a request with steps, and the opens, releases,
+stats and sync points run between them. `MC_full_cache_two.cfg` checks the
+first three properties with two reads, two crashes or power losses and two
+spells: 863,770 states, 10 s. The witness `MC_full_cache_two_reach.cfg` shows
+that an open of a recorded file still comes between two of the maker's steps.
 
 ## The gone rows model
 
