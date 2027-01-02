@@ -78,9 +78,7 @@ dcfs/backing.cc|ApplyXattrOp|pointer_without_nullability|1
 dcfs/backing.cc|ApplyXattrOpOn|pointer_without_nullability|1
 dcfs/backing.cc|BackingId::Register|change_without_mutation|1
 dcfs/backing.cc|BackingId::~BackingId|change_without_mutation|1
-dcfs/backing.cc|CopyFileRangeFd|change_without_mutation|1
 dcfs/backing.cc|DecideReleaseRecord|pointer_without_nullability|2
-dcfs/backing.cc|FallocateFd|change_without_mutation|1
 dcfs/backing.cc|FilesystemIoctlFd|change_without_mutation|1
 dcfs/backing.cc|FillAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillAttrs|const_local_value|1
@@ -124,7 +122,6 @@ dcfs/backing.cc|StopFilesystemFd|change_without_mutation|1
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
 dcfs/backing.cc|TmpfileAt|change_without_mutation|1
-dcfs/backing.cc|WriteAt|change_without_mutation|2
 dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|12
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1

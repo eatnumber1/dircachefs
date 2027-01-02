@@ -2680,7 +2680,7 @@ namespace {
 // is made as an append if `at` is the file's end, elsewhere the EPERM stands,
 // as it does natively (F3065).
 // Pinned: FuseRequestFactsTest.AnUnappendedWriteOfAnAppendingFileCarriesItsOffset, NoAppendFactsTest.AnAppendOnlyInodeRefusesAnUnappendedWriteAtAnyOffset
-absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
+absl::StatusOr<size_t> WriteAt(const Mutation &, const FileDescriptor &fd,
                                std::span<const char> buf, off_t at) {
   // iovec::iov_base is a non-const void *, and pwritev2 only reads it.
   struct iovec iov = {.iov_base = const_cast<char *>(buf.data()),
@@ -2697,11 +2697,12 @@ absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
 
 // All of `buf` at `at`, or the error that kept some of it out (FileIo's
 // kWriteback).
-absl::StatusOr<size_t> WriteAllAt(const FileDescriptor &fd,
+absl::StatusOr<size_t> WriteAllAt(const Mutation &mutation,
+                                  const FileDescriptor &fd,
                                   std::span<const char> buf, off_t at) {
   std::span<const char> rest = buf;
   while (!rest.empty()) {
-    ASSIGN_OR_RETURN(size_t n, WriteAt(fd, rest, at));
+    ASSIGN_OR_RETURN(size_t n, WriteAt(mutation, fd, rest, at));
     // No filesystem does; a count short of the rest is no answer here.
     if (n == 0) return ErrnoToStatus(EIO, "a write of no bytes");
     rest = rest.subspan(n);
@@ -2712,7 +2713,8 @@ absl::StatusOr<size_t> WriteAllAt(const FileDescriptor &fd,
 
 }  // namespace
 
-absl::StatusOr<size_t> WriteFile(const Credentials &caller,
+absl::StatusOr<size_t> WriteFile(const Mutation &mutation,
+                                 const Credentials &caller,
                                  const FileDescriptor &fd,
                                  std::span<const char> buf, off_t offset,
                                  FileIo io) {
@@ -2720,11 +2722,11 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller,
     DirectIoBuffer bounce(buf.size());
     absl::c_copy(buf, bounce.bytes().begin());
     return AsCallerKeepingCapFsetid(
-        caller, [&] { return WriteAt(fd, bounce.bytes(), offset); });
+        caller, [&] { return WriteAt(mutation, fd, bounce.bytes(), offset); });
   }
   return AsCallerKeepingCapFsetid(caller, [&] {
-    return io == FileIo::kWriteback ? WriteAllAt(fd, buf, offset)
-                                    : WriteAt(fd, buf, offset);
+    return io == FileIo::kWriteback ? WriteAllAt(mutation, fd, buf, offset)
+                                    : WriteAt(mutation, fd, buf, offset);
   });
 }
 
@@ -2733,18 +2735,17 @@ absl::StatusOr<off_t> LseekFd(const FileDescriptor &fd, off_t offset,
   return BackingLseek(fd, offset, whence);
 }
 
-absl::Status FallocateFd(const Credentials &caller, const FileDescriptor &fd,
-                         int mode, off_t offset, off_t length) {
+absl::Status FallocateFd(const Mutation &, const Credentials &caller,
+                         const FileDescriptor &fd, int mode, off_t offset,
+                         off_t length) {
   return AsCallerKeepingCapFsetid(
       caller, [&] { return BackingFallocate(fd, mode, offset, length); });
 }
 
-absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
-                                       const FileDescriptor &fd_in,
-                                       off_t off_in,
-                                       const FileDescriptor &fd_out,
-                                       off_t off_out, size_t len,
-                                       unsigned int flags) {
+absl::StatusOr<size_t> CopyFileRangeFd(
+    const Mutation &, const Credentials &caller, const FileDescriptor &fd_in,
+    off_t off_in, const FileDescriptor &fd_out, off_t off_out, size_t len,
+    unsigned int flags) {
   return AsCallerKeepingCapFsetid(caller, [&] {
     return BackingCopyFileRange(fd_in, off_in, fd_out, off_out, len, flags);
   });
