@@ -1,0 +1,1 @@
+F4213	2027-01-01	step 8	Phase3Step (dcfs/backing.cc) asks InTransaction() whether SQLite has undone the whole transaction. bedrock's Transaction has no such question. bedrock adds Transaction::IsOpen(); then Phase3Step asks the transaction that it is given. The tests of a failed phase 3 show it.	open

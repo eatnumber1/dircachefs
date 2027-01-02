@@ -1,0 +1,1 @@
+F4218	2027-01-01	step 8	Tests on a database in memory, the exhaustive SQL checks (dcfs/testonly/sql_exhaustive.cc) among them: bedrock's Database refuses one without a file. Once the functions take a Snapshot, these tests need one from a plain connection, or a file. The tests that make a TEMP TRIGGER or set a commit hook need a way to the writer's connection.	open
