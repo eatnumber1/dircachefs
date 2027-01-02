@@ -700,7 +700,7 @@ TEST_F(DirCacheFSTest, MountWithoutDefaultPermissionsIsRefused) {
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
   DirCacheFS::Options options = options_;
   options.mount_options = {"allow_other", "suid"};
-  DirCacheFS other(ctx, options, absl::InfinitePast());
+  DirCacheFS other(ctx, options, absl::UnixEpoch());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
@@ -720,7 +720,7 @@ TEST_F(DirCacheFSTest, DefaultOptionsAreRefused) {
   Start();
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, DirCacheFS::Options{}, absl::InfinitePast());
+  DirCacheFS other(ctx, DirCacheFS::Options{}, absl::UnixEpoch());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   QueueInit();
@@ -737,7 +737,7 @@ TEST_F(DirCacheFSTest, InitWithoutDontMaskIsRefused) {
   Start();
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, options_, absl::InfinitePast());
+  DirCacheFS other(ctx, options_, absl::UnixEpoch());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
@@ -759,7 +759,7 @@ TEST_F(DirCacheFSTest, InitWithoutHandleKillprivV2IsRefused) {
   Start();
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, options_, absl::InfinitePast());
+  DirCacheFS other(ctx, options_, absl::UnixEpoch());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
@@ -794,7 +794,7 @@ TEST_F(DirCacheFSTest, AnInitBelowMinor41IsRefusedWithEproto) {
   Start();
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, options_, absl::InfinitePast());
+  DirCacheFS other(ctx, options_, absl::UnixEpoch());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
@@ -825,7 +825,7 @@ TEST_F(DirCacheFSTest, AnInitOfAnotherMajorIsRefusedWithEproto) {
     DestroyCounter counter;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = &counter;
-    DirCacheFS other(ctx, options_, absl::InfinitePast());
+    DirCacheFS other(ctx, options_, absl::UnixEpoch());
     TestSession *se = NewSession(&other);
     ASSERT_NE(se, nullptr);
     EXPECT_EQ(
@@ -885,7 +885,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
           rule.close_order == CloseOrder::kKept;
       DirCacheFS::Options options = options_;
       options.backing_stack_depth = depth.backing;
-      DirCacheFS other(ctx, options, absl::InfinitePast());
+      DirCacheFS other(ctx, options, absl::UnixEpoch());
       TestSession *se = NewSession(&other);
       ASSERT_NE(se, nullptr);
       InitOffer offer = {.major = kFuseProtocolMajor,

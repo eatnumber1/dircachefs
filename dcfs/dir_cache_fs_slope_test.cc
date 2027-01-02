@@ -766,7 +766,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              // same cache: Start's INIT comes with the start's transactions.
              MountFds mounts;
              Context ctx{.db = r.db_, .mounts = mounts, .rng = r.bitgen_};
-             DirCacheFS other(ctx, r.options_, absl::InfinitePast());
+             DirCacheFS other(ctx, r.options_, absl::UnixEpoch());
              TestSession *se = r.NewSession(&other);
              ASSERT_NE(se, nullptr);
              struct fuse_init_in in = {};
