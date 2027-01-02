@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("@bedrock//test/env:kernel.bzl", "KERNEL_RELEASE")
 load("@bedrock//test/qemu:coverage_test.bzl", "coverage_objects_test")
 load("@bedrock//test/qemu:exec_properties_test.bzl", "exec_properties_test")
@@ -34,6 +35,7 @@ load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:tree_files.bzl", "tree_files")
 load(":block_size_env_test.bzl", "block_size_env_test")
+load(":booted_daemon.bzl", "booted_daemon")
 load(":cc_test.bzl", "cc_test")
 load(
     ":filesystems.bzl",
@@ -212,11 +214,43 @@ guest_daemon_sanitized_test(
     target_under_test = ":initramfs_sanitized",
 )
 
+# Whether the guests boot the daemon as the release builds it
+# (tools/release_build.bzl): for the plain build the released program, and for
+# the checking build, whose counters its tests wait on, the same with the
+# checks. The `released-nightly` job of CI sets it.
+bool_flag(
+    name = "release_daemon",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "boots_release_daemon",
+    flag_values = {":release_daemon": "True"},
+)
+
+# What a guest boots when its test names no daemon (guest_filesystem.bzl).
+[booted_daemon(
+    name = name,
+    testonly = 1,
+    binary = select({
+        ":boots_release_daemon": daemon + "_release",
+        "//conditions:default": daemon,
+    }),
+    released = select({
+        ":boots_release_daemon": True,
+        "//conditions:default": False,
+    }),
+) for name, daemon in [
+    ("daemon_plain", "//dcfs:main_static"),
+    ("daemon_checked", "//dcfs:main_static_checked"),
+]]
+
 # The daemons of the guests, without debug sections (guest_daemon.bzl).
 guest_daemon(
     name = "guest_main_static",
     testonly = 1,
-    binary = "//dcfs:main_static",
+    binary = ":daemon_plain",
 )
 
 # What the image's copy of :guest_main_static was made from, with its debug
@@ -231,7 +265,7 @@ filegroup(
 guest_daemon(
     name = "guest_main_static_checked",
     testonly = 1,
-    binary = "//dcfs:main_static_checked",
+    binary = ":daemon_checked",
 )
 
 [
@@ -1126,7 +1160,7 @@ cc_library(
         srcs = ["guest/fault_ace_mixed_test.cc"],
         data = ["@bedrock//tools/base:testutil"],
         # Recovery is what it tests, so the checking build whatever the size.
-        dcfs = "//dcfs:main_static_checked",
+        dcfs = DCFS.daemons["checked"],
         disks = [
             ("vda", "ext4", "64M"),
             ("vdb", fstype, "320M"),
@@ -6283,7 +6317,7 @@ qemu_cc_test(
     # testutil: barrier and waitcount wait on the daemon's counters file.
     data = ["@bedrock//tools/base:testutil"],
     # The checking build, which writes the counters the barrier waits on.
-    dcfs = "//dcfs:main_static_checked",
+    dcfs = DCFS.daemons["checked"],
     disks = [("vdb", fstype, "320M")],
     expected_skips = {} if fstype == "btrfs" else {
         "WipePinTest.H1bAPlaceholdersHandleIsStaleAfterTheCacheIsDeleted": "needs btrfs subvolumes",
@@ -6325,7 +6359,7 @@ qemu_cc_test(
     # testutil: barrier and waitcount wait on the daemon's counters file.
     data = ["@bedrock//tools/base:testutil"],
     # The checking build, which writes the counters WipeWorld waits on.
-    dcfs = "//dcfs:main_static_checked",
+    dcfs = DCFS.daemons["checked"],
     disks = [
         ("vdb", fstype, "320M"),
         ("vdc", fstype, "320M"),
@@ -6367,7 +6401,7 @@ qemu_cc_test(
     # testutil: waitcount.
     data = ["@bedrock//tools/base:testutil"],
     # The checking build, which writes the counters WipeWorld waits on.
-    dcfs = "//dcfs:main_static_checked",
+    dcfs = DCFS.daemons["checked"],
     disks = [("vdb", "btrfs", "320M")],
     mem = MEM_BIG_MODULES,
     deps = [
@@ -8127,7 +8161,7 @@ cc_test(
         "checked",
         ":mount_libmount_options_test",
         [
-            "//dcfs:main_static_checked",
+            "//test/qemu:daemon_checked",
             "@bedrock//tools/base:testutil",
         ],
     ),
@@ -8135,7 +8169,7 @@ cc_test(
         "plain",
         ":xfstests_dev_test_ext4",
         [
-            "//dcfs:main_static",
+            "//test/qemu:daemon_plain",
             "@bedrock//tools/base:testutil",
         ],
     ),
