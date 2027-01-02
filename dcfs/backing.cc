@@ -7853,10 +7853,12 @@ namespace {
 // Notes the row of each of the `mountpoints=` names, which it gets here if it
 // has none: a directory's way to the root ends there (FindSide). A name that
 // the cache has as absent was made on the backing since: that is forgotten, and
-// its first look-up finds it.
+// its first look-up finds it. A crash may have left the root a mutation's mark:
+// a row made here is then marked too (MarkBorn).
 absl::Status NoteMountpoints(Context &ctx,
                              const MountpointsOnBacking &mountpoints) {
   CacheFill snapshot = BeginFill(ctx);
+  std::optional<bool> root_marked;
   for (const auto &[name, on_backing] : mountpoints) {
     ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, kRootInode, name));
     if (found.kind == LookupResult::Kind::kNegative) {
@@ -7874,11 +7876,15 @@ absl::Status NoteMountpoints(Context &ctx,
         RowOfBackingObject(ctx, on_backing->handle, on_backing->backing_gen,
                            on_backing->stx));
     if (!id.has_value()) {
-      ASSIGN_OR_RETURN(UpsertResult row,
-                       UpsertInode(ctx, snapshot, on_backing->handle,
-                                   on_backing->stx, on_backing->backing_gen));
-      RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
-      id = row.id;
+      // Model: FLCommit (the fill's commit), without the name.
+      RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+        ASSIGN_OR_RETURN(UpsertResult row,
+                         UpsertInode(ctx, snapshot, on_backing->handle,
+                                     on_backing->stx, on_backing->backing_gen));
+        RETURN_IF_ERROR(MarkBorn(ctx, kRootInode, row.id, root_marked));
+        id = row.id;
+        return EnsureDirectory(ctx, row.id);
+      }));
     }
     RETURN_IF_ERROR(NoteInRoot(ctx, name, *id));
   }

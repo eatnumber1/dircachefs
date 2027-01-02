@@ -2784,7 +2784,9 @@ valid attributes while a power loss may still erase the object:
 - with the lock, after a daemon crash between the create's syscall and its
   phase 3: the restart keeps D dirty, nothing is in flight, and the first
   lookup of the name records the row clean, while the create is still not
-  durable (`borndirty_fill_unmarked_after_crash`, 10 states);
+  durable (`borndirty_fill_unmarked_after_crash`, 10 states); the start
+  itself is such a fill too, of a `mountpoints=` name without a row
+  (`NoteMountpoints`, F4236);
 - with the lock and no crash, after a phase 3 that fails after the create's
   syscall (the review's path B: `RecordNewChild`'s transaction fails, the
   reply is `EEXIST`, `CreatedButNotCompleted`, and the kernel drops its

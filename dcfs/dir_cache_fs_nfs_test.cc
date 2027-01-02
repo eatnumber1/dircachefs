@@ -1955,8 +1955,8 @@ TEST_F(NamesBelowTest, ANameWithoutARowGetsOneAtTheStart) {
 // start that gives it a row marks that (MarkBorn), so that after a power loss
 // which took it nobody is told of it, who has its handle still.
 // No proof: it is the order of two starts over one database. Tried:
-// formal/dcfs_borndirty.tla has the rule for each row that a fill makes
-// (FillMarks), and no start with a name.
+// formal/dcfs_borndirty.tla has the rule for a row that any fill makes
+// (FillMarks, known_bugs/borndirty_fill_unmarked_after_crash).
 TEST_F(NamesBelowTest, ANameThatACrashLeftUnrecordedGetsAMarkedRow) {
   ASSERT_THAT(MarkDirty(ctx_, {{kRootInode}}), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("made"), 0755), IsOk());
