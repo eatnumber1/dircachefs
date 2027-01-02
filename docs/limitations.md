@@ -912,6 +912,24 @@ not do. The [manual](manual.md) says how to run it.
   `fallocate(2)` for the file, as ext4 has none for one without extents, a
   write to an append-only file that is setuid, setgid or has a capability gets
   `EOPNOTSUPP`.
+- **A failed or no-op `fallocate(2)` can strip file privileges.** For an
+  unprivileged writer, a hole punch on an append-only file fails with `EPERM`
+  on ext4, xfs and btrfs either way, but through dcfs it can remove the
+  file capability before returning. Punching an existing hole on btrfs can
+  remove the setuid and setgid bits even though the punch succeeds and changes
+  no data. On an NFSv4.2 backing, `FALLOC_FL_KEEP_SIZE` returns `EOPNOTSUPP`
+  either way, but through dcfs it can remove the setuid and setgid bits. FUSE
+  calls `file_modified` before sending the allocation request
+  (`fs/fuse/file.c:fuse_file_fallocate`, Linux v6.12.122, v6.18.68 and v7.3.9).
+  The backing performs the append-only check, hole check or mode check
+  before removing privileges (F4240).
+- **Some `fallocate(2)` modes always return `EOPNOTSUPP`.** FUSE rejects
+  `COLLAPSE_RANGE`, `INSERT_RANGE`, `UNSHARE_RANGE` and `WRITE_ZEROES`
+  before asking dcfs
+  (`fs/fuse/file.c:fuse_file_fallocate`, Linux v6.12.122, v6.18.68 and v7.3.9).
+  Natively ext4 and xfs can collapse or insert a range, xfs can unshare one,
+  and ext4 and xfs can support `WRITE_ZEROES`, depending on the kernel and
+  storage device (F4242).
 - **A client of an NFS export of dcfs cannot set one time alone to now on an
   append-only file (`chattr +a`).** It gets `EPERM`. Natively the client can, if
   it owns the file or may write to it: nfsd asks the filesystem for that
@@ -974,6 +992,12 @@ not do. The [manual](manual.md) says how to run it.
   drops them before it replies: a `stat` right after `chattr` shows the new
   ctime, and after an xfs `FS_IOC_FSSETXATTR` the setuid and setgid bits it
   cleared, as natively. `O_TMPFILE`, and linking such a file into a name, work.
+- **`FIOQSIZE` can report an old allocated byte count.** After allocation
+  it can still report zero. After a `stat` updates the count and a hole punch
+  frees the blocks, it can still report the allocated count. Native xfs
+  answers zero in both cases, even when `stat` reports blocks. The VFS reads
+  the inode's count without asking FUSE to refresh it
+  (`fs/ioctl.c:do_vfs_ioctl`, Linux v6.12.122, v6.18.68 and v7.3.9; F4241).
 - **`filefrag` finds no extents in a regular file.** FUSE has no request for
   `FS_IOC_FIEMAP`, which fails with `EOPNOTSUPP` (`fs/ioctl.c:ioctl_fiemap`),
   and the kernel answers `FIBMAP` with block 0 where the mount is not on a block

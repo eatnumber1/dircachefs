@@ -1,0 +1,1 @@
+F4240	2027-01-02	when the kernel lets FUSE delegate fallocate privilege removal	Use the negotiated request so the backing decides when to strip privileges. Today a refused append-only punch can lose security.capability, and a btrfs punch of an existing hole or an unsupported NFSv4.2 allocation can lose setid bits. See kernel-patches.md #18.	open

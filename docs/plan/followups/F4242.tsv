@@ -1,0 +1,1 @@
+F4242	2027-01-02	when the kernel lets FUSE accept more fallocate modes	Negotiate and forward collapse, insert, unshare and write-zeroes. The kernel currently refuses these modes before sending a request. See kernel-patches.md #20.	open

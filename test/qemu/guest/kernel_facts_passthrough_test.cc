@@ -21,12 +21,15 @@
 // <sys/uio.h> only includes this header, which defines struct iovec, with no
 // `IWYU pragma: export` (glibc's sys/uio.h), so misc-include-cleaner
 // (//tools:style_checks_test) rejects a use of the struct without it.
+#include <asm-generic/ioctls.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/falloc.h>
 #include <linux/fs.h>  // FS_IOC_*FLAGS, FS_IMMUTABLE_FL
 #include <linux/magic.h>
 #include <sys/inotify.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_*, MNT_DETACH)
+#include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -102,6 +105,112 @@ const std::string &Native() {
   static const absl::NoDestructor<std::string> kNative(
       absl::StrCat(Src(), "/native"));
   return *kNative;
+}
+
+// No proof: tried reusing space_calls. Its filesystem stub cannot observe
+// which inode FUSE's file_modified and the backing's fallocate change.
+TEST(FuseFallocateFactsTest, ARefusedHolePunchCanRemoveACapability) {
+  constexpr uid_t kWriter = 1000;
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    SCOPED_TRACE(dir);
+    std::string path = Path(dir, "append_only_hole");
+    ASSERT_THAT(WriteFile(path), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, path, kWriter, kWriter, 0),
+                IsOk());
+    ASSERT_THAT(SetFileCapability(path), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor control,
+                         syscalls::open(path, O_RDONLY));
+    int flags = 0;
+    ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(control, &flags), IsOk());
+    int append = flags | FS_APPEND_FL;
+    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(control, &append), IsOk());
+    absl::Cleanup clear = [&] {
+      EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(control, &flags), IsOk());
+    };
+    EXPECT_THAT(
+        InChild(
+            [&]() -> absl::StatusOr<std::string> {
+              ASSIGN_OR_RETURN(FileDescriptor fd,
+                               syscalls::open(path, O_WRONLY | O_APPEND));
+              return Outcome(BackingFallocate(
+                  fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 0, kPage));
+            },
+            Identity{.uid = kWriter, .gid = kWriter, .groups = {}}),
+        IsOkAndHolds("-1 EPERM"));
+    EXPECT_EQ(Capability(path), dir == kMnt ? "ENODATA" : "cap");
+  }
+}
+
+// No proof: tried reusing space_calls. Its stub has no btrfs hole map or VFS
+// code to run a privilege change before consulting that map.
+TEST(FuseFallocateFactsTest, PunchingAnExistingBtrfsHoleCanRemoveSetid) {
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(Native()));
+  if (!std::cmp_equal(fs.f_type, BTRFS_SUPER_MAGIC)) return;
+  constexpr mode_t kSetid = S_ISUID | S_ISGID;
+  constexpr uid_t kWriter = 1000;
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    SCOPED_TRACE(dir);
+    std::string path = Path(dir, "existing_hole");
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, CreateSparse(path, 0, 2 * kPage));
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, path, kWriter, kWriter, 0),
+                IsOk());
+    ASSERT_THAT(BackingFchmod(fd, kSetid | 0755), IsOk());
+    ASSERT_THAT(fd.Close(), IsOk());
+    absl::StatusOr<std::string> punched = InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          ASSIGN_OR_RETURN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+          constexpr int kPunchHole = FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE;
+          return Outcome(BackingFallocate(writer, kPunchHole, 0, kPage));
+        },
+        Identity{.uid = kWriter, .gid = kWriter, .groups = {}});
+    ASSERT_THAT(punched, IsOkAndHolds("0"));
+    ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(path));
+    EXPECT_EQ(st.st_mode & kSetid, dir == kMnt ? 0 : kSetid);
+  }
+}
+
+// No proof: tried reusing space_calls. Its filesystem stub cannot establish
+// which modes the built FUSE, ext4, xfs and btrfs accept.
+TEST(FuseFallocateFactsTest, RangeEditingModesAreRejectedBeforeTheRequest) {
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(Native()));
+  bool ext4 = fs.f_type == EXT4_SUPER_MAGIC;
+  bool xfs = fs.f_type == XFS_SUPER_MAGIC;
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    std::string path = Path(dir, "range_edit");
+    // Three blocks: collapse and insert each need data beyond the range.
+    ASSERT_THAT(WriteFile(path, std::string(3 * kPage, 'a')), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(path, O_RDWR));
+    for (int mode : {FALLOC_FL_COLLAPSE_RANGE, FALLOC_FL_INSERT_RANGE,
+                     FALLOC_FL_UNSHARE_RANGE}) {
+      SCOPED_TRACE(absl::StrCat(dir, ", mode ", mode));
+      bool supported = xfs || (ext4 && mode != FALLOC_FL_UNSHARE_RANGE);
+      EXPECT_EQ(StatusToErrno(BackingFallocate(fd, mode, 0, kPage)),
+                dir != kMnt && supported ? 0 : EOPNOTSUPP);
+    }
+  }
+}
+
+// No proof: tried reusing io_calls. It has no VFS ioctl dispatch or inode
+// allocation count to observe before and after attribute refresh.
+TEST(FuseAllocatedBytesFactsTest, FioqsizeUsesTheLastInodeBlockCount) {
+  constexpr off_t kLength = 16 * kPage;
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(Native()));
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    SCOPED_TRACE(dir);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         CreateSparse(Path(dir, "allocated_bytes"), 0, 0));
+    ASSERT_THAT(BackingFallocate(fd, 0, 0, kLength), IsOk());
+    loff_t bytes = -1;
+    ASSERT_THAT(BackingIoctl(fd, FIOQSIZE, &bytes), IsOk());
+    EXPECT_EQ(bytes, dir == kMnt || fs.f_type == XFS_SUPER_MAGIC ? 0 : kLength);
+    // stat refreshes the FUSE inode. Punching the blocks then invalidates
+    // the attribute timeout, without refreshing the inode read by FIOQSIZE.
+    ASSERT_THAT(BackingFstat(fd), IsOk());
+    constexpr int kPunchHole = FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE;
+    ASSERT_THAT(BackingFallocate(fd, kPunchHole, 0, kLength), IsOk());
+    ASSERT_THAT(BackingIoctl(fd, FIOQSIZE, &bytes), IsOk());
+    EXPECT_EQ(bytes, dir == kMnt ? kLength : 0);
+  }
 }
 
 // ---------------------------------------------------------------------------

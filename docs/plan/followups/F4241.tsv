@@ -1,0 +1,1 @@
+F4241	2027-01-02	when the kernel lets FUSE answer FIOQSIZE	Pass the backing's own allocation count through. The VFS currently uses the cached FUSE inode count, which can stay old after allocation or hole punch and can disagree with native xfs even after stat. See kernel-patches.md #19.	open

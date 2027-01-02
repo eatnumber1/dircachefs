@@ -6,10 +6,12 @@
 #include <endian.h>
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/falloc.h>
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
 #include <linux/stat.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 
@@ -487,6 +489,7 @@ class NfsAclTest : public DcfsCthon04Test {
   void ACachedListingIsTheServersAnswer();
   void AServerThatRefusesRootIsNamed();
   void AnOpenBothDirectAndAppendingIsRefused();
+  void UnsupportedFallocateCanRemoveSetid();
   void AFullServerIsToldAtTheClose();
 
   std::string server_;
@@ -1125,8 +1128,41 @@ TEST_F(NfsAclTest, ThroughDcfsAsNatively) {
     AnOpenBothDirectAndAppendingIsRefused();
   }
   {
+    SCOPED_TRACE("UnsupportedFallocateCanRemoveSetid");
+    UnsupportedFallocateCanRemoveSetid();
+  }
+  {
     SCOPED_TRACE("AFullServerIsToldAtTheClose");
     AFullServerIsToldAtTheClose();
+  }
+}
+
+// No proof: tried reusing space_calls. Its stubs cannot observe
+// nfs42_fallocate's refusal or the preceding privilege removal through FUSE.
+void NfsAclTest::UnsupportedFallocateCanRemoveSetid() {
+  constexpr mode_t kSetid = S_ISUID | S_ISGID;
+  // One block, enough to request preallocation without changing file size.
+  constexpr off_t kLength = 4096;
+  ASSERT_THAT(MakeFile("native_fallocate", kSetid | 0755), IsOk());
+  ASSERT_THAT(MakeFile("served_fallocate", kSetid | 0755), IsOk());
+  MountDcfs();
+  for (const auto &[path, expected] :
+       {std::pair{Natively("native_fallocate"), kSetid},
+        std::pair{Through("served_fallocate"), mode_t{0}}}) {
+    SCOPED_TRACE(path);
+    EXPECT_THAT(
+        InChild(
+            [&]() -> absl::StatusOr<std::string> {
+              ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDWR));
+              return Outcome(
+                  BackingFallocate(fd, FALLOC_FL_KEEP_SIZE, 0, kLength));
+            },
+            Identity{.uid = kOwner, .gid = kOwningGroup, .groups = {}}),
+        IsOkAndHolds("EOPNOTSUPP"));
+    ASSERT_OK_AND_ASSIGN(
+        struct statx stx,
+        BackingStatx(DirFd::kCwd, path, AT_STATX_FORCE_SYNC, STATX_MODE));
+    EXPECT_EQ(stx.stx_mode & kSetid, expected);
   }
 }
 
