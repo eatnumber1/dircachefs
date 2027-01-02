@@ -2227,8 +2227,7 @@ absl::Status MarkAtimeRow(Context &ctx, InodeId id) {
   // A mutation's row stays one (its reason is the stronger), and keeps its
   // seq: it is still the row a running sync point's snapshot saw, which
   // MarkAtimeDirty's touch keeps from that sync point. A new row takes the
-  // next seq, past any running snapshot; the advance is also what
-  // RunDueSyncPoint takes for a new row after a failed sync point.
+  // next seq, past any running snapshot.
   RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id,
                           static_cast<int64_t>(++ctx.dirty.seq))
                       .status());
@@ -3220,8 +3219,8 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
   // The stamp of the rows kept: the clock moves to it only once the clear
   // committed. A clear that fails (the cache disk full) leaves the clock
   // where it was, so it does not pass for a row added since the failed
-  // sync point began (PeriodicSync::RunDueSyncPoint's failed_at_seq_: with no
-  // period and an expiry of zero, the next one waits for such a row).
+  // sync point began (with no period and an expiry of zero, the next one waits
+  // for such a row).
   uint64_t kept_at = ctx.dirty.seq + 1;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     // The guards forgot what moved since the snapshot (a prune): no row is

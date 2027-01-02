@@ -231,12 +231,7 @@ dcfs::OpenFiles::opens_|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::Refused::fuse_gen|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::refused_|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::unread_|written|holds for all requests: it needs a guard
-dcfs::PeriodicSync::failed_at_seq_|written|holds for all requests: it needs a guard
-dcfs::PeriodicSync::last_good_sync_|written|counted for people, and no answer depends on it
-dcfs::PeriodicSync::last_sync_warning_errno_|written|counted for people, and no answer depends on it
-dcfs::PeriodicSync::last_sync_warning_|written|counted for people, and no answer depends on it
 dcfs::PeriodicSync::last_sync_|written|the session loop's own
-dcfs::PeriodicSync::point_began_at_seq_|written|the session loop's own
 dcfs::PeriodicSync::point_was_proved_|written|the session loop's own
 dcfs::PeriodicSync::said_may_be_gone_|written|counted for people, and no answer depends on it
 dcfs::PeriodicSync::set_timer_|callable|it sets a timer of the kernel and writes nothing of dcfs

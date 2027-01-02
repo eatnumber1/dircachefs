@@ -22,19 +22,12 @@
 #include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/sync_failures.h"
 #include "dcfs/sync_point.h"
 
 namespace dcfs {
 
 namespace {
-
-// How often a periodic sync point that fails again may be warned about, so
-// that a backing that cannot be made durable logs a line a minute, not one
-// a period (row F150: "once a minute", as MayWarnUncached).
-// The first failure after a success, and one of a new errno, are always
-// logged (WarnFailedSync). A clock decides log volume here, never what is
-// synced.
-constexpr absl::Duration kFailedSyncWarningInterval = absl::Minutes(1);
 
 // Of its own, so that the clock's failure costs a request without one nothing.
 [[gnu::cold, gnu::noinline]] void LogNoTime(ClockReading failed) {
@@ -126,9 +119,6 @@ bool PeriodicSync::BeginDueSyncPoint(absl::Time now,
   }
   last_sync_ = now;
   as_one_begins();
-  // Counted before the first fsync: a row added during the point (a cold
-  // open's) is a new one, which a failure must not hide.
-  point_began_at_seq_ = ctx_.dirty.seq;
   // With no row due no backing syscall is made, and no row is looked at: the
   // disks may be spun down.
   if (SyncDue(old)) {
@@ -152,10 +142,11 @@ void PeriodicSync::EndSyncPoint(absl::Time now, const SyncPoint &point,
   // failure standing, so the next failure is still a repeat
   // (WarnFailedSync). Safe to carry on after one: the dirty rows stay, and
   // only cost a larger re-read after a crash.
-  if (!synced.ok()) WarnFailedSync(now, synced);
-  if (synced.ok()) last_good_sync_ = now;
-  failed_at_seq_ =
-      synced.ok() ? std::nullopt : std::optional(point_began_at_seq_);
+  if (synced.ok()) {
+    failures_.Succeeded(now);
+  } else {
+    WarnFailedSync(now, synced);
+  }
 }
 
 void PeriodicSync::SayWhatMayBeGone(std::span<const InodeId> met) {
@@ -244,7 +235,6 @@ absl::Status PeriodicSync::SyncNow(Request &request) {
   // durable. The periodic clock (last_sync_) is left alone: this point
   // answers a program, and the next periodic one comes when it would have.
   ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());
-  uint64_t seq_before = ctx_.dirty.seq;
   // Quiet as a periodic point is: its success at VLOG, its failure through
   // WarnFailedSync (a line a minute while it fails the same way), so that a
   // program that asks again and again does not flood the log. A success
@@ -252,11 +242,9 @@ absl::Status PeriodicSync::SyncNow(Request &request) {
   absl::Status synced = SyncBacking(ctx_, request, SyncPointLog::kVerbose);
   if (!synced.ok()) {
     WarnFailedSync(now, synced);
-    failed_at_seq_ = seq_before;
+    return synced;
   }
-  RETURN_IF_ERROR(synced);
-  last_good_sync_ = now;
-  failed_at_seq_ = std::nullopt;
+  failures_.Succeeded(now);
   // As RunDueSyncPoint's: nothing repairs it, and the run ends.
   absl::Status durable = MakeCacheDurable(ctx_);
   LOG_IF(ERROR, !durable.ok())
@@ -267,31 +255,22 @@ absl::Status PeriodicSync::SyncNow(Request &request) {
 }
 
 void PeriodicSync::WarnFailedSync(absl::Time now, const absl::Status &failed) {
-  // failed_at_seq_ still says whether the last sync point failed. A
-  // failure of another errno than the last line's is a new cause (a write
-  // error that then makes the filesystem go read-only: fault_shutdown_test's
-  // read-only case), so it is logged too.
-  int err = StatusToErrno(failed);
-  bool repeat = failed_at_seq_.has_value() && err == last_sync_warning_errno_;
-  if (repeat &&
-      !MayLogAgain(now, kFailedSyncWarningInterval, last_sync_warning_)) {
-    return;
-  }
-  last_sync_warning_ = now;
-  last_sync_warning_errno_ = err;
+  std::optional<SyncFailures::Line> line =
+      failures_.Failed(now, StatusToErrno(failed));
+  if (!line.has_value()) return;
   // The ages below are never negative: RunDueSyncPoint runs one only
   // at a `now` no earlier than last_sync_, which is no earlier than
-  // started_ (its first value) and than any last_good_sync_ (a past value
-  // of it); a clock set back holds sync points off until it catches up.
+  // started_ (its first value) and than any last_good (a past value of
+  // it); a clock set back holds sync points off until it catches up.
   absl::StatusOr<int64_t> rows = CountDirtyRows(ctx_);
   std::string kept = rows.ok()
                          ? absl::StrCat("keeping ", *rows, " dirty rows")
                          : absl::StrCat("keeping the dirty rows (not counted: ",
                                         rows.status().ToString(), ")");
   std::string since =
-      last_good_sync_.has_value()
+      line->last_good.has_value()
           ? absl::StrCat("the last sync point that succeeded was ",
-                         absl::FormatDuration(now - *last_good_sync_), " ago")
+                         absl::FormatDuration(now - *line->last_good), " ago")
           : absl::StrCat("no sync point has succeeded since the start ",
                          absl::FormatDuration(now - started_), " ago");
   LOG(WARNING) << "periodic sync of the backing filesystems failed, " << kept
