@@ -9,6 +9,8 @@
 #ifndef DCFS_BACKING_FILESYSTEM_H_
 #define DCFS_BACKING_FILESYSTEM_H_
 
+#include <linux/stat.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -92,6 +94,22 @@ enum class SyncScheme {
 struct XattrNames {
   std::string_view name;
   std::string_view other;
+};
+
+// Who says what the disk has of a file.
+enum class DiskRecord {
+  // xfs's bulkstat.
+  kXfsBulkstat,
+  // The inode's item in the tree of its btrfs subvolume.
+  kBtrfsItem,
+};
+
+// What the disk has of a file, beside a stat that the kernel shows of it.
+enum class StatOnDisk {
+  // The same, or nobody can be asked.
+  kNotKnownToDiffer,
+  // Not the same: a write of its data failed, or is on its way.
+  kDiffers,
 };
 
 struct BackingFilesystem {
@@ -264,6 +282,13 @@ struct BackingFilesystem {
   // Pinned: NfsDelegationFactsTest.ARefusedWriteShowsUnderADelegation
   bool tells_of_failed_writes = false;
 
+  // Who can be asked what the disk has of a file (AskTheDisk), where the kernel
+  // may go on showing what a failed write of the file's data did not bring
+  // there. Generically nobody: ext4's stat is the disk's once it is synced, and
+  // an NFS client shows the server's.
+  // Pinned: FailedDataTest.TheFilesystemKnowsWhatTheDiskHas
+  std::optional<DiskRecord> disk_record = std::nullopt;
+
   // How the filesystem's file handles hold an object's inode number and
   // generation, by which alone the object opens. dcfs then makes the nodeid and
   // the generation that it gives the kernel from these, so a handle that an NFS
@@ -317,6 +342,19 @@ void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
 // Pinned: Ext4NoJournalToldFailureTest.TheCountTellsOfMetadataAlone
 absl::Status AskForFailedWrites(const BackingFilesystem &filesystem,
                                 const FileDescriptor &root, bool writable);
+
+// Whether the disk has the same of the regular file that `shown` is the stat of
+// (with its size, mtime and ctime) as far as a failed write of its data can
+// tell: on xfs the size, on btrfs those three. `root` is the root of a mount of
+// the filesystem, opened without O_PATH; on xfs one that is not idmapped, on
+// btrfs one of the file's subvolume. Only where there is a
+// BackingFilesystem::disk_record. An error if it gives no answer. st_blocks is
+// left out: xfs counts the room that it reserves for an overwritten clone, with
+// no failure at all.
+// Pinned: FailedDataTest.TheFilesystemKnowsWhatTheDiskHas
+absl::StatusOr<StatOnDisk> AskTheDisk(const BackingFilesystem &filesystem,
+                                      const FileDescriptor &root,
+                                      const struct statx &shown);
 
 // The btrfs handle of the root directory of the subvolume whose tree id is
 // `tree_id`: objectid 256 (BTRFS_FIRST_FREE_OBJECTID) and generation 0, which
