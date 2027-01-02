@@ -209,9 +209,9 @@ void ProveWarn(StartupReporter &reporter, bool pending) {
         "another-warning-told");
   CheckLine(kWarningLost, g_startup.unsent, "lost-warning-not-said");
 #ifdef VACUITY_ACCEPT
-  if (g_startup.sends == 3 && g_startup.unsent == 0) {
-    Check(false, "vacuity-accept");
-  }
+  // Each byte in a call of its own.
+  bool found_accept = g_startup.sends == kEncodedSize && g_startup.unsent == 0;
+  Check(!found_accept, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
   if (g_startup.sent == 1 && g_startup.unsent != 0) {
@@ -239,10 +239,13 @@ void ProveReady(StartupReporter &reporter, bool pending) {
   Check(answer.ok() == (error == 0 || gone), "answer");
   Check(answer.ok() || StatusToErrno(answer) == error, "another-errno");
 #ifdef VACUITY_ACCEPT
-  if (answer.ok() && gone) Check(false, "vacuity-accept");
+  // (nomerge, here and below: clang makes one call of the two, with the name
+  // that the path chooses, and crux reads no name that is not one literal.)
+  bool found_accept = answer.ok() && gone;
+  [[clang::nomerge]] Check(!found_accept, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!answer.ok()) Check(false, "vacuity-refuse");
+  [[clang::nomerge]] Check(answer.ok(), "vacuity-refuse");
 #endif
 }
 

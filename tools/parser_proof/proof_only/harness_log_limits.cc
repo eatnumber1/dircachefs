@@ -176,6 +176,14 @@ absl::Status AnyFailure() {
                             : AnyErrno();
 }
 
+void CheckAcceptIsReached([[maybe_unused]] bool came,
+                          [[maybe_unused]] const Last &uncached,
+                          [[maybe_unused]] const Last &unread) {
+#ifdef VACUITY_ACCEPT
+  Check(!came || !uncached.any || !unread.any, "vacuity-accept");
+#endif
+}
+
 // The lines under the two limits.
 void ProveLimited(World &world) {
   DirCacheFS &fs = world.fs();
@@ -240,9 +248,7 @@ void ProveLimited(World &world) {
   Check(!came || line == kUncachedReply || written.number == kId, "inode");
   Check(!came || line == kBadTimes || written.status == Inlined(failed),
         "failure");
-#ifdef VACUITY_ACCEPT
-  if (came && uncached.any && unread.any) Check(false, "vacuity-accept");
-#endif
+  CheckAcceptIsReached(came, uncached, unread);
 }
 
 void ProveRoot(World &world) {
@@ -282,7 +288,7 @@ void ProvePassthrough(World &world) {
   Check(registrar.*MemberOf(OffTag()) == (off || connection), "off");
   Check(registrar.*MemberOf(ToldTag()) == (told || file), "told");
 #ifdef VACUITY_REFUSE
-  if (file && told) Check(false, "vacuity-refuse");
+  Check(!file || !told, "vacuity-refuse");
 #endif
 }
 

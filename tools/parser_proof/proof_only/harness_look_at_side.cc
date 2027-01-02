@@ -72,12 +72,12 @@ void Prove() {
   CheckTheAnswer(ctx, looked.ok(), marks && g_side.is_directory);
 #ifdef VACUITY_ACCEPT
   // The rarest OK: this look's own record, after one that failed.
-  if (looked.ok() && first && owed && g_side.recorded && g_side.read) {
-    Check(false, "vacuity-accept");
-  }
+  bool found_accept =
+      looked.ok() && first && owed && g_side.recorded && g_side.read;
+  Check(!found_accept, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!looked.ok()) Check(false, "vacuity-refuse");
+  Check(looked.ok(), "vacuity-refuse");
 #endif
 }
 

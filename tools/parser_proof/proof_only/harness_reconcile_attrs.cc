@@ -247,12 +247,12 @@ void Prove() {
   }
 #ifdef VACUITY_ACCEPT
   // A directory's change, with all that goes with it.
-  if (answer.ok() && !g_cache.row.negatives_kept && g_cache.row.known) {
-    Check(false, "vacuity-accept");
-  }
+  bool found_accept =
+      answer.ok() && !g_cache.row.negatives_kept && g_cache.row.known;
+  Check(!found_accept, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!answer.ok()) Check(false, "vacuity-refuse");
+  Check(answer.ok(), "vacuity-refuse");
 #endif
 }
 

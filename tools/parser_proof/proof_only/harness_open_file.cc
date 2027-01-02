@@ -333,6 +333,18 @@ void ProveRefusedOnTheBoundary() {
   ctx.files_unseen = g_open.files_unseen;
 }
 
+void CheckEnds([[maybe_unused]] const absl::Status &answer,
+               [[maybe_unused]] bool granted, [[maybe_unused]] bool writes) {
+#ifdef VACUITY_ACCEPT
+  if (answer.ok()) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (!granted && (!writes || g_open.phase_1_failed)) {
+    Check(false, "vacuity-refuse");
+  }
+#endif
+}
+
 // An open to write (or of access mode 3), or one to read, of an object whose
 // names are `removed` or not.
 [[maybe_unused]] void Prove(bool writes, bool removed) {
@@ -413,14 +425,7 @@ void ProveRefusedOnTheBoundary() {
   Check(OpenFilesHeld(fs).contains(kId) == (granted || before.held_on),
         "open-files");
   CheckTheInvariant(fs, before);
-#ifdef VACUITY_ACCEPT
-  if (answer.ok()) Check(false, "vacuity-accept");
-#endif
-#ifdef VACUITY_REFUSE
-  if (!granted && (!writes || g_open.phase_1_failed)) {
-    Check(false, "vacuity-refuse");
-  }
-#endif
+  CheckEnds(answer, granted, writes);
 }
 
 }  // namespace

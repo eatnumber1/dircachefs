@@ -81,10 +81,10 @@ void CheckTold(const absl::Status &told, int calls) {
   Check(StatusToErrno(told) == g_calls.error, "another-errno");
   if (told.ok()) Check(g_calls.calls == calls, "not-each-call");
 #ifdef VACUITY_ACCEPT
-  if (told.ok()) Check(false, "vacuity-accept");
+  Check(!told.ok(), "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!told.ok()) Check(false, "vacuity-refuse");
+  Check(told.ok(), "vacuity-refuse");
 #endif
 }
 
@@ -232,7 +232,7 @@ void ProveNoHandler(Context &ctx, std::string_view name,
   Check(false, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (*told != 0) Check(false, "vacuity-refuse");
+  Check(*told == 0, "vacuity-refuse");
 #endif
 }
 

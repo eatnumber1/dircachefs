@@ -122,10 +122,10 @@ void Prove() {
     Check(CarriedErrno(answer) == g.refusal, "answer-errno");
   }
 #ifdef VACUITY_ACCEPT
-  if (answer.ok()) Check(false, "vacuity-accept");
+  Check(!answer.ok(), "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (!answer.ok()) Check(false, "vacuity-refuse");
+  Check(answer.ok(), "vacuity-refuse");
 #endif
 }
 
