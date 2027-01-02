@@ -40,7 +40,9 @@ filesystem's cheapest:
 
 - *any other type, and ext4 without a journal*: an `fsync` of each object with
   a row, all that `fsync(2)` promises. The directories go first, each after the
-  one above it: an `fsync` makes no name of the object itself durable;
+  one above it: an `fsync` makes no name of the object itself durable. A new
+  object needs its own too, since there its directory's may keep the name alone
+  (`fs/ext4/fsync.c:ext4_fsync_nojournal`, Linux v6.18);
 - *xfs*: the same, and after each `fsync` a `statx` of the root, which fails
   once xfs has shut down (a directory's `fsync` then still returns 0:
   `fs/xfs/xfs_file.c:xfs_dir_fsync`, Linux v6.18);
@@ -58,7 +60,9 @@ On `lazytime`, where a time that changed alone stays in memory, each file with
 a row gets its own `fsync` on ext4 too.
 
 **What a row needs** is in the table (`dirty.needs`): a *created* object is
-durable with its directory's `fsync`, a *changed* one needs its own, a
+durable with its directory's `fsync` where the filesystem keeps the two
+together (`BackingFilesystem::name_brings_object`), a *changed* one needs its
+own, a
 *written* file's data must be waited for, and a *failed* one keeps its row
 until another boot. The kernel tells of data it could not write once, so a
 later `fsync` that returns 0 proves nothing. A start after a crash of the daemon

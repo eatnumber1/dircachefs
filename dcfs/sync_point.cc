@@ -200,7 +200,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Walk(Context &ctx, int most,
   if (part_ == Part::kChangedDirectories && !new_objects_) {
     ASSIGN_OR_RETURN(new_objects_, HasNewObject(ctx, stretch));
   }
-  if (part_ == Part::kNewObjects) {
+  if (part_ == Part::kNewObjects && ctx.filesystem.name_brings_object) {
     RETURN_IF_ERROR(ClearNewObjects(ctx, stretch));
   }
   ASSIGN_OR_RETURN(std::vector<DirtyRow> rows, NextDirty(ctx, stretch, kind));

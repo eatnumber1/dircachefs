@@ -100,6 +100,12 @@ void CheckChangedDirectoriesDone() {
   }
 }
 
+void CheckNewObjectsBegin() {
+  CheckChangedDirectoriesDone();
+  Check(g_table.any_new, "no-new-object-to-walk-for");
+  g_table.new_objects = true;
+}
+
 }  // namespace
 
 ObjectSnapshot BeginObjectSync(const Context &) {
@@ -126,6 +132,8 @@ absl::StatusOr<DirtyStretch> StretchPast(Context &, InodeId after, int most) {
 absl::StatusOr<std::vector<DirtyRow>> NextDirty(Context &,
                                                 const DirtyStretch &stretch,
                                                 DirtyKind kind) {
+  // (The one walk of every directory.)
+  if (kind == DirtyKind::kDirectories) CheckNewObjectsBegin();
   std::vector<DirtyRow> rows;
   for (const GhostRow &one : g_table.rows) {
     if (IsIn(stretch, one) && IsOfKind(one.row, kind)) rows.push_back(one.row);
@@ -147,9 +155,8 @@ absl::StatusOr<std::vector<InodeId>> ListCoveredNew(Context &,
                                                     uint64_t before) {
   Check(before == g_table.began, "new-objects-since-when");
   Check(!g_table.others, "new-objects-after-the-others");
-  CheckChangedDirectoriesDone();
-  Check(g_table.any_new, "no-new-object-to-walk-for");
-  g_table.new_objects = true;
+  Check(g_table.name_brings_object, "a-name-that-brings-nothing");
+  CheckNewObjectsBegin();
   std::vector<InodeId> ids;
   for (size_t i = 0; i < kTableRows; ++i) {
     const GhostRow &one = g_table.rows[i];
