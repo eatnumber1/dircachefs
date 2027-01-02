@@ -12,66 +12,66 @@
 # shrink-only: count prefix=op/ prefix=pass/
 # op/NAME COUNT, pass/NAME/PASS COUNT | general: PLACE,
 # fn/NAME<TAB>COUNT<TAB>FUNCTION
-op/lookup 2137093
-op/getattr 1076858
-op/create 49721464
-op/write4k 9090087
+op/lookup 1909693
+op/getattr 1045758
+op/create 46077473
+op/write4k 8480376
 op/fsync 198079
-op/readdir100 80534876
-op/rename 57778033
-op/unlink 43119794
-op/release 7230150
-op/readlink 977049
+op/readdir100 79171565
+op/rename 53290015
+op/unlink 38979564
+op/release 6631728
+op/readlink 858549
 fn/lookup	402836	sqlite3VdbeExec
 fn/lookup	102900	sqlite3_column_int64
-fn/lookup	83573	free
 fn/lookup	65208	sqlite3VdbeRecordCompareWithSkip
-fn/lookup	49664	malloc
 fn/lookup	46812	sqlite3BtreeTableMoveto
-fn/lookup	44800	pthread_mutex_lock
 fn/lookup	43600	btreeBeginTrans
 fn/lookup	41921	__memcpy_avx_unaligned_erms
 fn/lookup	39224	sqlite3VdbeSerialGet
+fn/lookup	38773	free
 fn/lookup	37908	sqlite3GetVarint
-fn/lookup	35700	sqlite3Malloc
 fn/lookup	34601	sqlite3BtreeIndexMoveto
 fn/lookup	34200	allocateCursor
-fn/lookup	32633	__memcmp_avx2_movbe
 fn/lookup	32200	releaseMemArray
 fn/lookup	31500	getPageNormal
-fn/lookup	30800	__pthread_mutex_unlock_usercnt
 fn/lookup	28700	sqlite3_column_type
 fn/lookup	28600	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(char const*, unsigned long)
+fn/lookup	26500	sqlite3VdbeHalt
+fn/lookup	26000	vdbeCommit
+fn/lookup	25209	walTryBeginRead
+fn/lookup	25100	absl::lts_20260817::hash_internal::(anonymous namespace)::LowLevelHashLenGt64(unsigned long, void const*, unsigned long)
+fn/lookup	24100	sqlite3VdbeFreeCursorNN
 fn/getattr	243600	sqlite3VdbeExec
 fn/getattr	98000	sqlite3_column_int64
-fn/getattr	51200	free
+fn/getattr	44800	free
 fn/getattr	34428	sqlite3GetVarint
 fn/getattr	33424	sqlite3VdbeSerialGet
 fn/getattr	31700	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(char const*, unsigned long)
-fn/getattr	30400	malloc
 fn/getattr	28700	sqlite3_column_type
 fn/getattr	28114	__memcpy_avx_unaligned_erms
+fn/getattr	26600	malloc
 fn/getattr	25495	sqlite3BtreeTableMoveto
 fn/getattr	21800	btreeBeginTrans
 fn/getattr	19900	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm5EEE10__dispatchB9nqn230108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs12FuseDispatch5ServeERKNSB_14Decode...
 fn/getattr	18100	releaseMemArray
 fn/getattr	15300	dcfs::(anonymous namespace)::DecodeAttr(bedrock::sqlite3::Statement&, int, dcfs::CachedAttr&)
-fn/getattr	14800	dcfs::DirCacheFS::EntryForAttr(dcfs::Request&, long, dcfs::CachedAttr, std::__1::optional<dcfs::InterruptionPoint>)
 fn/getattr	14300	dcfs::DecodeDeviceMessage(std::__1::span<char const, 18446744073709551615ul>, dcfs::SessionState)
 fn/getattr	14200	absl::lts_20260817::hash_internal::(anonymous namespace)::LowLevelHashLenGt64(unsigned long, void const*, unsigned long)
+fn/getattr	13900	dcfs::DirCacheFS::EntryForAttr(dcfs::Request&, long, dcfs::CachedAttr, std::__1::optional<dcfs::InterruptionPoint>)
 fn/getattr	13500	getPageNormal
 fn/getattr	13000	vdbeCommit
-fn/getattr	11300	sqlite3VdbeHalt
+fn/getattr	12600	walTryBeginRead
 fn/create	7465008	sqlite3VdbeExec
 fn/create	3825224	__memset_avx2_unaligned_erms
 fn/create	3756830	walChecksumBytes
-fn/create	1761632	pthread_mutex_lock
-fn/create	1735982	free
-fn/create	1532606	__memcpy_avx_unaligned_erms
-fn/create	1312562	sqlite3Malloc
-fn/create	1211122	__pthread_mutex_unlock_usercnt
-fn/create	1196875	_int_malloc
-fn/create	1076285	malloc
+fn/create	1531763	__memcpy_avx_unaligned_erms
+fn/create	1151043	_int_malloc
+fn/create	1057856	pthread_mutex_lock
+fn/create	1036157	free
+fn/create	751536	sqlite3Malloc
+fn/create	727276	__pthread_mutex_unlock_usercnt
+fn/create	662202	malloc
 fn/create	658161	sqlite3GetVarint
 fn/create	611751	sqlite3BtreeInsert
 fn/create	591354	memjrnlWrite
@@ -84,19 +84,19 @@ fn/create	463082	sqlite3_step
 fn/create	462675	walIndexAppend
 fn/write4k	1717200	__memset_avx2_unaligned_erms
 fn/write4k	1227815	sqlite3VdbeExec
-fn/write4k	318100	free
 fn/write4k	315900	bedrock::ParseProcStatus(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-fn/write4k	307200	pthread_mutex_lock
-fn/write4k	297174	_int_malloc
-fn/write4k	211200	__pthread_mutex_unlock_usercnt
-fn/write4k	204000	sqlite3Malloc
-fn/write4k	195902	malloc
-fn/write4k	191826	__memcpy_avx_unaligned_erms
+fn/write4k	300174	_int_malloc
+fn/write4k	196500	free
+fn/write4k	193002	__memcpy_avx_unaligned_erms
+fn/write4k	185600	pthread_mutex_lock
 fn/write4k	158800	absl::lts_20260817::ByChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
 fn/write4k	130400	sqlite3BtreeInsert
+fn/write4k	127600	__pthread_mutex_unlock_usercnt
+fn/write4k	123702	malloc
 fn/write4k	116639	sqlite3BtreeIndexMoveto
 fn/write4k	115200	sqlite3VdbeRecordCompareWithSkip
-fn/write4k	103701	__memchr_avx2
+fn/write4k	107100	sqlite3Malloc
+fn/write4k	104310	__memchr_avx2
 fn/write4k	96500	btreeBeginTrans
 fn/write4k	89900	sqlite3_step
 fn/write4k	88755	getPageNormal
@@ -124,7 +124,7 @@ fn/fsync	4400	dcfs::(anonymous namespace)::DecodeBody(dcfs::(anonymous namespace
 fn/fsync	4400	dcfs::DirCacheFS::RunDueSyncPoint(dcfs::Request&)
 fn/readdir100	30523851	sqlite3VdbeExec
 fn/readdir100	11476143	sqlite3_column_int64
-fn/readdir100	4328638	sqlite3VdbeSerialGet
+fn/readdir100	4326638	sqlite3VdbeSerialGet
 fn/readdir100	3225512	__memcpy_avx_unaligned_erms
 fn/readdir100	2939700	sqlite3_column_type
 fn/readdir100	1560600	dcfs::(anonymous namespace)::DecodeAttr(bedrock::sqlite3::Statement&, int, dcfs::CachedAttr&)
@@ -132,66 +132,62 @@ fn/readdir100	1467300	sqlite3VdbeIdxRowid
 fn/readdir100	1341600	absl::lts_20260817::Status absl::lts_20260817::functional_internal::InvokeObject<dcfs::(anonymous namespace)::ReadEntries(dcfs::Context&, long, long, long, std::__1::vector<dcfs::(anonymous namespace)...
 fn/readdir100	1199734	sqlite3BtreeTableMoveto
 fn/readdir100	1071000	dcfs::(anonymous namespace)::ReadTime(bedrock::sqlite3::Statement&, int)
+fn/readdir100	1049854	__strlen_avx2
 fn/readdir100	993600	absl::lts_20260817::StatusOr<bool> absl::lts_20260817::functional_internal::InvokeObject<dcfs::DirCacheFS::ListKnown(long, long, long, dcfs::ListingOf, unsigned long, absl::lts_20260817::FunctionRef<u...
 fn/readdir100	989400	dcfs::(anonymous namespace)::ReadTimes(bedrock::sqlite3::Statement&, int)
 fn/readdir100	965769	btreeParseCellPtr
-fn/readdir100	947454	__strlen_avx2
 fn/readdir100	938400	absl::lts_20260817::Duration::operator+=(absl::lts_20260817::Duration)
 fn/readdir100	897600	dcfs::FromTimespec(timespec const&)
 fn/readdir100	827700	sqlite3VdbeRecordCompareWithSkip
 fn/readdir100	657478	sqlite3_step
 fn/readdir100	648300	sqlite3BtreeNext
 fn/readdir100	646200	sqlite3VdbeMemGrow
-fn/rename	7764522	sqlite3VdbeExec
+fn/rename	7764234	sqlite3VdbeExec
 fn/rename	6802150	__memset_avx2_unaligned_erms
 fn/rename	3251710	walChecksumBytes
-fn/rename	2124288	pthread_mutex_lock
-fn/rename	2012383	free
-fn/rename	1800389	_int_malloc
-fn/rename	1598346	__memcpy_avx_unaligned_erms
-fn/rename	1536771	sqlite3Malloc
-fn/rename	1460448	__pthread_mutex_unlock_usercnt
+fn/rename	1734013	_int_malloc
+fn/rename	1591289	__memcpy_avx_unaligned_erms
 fn/rename	1432704	sqlite3VdbeRecordCompareWithSkip
-fn/rename	1241058	malloc
+fn/rename	1273344	pthread_mutex_lock
+fn/rename	1165903	free
 fn/rename	950080	sqlite3BtreeIndexMoveto
 fn/rename	876397	sqlite3BtreeInsert
+fn/rename	875424	__pthread_mutex_unlock_usercnt
+fn/rename	858663	sqlite3Malloc
+fn/rename	734784	malloc
 fn/rename	605000	releaseMemArray
 fn/rename	554800	sqlite3VdbeHalt
 fn/rename	552918	memjrnlWrite
 fn/rename	537644	walIndexAppend
 fn/rename	503448	sqlite3GetVarint
 fn/rename	500090	sqlite3BtreeTableMoveto
-fn/rename	472294	__memcmp_avx2_movbe
-fn/unlink	6096548	sqlite3VdbeExec
-fn/unlink	4749606	__memset_avx2_unaligned_erms
+fn/rename	465302	getPageNormal
+fn/unlink	6096689	sqlite3VdbeExec
+fn/unlink	4749508	__memset_avx2_unaligned_erms
 fn/unlink	2500795	walChecksumBytes
-fn/unlink	1598656	pthread_mutex_lock
-fn/unlink	1528359	free
-fn/unlink	1467966	_int_malloc
-fn/unlink	1170272	sqlite3Malloc
-fn/unlink	1099076	__pthread_mutex_unlock_usercnt
-fn/unlink	974577	__memcpy_avx_unaligned_erms
-fn/unlink	947299	malloc
-fn/unlink	896814	sqlite3VdbeRecordCompareWithSkip
+fn/unlink	1011900	_int_malloc
+fn/unlink	971218	__memcpy_avx_unaligned_erms
+fn/unlink	920256	pthread_mutex_lock
+fn/unlink	896852	sqlite3VdbeRecordCompareWithSkip
+fn/unlink	858079	free
 fn/unlink	702041	sqlite3BtreeIndexMoveto
+fn/unlink	632676	__pthread_mutex_unlock_usercnt
+fn/unlink	629630	sqlite3Malloc
 fn/unlink	571000	sqlite3VdbeHalt
+fn/unlink	542409	malloc
 fn/unlink	487800	allocateCursor
-fn/unlink	478058	sqlite3BtreeInsert
-fn/unlink	458975	walIndexAppend
+fn/unlink	478064	sqlite3BtreeInsert
+fn/unlink	457499	walIndexAppend
 fn/unlink	403900	releaseMemArray
 fn/unlink	401800	sqlite3_column_int64
 fn/unlink	398400	btreeCursor
 fn/unlink	379100	sqlite3VdbeFreeCursorNN
-fn/release	1279453	sqlite3VdbeExec
+fn/release	1278647	sqlite3VdbeExec
 fn/release	455510	walChecksumBytes
-fn/release	247071	free
-fn/release	203808	pthread_mutex_lock
-fn/release	198985	__memcpy_avx_unaligned_erms
+fn/release	196169	__memcpy_avx_unaligned_erms
 fn/release	177252	sqlite3GetVarint
 fn/release	169685	sqlite3BtreeTableMoveto
-fn/release	162792	sqlite3Malloc
-fn/release	148583	malloc
-fn/release	140118	__pthread_mutex_unlock_usercnt
+fn/release	131574	free
 fn/release	119100	btreeBeginTrans
 fn/release	104400	sqlite3VdbeHalt
 fn/release	103700	sqlite3_step
@@ -201,24 +197,28 @@ fn/release	91516	sqlite3_reset
 fn/release	91215	getPageNormal
 fn/release	88200	releaseMemArray
 fn/release	85540	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, st...
-fn/release	81028	sqlite3VdbeSerialGet
+fn/release	82240	pthread_mutex_lock
+fn/release	80960	sqlite3VdbeSerialGet
+fn/release	76375	malloc
+fn/release	70830	sqlite3BtreeIndexMoveto
+fn/release	67600	allocateCursor
 fn/readlink	172200	sqlite3VdbeExec
 fn/readlink	67830	sqlite3GetVarint
 fn/readlink	47010	sqlite3BtreeTableMoveto
-fn/readlink	38400	free
 fn/readlink	34300	sqlite3_column_int64
-fn/readlink	22800	malloc
-fn/readlink	22400	pthread_mutex_lock
 fn/readlink	21800	btreeBeginTrans
 fn/readlink	19900	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm7EEE10__dispatchB9nqn230108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs12FuseDispatch5ServeERKNSB_14Decode...
 fn/readlink	19800	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(char const*, unsigned long)
+fn/readlink	19200	free
 fn/readlink	18000	getPageNormal
-fn/readlink	15400	__pthread_mutex_unlock_usercnt
-fn/readlink	15300	sqlite3Malloc
 fn/readlink	14300	dcfs::DecodeDeviceMessage(std::__1::span<char const, 18446744073709551615ul>, dcfs::SessionState)
 fn/readlink	13800	btreeParseCellPtr
 fn/readlink	13800	sqlite3VdbeSerialGet
 fn/readlink	13600	allocateCursor
 fn/readlink	13000	vdbeCommit
+fn/readlink	12609	walTryBeginRead
 fn/readlink	12600	sqlite3VdbeHalt
 fn/readlink	12300	releaseMemArray
+fn/readlink	11700	sqlite3VdbeMemGrow
+fn/readlink	11400	malloc
+fn/readlink	11000	absl::lts_20260817::Status absl::lts_20260817::functional_internal::InvokeObject<dcfs::CachedReadlink(dcfs::Context&, long)::$_0&, absl::lts_20260817::Status, bedrock::sqlite3::Statement&>(absl::lts_2...
