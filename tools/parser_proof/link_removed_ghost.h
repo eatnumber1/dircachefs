@@ -28,8 +28,8 @@ inline constexpr off_t kRowSize = 10;
 inline constexpr off_t kSizeNow = 20;
 
 struct LinkRemovedGhost {
-  // The object's entry in DirCacheFS::removed_, and the file that it holds.
-  RawOpenFile held = {.fd = kRequestRemovedFd};
+  // The object's entry in DirCacheFS::removed_, and its descriptor.
+  RawHeldFd held = {.fd = kRequestRemovedFd};
   RemovedSlot record = {.id = kRequestInode, .row = {}, .fd = &held};
   // Of whatever fails.
   int error = 0;

@@ -124,8 +124,10 @@ struct OpenGhost : FileRows {
   // many seconds it asked for.
   bool logs_now = false;
   int log_every = 0;
-  // How often a reopen was tried.
+  // How often a reopen was tried, and whether the first fails, where a run has
+  // only one of the two.
   int reopens = 0;
+  std::optional<bool> first_reopen_fails;
   KernelHeld kernel;
 
   // Whether the hold was written as an open's (MarkHeld), which a written

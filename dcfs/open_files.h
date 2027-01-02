@@ -25,6 +25,35 @@
 
 namespace dcfs {
 
+// A descriptor that requests use, or none: open until each that has one has let
+// go of it, whatever the table does where it was found.
+class HeldFd {
+ public:
+  HeldFd() = default;
+  explicit HeldFd(std::optional<FileDescriptor> fd) {
+    if (fd.has_value()) fd_ = Held<const FileDescriptor>(*std::move(fd));
+  }
+
+  const FileDescriptor &operator*() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return *fd_;
+  }
+  // For a call that only borrows it.
+  // NOLINTNEXTLINE(google-explicit-constructor): as a T to a const T &.
+  operator const FileDescriptor &() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return *fd_;
+  }
+  // NOLINTNEXTLINE(google-explicit-constructor): as a T & to one.
+  operator absl::optional_ref<const FileDescriptor>() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    if (fd_ == nullptr) return std::nullopt;
+    return *fd_;
+  }
+  bool operator==(std::nullptr_t) const { return fd_ == nullptr; }
+
+ private:
+  Held<const FileDescriptor> fd_;
+};
+
 // The one backing descriptor and passthrough registration of an inode that is
 // open through dcfs, shared by every OpenFile of it, whatever its access mode.
 // The kernel refuses an open whose backing_id is not the one the inode has
@@ -38,7 +67,7 @@ struct BackingFile {
   // include/linux/fs.h:get_write_access, Linux v7.3-rc7), as natively only a
   // program that has the file open for writing does.
   // Pinned: WritableOpenFactsTest.NoProgramStartsFromAFileOpenForWriting
-  FileDescriptor fd;
+  HeldFd fd;
   // The registration made when this BackingFile was, whose id every open of
   // the inode is answered with; none if the kernel did not grant
   // FUSE_PASSTHROUGH or refused the file -- every open of this inode is
@@ -89,7 +118,7 @@ struct BackingFile {
   // changes. (`fd`, which a write answers EBADF, for any other: the kernel
   // sends no write of one.)
   const FileDescriptor &WriteFd() const {
-    return write_fd.has_value() ? *write_fd : fd;
+    return write_fd.has_value() ? *write_fd : *fd;
   }
   // writable_refs reached 0: what only writers use goes.
   void DropWriterState() {
@@ -97,36 +126,6 @@ struct BackingFile {
     write_fd_appends = false;
     capability_removed = false;
   }
-};
-
-// The descriptor that a file's opens share, held with the file; or none. What
-// has one may go on reading through it when the last open is closed.
-class HeldFd {
- public:
-  HeldFd() = default;
-  explicit HeldFd(Held<const BackingFile> file) : file_(std::move(file)) {}
-  // Of a descriptor that no open shares (yet), or of none.
-  explicit HeldFd(std::optional<FileDescriptor> fd) {
-    if (fd.has_value()) {
-      file_ = Held<BackingFile>(
-          BackingFile{.fd = *std::move(fd), .backing_id = std::nullopt});
-    }
-  }
-
-  const FileDescriptor &operator*() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return file_->fd;
-  }
-  // For a call that only borrows it.
-  // NOLINTNEXTLINE(google-explicit-constructor): as a T & to one.
-  operator absl::optional_ref<const FileDescriptor>() const
-      ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    if (file_ == nullptr) return std::nullopt;
-    return file_->fd;
-  }
-  bool operator==(std::nullptr_t) const { return file_ == nullptr; }
-
- private:
-  Held<const BackingFile> file_;
 };
 
 // One fi.fh handle: which inode's BackingFile it uses, and whether this

@@ -117,10 +117,11 @@ CachedAttr RowOf(const GetattrGhost &object) {
 }
 
 // dcfs's tables: the object's record as a removed one, and its open file.
-RawOpenFile g_removed_fd = {.fd = kRequestRemovedFd};
+RawHeldFd g_removed_fd = {.fd = kRequestRemovedFd};
 RemovedSlot g_removed_record = {
     .id = kRequestInode, .row = {}, .fd = &g_removed_fd};
-RawOpenFile g_open_file = {.fd = kRequestOpenFd};
+RawHeldFd g_open_fd = {.fd = kRequestOpenFd};
+RawOpenFile g_open_file = {.fd = &g_open_fd};
 OpenFileSlot g_open_slot = {.id = kRequestInode, .file = &g_open_file};
 int g_held_fd = kGetattrHeldFd;
 constexpr signed char kFull = 1;
