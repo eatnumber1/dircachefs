@@ -3490,15 +3490,23 @@ namespace {
 // phase 3 never recorded it (a daemon crash, or CreatedButNotCompleted),
 // not durable until a sync point covers it, which is also what clears
 // `dir`'s mark; clean, its row would serve a lost object by nodeid after a
-// power loss. `dir_marked` caches `dir`'s mark for the transaction (read at
-// the first insert; it cannot change inside it). A row already there keeps
-// whatever mark it has.
-absl::Status MarkBorn(Context &ctx, InodeId dir, InodeId id,
-                      std::optional<bool> &dir_marked) {
+// power loss. Where the fsync of `dir` brings its names alone, a point that
+// found no row of the object has not covered it: there `name`, which is as
+// that create left it, tells (formal/writeback.tla, MarksUnmade).
+// `dir_marked` caches `dir`'s mark for the transaction (read at the first
+// insert; it cannot change inside it). A row already there keeps whatever mark
+// it has.
+absl::Status MarkBorn(Context &ctx, InodeId dir, std::string_view name,
+                      InodeId id, std::optional<bool> &dir_marked) {
   if (!dir_marked.has_value()) {
     ASSIGN_OR_RETURN(dir_marked, HasMutationMark(ctx, dir));
   }
-  if (!*dir_marked) return absl::OkStatus();
+  bool marks = *dir_marked;
+  if (!marks && ctx.filesystem.sync_scheme == SyncScheme::kEachObject &&
+      !ctx.filesystem.name_brings_object) {
+    ASSIGN_OR_RETURN(marks, IsNameLeftUnknown(ctx, dir, name));
+  }
+  if (!marks) return absl::OkStatus();
   // Model: FillMarks (the fill's commit, FLCommit).
   return MarkDirty(ctx, {{id}});
 }
@@ -3509,7 +3517,8 @@ absl::Status MarkBorn(Context &ctx, InodeId dir, InodeId id,
 absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
                             const UpsertResult &row,
                             std::optional<bool> &dir_marked) {
-  if (row.created) RETURN_IF_ERROR(MarkBorn(ctx, dir, row.id, dir_marked));
+  if (row.created)
+    RETURN_IF_ERROR(MarkBorn(ctx, dir, name, row.id, dir_marked));
   if (!ctx.hidden_files.has_value() || !MayHaveNameOfClient(ctx, name)) {
     return absl::OkStatus();
   }

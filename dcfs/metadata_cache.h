@@ -501,6 +501,11 @@ absl::Status SetListed(Context &ctx, InodeId parent, std::string_view name,
 // row. FailedPrecondition if `parent` has no inode row (the foreign key).
 absl::Status EnsureDentry(Context &ctx, InodeId parent, std::string_view name);
 
+// Whether `name` in `parent` has a row that says nothing of it: one that a
+// mutation made before its syscall, say. Not one that a listing found.
+absl::StatusOr<bool> IsNameLeftUnknown(Context &ctx, InodeId parent,
+                                       std::string_view name);
+
 // Gives the row of `name` in `parent`, if there is one, a cursor after every
 // other's: a listing that is past it comes to it again.
 absl::Status MoveDentryToTheEnd(Context &ctx, InodeId parent,

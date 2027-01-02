@@ -244,8 +244,9 @@ VARIABLES
     ferr,     \* ... and no fsync of F has been told yet
     unseen,   \* who may store to F with no request
     db,       \* the cache: its dirty rows, what F's row needs (Needs), the
-              \* objects whose attributes and names it knows, F's hold, and
-              \* whether it was made on this boot (`fresh`)
+              \* objects whose attributes and names it knows, F's hold,
+              \* whether it was made on this boot (`fresh`), and whether it
+              \* has a name of F from a phase 1, and no row (`unmade`)
     dbOpts,   \* the cache's states a power loss may leave
     at,       \* where the daemon is
     op,       \* ... its mutation, or its sync point's local state
@@ -336,7 +337,8 @@ TypeOK ==
     /\ \A d \in dbOpts \cup {db} :
          /\ d.rows \subseteq Rows /\ d.known \subseteq Rows
          /\ d.need \in {"created", "changed", "written", "failed"}
-         /\ {d.hold, d.fresh} \subseteq BOOLEAN
+         /\ {d.hold, d.fresh, d.unmade} \subseteq BOOLEAN
+         /\ d.unmade => "F" \notin d.rows \cup d.known
          /\ "F" \notin d.rows => d.need = "created"
          /\ d.dfail \subseteq d.rows \cap {"D", "E"}
     /\ db \in dbOpts
@@ -583,10 +585,13 @@ Phase1 ==
     /\ \E k \in Changes :
          /\ Possible(k) /\ (k = "create" => unseen = "no")
          /\ k = "open" => unseen \in {"no", "map"}
+         \* (A request for F names its row: a lookup comes first, Fills.)
+         /\ db.unmade => k \in {"D", "E", "rename", "create"}
          /\ Commit([db EXCEPT
                       !.rows = @ \cup RowsOf(k), !.known = @ \ RowsOf(k),
                       !.need = IF "F" \in RowsOf(k) THEN More(@, NeedOf(k))
                                ELSE @,
+                      !.unmade = @ /\ k # "create",
                       !.hold = @ \/ k = "open"], TRUE)
          /\ op' = [NoOp EXCEPT !.kind = k]
          /\ pend' = PendAfter(k)
@@ -649,6 +654,17 @@ Phase3 ==
     /\ lost' = IF "F" \in RowsOf(op.kind) THEN LostSeen ELSE lost
     /\ UNCHANGED <<st, names, born, ab, told, ferr>>
     /\ UNCHANGED <<unseen, left, flight, rest, diskVars>>
+
+\* A create whose phase 3 fails: nothing is recorded, so F has no row, and its
+\* name stays as phase 1 left it (dcfs: CreatedButNotCompleted). Phase 1 of the
+\* model makes F's row, which is taken back here. MC_writeback_*_unmade.cfg
+\* turn it on.
+RowsCanFail == FALSE
+Phase3Fails ==
+    /\ RowsCanFail /\ at = "rec" /\ at' = "idle" /\ op' = NoOp
+    /\ op.kind = "create" /\ ~op.bad /\ ~db.hold
+    /\ Commit([Without(db, {"F"}) EXCEPT !.unmade = TRUE], FALSE)
+    /\ UNCHANGED <<backing, unseen, left, pend, flight, rest, diskVars>>
 
 \* A change of an object outside the model, under way across a point: its
 \* handle starts, and its reply comes later. It proves only if it began
@@ -1215,17 +1231,27 @@ NewCache ==
     /\ UNCHANGED <<names, ab, lost>>
     /\ ab = "ok" \/ Says("syncfs")'
     /\ Commit([rows |-> {}, need |-> "created", known |-> {}, hold |-> FALSE,
-               dfail |-> {}, fresh |-> MayHaveFailed], TRUE)
+               dfail |-> {}, fresh |-> MayHaveFailed, unmade |-> FALSE], TRUE)
     /\ at' = "idle" /\ op' = NoOp /\ left' = {} /\ pend' = {}
     /\ flight' = "no"
     /\ UNCHANGED <<unseen, rest, diskVars>>
+\* A new F that had no row when a point fsynced its directory was not synced
+\* itself, and the directory's mark has gone. So where the name does not bring
+\* it, the row is marked that is made by a name which a phase 1 left.
+\* known_bugs/writeback_unmade_unmarked overrides it.
+MarksUnmade == ~BornWithName
 \* A read of an object that the cache knows nothing of records what the kernel
-\* shows.
+\* shows. A row that it makes is marked while the directory is (dcfs: MarkBorn).
 Fills ==
-    /\ Deletes /\ at = "idle"
+    /\ Deletes \/ RowsCanFail
+    /\ at = "idle"
     /\ \E r \in Rows \ (db.known \cup db.rows) :
          /\ r = "F" => unseen = "no" /\ ~db.hold
-         /\ Commit([db EXCEPT !.known = @ \cup {r}], FALSE)
+         /\ LET marks == /\ r = "F" /\ db.unmade
+                         /\ MarksUnmade \/ "D" \in db.rows
+            IN Commit([db EXCEPT !.known = @ \cup {r},
+                                 !.rows = @ \cup (IF marks THEN {r} ELSE {}),
+                                 !.unmade = @ /\ r # "F"], FALSE)
          /\ lost' = IF r = "F" THEN LostSeen ELSE lost
     /\ UNCHANGED <<st, names, born, ab, told, ferr, unseen, at, op, left, pend,
                    flight, rest, diskVars>>
@@ -1238,7 +1264,7 @@ Init ==
     /\ ab = "ok"
     /\ told = FALSE /\ lost = "no" /\ ferr = FALSE /\ unseen = "no"
     /\ db = [rows |-> {}, need |-> "created", known |-> Rows, hold |-> FALSE,
-             dfail |-> {}, fresh |-> FALSE]
+             dfail |-> {}, fresh |-> FALSE, unmade |-> FALSE]
     /\ dbOpts = {db} /\ at = "idle" /\ op = NoOp /\ left = {} /\ pend = {}
     /\ flight = "no"
     /\ inmem = (IF Disk THEN Rows ELSE {}) /\ chg = 0
@@ -1251,7 +1277,8 @@ Next ==
     \/ Remounts \/ NewCache \/ Fills
     \/ KNotices \/ OtherSync \/ KEvict \/ DiskIdle
     \/ Store \/ LastClose \/ DeadEnd
-    \/ Phase1 \/ Syscall \/ Phase3 \/ Forget \/ FlightStart \/ FlightEnds
+    \/ Phase1 \/ Syscall \/ Phase3 \/ Phase3Fails \/ Forget
+    \/ FlightStart \/ FlightEnds
     \/ Dies \/ Starts \/ Carries \/ DeadGone \/ PowerLoss \/ FsyncTold
     \/ SyncBegin \/ SyncNext \/ SyncStep \/ Clear \/ Durable \/ SweepsCreated
 
@@ -1272,12 +1299,12 @@ Synced(r) ==
 \* In every state of the cache a power loss may leave, a row that is not
 \* dirty has nothing of its object's not durable, but for an F the row says
 \* nothing of, with its hold there to say so (dcfs.tla, ClearedMeansSynced,
-\* WrittenHeld), and but for a fresh cache, which says it of every object
-\* (CrashSafe has what that is good for).
+\* WrittenHeld), and but for an F with no row, and for a fresh cache, which
+\* says it of every object (CrashSafe has what that is good for).
 ClearedMeansSynced ==
     \A d \in dbOpts : \A r \in Rows \ d.rows :
         \/ Synced(r) \/ (r = "F" /\ d.hold /\ "F" \notin d.known)
-        \/ d.fresh
+        \/ d.fresh \/ (r = "F" /\ d.unmade)
 
 \* What the recovered cache knows after a power loss is what the backing
 \* kept, whatever part of what was not durable that is.

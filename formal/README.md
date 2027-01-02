@@ -4978,6 +4978,11 @@ failed. Which step clears it, on generic and xfs:
   (`limitations/writeback_unsyncable_row`), at the cost of a
   re-read after a crash. ext4's and btrfs's commits cover it.
 
+A new object may have no row when the point comes, as the create's phase 3
+failed (`Phase3Fails`; row F4253). No step then covers it, and the directory's
+mark goes. Its name is still as phase 1 left it, and on generic the row that a
+later lookup makes of such a name is marked (`MarksUnmade`).
+
 A program's own sync (`Asked`) is one `syncfs` on every filesystem. On ext4 it
 proves no more than the root's `fsync`, so the program has the `syncfs`'s own
 answer, as natively, and the rows wait for a later change's proof. dcfs makes
@@ -5141,6 +5146,7 @@ one phase catches.
 | `dir_crash_forgets_failed` | generic: a start after a crash of the daemon trusts dirty directories | as `crash_forgets_failed` |
 | `syncfs_clears_dirs` | generic: a program's `syncfs` clears a directory's row | the failure was told to an earlier call |
 | `name_without_object` | generic: a new object's row goes with its directory's `fsync` (row F4234) | a create and its directory's `fsync`: the name is durable, the object not |
+| `unmade_unmarked` | generic: a row that is made by the name a failed create left is marked only while its directory is (row F4253) | the create's phase 3 fails, the directory's `fsync`, a lookup: the row is clean and the object not on the disk (`CrashSafe`) |
 | `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
 | `one_start_sync` | btrfs: one `START_SYNC` and `WAIT_SYNC` | the commit `START_SYNC` finds under way fails and is off the list before it looks: both return 0 |
 | `statvfs_signal` | btrfs: `statvfs` in place of the last `START_SYNC` | a shutdown in the same race; the filesystem stays writable |
