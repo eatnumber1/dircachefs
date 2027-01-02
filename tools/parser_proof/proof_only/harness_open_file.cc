@@ -94,7 +94,6 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
-#include "absl/time/time.h"
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
@@ -359,7 +358,7 @@ void ProveRefusedOnTheBoundary() {
                  .unmarked = UnmarkedHolds(fs).contains(kId)};
   world.ctx().filesystem.checks_the_requester = quiet.checks_the_requester;
   if (quiet.warned) {
-    world.ctx().last_uncached_warning = absl::UnixEpoch();
+    world.ctx().last_uncached_warning = 0;
   }
   g_open.failed_closes = 0;
   g_log = {.named = kLines};

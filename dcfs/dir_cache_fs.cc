@@ -2540,8 +2540,11 @@ void DirCacheFS::MutationReturned(const Mutation &mutation,
 }
 
 void DirCacheFS::NoteBackingAccess(std::string_view what, absl::Time at) {
-  const absl::Duration idle = at - last_backing_access_;
-  last_backing_access_ = at;
+  // Infinite after InfinitePast's seconds, which are further back than an
+  // absl::Duration reaches.
+  absl::Duration idle =
+      at - absl::FromUnixSeconds(last_backing_access_.exchange(
+               absl::ToUnixSeconds(at), std::memory_order_relaxed));
   if (idle > kIdleThreshold && idle != absl::InfiniteDuration()) {
     LOG(INFO) << "first backing access after "
               << absl::FormatDuration(absl::Trunc(idle, absl::Seconds(1)))
