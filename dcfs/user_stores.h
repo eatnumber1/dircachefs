@@ -3,6 +3,7 @@
 #define DCFS_USER_STORES_H_
 
 #include <linux/stat.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstdint>
@@ -63,6 +64,22 @@ class UserStores {
   // is owed no more, and a store since is. For a size or a time it was read
   // after the set.
   void SetByDcfs(const struct statx &now) { seen_ = Content::Of(now); }
+
+  // Whether to ask the kernel if anyone may still store in the file, which is
+  // as `now`: then root's next store would take bits that the server leaves.
+  // The question keeps programs from opening the file for writing while it
+  // lasts, so it is for a file that has such bits and that nobody has open for
+  // writing (`open_for_writing`), as a mapping may live on.
+  static bool ShouldAskForWriters(const struct statx &now,
+                                  bool open_for_writing) {
+    return !open_for_writing && (now.stx_mode & (S_ISUID | S_ISGID)) != 0;
+  }
+
+  // Whether this is over, the answer being that nobody may. `now` was read
+  // after the answer: who stored last may have gone just before it.
+  bool IsOver(const struct statx &now) const {
+    return Content::Of(now) == seen_;
+  }
 
  private:
   // No file's.
