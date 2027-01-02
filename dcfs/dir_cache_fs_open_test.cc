@@ -558,6 +558,31 @@ TEST_F(DirCacheFSTest, ACreateOfALinkThatIsThereAsksForAnOpen) {
   EXPECT_EQ(Release(f, reader_fh).error, 0);
 }
 
+// While an open for writing waits for the backing, the file's only other open
+// is closed. The new one was counted before it waited, so the file stays, and
+// goes at its close. No proof: none was tried. The open's (open_beside_others,
+// tools/parser_proof) has one request, and nothing else changes its tables
+// while it waits.
+TEST_F(DirCacheFSTest, AnOpenIsCountedBeforeItWaits) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [reader, reader_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+  AtBackingCall amid("ReopenFd", [&, fh = reader_fh](int call) {
+    if (call == 1) EXPECT_EQ(Release(f, fh).error, 0);
+  });
+  observers_->Add(&amid);
+  auto [writer, writer_fh] = Open(f, O_WRONLY);
+  observers_->Remove(&amid);
+  ASSERT_EQ(writer.error, 0);
+  ASSERT_GE(amid.count(), 1);
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 1));
+  EXPECT_EQ(Write(f, writer_fh, "x", 0).error, 0);
+  EXPECT_EQ(Release(f, writer_fh).error, 0);
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+}
+
 // Likewise a forged MKDIR's and MKNOD's umask: each request carries its
 // caller's, under which the backing makes the new object.
 TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {

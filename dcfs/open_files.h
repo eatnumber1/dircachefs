@@ -4,18 +4,23 @@
 
 #include <linux/stat.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
+#include "dcfs/held.h"
 #include "dcfs/metadata_cache.h"
 
 namespace dcfs {
@@ -84,6 +89,27 @@ struct BackingFile {
   }
 };
 
+// The descriptor that a file's opens share, held with the file; or none.
+class HeldFd {
+ public:
+  explicit HeldFd(Held<const BackingFile> file) : file_(std::move(file)) {}
+
+  const FileDescriptor &operator*() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return file_->fd;
+  }
+  // For a call that only borrows it.
+  // NOLINTNEXTLINE(google-explicit-constructor): as a T & to one.
+  operator absl::optional_ref<const FileDescriptor>() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    if (file_ == nullptr) return std::nullopt;
+    return file_->fd;
+  }
+  bool operator==(std::nullptr_t) const { return file_ == nullptr; }
+
+ private:
+  Held<const BackingFile> file_;
+};
+
 // One fi.fh handle: which inode's BackingFile it uses, and whether this
 // particular open asked for write access (Open() computes it from the
 // kernel's requested flags; Create() likewise). Flush/Fsync consult this
@@ -123,14 +149,16 @@ struct OpenDirectory {
 
 // What the kernel has open through dcfs: the files, each with the backing
 // descriptor that its opens share, and the opens of them and of directories, by
-// handle. A reference or a pointer into it holds until the next change of the
-// table that it points into. Not thread-safe.
+// handle. A reference to an open holds until the next change of the table of
+// the opens, and a file as long as somebody has it: a request that names the
+// inode may use it while the kernel ends the last open of it (Held). Not
+// thread-safe.
 class OpenFiles {
  public:
   // An open, and the file it is of.
   struct Found {
     OpenFile &open;
-    BackingFile &file;
+    Held<BackingFile> file;
   };
 
   OpenFiles() = default;
@@ -141,14 +169,15 @@ class OpenFiles {
   OpenFiles(const OpenFiles &) = delete;
   OpenFiles &operator=(const OpenFiles &) = delete;
 
-  // `id`'s file; null if no open of it is outstanding.
-  BackingFile *absl_nullable FileOf(InodeId id);
-  const BackingFile *absl_nullable FileOf(InodeId id) const;
+  // `id`'s file; nothing if no open of it is outstanding.
+  Held<BackingFile> FileOf(InodeId id);
+  Held<const BackingFile> FileOf(InodeId id) const;
   // `file` is `id`'s, which has none. Its opens are the caller's to count
   // (BackingFile::refs, writable_refs), before it gives each its handle (Open)
   // or lets the file go again (Erase).
-  BackingFile &Add(InodeId id, BackingFile file);
-  // Lets go of `id`'s file: its registration ends, and its descriptors close.
+  Held<BackingFile> Add(InodeId id, BackingFile file);
+  // Lets go of `id`'s file: its registration ends, and its descriptors close,
+  // once no request holds it.
   void Erase(InodeId id);
   // The inodes that have a file, in ascending order.
   std::vector<InodeId> Ids() const;
@@ -190,7 +219,7 @@ class OpenFiles {
   uint64_t next_handle_ = 1;
   absl::flat_hash_map<uint64_t, OpenFile> opens_;
   // By inode, not by handle: see BackingFile's comment.
-  absl::flat_hash_map<InodeId, BackingFile> files_;
+  absl::flat_hash_map<InodeId, Held<BackingFile>> files_;
   // In order, for a walk.
   absl::btree_map<uint64_t, OpenDirectory> directories_;
 };

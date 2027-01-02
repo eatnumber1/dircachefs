@@ -49,6 +49,7 @@
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/open_file_slot.h"
 #include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 
@@ -394,19 +395,14 @@ void CheckMayRead() {
 }
 
 // The replaced object's slots in dcfs's tables: its id, then the kernel's
-// lookups of it, or its BackingFile, which begins with its FileDescriptor, a
-// number (the rest zero: no registration, no writer). Enough: the find's caller
-// reads no field past the last of it.
-constexpr size_t kRestOfBackingFile = 124;
+// lookups of it, or its open file. Enough: the find's caller reads no field
+// past the last of it.
 struct {
   InodeId id = kIds[kDestination];
   uint64_t count = 1;
 } g_lookups;
-struct {
-  InodeId id = kIds[kDestination];
-  int fd = -1;
-  char rest[kRestOfBackingFile] = {};
-} g_open;
+RawOpenFile g_open = {.fd = -1};
+OpenFileSlot g_open_slot = {.id = kIds[kDestination], .file = &g_open};
 constexpr signed char kFull = 1;
 
 }  // namespace
@@ -1144,8 +1140,8 @@ Found FindLookups(const void *absl_nonnull, const InodeId &id) {
 }
 Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
-    "FlatHashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8"
-    "iteratorERKl");
+    "FlatHashMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4find"
+    "IlEENS9_8iteratorERKl");
 Found FindOpen(const void *absl_nonnull, const InodeId &id) {
   // (No request here asks for the file of the object that it moves, but on NFS
   // of one that has both names.)
@@ -1155,7 +1151,7 @@ Found FindOpen(const void *absl_nonnull, const InodeId &id) {
   if (id != kIds[kDestination] || !g_names.objects[kDestination].open) {
     return {};
   }
-  return {.control = &kFull, .slot = &g_open};
+  return {.control = &kFull, .slot = &g_open_slot};
 }
 
 // NOLINTEND(misc-use-internal-linkage)

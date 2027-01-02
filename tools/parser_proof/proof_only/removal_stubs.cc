@@ -40,6 +40,7 @@
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/open_file_slot.h"
 #include "tools/parser_proof/proof_only/mutation_names.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/removal_ghost.h"
@@ -255,19 +256,13 @@ void CheckMayRead() {
 }
 
 // The child's slots in dcfs's tables: its id, then the kernel's lookups of it,
-// or its BackingFile, which begins with its FileDescriptor, a number (the rest
-// zero: no registration, no writer).
-// Enough: the find's caller reads no field past the last of it.
-constexpr size_t kRestOfBackingFile = 124;
+// or its open file. Enough: the find's caller reads no field past the last.
 struct {
   InodeId id = kRemovedChild;
   uint64_t count = 1;
 } g_lookups;
-struct {
-  InodeId id = kRemovedChild;
-  int fd = -1;
-  char rest[kRestOfBackingFile] = {};
-} g_open;
+RawOpenFile g_open = {.fd = -1};
+OpenFileSlot g_open_slot = {.id = kRemovedChild, .file = &g_open};
 constexpr signed char kFull = 1;
 
 // The row of an object that had none, as the insert of a lookup leaves it: any
@@ -702,11 +697,11 @@ Found FindLookups(const void *absl_nonnull, const InodeId &id) {
 }
 Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
-    "FlatHashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8"
-    "iteratorERKl");
+    "FlatHashMapPolicyIlN4dcfs4HeldINS4_11BackingFileEEEEEJEE4find"
+    "IlEENS9_8iteratorERKl");
 Found FindOpen(const void *absl_nonnull, const InodeId &id) {
   if (id != g_removal.child || !g_removal.open) return {};
-  return {.control = &kFull, .slot = &g_open};
+  return {.control = &kFull, .slot = &g_open_slot};
 }
 
 // NOLINTEND(misc-use-internal-linkage)
