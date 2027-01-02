@@ -68,8 +68,15 @@ absl::Status BackingDisk::Mount() {
     // device can (fs/btrfs/super.c), on a delayed work of its own.
     data = "commit=300,nodiscard";
   }
-  RETURN_IF_ERROR(BackingMount(device_.c_str(), dir_, fs_.c_str(), flags,
-                               data.empty() ? nullptr : data.c_str()));
+  absl::Status mounted = BackingMount(device_.c_str(), dir_, fs_.c_str(), flags,
+                                      data.empty() ? nullptr : data.c_str());
+  if (!mounted.ok() && fs_ == "ext4") {
+    // Without a journal ext4 refuses commit=.
+    data = "noinit_itable,no_prefetch_block_bitmaps";
+    mounted =
+        BackingMount(device_.c_str(), dir_, fs_.c_str(), flags, data.c_str());
+  }
+  RETURN_IF_ERROR(mounted);
   // ext4 and xfs default to no discard: asserted, not assumed.
   ASSIGN_OR_RETURN(std::string mountinfo,
                    ReadFileToString("/proc/self/mountinfo"));
