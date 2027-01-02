@@ -31214,7 +31214,30 @@ NFS_RENAME_CLOSED = [
     "HOLD_FAILS=false",
 ]
 
+# The one of them that still takes over nine minutes: in the run of its name
+# phase 3 can read both objects.
+NFS_RENAME_READABLE = "rename_onto_a_file_that_fails_but_changes"
+
+NFS_RENAME_CASE = {
+    name: NFS_RENAME_CLOSED + ([
+        "SOURCE_IS_UNREADABLE=false",
+        "REPLACED_IS_UNREADABLE=false",
+    ] if name == NFS_RENAME_READABLE else [])
+    for name in NFS_RENAME_SPLIT
+}
+
 NFS_RENAME_MORE = {
+    NFS_RENAME_READABLE + case: (
+        RENAME_RUNS[NFS_RENAME_READABLE] + NFS_RENAME_CLOSED + case_defines
+    )
+    for case, case_defines in {
+        "_source_unreadable": ["SOURCE_IS_UNREADABLE=true"],
+        "_replaced_unreadable": [
+            "SOURCE_IS_UNREADABLE=false",
+            "REPLACED_IS_UNREADABLE=true",
+        ],
+    }.items()
+} | {
     name + "_" + case: defines + case_defines
     for name, defines in (RENAME_PROOFS | RENAME_RUNS).items()
     if name in NFS_RENAME_SPLIT
@@ -31260,25 +31283,8 @@ NFS_RENAME_MORE = {
     }).items()
 }
 
-# The runs that have PrepareNames by its contract (prepared_names.h), for the
-# time and the memory of crux: all but those that are short enough without it,
-# of every kind.
-NFS_RENAME_PREPARED = list(NFS_RENAME_MORE) + [
-    name
-    for name in NFS_RENAME_KINDS
-    if "_unreadable_" in name or
-       ("_onto_a_" in name and not name.endswith("_not_opened")) or
-       name in [
-           "rename_exchange_in_one_directory_that_fails",
-           "rename_exchange_not_opened",
-           "rename_exchange_that_fails",
-           "rename_onto_a_file_in_one_directory_not_opened",
-           "rename_onto_itself_not_opened",
-           "rename_onto_a_file_not_opened",
-           "rename_onto_nothing_that_fails_but_changes",
-       ]
-]
-
+# The renames on NFS have it by its contract (prepared_names.h), for the time
+# and the memory of crux.
 PREPARE_NAMES = (
     "_ZN4dcfs10DirCacheFS12PrepareNamesERNS_7RequestESt16initializer_listINS0_" +
     "12NameToChangeEE"
@@ -31335,6 +31341,19 @@ PREPARED_RUNS = {
     }.items()
     for waiting, waits in PREPARED_WAITING.items()
     # (One directory is the first.)
+    if directories == "" or waits < 2
+} | {
+    # A rename that ends at a lookup begins without a directory's row, or with
+    # no object by the old name, and the others do not.
+    "of_what_may_be_gone%s%s" % (directories, waiting): [
+        "ENDS_AT_A_LOOKUP",
+        "WAIT_FOR_THE_OBJECT=%d" % waits,
+    ] + more
+    for directories, more in {
+        "": [],
+        RENAME_ONE_DIRECTORY: ["ONE_DIRECTORY"],
+    }.items()
+    for waiting, waits in PREPARED_WAITING.items()
     if directories == "" or waits < 2
 }
 
@@ -31395,29 +31414,21 @@ NFS_RENAME_OVER = [
     call_proof(
         name = name + "_on_nfs",
         src = "dir_cache_fs.cc",
-        defines = ["NFS"] + defines + (
-            NFS_RENAME_CLOSED if name in NFS_RENAME_SPLIT else []
-        ),
+        defines = ["NFS"] + defines + NFS_RENAME_CASE.get(name, []),
         not_inlined = ANSWER_MARK_STUBS + NFS_NAMES_MEMBERS +
-                      NFS_RENAME_MEMBERS + (
-            [PREPARE_NAMES] if name in NFS_RENAME_PREPARED else []
-        ),
+                      NFS_RENAME_MEMBERS + [PREPARE_NAMES],
         plant_defines = [
             "PLANTED",
             "QUIET",
         ],
         plants = NFS_RENAME_PLANTS.get(name, []),
         replaced = ANSWER_MARK_STUBS + NAMES_STUBS + NFS_NAMES_STUBS +
-                   NFS_RENAME_STUBS + (
-            [PREPARE_NAMES] if name in NFS_RENAME_PREPARED else []
-        ),
+                   NFS_RENAME_STUBS + [PREPARE_NAMES],
         source = "proof_only/harness_rename.cc",
-        stubs = (
-            [
-                ":prepare_names_stub",
-                ":prepared_names",
-            ] if name in NFS_RENAME_PREPARED else []
-        ) + NFS_RENAME_OVER,
+        stubs = [
+            ":prepare_names_stub",
+            ":prepared_names",
+        ] + NFS_RENAME_OVER,
         deps = NAMES_DEPS + [":nfs_names_ghost"],
     )
     for name, defines in RENAME_PROOFS.items()
@@ -31427,20 +31438,14 @@ NFS_RENAME_OVER = [
 [
     call_run(
         name = name + "_on_nfs",
-        defines = ["NFS"] + defines + (
-            NFS_RENAME_CLOSED if name in NFS_RENAME_SPLIT else []
-        ),
+        defines = ["NFS"] + defines + NFS_RENAME_CASE.get(name, []),
         not_inlined = ANSWER_MARK_STUBS + NFS_NAMES_MEMBERS +
-                      NFS_RENAME_MEMBERS + (
-            [PREPARE_NAMES] if name in NFS_RENAME_PREPARED else []
-        ),
+                      NFS_RENAME_MEMBERS + [PREPARE_NAMES],
         source = "proof_only/harness_rename.cc",
-        stubs = (
-            [
-                ":prepare_names_stub",
-                ":prepared_names",
-            ] if name in NFS_RENAME_PREPARED else []
-        ) + NFS_RENAME_OVER,
+        stubs = [
+            ":prepare_names_stub",
+            ":prepared_names",
+        ] + NFS_RENAME_OVER,
         deps = NAMES_DEPS + [":nfs_names_ghost"],
     )
     for name, defines in (RENAME_RUNS | NFS_RENAME_MORE).items()
@@ -31457,10 +31462,10 @@ NFS_RENAME_OVER = [
     if name in NFS_RENAME_KINDS or name in NFS_RENAME_MORE
 ]
 
-# PrepareNames by itself: that it keeps the contract that those of
-# NFS_RENAME_PREPARED have in its place, from each state from which one of them
-# begins. (An exchange replaces a file or a directory, of any kind of source, so
-# those begin from no other.)
+# PrepareNames by itself: that it keeps the contract that the renames have in
+# its place, from each state from which one of them begins. (An exchange
+# replaces a file or a directory, of any kind of source, so those that do not
+# end at a lookup begin from no other.)
 [
     call_proof(
         name = "prepare_names_" + name,
