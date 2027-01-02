@@ -378,6 +378,7 @@ unmapped: writeback_name_without_object
 writeback_new_file_trusted | //test/qemu:wipe_fault_test NewCachePowerLossTest.ALostChangeIsNotCurrentToANewCache
 writeback_new_file_trusted_btrfs | //test/qemu:wipe_fault_test NewCachePowerLossTest.ALostChangeIsNotCurrentToANewCache
 writeback_old_proof | //tools/parser_proof:sync_commit_ext4_directory_proof_test
+writeback_open_proves | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.OnlyAChangeThatNeedsTheJournalProvesIt
 writeback_one_start_sync | //tools/parser_proof:commit_all_proof_test | //tools/parser_proof:sync_commit_btrfs_written_proof_test
 writeback_range_error_dropped | //tools/parser_proof:sync_commit_btrfs_written_proof_test
 writeback_range_error_dropped_ext4 | //tools/parser_proof:sync_commit_ext4_written_proof_test

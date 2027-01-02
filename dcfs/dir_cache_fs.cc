@@ -2001,8 +2001,8 @@ std::optional<absl::Status> DirCacheFS::TakeFailedMake(
 
 absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     Request &request, InodeId parent, std::string_view name,
-    DiskRef<absl::Status(const Mutation &mutation,
-                         const FileDescriptor &parent_fd)>
+    DiskRef<absl::StatusOr<NameWas>(const Mutation &mutation,
+                                    const FileDescriptor &parent_fd)>
         do_create,
     const FuseRequest *absl_nullable asked_again, bool open_for_write) {
   RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));
@@ -2023,13 +2023,14 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    OpenNode(ctx_, request, parent, O_RDONLY | O_DIRECTORY));
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status created = do_create(mutation, parent_fd);
+  absl::StatusOr<NameWas> created = do_create(mutation, parent_fd);
   // Model: CreateSyscall.
-  MutationReturned(mutation, created, /*journaled=*/true);
+  MutationReturned(mutation, created.status(),
+                   /*journaled=*/created.ok() && *created == NameWas::kAbsent);
   if (!created.ok()) {
     mutation.End();
     return AnswerToFailedMake(request, asked_again, parent, name,
-                              std::move(created));
+                              std::move(created).status());
   }
   NamesChanged({parent});
 
