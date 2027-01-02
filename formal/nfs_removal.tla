@@ -583,8 +583,8 @@ TypeOK ==
     /\ used \subseteq Places
     /\ serving \in Places /\ held \subseteq Places \ {Nowhere}
     /\ {kdir, kfile} \subseteq {"none", "good", "stale"}
-    /\ pc \in {"idle", "down", "stopped", "u_hold", "u_rename", "u_plain", "r_hold",
-               "r_hide", "r_back", "r_link", "r_rename", "r_rename2",
+    /\ pc \in {"idle", "down", "stopped", "u_hold", "u_rename", "u_plain",
+               "r_hold", "r_hide", "r_back", "r_link", "r_rename", "r_rename2",
                "record", "failed", "rmdir", "rmdir_held", "over",
                "rmdir_moved", "over_moved", "rmdir_done", "stopping", "finish"}
     /\ cur \in Entries
@@ -1622,14 +1622,18 @@ Become(form, now) ==
     /\ off' = off \ {e \in Entries : name[e] = form}
 
 (* Another mount of the export, while dcfs is down: file 2's hidden name   *)
-(* goes, and a copy of the file has it, which is a user's.                 *)
+(* goes, and a copy of the file has it, which is a user's. (dcfs does not  *)
+(* see that, so a start that took the rows as they are would tell what was *)
+(* before it: no other client changes the export. What is asked here is    *)
+(* whether a start that recovers leaves the copy.)                         *)
 Copy ==
     /\ Copies /\ Down /\ name[Source] = "hidden"
+    /\ pc' = "down"
     /\ \E new \in {"copy", "reused"} :
           ServerNames([name EXCEPT ![Source] = new])
     /\ off' = off \ {Source} /\ aged' = aged \ {Source}
     /\ UNCHANGED <<late, reading, dir, moved, asked, old, holderVars,
-                   pc, cur, mine, prior, waits, suspect, unsearched, marks,
+                   cur, mine, prior, waits, suspect, unsearched, marks,
                    downs, excused, set, mtime, lied, misled, plain, raised,
                    blind>>
 
