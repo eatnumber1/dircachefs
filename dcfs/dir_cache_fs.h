@@ -939,6 +939,11 @@ class DirCacheFS : private Bookkeeping {
   bool KernelSearchesRightly(Request &request, InodeId dir)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
+  // ServeMountpoint's LOOKUP of `name` in the mountpoint `id`.
+  absl::Status LookupInMountpoint(Request &state, FuseRequest &req, InodeId id,
+                                  std::string_view name)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+
   // Whether the server refuses `req`'s caller, a LOOKUP's, the walk to `name`
   // in `dir`, where the kernel may not know it: then `req` is replied.
   absl::StatusOr<bool> RefusesTheWalk(Request &request, FuseRequest &req,

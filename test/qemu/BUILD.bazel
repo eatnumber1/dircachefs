@@ -5106,6 +5106,9 @@ qemu_cc_test(
     deps = CTHON04_TEST_DEPS + [
         ":dcfs_cthon04",
         ":nfsd_delegations",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:protocol_events",
         "//dcfs/testonly:in_process_mount",
         "@absl//absl/algorithm:container",
         "@absl//absl/log:log_entry",

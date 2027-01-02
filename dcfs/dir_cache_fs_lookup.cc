@@ -239,17 +239,10 @@ void DirCacheFS::StampListing(Request &request, InodeId dir, uint64_t fh) {
 
 absl::Status DirCacheFS::Opendir(Request &state, FuseRequest &req, InodeId id,
                                  const OpendirRequest &request) {
-  // A mountpoint opens with nothing behind it (Readdir lists it empty), but for
-  // the kernel's walk to what is below it. (Below a stub dcfs serves nothing.)
-  if (ctx_.mountpoints.Covers(id)) {
-    if (IsStub(id) || !HandleWalks::IsWalk(request.flags)) {
-      return req.ReplyOpen(OpenReply{});
-    }
-    uint64_t handle = open_files_.NewHandle();
-    walks_.Opened(handle);
-    return req.ReplyOpen(OpenReply{.fh = handle, .backing_id = std::nullopt});
-  }
-  // Listing a stub is looking inside the boundary.
+  bool mountpoint = ctx_.mountpoints.Covers(id);
+  // Below a stub dcfs serves nothing, and a mountpoint is listed as empty.
+  if (mountpoint && IsStub(id)) return req.ReplyOpen(OpenReply{});
+  // Listing any other stub is looking inside the boundary.
   if (IsStub(id)) return RefuseStub(req, id, "opendir");
   // A removed directory can still be opened (by a process whose working
   // directory it was); the kernel itself then answers its reads with
@@ -258,6 +251,14 @@ absl::Status DirCacheFS::Opendir(Request &state, FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));
   if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);
   RETURN_IF_ERROR(AskToRead(state, req, id, reply.attr));
+  // A mountpoint opens with nothing behind it (Readdir lists it empty), but for
+  // the kernel's walk to what is below it.
+  if (mountpoint) {
+    if (!HandleWalks::IsWalk(request.flags)) return req.ReplyOpen(OpenReply{});
+    uint64_t walk = open_files_.NewHandle();
+    walks_.Opened(walk);
+    return req.ReplyOpen(OpenReply{.fh = walk, .backing_id = std::nullopt});
+  }
   uint64_t handle = open_files_.Open(OpenDirectory{
       .ino = id, .write_errors_seen = SampleWriteError(ctx_, id)});
   return req.ReplyOpen(OpenReply{.fh = handle, .backing_id = std::nullopt});
