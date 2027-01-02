@@ -268,12 +268,13 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Opendir(Request &state, FuseRequest &req, InodeId id,
                        const OpendirRequest &request)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
-  // (`fh`: the open directory's, as Opendir gave it.)
+  // (`fh`: the open directory's, as Opendir gave it. `flags`: those that it has
+  // now, which F_SETFL may have changed since.)
   absl::Status Readdir(Request &request, FuseRequest &req, InodeId dir,
-                       uint64_t fh, size_t size, off_t off)
+                       uint64_t fh, size_t size, off_t off, uint32_t flags)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Readdirplus(Request &request, FuseRequest &req, InodeId dir,
-                           uint64_t fh, size_t size, off_t off)
+                           uint64_t fh, size_t size, off_t off, uint32_t flags)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status Releasedir(FuseRequest &req, InodeId id,
                           const ReleasedirRequest &request);
@@ -708,7 +709,8 @@ class DirCacheFS : private Bookkeeping {
   // one getdents64 gives, and none at the end alone.
   absl::StatusOr<std::vector<BackingDirent>> NamesBelow(Request &request,
                                                         InodeId dir, off_t off,
-                                                        size_t size)
+                                                        size_t size,
+                                                        uint32_t flags)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The same of a directory that a killed run's request may still change, but
   // with the offsets of any other listing: an NFS client's reader goes on from
@@ -721,11 +723,11 @@ class DirCacheFS : private Bookkeeping {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The one or the other, for a directory that IsNeverRecorded.
   absl::StatusOr<std::vector<BackingDirent>> NamesUnrecorded(
-      Request &request, InodeId dir, uint64_t fh, off_t off, size_t size)
-      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+      Request &request, InodeId dir, uint64_t fh, off_t off, size_t size,
+      uint32_t flags) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // READDIR and READDIRPLUS of such a directory.
   absl::Status ReaddirBelow(Request &request, FuseRequest &req, InodeId dir,
-                            uint64_t fh, size_t size, off_t off)
+                            uint64_t fh, size_t size, off_t off, uint32_t flags)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The entry of `name` in such a directory; without a nodeid if it is gone.
   absl::StatusOr<EntryReply> EntryBelow(Request &request, InodeId dir,
@@ -755,7 +757,8 @@ class DirCacheFS : private Bookkeeping {
       Request &request, InodeId mountpoint, const BackingDirent &dirent)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::Status ReaddirplusBelow(Request &request, FuseRequest &req, InodeId dir,
-                                uint64_t fh, size_t size, off_t off)
+                                uint64_t fh, size_t size, off_t off,
+                                uint32_t flags)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // The row-lifetime rule's last step, for an object known to be gone from
@@ -1374,9 +1377,10 @@ class DirCacheFS : private Bookkeeping {
   bool StampAtime(Request &request, InodeId id,
                   SourceReads reads = SourceReads::kAll)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
-  // StampAtime for a listing of `dir` through `fh`, which asks no more once a
-  // read for that open directory has failed.
-  void StampListing(Request &request, InodeId dir, uint64_t fh)
+  // StampAtime for a listing of `dir` through `fh`, whose open flags are
+  // `flags`: none with O_NOATIME. It asks no more once a read for that open
+  // directory has failed.
+  void StampListing(Request &request, InodeId dir, uint64_t fh, uint32_t flags)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Registers a writable open of `id` (phase 1 of the write-through rule

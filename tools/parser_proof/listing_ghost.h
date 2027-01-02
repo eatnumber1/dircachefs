@@ -155,6 +155,8 @@ struct ListingGhost {
   int entries = 0;
   int counted = 0;
   int stamped = 0;
+  // The open directory's, as the request has them.
+  uint32_t flags = 0;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern ListingGhost g_listing __asm__("proof_listing");
