@@ -576,6 +576,7 @@ cc_library(
         "//dcfs:migrate",
         "//dcfs:mount_fds",
         "//dcfs:mount_options",
+        "//dcfs:mutex_not_held",
         "//dcfs:protocol_events",
         "//dcfs:session_loop",
         "@absl//absl/base:core_headers",

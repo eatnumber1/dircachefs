@@ -1836,7 +1836,7 @@ absl::Status DirCacheFS::ServeMountpoint(Request &state, FuseRequest &req,
   // run"): systemd's check that a mount point is empty, before it mounts
   // the bind, reaches dcfs at every boot, so the line says what is known,
   // not that the mount is missing.
-  if (mountpoints_logged_.insert(std::string(name)).second) {
+  if (mountpoints_logged_.FirstTime(std::string(name))) {
     LOG(INFO) << "a request (" << request << ") reached mountpoint "
               << EscapeBytes(name)
               << " before anything was mounted over it; served an empty "
@@ -1942,7 +1942,7 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
     placeholders_.erase(id);
     return req.ReplyErrno(ESTALE);
   }
-  if (stubs_logged_.insert(id).second) {
+  if (stubs_logged_.FirstTime(id)) {
     const absl::StatusOr<SubvolumeRow> &stub = current;
     LOG(ERROR) << "refusing " << op << " on or inside the boundary stub "
                << (stub.ok() ? EscapeBytes(stub->name) : "(unreadable)")
