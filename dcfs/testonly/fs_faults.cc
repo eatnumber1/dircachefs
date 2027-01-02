@@ -154,7 +154,9 @@ std::optional<int> ProbeAnswer(FsIoctlProbe &probe, int fd, uint64_t request,
   if (probe.answer.has_value()) {
     absl::c_copy(*probe.answer, static_cast<char *>(arg));
   }
-  if (probe.err != 0 || probe.answer.has_value()) return probe.err;
+  bool fails = probe.fail_at == 0 || probe.calls == probe.fail_at;
+  int err = fails ? probe.err : 0;
+  if (err != 0 || probe.answer.has_value()) return err;
   return std::nullopt;
 }
 

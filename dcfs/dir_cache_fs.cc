@@ -7263,6 +7263,18 @@ absl::StatusOr<Mutation> BeginIoctlSet(Context &ctx, InodeId id, bool removed,
       {.changed = XattrsChangedByIoctl(ctx.filesystem, cmd), .removed = {}});
 }
 
+// How many bytes of its output, of `size`, the ioctl `cmd` writes that reads an
+// object. The kernel copies to the caller as many as a reply has
+// (fs/fuse/ioctl.c:fuse_do_ioctl, Linux v6.18), and the caller's buffer may end
+// behind what its filesystem writes. FS_IOC_GETVERSION's number says a long,
+// and each filesystem writes an int (fs/ext4/ioctl.c:__ext4_ioctl,
+// fs/xfs/xfs_ioctl.c:xfs_file_ioctl, fs/btrfs/ioctl.c:btrfs_ioctl_getversion,
+// Linux v6.18).
+// Pinned: TrimLabelFactsTest.AnIoctlWritesItsTypeAndAVersionIsAnInt
+size_t ReadByIoctl(unsigned int cmd, size_t size) {
+  return cmd == FS_IOC_GETVERSION ? std::min(size, sizeof(int)) : size;
+}
+
 }  // namespace
 
 absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
@@ -7308,7 +7320,7 @@ absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
   if (forwarded->effect == IoctlEffect::kReadsObject) {
     BackingCall(request, "IoctlFd");
     ASSIGN_OR_RETURN(std::string out, IoctlFd(fd, cmd, in, out_size));
-    out.resize(BytesWritten(ctx_.filesystem, cmd, out));
+    out.resize(ReadByIoctl(cmd, out.size()));
     return req.ReplyIoctl(0, out);
   }
   if (forwarded->effect == IoctlEffect::kStopsFilesystem) {
@@ -7324,7 +7336,6 @@ absl::Status DirCacheFS::Ioctl(Request &request, FuseRequest &req, InodeId id,
     BackingCall(request, "IoctlFd");
     ASSIGN_OR_RETURN(IoctlAnswer answer,
                      FilesystemIoctlFd(caller, fd, cmd, in, out_size));
-    answer.out.resize(BytesWritten(ctx_.filesystem, cmd, answer.out));
     // A failure's errno with the buffer as the filesystem left it, where it
     // wrote into the caller's own input (btrfs writes FITRIM's range back
     // after a failed trim; fs/fuse/ioctl.c:fuse_do_ioctl copies a reply's

@@ -659,11 +659,11 @@ absl::StatusOr<std::string> FlagsSetFd(const Mutation &mutation,
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // What a forwarded ioctl answered: `result`, 0 or the backing's -errno, and
-// the output buffer as the backing filesystem left it, which a filesystem
-// may have written on a failure too (btrfs copies FITRIM's range back before
-// it returns btrfs_trim_fs's error, fs/btrfs/ioctl.c:btrfs_ioctl_fitrim,
-// Linux v7.3-rc7).
-// Read, not pinned: nothing rests on it
+// the output buffer as the backing filesystem left it, or of a label the bytes
+// of it that it wrote. A filesystem may have written it on a failure too (btrfs
+// copies FITRIM's range back before it returns btrfs_trim_fs's error,
+// fs/btrfs/ioctl.c:btrfs_ioctl_fitrim, Linux v7.3-rc7). Read, not pinned:
+// nothing rests on it
 struct IoctlAnswer {
   int result = 0;
   std::string out;

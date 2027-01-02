@@ -5,13 +5,11 @@
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>  // BTRFS_FIRST_FREE_OBJECTID
 #include <linux/ext4.h>
-#include <linux/fs.h>
 #include <linux/magic.h>
 #include <linux/mount.h>
 #include <sys/mount.h>  // IWYU pragma: keep (fspick, fsconfig)
 #include <sys/stat.h>
 
-#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -114,14 +112,6 @@ DeviceIdentity DeviceIdentityFor(int64_t f_type) {
 // Pinned: HandleBytesTest.TheRootDirectoryHasItsFilesystemsNumber
 constexpr uint64_t kExt4RootIno = 2;
 
-// The label and its NUL: fs/ext4/ext4.h:EXT4_LABEL_MAX, which is not UAPI.
-// Pinned: TrimLabelFactsTest.ASetLabelIsGotAndAGetCopiesOnlyItsOwnSize
-constexpr size_t kExt4LabelBytes = 16 + 1;
-
-// The same: fs/xfs/libxfs/xfs_format.h:XFSLABEL_MAX, which is not UAPI.
-// Pinned: TrimLabelFactsTest.ASetLabelIsGotAndAGetCopiesOnlyItsOwnSize
-constexpr size_t kXfsLabelBytes = 12 + 1;
-
 BackingFilesystem BackingFilesystemFor(int64_t f_type,
                                        std::string_view kernel_release) {
   BackingFilesystem fs{.identity = DeviceIdentityFor(f_type)};
@@ -137,14 +127,12 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.flushes_at_close = false;
       fs.sync_scheme = SyncScheme::kOneCommit;
       fs.xattrs_of_flags = kBtrfsXattrsOfFlags;
-      fs.label_bytes = std::nullopt;
       fs.has_own_choices = true;
       break;
     case EXT4_SUPER_MAGIC:
       fs.handle_format = HandleFormat::kExt4;
       fs.copy_ends_at_a_signal = true;
       fs.root_ino = kExt4RootIno;
-      fs.label_bytes = kExt4LabelBytes;
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedExt4From);
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
@@ -159,7 +147,6 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
       fs.sync_scheme = SyncScheme::kEachObjectAndAsk;
       fs.two_named_xattrs = kXfsAclNames;
-      fs.label_bytes = kXfsLabelBytes;
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
       fs.inode_answers_from_memory = true;
       fs.flushes_at_close = false;
@@ -206,16 +193,6 @@ std::optional<std::string_view> OtherNameOfXattr(
     if (name == names.other) return names.name;
   }
   return std::nullopt;
-}
-
-size_t BytesWritten(const BackingFilesystem &filesystem, unsigned int cmd,
-                    std::string_view answer) {
-  size_t written = answer.size();
-  if (cmd == FS_IOC_GETVERSION) written = sizeof(int);
-  if (cmd == FS_IOC_GETFSLABEL) {
-    written = filesystem.label_bytes.value_or(answer.find('\0'));
-  }
-  return std::min(written, answer.size());
 }
 
 void AskHowToSync(int64_t f_type, const FileDescriptor &fd,

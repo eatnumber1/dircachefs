@@ -2749,13 +2749,14 @@ namespace {
 // The buffer an ioctl of the allowlist is made on: large enough for every
 // forwarded command's argument, so the backing filesystem reads and writes
 // within it whatever sizes the request claims; and zeroed, because a
-// filesystem may write less than the output the request asked for. A handler
-// must send back only what was written (BytesWritten): the caller's buffer may
-// end there, and a zero more goes over what the caller has behind it. `in`
-// first.
-absl::FixedArray<char> IoctlBuffer(std::string_view in, size_t out_size) {
+// filesystem may write less than the output the request asked for (or full of
+// `fill`, which tells what it wrote: FilesystemIoctlFd). A handler must send
+// back only what was written: the caller's buffer may end there, and a zero
+// more goes over what the caller has behind it. `in` first.
+absl::FixedArray<char> IoctlBuffer(std::string_view in, size_t out_size,
+                                   char fill = '\0') {
   absl::FixedArray<char> buf(
-      std::max<size_t>({in.size(), out_size, FSLABEL_MAX}), '\0');
+      std::max<size_t>({in.size(), out_size, FSLABEL_MAX}), fill);
   absl::c_copy(in, buf.begin());
   return buf;
 }
@@ -2819,6 +2820,12 @@ absl::StatusOr<std::string> FlagsSetFd(const Mutation &mutation,
       [&] { return SetByIoctl(mutation, fd, FS_IOC_SETFLAGS, in, out_size); });
 }
 
+// FS_IOC_GETFSLABEL does not say how many bytes it wrote, and each type of
+// filesystem writes another number: ext4 17, xfs 13, btrfs and f2fs the text
+// alone. So it is asked twice, with the buffer full of one value and then of
+// another: a byte that it wrote is the same in both answers, and one that it
+// did not write is not. The label may change between the two: then there are no
+// more bytes than one of the two wrote.
 absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
                                               const FileDescriptor &fd,
                                               unsigned int cmd,
@@ -2827,11 +2834,24 @@ absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
   return AsCallerRaising(
       caller, CapabilitySet(), RootCapabilities::kItsOwn,
       [&]() -> absl::StatusOr<IoctlAnswer> {
-        absl::FixedArray<char> buf = IoctlBuffer(in, out_size);
-        absl::StatusOr<int> done = BackingIoctl(fd, cmd, buf.data());
-        return IoctlAnswer{
-            .result = done.ok() ? 0 : -StatusToErrno(done.status()),
-            .out = std::string(buf.data(), out_size)};
+        auto ask = [&](char fill) {
+          absl::FixedArray<char> buf = IoctlBuffer(in, out_size, fill);
+          absl::StatusOr<int> done = BackingIoctl(fd, cmd, buf.data());
+          return IoctlAnswer{
+              .result = done.ok() ? 0 : -StatusToErrno(done.status()),
+              .out = std::string(buf.data(), out_size)};
+        };
+        IoctlAnswer first = ask('\0');
+        if (cmd != FS_IOC_GETFSLABEL || first.result != 0) return first;
+        IoctlAnswer second = ask('\1');
+        if (second.result != 0) return second;
+        size_t written = 0;
+        while (written < out_size &&
+               first.out[written] == second.out[written]) {
+          ++written;
+        }
+        first.out.resize(written);
+        return first;
       });
 }
 
