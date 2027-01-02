@@ -89,10 +89,19 @@ struct BackingFile {
   }
 };
 
-// The descriptor that a file's opens share, held with the file; or none.
+// The descriptor that a file's opens share, held with the file; or none. What
+// has one may go on reading through it when the last open is closed.
 class HeldFd {
  public:
+  HeldFd() = default;
   explicit HeldFd(Held<const BackingFile> file) : file_(std::move(file)) {}
+  // Of a descriptor that no open shares (yet), or of none.
+  explicit HeldFd(std::optional<FileDescriptor> fd) {
+    if (fd.has_value()) {
+      file_ = Held<BackingFile>(
+          BackingFile{.fd = *std::move(fd), .backing_id = std::nullopt});
+    }
+  }
 
   const FileDescriptor &operator*() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return file_->fd;
