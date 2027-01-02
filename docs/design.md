@@ -2095,10 +2095,11 @@ of a request. Code must not change shared state without the lock of the shared
 state. Code must not change the cache database without the write lock. Code
 must not change the dirty state without the write lock. A mutation must not
 start without the write lock. A transaction of the write lock may cross a
-suspension point. A transaction must not contain a backing syscall. A call that
-crosses a suspension point must return `co::Co`. A credential switch must not
-cross a suspension point. When a mutation changes an inode after the start of a
-fill, the fill must not record a fact about the inode. [details](/docs/rules/design/coroutine-ready-rules.md)
+suspension point. When code holds the write lock, the code must not take an
+order. A transaction must not contain a backing syscall. A call that crosses a
+suspension point must return `co::Co`. A credential switch must not cross a
+suspension point. When a mutation changes an inode after the start of a fill,
+the fill must not record a fact about the inode. [details](/docs/rules/design/coroutine-ready-rules.md)
 
 ## Cancellation
 

@@ -31,6 +31,11 @@
 #   some_bug | //dcfs:dir_cache_fs_test DirCacheFSTest.SomeCase
 #
 # shrink-only: bars:1 prefix=unmapped:
+request_orders_hidden_before_error | planned: F4184
+request_orders_hidden_before_exec | planned: F4184
+request_orders_holder_asks_again | planned: F4184
+request_orders_stat_in_stat | planned: F4184
+request_orders_under_write_lock | planned: F4162
 app_sync_fsync_answers_early | //tools/parser_proof:ask_fsync_proof_test | //tools/parser_proof:request_fsyncdir_proof_test
 unmapped: app_sync_remount_skips_sync
 unmapped: app_sync_remount_syncs_before_flip

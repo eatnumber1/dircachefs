@@ -6887,6 +6887,44 @@ removed, and a file that was linked to a hidden name and is not replaced.
 | `known_bugs/hidden_names_order_not_settled` | who is next does not give back a name that is taken | `NameThere` | a `RENAME` is refused and cannot give the name back; the old file is closed, and its `RELEASE` removes the hidden name, the only one it has |
 | `known_bugs/hidden_names_order_stat_outside` | a stat holds no order | `StatTrue` | a stat reads a file's link count; a `RENAME` is about to hide the file, and has noted the hidden name; the stat takes that off, and shows a link too few |
 
+## The request orders model
+
+`request_orders.tla` says in which sequence a request takes the orders that it
+may hold over SQL and over a disk ([the
+rule](/docs/rules/design/coroutine-ready-rules.md), point 3): exec, error,
+hidden names, mark, and then the cache's write lock. It has one file on an NFS
+source and one request of each kind: the last `RELEASE` of a writer, an open for
+writing, an open for reading that cannot be recorded, a sync point (an
+`FSYNCDIR` takes the same), a `RENAME` over an open file, and the making of the
+mark. The open of an exec takes the place of the one for reading in a second
+configuration. Each is a list of what it takes and drops. Who comes first is
+served first, so a stat waits behind a change that waits, though another stat
+shares the order. Nothing of this is built yet, as one request is served whole.
+
+`AllEnd` says that no request waits for ever. `MC_request_orders.cfg` has the
+first six at once (483,318 states), and `MC_request_orders_exec.cfg` the exec
+(251,426 states). The witness `MC_request_orders_reach.cfg` shows a request
+that waits for one which waits itself. Each known bug violates `AllEnd`:
+
+| `known_bugs/request_orders_*` | The rule left out | Who wait for each other |
+|---|---|---|
+| `hidden_before_error` | hidden names come after error | the last `RELEASE`, and a sync point whose open stats the file |
+| `hidden_before_exec` | hidden names come after exec | the last `RELEASE`, and an open for writing that stats the file |
+| `holder_asks_again` | who holds an order does not ask for it again | the last `RELEASE`, which stats the file, and itself |
+| `stat_in_stat` | the same, of an order that is shared | a stat in a stat, and a `RENAME` that came in between |
+| `under_write_lock` | no order is asked for under the write lock | an open that cannot be recorded, and who makes the mark |
+
+```sh
+tools/bazel test //formal:request_orders_test \
+           //formal:request_orders_exec_test \
+           //formal:request_orders_reach_test \
+           //formal:known_bug_request_orders_hidden_before_error_test \
+           //formal:known_bug_request_orders_hidden_before_exec_test \
+           //formal:known_bug_request_orders_holder_asks_again_test \
+           //formal:known_bug_request_orders_stat_in_stat_test \
+           //formal:known_bug_request_orders_under_write_lock_test
+```
+
 ## The late requests model
 
 `late_requests.tla` (row F3155) covers what dcfs records, and lets the kernel
