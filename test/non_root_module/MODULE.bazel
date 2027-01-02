@@ -18,7 +18,7 @@ local_path_override(
 bazel_dep(name = "bedrock")
 git_override(
     module_name = "bedrock",
-    commit = "a44c12b5be79edd2ad631775f256ba64f7897ead",
+    commit = "2d3aa0bf27a22ddf3ecc1db564962c9c2d63f1ee",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
@@ -30,7 +30,7 @@ git_override(
 
 git_override(
     module_name = "fusewire",
-    commit = "e1ab8fa9d9ca4b247d235c9ab3b89004aec8cd26",
+    commit = "be76488e4380abf679ce12d90ee087252a90f11f",
     remote = "https://github.com/eatnumber1/fusewire.git",
 )
 
