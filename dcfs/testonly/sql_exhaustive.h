@@ -322,6 +322,8 @@ struct SqlEntry {
   std::vector<SqlEquivalent> equivalent = {};
   // Tables of its own, for the tests of the check to give a column no line.
   std::string_view schema = {};
+  // What each connection to its database is told: PRAGMAs that no file keeps.
+  std::string_view pragmas = {};
   // The names (of at most two) the scope's keys take, in place of `a` and
   // `b`, for a function that treats one name as no other (the capability
   // xattr): the names are then no longer renamed to each other.
@@ -343,7 +345,7 @@ struct SqlEntry {
   // Why the function cannot run in the transaction that is rolled back, if it
   // cannot. Each run then has a database of its own, made from schema.sql, on
   // a connection that has prepared none of dcfs's statements, and no
-  // transaction is open. (Slower, about a millisecond a run.)
+  // transaction is open. (Slower: SQLite reads the schema for each run.)
   std::string_view own_database = {};
 };
 
