@@ -32,7 +32,9 @@
 //   settled before it, but where it ends an open; what it reinstated is settled
 //   and what it left unmarked reconciled, once each and before a failure's
 //   reply; and the sides are looked at once exactly where the request is for no
-//   mountpoint and first records are marked.
+//   mountpoint and first records are marked;
+// - but a GETATTR for which nothing else is due, and whose answer the cache has,
+//   takes none of these steps, and no interruption points: all else holds.
 //
 // Not covered: which body the decoder makes of an opcode (the proofs of
 // fuse_wire.cc); that a reply's bytes are the kernel's (harness_reply.cc); the
@@ -420,6 +422,9 @@ class Dispatched {
       if (Either("not-followed")) g_dispatch.not_followed = AnyError();
       (mounts_.value.*MemberOf(IdMapTag())).push_back('m');
     }
+    bool owes = g_dispatch.failed_make != 0 || g_dispatch.reinstated ||
+                g_dispatch.mountpoint || g_dispatch.not_followed != 0;
+    g_dispatch.owes_nothing = !owes && Either("owes-nothing");
     new (&ctx_.value) Context{
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
     Context &ctx = ctx_.value;
@@ -564,7 +569,29 @@ void CheckForgets(const Dispatched &run, const Call &expected,
   }
 }
 
-// Any other request.
+// What observers are told of any other request.
+void CheckAnswerTold(const Dispatched &run) {
+  Check(run.events.frames == 1 && run.events.frames_ended == 1,
+        "not-one-frame");
+  Check(run.events.replied == 1 && run.events.sent == -run.kernel.header.error,
+        "told-another-errno");
+  Check(g_dispatch.spinups_answered == 1, "not-one-answer-counted");
+  CheckTold(g_dispatch.spinups_request, run.events.told);
+  Check(g_dispatch.spinups_errnum == run.events.sent, "counted-another-errno");
+}
+
+// One that the cache alone answered.
+void CheckFromCache(const Dispatched &run, const Call &expected) {
+  Check(g_dispatch.calls == 1, "not-one-method");
+  CheckCall(expected);
+  CheckReply(run, ToldAs(g_dispatch.answer));
+  CheckAnswerTold(run);
+  Check(run.points.begun == 0 && g_dispatch.looks == 0 &&
+            g_dispatch.settled == 0 && g_dispatch.reconciled == 0,
+        "more-than-an-answer");
+}
+
+// One that went through the steps around a method.
 void CheckAnswered(const Dispatched &run, Op op, const Call &expected) {
   Outcome outcome = OutcomeOf(op);
   Check(g_dispatch.calls == (outcome.reached ? 1 : 0), "not-one-method");
@@ -572,17 +599,11 @@ void CheckAnswered(const Dispatched &run, Op op, const Call &expected) {
   Check(!outcome.reached || g_dispatch.settled_before == outcome.settled - 1,
         "earlier-ones-not-settled");
   CheckReply(run, ToldAs(outcome.error));
-  Check(run.events.frames == 1 && run.events.frames_ended == 1,
-        "not-one-frame");
+  CheckAnswerTold(run);
   Check(run.points.begun == 1 && run.points.ended == 1, "not-one-frame");
   Check(run.points.unique == run.request.header.unique,
         "interrupts-of-another");
   Check(run.points.caller == run.request.header.pid, "caller-of-another");
-  Check(run.events.replied == 1 && run.events.sent == -run.kernel.header.error,
-        "told-another-errno");
-  Check(g_dispatch.spinups_answered == 1, "not-one-answer-counted");
-  CheckTold(g_dispatch.spinups_request, run.events.told);
-  Check(g_dispatch.spinups_errnum == run.events.sent, "counted-another-errno");
   Check(g_dispatch.settled == outcome.settled, "not-settled-once");
   Check(g_dispatch.reconciled == 1, "not-reconciled-once");
   Check(run.kernel.header.error == 0 ||
@@ -624,6 +645,8 @@ void ProveMethod() {
     CheckForgets(run, expected.call, forget);
   } else if constexpr (kOp == Op::kBatchForget) {
     CheckForgets(run, expected.call, body.forgets);
+  } else if (g_dispatch.from_cache) {
+    CheckFromCache(run, expected.call);
   } else {
     CheckAnswered(run, kOp, expected.call);
   }

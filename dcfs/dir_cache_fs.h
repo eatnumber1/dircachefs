@@ -184,6 +184,13 @@ class DirCacheFS : private Bookkeeping {
   // Pinned: FusePassthroughFactsTest.AnOpenGoesOnAfterItsRegistrationEnds
   void EndPassthrough();
 
+  // The first half of Getattr: the attributes of `id` if the cache has them,
+  // and they are to be answered from it. Of one that OwesNothingFor says so of,
+  // and so of no mountpoint. Changes nothing.
+  std::optional<EntryReply> AttrsFromCache(Request &request, InodeId id) const;
+  // Answers a GETATTR with what that gave, with no change between the two.
+  absl::Status ReplyAttrsFromCache(FuseRequest &req, const EntryReply &entry);
+  // The second half, or the whole of one that the first has no answer for.
   absl::Status Getattr(Request &request, FuseRequest &req, InodeId id)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // The request's handle (SetattrRequest::fh) is not read: a SETATTR is by
@@ -399,7 +406,7 @@ class DirCacheFS : private Bookkeeping {
   bool SettleReinstated(Request &request)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Whether that has anything to do.
-  bool HasReinstated();
+  bool HasReinstated() const;
   // ... of those that were: kept out of the call that each request makes twice.
   ABSL_ATTRIBUTE_NOINLINE bool SettleEachReinstated(Request &request)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
@@ -407,6 +414,8 @@ class DirCacheFS : private Bookkeeping {
   // rows that could not be written (FileHolds::WriteUnmarked); once none is
   // left, RemakeMark. Nothing to do, and no query, if none is.
   void ReconcileUnmarked();
+  // Whether that has anything to do.
+  bool HasUnmarked() const;
   // The syscall of `mutation` has returned `status`; `journaled` as NoteProof
   // wants it: one that succeeds did so over a working journal, if there is one.
   // Not a setattr (Linux v6.18's ext4_dirty_inode ignores a refused handle).
@@ -466,6 +475,10 @@ class DirCacheFS : private Bookkeeping {
   // where MountpointNames::MarksFirstRecords.
   void LookAtSides(Request &state, const ProtocolRequest &request)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+  // Whether nothing but its own answer is due for `request`: each step that
+  // fuse_dispatch.cc's Serve takes around the handler would change nothing and
+  // ask nothing of the source. Changes nothing itself.
+  bool OwesNothingFor(const ProtocolRequest &request) const;
   // On an idmapped source, before a request is served: forgets every owner if
   // the ids by which a stat shows one that has no mapping are others than when
   // the rows were read (Context::overflow_ids), so that the request answers
@@ -980,6 +993,10 @@ class DirCacheFS : private Bookkeeping {
       Request &request, InodeId id, CachedAttr attr,
       std::optional<InterruptionPoint> interruption_point = std::nullopt)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+
+  // The entry of `id` with `reply`'s attributes, which are as they are now.
+  absl::StatusOr<EntryReply> EntryOf(Request &request, InodeId id,
+                                     const ReplyAttr &reply) const;
 
   // Refreshes `id`'s cached attributes when they are not valid: from the
   // shared backing fd if `id` is open (a statx on an fd already open -- no
@@ -1519,6 +1536,8 @@ class DirCacheFS : private Bookkeeping {
   // (formal/full_cache.tla, SpellOver to MarkSynced). If it cannot be made, the
   // next request's end tries again.
   void RemakeMark();
+  // Whether that is to be tried.
+  bool MayRemakeMark() const;
 
   // A REMOVEXATTR of `name` from `id` succeeded, or was put off to the change
   // that it comes before: if it was security.capability and `id` is open for

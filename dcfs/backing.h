@@ -1056,6 +1056,8 @@ absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(
 // below, so that nothing is recorded, until a later call for it succeeds.
 absl::Status LookAtSide(Context &ctx, Request &request, InodeId id)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
+// Whether that would do nothing. Asks only the cache.
+bool NeedsNoLookAtSide(Context &ctx, InodeId id);
 
 // The directory containing directory `dir` (the root is its own parent).
 // From the cache when `dir`'s own dentry is cached present; otherwise

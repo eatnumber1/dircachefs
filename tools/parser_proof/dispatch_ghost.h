@@ -46,6 +46,10 @@ struct DispatchGhost {
   // whether that cannot be read yet either (SettleReinstated).
   bool reinstated = false;
   bool unsettled = false;
+  // Nothing but its own answer is due for the request (OwesNothingFor), and the
+  // cache had that (AttrsFromCache).
+  bool owes_nothing = false;
+  bool from_cache = false;
   // The steps around the method: LookAtSides, SettleReinstated and how often it
   // had run when the method was reached, and ReconcileUnmarked.
   int looks = 0;

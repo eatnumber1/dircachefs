@@ -1499,12 +1499,16 @@ TEST_F(AtimeTest, AReadersReleaseOfAnUnsettledRelinkKeepsItsWrittenHold) {
   Lookup(kRootInode, "named");
   observers_->Remove(corrupt.get());
   ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  // The cache alone answers no next request, or the settle would not come.
+  ProtocolRequest next = {.op = Op::kGetattr, .ino = kRootInode};
+  EXPECT_FALSE(fs_->OwesNothingFor(next));
   RepairRows();
   ASSERT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   ASSERT_EQ(Release(tmp.id, ro_fh).error, 0);
   EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The next settle.
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id)) << "settled";
+  EXPECT_TRUE(fs_->OwesNothingFor(next));
   EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
   EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("written-kind"))));

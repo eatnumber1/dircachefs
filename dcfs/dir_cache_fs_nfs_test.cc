@@ -2070,6 +2070,36 @@ TEST_F(NamesBelowTest, ADirectoryWhoseSideCannotBeToldIsServedUnrecorded) {
   EXPECT_EQ(Cached(e_, "g").first, LookupResult::Kind::kFound);
 }
 
+// A GETATTR is not answered by the cache alone at a mountpoint, nor while the
+// side of its directory is not known, nor if the cache cannot say. (No reply
+// shows it today: of none of these are the attributes recorded as current.)
+// No proof: the answer is SQLite's and that of the look at the source, and for
+// both //tools/parser_proof has stand-ins, as it has for OwesNothingFor itself.
+TEST_F(NamesBelowTest, WhereTheSideIsNotKnownARequestIsOwedALook) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  auto owes_nothing = [&](InodeId id) {
+    return fs_->OwesNothingFor({.op = Op::kGetattr, .ino = id});
+  };
+  ASSERT_EQ(Getattr(e_).first.error, 0);
+  EXPECT_TRUE(owes_nothing(e_));
+  EXPECT_FALSE(owes_nothing(mp_));
+  {
+    FailsAStatement failure(db_, 1, {kSqlModeIfNotKnownOutside});
+    EXPECT_FALSE(owes_nothing(e_));
+    EXPECT_TRUE(failure.failed());
+  }
+  ASSERT_THAT(ForgetSides(ctx_, {{e_}}), IsOk());
+  EXPECT_FALSE(owes_nothing(e_));
+  std::string name = "e";
+  ASSERT_THAT(MarkUnknown(ctx_, d_, {&name, 1}), IsOk());
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(Getattr(e_).first.error, 0);
+  ASSERT_TRUE(ctx_.mountpoints.unsettled.contains(e_));
+  EXPECT_FALSE(owes_nothing(e_));
+  EXPECT_EQ(Getattr(e_).first.error, 0);
+  EXPECT_TRUE(owes_nothing(e_));
+}
+
 // So is one of which the cache itself cannot be asked where it is: a start that
 // reads again what it forgot records nothing of it.
 TEST_F(NamesBelowTest, ADirectoryThatTheCacheCannotPlaceIsNotRecorded) {
