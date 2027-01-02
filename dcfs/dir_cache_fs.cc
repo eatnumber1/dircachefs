@@ -388,7 +388,7 @@ bool DirCacheFS::NoProgramHasOpen(Request &request, InodeId id,
   // descriptors (the registration has ended: EndPassthrough). An OpenFile's
   // own_fd, if a declined READ made one, keeps the file held.
   file.DropWriterState();
-  file.fd = *std::move(path_fd);
+  file.fd = HeldFd(*std::move(path_fd));
   BackingCall(request, "NoOpenFileLeft");
   if (!SaysNoOpenFile(id, reader.ok()
                               ? NoOpenFileBeside(*reader)
@@ -2604,7 +2604,7 @@ bool DirCacheFS::HasOpenFiles(InodeId id) const {
 
 HeldFd DirCacheFS::OpenFdOf(InodeId id) const {
   Held<const BackingFile> file = open_files_.FileOf(id);
-  return HeldFd(std::move(file));
+  return file == nullptr ? HeldFd() : file->fd;
 }
 
 Lifetime DirCacheFS::LifetimeOf(InodeId id) const {

@@ -241,7 +241,8 @@ absl::StatusOr<BackingFile> DirCacheFS::MakeBackingFile(Request &request,
   // Pinned: PassthroughRightsFactsTest.AClientOpensItsBackingWithItsFlags
   std::optional<BackingId> backing_id = registrar_.Register(fd);
 
-  return BackingFile{.fd = std::move(fd), .backing_id = std::move(backing_id)};
+  return BackingFile{.fd = HeldFd(std::move(fd)),
+                     .backing_id = std::move(backing_id)};
 }
 
 std::optional<int32_t> DirCacheFS::IdOf(const BackingFile &file) {
@@ -656,10 +657,7 @@ HeldFd DirCacheFS::EndFile(Request &request, const AnswerMark &mark, InodeId id,
   // fd is kept for the removed record (RetireRemoved).
   HeldFd held;
   if (delete_row) {
-    // Not the descriptor alone: a request that holds the file reads on through
-    // it. The registration ends with the opens.
-    file->backing_id.reset();
-    held = HeldFd(file);
+    held = HeldFd(file->fd);
   } else {
     HoldUntilForget(request, mark, id, file->fd);
     if (!still_last()) return {};
@@ -941,7 +939,7 @@ absl::Status DirCacheFS::Tmpfile(Request &state, FuseRequest &req,
   ASSIGN_OR_RETURN(FileDescriptor shared, ReopenFd(fd, O_RDONLY | O_CLOEXEC));
   ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, state, fd));
   std::optional<BackingId> registered = registrar_.Register(shared);
-  BackingFile made{.fd = std::move(shared),
+  BackingFile made{.fd = HeldFd(std::move(shared)),
                    .backing_id = std::move(registered),
                    .writable_refs = 1,
                    .refs = 1};

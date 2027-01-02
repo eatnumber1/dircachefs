@@ -93,6 +93,17 @@
 namespace dcfs {
 namespace {
 
+// Where crux has a run for each, for its time: whether the kernel may be asked
+// who has the file open, and whether the first reopen succeeds. Else a run has
+// all, and its vacuity runs look at the first.
+#ifdef PART
+constexpr bool kAsks = PART % 2 == 1;
+constexpr bool kReopens = PART < 2;
+#else
+[[maybe_unused]] constexpr bool kAsks = true;
+[[maybe_unused]] constexpr bool kReopens = true;
+#endif
+
 constexpr uint64_t kHandle = 3;
 // Those of DESTROY between the opens' end and KeepHolds.
 constexpr int kStepsAfter = 3;
@@ -177,6 +188,10 @@ void AnyStop(World &world) {
   g_found.may_ask = g_found.may_end && !g_stop.mount_gone &&
                     g_found.before.kernel.registered && depth.exact &&
                     depth.at_least == 0;
+#ifdef PART
+  Assume(g_found.may_ask == kAsks);
+  g_open.first_reopen_fails = !kReopens;
+#endif
   // (It begins true: Context.)
   world.ctx().dirty.any = false;
   g_open.failed = g_open.reopen_failed = false;
@@ -293,12 +308,16 @@ void Prove() {
   Check(!Written(fs).Contains(kId), "written-left");
   CheckWhatTheNextStartReliesOn();
 #ifdef VACUITY_ACCEPT
-  if (g_stop.none_left && writes && !now.held) Check(false, "vacuity-accept");
+  bool ended =
+      writes && !now.held && (kAsks ? g_stop.none_left : g_stop.mount_gone);
+  bool not_reopened =
+      g_open.reopen_failed && (kAsks ? writes && now.held : !now.held);
+  if (kReopens ? ended : not_reopened) Check(false, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  if (g_stop.asked && now.held && has_write_fd == false && writes) {
-    Check(false, "vacuity-refuse");
-  }
+  bool kept = now.held && writes && (!kAsks || (g_stop.asked && !has_write_fd));
+  bool not_reopened = g_open.reopen_failed && !writes;
+  if (kReopens ? kept : not_reopened) Check(false, "vacuity-refuse");
 #endif
 }
 
