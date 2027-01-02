@@ -15507,8 +15507,8 @@ call_proof(
             "nobody_asked",
             "told-though-it-may-not-read",
             "  RETURN_IF_ERROR(AskToRead(state, req, id, reply.attr));\n" +
-            "  uint64_t handle",
-            "  uint64_t handle",
+            "  // A mountpoint opens",
+            "  // A mountpoint opens",
         ),
         (
             "attributes_not_read_again",
