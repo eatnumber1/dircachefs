@@ -160,6 +160,7 @@ def call_proof(
         src,
         defines = [],
         plant_defines = [],
+        needs_all = [],
         stubs = [],
         replaced = [],
         last = [],
@@ -190,7 +191,8 @@ def call_proof(
     nothing else.
 
     `plant_defines` are more of the canaries, for a `source` that can take less
-    of the states: a canary only has to find one.
+    of the states: a canary only has to find one. Those of `needs_all` are run
+    without them, as the break shows only in a state that they leave out.
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `last` are the ones that replace a stub of
@@ -240,9 +242,10 @@ def call_proof(
     if test and parts > 1:
         fail("%s: `parts` is for a list of cases, not for the body of a test" %
              name)
-    for shown in shown_in:
+    for shown in list(shown_in) + needs_all:
         if shown not in [plant[0] for plant in plants]:
-            fail("%s: %s is in shown_in, not in plants" % (name, shown))
+            fail("%s: %s is in shown_in or needs_all, not in plants" %
+                 (name, shown))
     proved = "merged" if strategy == "always-merge" else "valid"
     for part in range(parts):
         run = _part_name(name, part)
@@ -359,10 +362,11 @@ def call_proof(
             tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
+        narrowed = [] if plant in needs_all else plant_defines
         call_run(
             run,
             source,
-            defines + plant_defines + (_proved_header(
+            defines + narrowed + (_proved_header(
                 native.package_name() + "/" + run + "_plant.cc",
             ) if header else []) + _part(shown_in.get(plant, 0), parts),
             stubs,
