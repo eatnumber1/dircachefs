@@ -148,11 +148,14 @@ order is in the
 
 - `Context` is passed by reference, and nothing guards what is in it. Only the
   start and the stop of a run take the `WriteLock` of its `Cache`
-  (`dcfs/cache.h`); the requests still write through `Context::db`. There is no
-  `CacheFill` (row F4162). A fill takes its `Version`, today a `FillSnapshot`,
-  by hand (`BeginFill`), beside the values and not with them, so one taken too
-  late compiles. `BeginMutation` reads `dirty.durable` before its transaction,
-  and changes it and the guards after the commit, with nothing but the lack of a
+  (`dcfs/cache.h`); the requests still write through `Context::db`. Its mutex is
+  an `absl::Mutex` so far, so the lint refuses a `co_await` under it
+  (`bedrock-ends-at-pause`). The lint does not see a pause in a plain function,
+  as SQLite on a stack of its own would make. There is no `CacheFill` (row
+  F4162). A fill takes its `Version`, today a `FillSnapshot`, by hand
+  (`BeginFill`), beside the values and not with them, so one taken too late
+  compiles. `BeginMutation` reads `dirty.durable` before its transaction, and
+  changes it and the guards after the commit, with nothing but the lack of a
   pause to hold them together.
 - Some calls that make something known take neither a snapshot nor a
   `Mutation`, and some that change the disk take no `Mutation` (row F4160).
