@@ -12,6 +12,8 @@
 //   stays for a dead connection or for a written file until its last FORGET.
 //   Otherwise the inode is held on, with its rows as they were, and only if
 //   the database failed: not for a statx that fails or a mutation beside it;
+// - if another open came while this one waited, the inode is held on, and
+//   nothing of it is recorded or noted;
 // - its attributes are current afterwards exactly if a last reader's release
 //   read them, no mutation came between, and nothing may store to it unseen;
 // - an unmarked hold that ends is unmarked no more, and a sync point is due for
@@ -50,6 +52,7 @@
 #include <type_traits>
 
 #include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
@@ -67,9 +70,9 @@
 namespace dcfs {
 
 // The member itself, which is private.
-void EndLastOpen(DirCacheFS &fs, Request &, const AnswerMark &, InodeId id, const FileDescriptor &fd, bool writes, bool xattrs, struct statx &released) __asm__(
+void EndLastOpen(DirCacheFS &fs, Request &, const AnswerMark &, InodeId id, const FileDescriptor &fd, bool writes, bool xattrs, absl::FunctionRef<bool()> still_last, struct statx &released) __asm__(
     "_ZN4dcfs10DirCacheFS11EndLastOpenERNS_7RequestERKNS_10AnswerMarkElRKN7b"
-    "edrock14FileDescriptorEbbR5statx");
+    "edrock14FileDescriptorEbbN4absl12lts_2026081711FunctionRefIFbvEEER5statx");
 
 namespace {
 
@@ -104,6 +107,8 @@ struct End {
   bool xattrs = false;
   // Whether the inode was in Context::unmarked_holds.
   bool unmarked = false;
+  // Another open came while this one waited.
+  bool joined = false;
 };
 
 // Any answer of the statx, and any state of the inode's rows.
@@ -131,6 +136,8 @@ End AnyEnd(Context &ctx) {
   End end = {.writes = Either("writes"),
              .xattrs = Either("wants-xattrs"),
              .unmarked = Either("unmarked")};
+  // (A writer's end waits for nothing.)
+  end.joined = !end.writes && Either("another-open-came");
   end.read_before = end.writes && Either("read-before");
   bool reinstated = Either("reinstated");
   // (The table of the written files answers from the ghost.)
@@ -159,8 +166,10 @@ End AnyEnd(Context &ctx) {
 void CheckRows(const End &end, const ReleasedRows &before, bool still_held) {
   const ReleasedRows &rows = g_release.rows;
   bool stays = g_release.dead || g_release.written;
+  Check(still_held || !end.joined, "hold-of-another-open-ended");
   if (still_held) {
-    Check(g_release.database_failed, "held-on-without-a-failed-database");
+    Check(g_release.database_failed || end.joined,
+          "held-on-without-a-failed-database");
     Check(rows.held == before.held && rows.known == before.known,
           "failed-end-changed-rows");
   } else if (g_release.exists) {
@@ -194,7 +203,7 @@ void CheckWhatWasRead(const Context &ctx, const End &end,
   Check(answered == (released.stx_mask != 0), "released");
   std::optional<WrittenFiles::StoreFields> noted = ctx.written->ReleasedOf(kId);
   // (A record that failed marks no row for what was stored before it.)
-  bool recorded = end.writes || !ctx.open_files->contains(kId);
+  bool recorded = !end.joined && (end.writes || !ctx.open_files->contains(kId));
   Check(
       noted.has_value() == (answered && recorded && g_release.in_written_files),
       "noted");
@@ -230,7 +239,9 @@ void Prove() {
   struct statx released = {};
   if (end.read_before) released = g_release.stx;
   AnswerMark mark(ctx.value.answers, kId);
-  EndLastOpen(fs.value, state, mark, kId, fd, end.writes, end.xattrs, released);
+  EndLastOpen(
+      fs.value, state, mark, kId, fd, end.writes, end.xattrs,
+      [&] { return !end.joined; }, released);
 
   Check(g_release.transactions == 0, "transaction-left-open");
   bool still_held = ctx.value.open_files->contains(kId);

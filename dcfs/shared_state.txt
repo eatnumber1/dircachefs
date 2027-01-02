@@ -56,8 +56,11 @@ dcfs::BackingDirent::type|written|a local variable of this type is written
 dcfs::BackingFile::backing_id|written|holds for all requests: it needs a guard
 dcfs::BackingFile::before_writes|written|holds for all requests: it needs a guard
 dcfs::BackingFile::capability_removed|written|holds for all requests: it needs a guard
+dcfs::BackingFile::changes|written|holds for all requests: it needs a guard
+dcfs::BackingFile::held_before|written|holds for all requests: it needs a guard
 dcfs::BackingFile::passthrough_ended|written|holds for all requests: it needs a guard
 dcfs::BackingFile::refs|written|holds for all requests: it needs a guard
+dcfs::BackingFile::was_closed|written|holds for all requests: it needs a guard
 dcfs::BackingFile::writable_refs|written|holds for all requests: it needs a guard
 dcfs::BackingFile::write_fd_appends|written|holds for all requests: it needs a guard
 dcfs::BackingFile::write_fd|written|holds for all requests: it needs a guard
