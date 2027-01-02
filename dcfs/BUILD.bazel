@@ -2500,24 +2500,16 @@ cc_library(
     deps = ["@absl//absl/algorithm:container"],
 )
 
-# How a function says to clang that its caller must not hold a mutex.
-cc_library(
-    name = "mutex_not_held",
-    hdrs = ["mutex_not_held.h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
-    deps = ["@absl//absl/synchronization"],
-)
-
 # What a log line has been written of, once each in a run.
 cc_library(
     name = "said_once",
     hdrs = ["said_once.h"],
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
-        ":mutex_not_held",
         "@absl//absl/base:core_headers",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/synchronization",
+        "@bedrock//bedrock:not_held",
     ],
 )
 
@@ -5513,9 +5505,38 @@ genquery(
     visibility = ["//tools:__pkg__"],
 )
 
+# Who in the daemon or fsck has a mutex, and all that is between one of dcfs's
+# own and SQL or a system call, for //tools:mutex_users_test. Nobody waits for
+# SQL or a disk with a mutex held if what has the mutex cannot reach either.
+# What this does not see is a function that such a library is given, and calls
+# while it holds the mutex: the list has a reason for each that does so. Of the
+# libraries that are not dcfs's it asks only who they are, and not what they
+# reach. Abseil's own are left out: none knows of SQL or of the source.
+genquery(
+    name = "mutex_users",
+    expression = "let all = deps(set(//dcfs:main //dcfs:fsck)) in " +
+                 "let users = rdeps($all, @absl//absl/synchronization, 1) " +
+                 "except filter('^@@abseil-cpp[+]//', $all) in " +
+                 "$users + allpaths(filter('^//', $users), set(" +
+                 "@bedrock//bedrock:backing_syscalls " +
+                 "@bedrock//bedrock:sqlite " +
+                 "@bedrock//bedrock:syscalls " +
+                 "@ringwork//ringwork:syscalls))",
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = [
+        ":fsck",
+        ":main",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
 exports_files([
     "fd_raw_users.txt",
     "flock_users.txt",
+    "mutex_users.txt",
     "whole_file_users.txt",
 ])
 

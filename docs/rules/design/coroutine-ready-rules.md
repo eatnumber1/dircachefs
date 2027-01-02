@@ -129,9 +129,16 @@ the writer thread you chose?"). A request writes by itself, with no switch of
 threads when nobody else is writing.
 
 Types do not refuse the use of a plain value that was copied out before a pause,
-nor to record a value through a later `CacheFill` than the one that read it, nor
-a mutex held over a SQL call in the body of a transaction. A review looks for
-all three until a check does (rows F4158, F4159, F4162).
+nor to record a value through a later `CacheFill` than the one that read it. A
+review looks for both until a check does (rows F4158, F4159).
+
+Nobody holds a mutex over a SQL call or a wait for a disk. What has a mutex in
+dcfs is a library that can reach neither (`dcfs/mutex_users.txt`,
+`//tools:mutex_users_test`). A library of another project that has one is on the
+same list. It may reach a system call, so its reason there says that it makes
+none that waits while it holds the mutex, and a review judges that. A review
+also looks whether a library calls a function that it was given while it holds
+the mutex.
 
 **What dcfs does not follow yet.** Nothing in dcfs pauses today: it has one
 thread, and `InlineIo` makes every call at once (`dcfs/inline_io.h`). So none

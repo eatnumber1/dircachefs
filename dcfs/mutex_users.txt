@@ -1,0 +1,33 @@
+# Who in the daemon or fsck has a mutex (//dcfs:mutex_users), and all that is
+# between one of dcfs's own and SQL or a system call (//tools:mutex_users_test).
+# A mutex is for a few instructions: who waits for SQL or for a disk with one
+# held stops each thread that wants it. So what has a mutex in dcfs is a library
+# of its own that can reach neither, which the test checks. Of the libraries of
+# others it checks only that they are here. Some can reach a system call: that
+# they make none that waits for SQL or a disk while they hold the mutex is a
+# reviewed statement, the reason here. Nor can the query see a function that a
+# library was given and calls while it holds the mutex: the reason says so, and
+# why it does not wait. A new line is a reviewed edit.
+# shrink-only: lines
+
+# what a log line was written of: held for one insert
+//dcfs:said_once
+
+# the calls that wait for a thread: held while one is added or taken and a
+# thread is woken, and not while the call runs or a thread starts. The library
+# reaches system calls, and makes none with the mutex held but that wake.
+bedrock+//bedrock:blocking_pool
+
+# the process's environment: held while it is copied, or a variable is read or
+# set, all in memory
+bedrock+//bedrock:environment_entries
+
+# no mutex: what clang needs to read `!mutex` in an annotation
+bedrock+//bedrock:not_held
+
+# answers of other threads: held while one is added or all are taken. The
+# library reaches system calls by way of the pool, and makes none itself. It
+# also calls, with the mutex held, the function that it was given, which wakes
+# the thread that takes them. dcfs gives it none (InlineIo in
+# dcfs/inline_io.cc). One that it gives must not wait for SQL or a disk.
+ringwork+//ringwork:inbox

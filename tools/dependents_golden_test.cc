@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The direct dependents of a target against the list of those allowed: $GRAPH
 // is a genquery of them (one of //dcfs:backing_syscalls_users, :flock_users,
-// :fd_raw_users and :whole_file_users) and $GOLDEN the list, one label a line,
-// where `#` starts a comment. A new dependent is a deliberate edit of the list;
-// $MESSAGE says why the target has one. $NEVER_ALLOWED holds labels, separated
-// by spaces, that the list may not gain.
+// :fd_raw_users, :mutex_users and :whole_file_users) and $GOLDEN the list, one
+// label a line, where `#` starts a comment. A new dependent is a deliberate
+// edit of the list; $MESSAGE says why the target has one. $NEVER_ALLOWED holds
+// labels, separated by spaces, that the list may not gain.
 #include <algorithm>
 #include <iterator>
 #include <string>
