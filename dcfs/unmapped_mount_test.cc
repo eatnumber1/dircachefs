@@ -5,6 +5,7 @@
 
 #include <asm-generic/errno.h>
 #include <fcntl.h>
+#include <linux/magic.h>
 #include <linux/mount.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
@@ -29,6 +30,8 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
+#include "dcfs/cache_fs_regime.h"
 #include "dcfs/context.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/metadata_cache.h"
@@ -80,7 +83,8 @@ class UnmappedMountTest : public testing::Test {
 // The mount is of the same filesystem, and nothing can be written through it.
 void ExpectUnmappedOf(const ProcDir &proc, const FileDescriptor &root,
                       uint64_t ino) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor unmapped, OpenUnmapped(proc, root));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor unmapped,
+                       OpenUnmapped(proc, root, MountFor::kReading));
   ASSERT_OK_AND_ASSIGN(struct statx stx,
                        BackingStatx(unmapped, "", AT_EMPTY_PATH, STATX_INO));
   EXPECT_EQ(stx.stx_ino, ino);
@@ -96,6 +100,16 @@ TEST_F(UnmappedMountTest, TheSameFilesystemIsOpened) {
   ExpectUnmappedOf(proc_, root, ino);
 }
 
+// For what has to write, whatever the mount that it was found by maps.
+// No proof: none tried, as the kernel answers whether the mount takes a write.
+TEST_F(UnmappedMountTest, OneForWritingCanBeWritten) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, Root());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor unmapped,
+                       OpenUnmapped(proc_, root, MountFor::kWriting));
+  EXPECT_THAT(BackingOpenat(unmapped, ".", O_TMPFILE | O_RDWR, S_IRUSR),
+              IsOk());
+}
+
 // The kernel refuses a second mount that could write (EBUSY).
 TEST_F(UnmappedMountTest, AFilesystemMountedReadOnlyIsOpenedToo) {
   ASSERT_THAT(BackingUmount2(mount_point_, 0), IsOk());
@@ -109,6 +123,36 @@ TEST_F(UnmappedMountTest, AFilesystemMountedReadOnlyIsOpenedToo) {
   ExpectUnmappedOf(proc_, root, ino);
 }
 
+// What gives no answer to the question whether a write has failed is told
+// apart from what says that one has (AskForFailedWrites).
+// No proof: none tried, as it is what the kernel has in /sys for each of them.
+TEST_F(UnmappedMountTest, WhatCannotSayThatAWriteFailedIsNotSaidToHave) {
+  BackingFilesystem ext4;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      BackingOpenat(DirFd::kCwd, testing::TempDir(), O_RDONLY | O_DIRECTORY));
+  AskHowToSync(EXT4_SUPER_MAGIC, root, ext4);
+  EXPECT_TRUE(ext4.tells_of_failed_writes);
+  EXPECT_THAT(AskForFailedWrites(ext4, root, /*writable=*/false), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor xfs, Root());
+  EXPECT_EQ(StatusToErrno(AskForFailedWrites(ext4, xfs, /*writable=*/false)),
+            ENOENT);
+  EXPECT_EQ(StatusToErrno(AskForFailedWrites(ext4, FileDescriptor(),
+                                             /*writable=*/false)),
+            EBADF);
+  // The ext2 driver has ext4's number, and refuses its ioctl as xfs does.
+  BackingFilesystem ext2;
+  AskHowToSync(EXT4_SUPER_MAGIC, xfs, ext2);
+  EXPECT_FALSE(ext2.tells_of_failed_writes);
+
+  ASSERT_THAT(BackingMount("none", "/sys/dev/block", "tmpfs", 0, ""), IsOk());
+  EXPECT_EQ(StatusToErrno(AskForFailedWrites(ext4, root, /*writable=*/false)),
+            ENOENT);
+  EXPECT_EQ(StatusToErrno(ReadCacheFsFacts(root).status()), ENOENT);
+  EXPECT_THAT(BackingUmount2("/sys/dev/block", 0), IsOk());
+}
+
 // dcfs holds a detached mount, which mountinfo does not list.
 TEST_F(UnmappedMountTest, AFilesystemThatNoMountIsListedOfIsAnError) {
   ASSERT_OK_AND_ASSIGN(
@@ -116,16 +160,20 @@ TEST_F(UnmappedMountTest, AFilesystemThatNoMountIsListedOfIsAnError) {
       syscalls::open_tree(DirFd::kCwd, mount_point_, OPEN_TREE_CLONE));
   ASSERT_THAT(BackingUmount2(mount_point_, 0), IsOk());
   mounted_ = false;
-  EXPECT_THAT(OpenUnmapped(proc_, clone),
+  EXPECT_THAT(OpenUnmapped(proc_, clone, MountFor::kReading),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("no mount of SOURCE's filesystem")));
 }
 
 TEST_F(UnmappedMountTest, WhatCannotBeReadIsAnError) {
-  EXPECT_EQ(StatusToErrno(OpenUnmapped(proc_, FileDescriptor()).status()),
-            EBADF);
+  EXPECT_EQ(
+      StatusToErrno(
+          OpenUnmapped(proc_, FileDescriptor(), MountFor::kReading).status()),
+      EBADF);
   ASSERT_OK_AND_ASSIGN(FileDescriptor root, Root());
-  EXPECT_EQ(StatusToErrno(OpenUnmapped(ProcDir(), root).status()), EBADF);
+  EXPECT_EQ(
+      StatusToErrno(OpenUnmapped(ProcDir(), root, MountFor::kReading).status()),
+      EBADF);
 }
 
 // A started cache over that xfs.

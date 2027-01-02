@@ -982,6 +982,11 @@
 //test/qemu:names_test_ext4 | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:names_test_xfs | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:names_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:new_cache_reboot_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:new_cache_reboot_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:new_cache_reboot_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:new_cache_reboot_test | module_xfs | the modules bundle has xfs
+//test/qemu:new_cache_reboot_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_acl_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_acl_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_acl_test | module_sd_mod | the modules bundle has sd_mod

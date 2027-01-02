@@ -12,6 +12,8 @@
 #ifndef DCFS_CACHE_FS_REGIME_H_
 #define DCFS_CACHE_FS_REGIME_H_
 
+#include <sys/types.h>
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -43,6 +45,14 @@ std::vector<std::string> CacheFsRegimeWarnings(const CacheFsFacts &facts,
 // (drivers/base/core.c:device_get_devnode, Linux v6.18).
 // Read, not pinned: only some hardware's drivers name a disk with a slash
 std::string Ext4DeviceName(std::string_view devname);
+
+// The name of the ext4 on block device `device` in /proc/fs/ext4 and
+// /sys/fs/ext4 (s_id): Ext4DeviceName of the device's uevent. Every block
+// device's uevent has a DEVNAME (drivers/base/core.c:dev_uevent adds it to any
+// device with a device number and a name, Linux v6.18), so one without it is
+// an error, as a failed read is.
+// Pinned: Ext4OptionsFactsTest.TheOptionsFileShowsTheDataModeOfAJournal
+absl::StatusOr<std::string> Ext4NameOf(dev_t device);
 
 // The name of the filesystem type `f_type` where this file knows it
 // ("fuse", "nfs"), else "0x" and its hex digits.

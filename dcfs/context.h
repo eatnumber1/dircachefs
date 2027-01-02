@@ -43,6 +43,7 @@
 #include "dcfs/reply_attr.h"
 #include "dcfs/write_error.h"
 #include "dcfs/written_files.h"
+#include "fusewire/proc_dir.h"
 
 namespace dcfs {
 
@@ -521,6 +522,9 @@ struct Context {
   // of such a one is answered as the source answers it, OK; no row is cleared
   // (F3121). A sync that finds any other source read-only fails (SyncBacking).
   bool source_read_only_at_start = false;
+  // The daemon's /proc, in whose mount table a start finds the filesystem of an
+  // idmapped source (NoWriteFailedBefore). main.cc's, and none in some tests.
+  const ProcDir *absl_nullable proc = nullptr;
   // What dcfs does differently for the source's file system, made once by
   // InitRoot (BackingFilesystemFor its f_type and the kernel's release). The
   // default is the generic way, which a Context nothing has initialised has.

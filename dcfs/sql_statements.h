@@ -775,6 +775,20 @@ inline constexpr std::string_view kSqlForgetAllRefused =
 inline constexpr std::string_view kSqlForgetAllXattrValues =
     "UPDATE xattrs SET state = 'unknown', value = NULL, recorded = 0 "
     "WHERE state = 'present'";
+// cache::ForgetEverySide. The link counts stay, and with them the access times
+// that only the cache has (kKeepStamp): a name that is found again reads the
+// count again, and DoubtUnlinkedRows takes the counts of 0.
+inline constexpr std::string_view kSqlForgetAllSides =
+    "UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0";
+inline constexpr std::string_view kSqlForgetAllXattrs =
+    "UPDATE xattrs SET state = 'unknown', value = NULL, recorded = 0";
+inline constexpr std::string_view kSqlForgetAllListings =
+    "UPDATE directories SET children_complete = 0, epoch = epoch + 1";
+// (Not deleted: a listing's offsets are the rows' numbers, and a stub's nodeid
+// goes with its name.)
+inline constexpr std::string_view kSqlForgetAllNames =
+    "UPDATE dentries SET state = 'unknown', inode = NULL, d_ino = NULL, "
+    "d_type = NULL";
 // cache::ForgetEveryFilesAttrs, of the regular files.
 inline constexpr std::string_view kSqlForgetFilesAttributes =
     "UPDATE inodes SET attrs_valid = 0 WHERE (mode & ?) = ?";
@@ -989,6 +1003,12 @@ inline constexpr std::string_view kSqlGetSyncOwed =
 inline constexpr std::string_view kSqlSetSyncOwed =
     "UPDATE cache_state SET sync_owed = ? WHERE id = 1";
 
+inline constexpr std::string_view kSqlGetMadeOnBoot =
+    "SELECT made_on_boot FROM cache_state WHERE id = 1";
+
+inline constexpr std::string_view kSqlSetMadeOnBoot =
+    "UPDATE cache_state SET made_on_boot = ? WHERE id = 1";
+
 inline constexpr std::string_view kSqlGetUnnamedRows =
     "SELECT unnamed_rows FROM cache_state WHERE id = 1";
 
@@ -1201,6 +1221,10 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlForgetAllAttributes,
     kSqlForgetAllRefused,
     kSqlForgetAllXattrValues,
+    kSqlForgetAllSides,
+    kSqlForgetAllXattrs,
+    kSqlForgetAllListings,
+    kSqlForgetAllNames,
     kSqlForgetFilesAttributes,
     kSqlRecoverResetSymlinks,
     kSqlNextWithUnknownNames,
@@ -1239,6 +1263,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSetLastPlaceholderId,
     kSqlGetSyncOwed,
     kSqlSetSyncOwed,
+    kSqlGetMadeOnBoot,
+    kSqlSetMadeOnBoot,
     kSqlGetUnnamedRows,
     kSqlSetUnnamedRows,
     kSqlGetSourceIdMap,

@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/backing_filesystem.h"
 
+#include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>  // BTRFS_FIRST_FREE_OBJECTID
 #include <linux/ext4.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
+#include <linux/mount.h>
+#include <sys/mount.h>  // IWYU pragma: keep (fspick, fsconfig)
+#include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -29,6 +34,10 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/proc_file.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "dcfs/cache_fs_regime.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
 #include "dcfs/ioctl_allowing_o_path.h"
@@ -218,8 +227,69 @@ void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
   // Pinned: Ext4OptionsFactsTest.ACheckpointsDryRunTellsWhetherThereIsAJournal
   // Read, not pinned: the ext2 driver, which no kernel we build has
   uint32_t flags = EXT4_IOC_CHECKPOINT_FLAG_DRY_RUN;
-  if (!BackingIoctl<EXT4_IOC_CHECKPOINT>(fd, &flags).ok()) return;
-  filesystem.sync_scheme = SyncScheme::kOneCommitProvedLater;
+  absl::Status asked = BackingIoctl<EXT4_IOC_CHECKPOINT>(fd, &flags).status();
+  if (CarriedErrno(asked) != ENOTTY) {
+    filesystem.tells_of_failed_writes = true;
+  }
+  if (asked.ok()) {
+    filesystem.sync_scheme = SyncScheme::kOneCommitProvedLater;
+  }
+}
+
+namespace {
+
+// How many errors the ext4 that `root` is on has counted since its last e2fsck
+// (errors_count in sysfs), as the kernel writes the number.
+absl::StatusOr<std::string> CountedErrors(const FileDescriptor &root) {
+  ASSIGN_OR_RETURN(struct stat st, BackingFstat(root));
+  ASSIGN_OR_RETURN(std::string device, Ext4NameOf(st.st_dev));
+  ASSIGN_OR_RETURN(
+      std::string text,
+      ReadProcFile(absl::StrCat("/sys/fs/ext4/", device, "/errors_count")));
+  return std::string(absl::StripAsciiWhitespace(text));
+}
+
+// A remount of the superblock that changes nothing.
+absl::Status RemountAsItIs(const FileDescriptor &root) {
+  ASSIGN_OR_RETURN(FileDescriptor context,
+                   syscalls::fspick(root, "", FSPICK_EMPTY_PATH));
+  return syscalls::fsconfig(context, FSCONFIG_CMD_RECONFIGURE);
+}
+
+// What starts a journal handle, which an ext4 that has failed refuses: with EIO
+// if a block could not be written to its final place or the filesystem was shut
+// down, and with EROFS if its journal aborted. With another error a sound one
+// may refuse it too (a directory that is immutable, no free inode), so that
+// says nothing. With a journal the count of errors may still be on its way,
+// which the remount waits for. While the file is open it makes no filesystem
+// writable that somebody made read-only.
+// Pinned: Ext4ToldFailureTest.ARemountWaitsForTheCountOfErrors
+// Pinned: Ext4HeldRemountTest.NoRemountMakesItWritableAgain
+absl::Status StartAHandle(const BackingFilesystem &filesystem,
+                          const FileDescriptor &root) {
+  ASSIGN_OR_RETURN(
+      FileDescriptor held,
+      BackingOpenat(root, ".", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR));
+  if (filesystem.sync_scheme != SyncScheme::kOneCommitProvedLater) {
+    return absl::OkStatus();
+  }
+  return RemountAsItIs(root);
+}
+
+}  // namespace
+
+absl::Status AskForFailedWrites(const BackingFilesystem &filesystem,
+                                const FileDescriptor &root, bool writable) {
+  absl::Status started =
+      writable ? StartAHandle(filesystem, root) : absl::OkStatus();
+  int error = CarriedErrno(started);
+  if (error == EIO || error == EROFS) {
+    return DataLossErrorBuilder() << "it takes no change: " << started;
+  }
+  ASSIGN_OR_RETURN(std::string errors, CountedErrors(root));
+  if (errors == "0") return started;
+  return DataLossErrorBuilder()
+         << "it has counted " << errors << " errors since its last e2fsck";
 }
 
 std::string GenericWayWarning(int64_t f_type) {

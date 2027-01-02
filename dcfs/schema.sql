@@ -102,6 +102,13 @@
 --                     they read since this cache was made on it: an earlier
 --                     run may have had another cache (HiddenNameNotes::Before).
 --                     NFS sources only.
+--   made_on_boot      the boot that this cache was made on, if a write may
+--                     have failed before (AskForFailedWrites), until a start
+--                     on another one (StartRun): what it says may be a change
+--                     that the kernel showed and could not write, told before
+--                     the cache was there. So a start on another boot, or over
+--                     another mount, forgets it all. Set by each start that
+--                     owes the sync (sync_owed), until it has asked.
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
@@ -115,7 +122,8 @@ CREATE TABLE cache_state (
   closed_mountpoints TEXT NOT NULL DEFAULT '',
   source_id_map TEXT NULL,
   unnamed_rows INTEGER NOT NULL DEFAULT 0,
-  missed_boot_id TEXT NULL
+  missed_boot_id TEXT NULL,
+  made_on_boot TEXT NULL
 ) STRICT;
 
 -- One row per unique backing identity (backing_ino, backing_gen).
