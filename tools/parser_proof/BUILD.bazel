@@ -28207,6 +28207,13 @@ call_proof(
             "          opened, ReopenFd(*it->second.fd, O_RDONLY | O_NONBLOCK " +
             "| O_NOCTTY));\n",
         ),
+        # As in v0.1.0 to v0.4.0 (F4195), and so is a_labels_zeros_told.
+        (
+            "a_versions_zeros_told",
+            "more-than-was-written",
+            "    out.resize(BytesWritten(ctx_.filesystem, cmd, out));\n",
+            "",
+        ),
     ],
     replaced = DATA_STUBS + IOCTL_STUBS,
     source = "proof_only/harness_ioctl.cc",
@@ -28217,6 +28224,7 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
+        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28326,6 +28334,7 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
+        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28399,6 +28408,7 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
+        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28407,6 +28417,8 @@ call_proof(
     name = "ioctl_of_filesystem",
     src = "dir_cache_fs.cc",
     defines = ["KIND=kFilesystem"],
+    # A label ends at its first NUL.
+    last = [":exact_memory_stubs"],
     plants = [
         (
             "zeros_over_the_callers",
@@ -28452,8 +28464,15 @@ call_proof(
             "answer.out = in;\n" +
             "    RETURN_IF_ERROR(req.ReplyIoctl(answer.result, answer.out));\n",
         ),
+        (
+            "a_labels_zeros_told",
+            "more-than-was-written",
+            "    answer.out.resize(BytesWritten(ctx_.filesystem, cmd, " +
+            "answer.out));\n",
+            "",
+        ),
     ],
-    replaced = DATA_STUBS + IOCTL_STUBS,
+    replaced = DATA_STUBS + IOCTL_STUBS + [SORTED_STRINGS],
     source = "proof_only/harness_ioctl.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
@@ -28462,6 +28481,7 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
+        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28529,6 +28549,7 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
+        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )
@@ -28560,6 +28581,7 @@ call_proof(
     ],
     deps = DATA_DEPS + [
         ":ioctl_ghost",
+        "//dcfs:backing_filesystem",
         "@fusewire//fusewire:linux_uapi_fuse",
     ],
 )

@@ -20,18 +20,31 @@ enum class Forwarded : uint8_t {
   kStop           // StopFilesystemFd
 };
 
-// The output of every ioctl here that has one. (What is told is a copy of it.)
+// The input of every ioctl here that has one, and the output but for the two
+// below: of four bytes, as an int of flags has (include/uapi/linux/fs.h:
+// FS_IOC_GETFLAGS). The others are longer, and are forwarded alike.
 inline constexpr size_t kOutSize = 4;
-using Output = std::array<char, kOutSize>;
+// FS_IOC_GETVERSION's number says a long (include/uapi/linux/fs.h).
+inline constexpr size_t kVersionSize = 8;
+// Of a label: the 17 bytes that ext4 writes (fs/ext4/ioctl.c:
+// ext4_ioctl_getlabel) and three more. The real one is of 256 (FSLABEL_MAX);
+// so many a string holds in itself (AnyOutput, ioctl_stubs.cc).
+inline constexpr size_t kLabelSize = 20;
+using Input = std::array<char, kOutSize>;
+using Output = std::array<char, kLabelSize>;
+
+// The filesystems whose count of a label's bytes is known (ioctl_stubs.cc).
+enum class LabelOf : uint8_t { kExt4, kXfs, kBtrfs, kAnother };
 
 struct IoctlGhost {
   // The request, and the call that was made for it.
   uint32_t cmd = 0;
   uint64_t arg = 0;
-  Output input = {};
+  Input input = {};
   size_t in_size = 0;
   size_t out_size = 0;
   Forwarded forwarded = Forwarded::kNone;
+  LabelOf label_of = LabelOf::kAnother;
 
   // Whether the caller has CAP_SYS_ADMIN, and whether its capabilities were
   // read.
@@ -46,9 +59,10 @@ struct IoctlGhost {
   // `capability`, stands for it.
   bool flags_change_xattr = false;
 
-  // The buffer as the call left it, and the errno that a filesystem's ioctl
-  // answered.
+  // The buffer as the call left it, how many of its bytes a call that succeeds
+  // wrote, and the errno that a filesystem's ioctl answered.
   Output output = {};
+  size_t written = 0;
   int result = 0;
 
   // The flag of a stop, in the caller's memory, and what the read of it said.
