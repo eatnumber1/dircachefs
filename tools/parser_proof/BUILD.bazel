@@ -17780,15 +17780,15 @@ call_proof(
         (
             "silent_once_the_clock_is_set_back",
             "lines",
-            "  if (now >= last && now - last < interval) return false;\n",
-            "  if (now - last < interval) return false;\n",
+            "  if (at >= before && at < before +",
+            "  if (at < before +",
             "backing.cc",
         ),
         (
             "silent_without_a_clock",
             "lines",
-            "  return !now.ok() || MayLogAgain(",
-            "  return now.ok() && MayLogAgain(",
+            "  if (!now.ok()) return true;\n",
+            "  if (!now.ok()) return false;\n",
             "backing.cc",
         ),
         (

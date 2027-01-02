@@ -1820,9 +1820,11 @@ class DirCacheFS : private Bookkeeping {
   DeadConnections dead_connections_;
   PeriodicSync periodic_sync_;
   SpinupMonitor spinups_;
-  // When a request last reached the backing filesystem; InfinitePast before
+  // When a request last reached the backing filesystem, in whole seconds since
+  // 1970, since an absl::Time is too long for an atomic; InfinitePast's before
   // the first (the start's own reads are not requests).
-  absl::Time last_backing_access_ = absl::InfinitePast();
+  std::atomic<int64_t> last_backing_access_ =
+      absl::ToUnixSeconds(absl::InfinitePast());
 
   // The kernel's lookup count (FUSE's nlookup) of every nodeid it holds:
   // +1 for each entry reply carrying it (lookup, mknod, mkdir, symlink,
