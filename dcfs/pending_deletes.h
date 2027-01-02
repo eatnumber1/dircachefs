@@ -37,8 +37,8 @@ class PendingDeletes {
   // whether it has a name is read through `held` at the next Retry. Until then
   // `held` keeps the object for its row's handle.
   void NoteUnread(InodeId id, FileDescriptor held);
-  // The refused delete of `id`, if there is one, is not to be tried again: it
-  // has worked, or a link gave the object a name.
+  // The row of `id`, if it is among these, is not to be deleted any more: it is
+  // gone, or a link gave the object a name. Closes the descriptors held on it.
   void Drop(InodeId id);
   // The kernel's last FORGET of `id`: closes the descriptors held on it. A
   // refused delete stays.
@@ -49,7 +49,10 @@ class PendingDeletes {
   // Reads the unread objects again, then tries the refused deletes again, each
   // once. `is_open` says whether a program has the object open: its last
   // release sees to the row. `retire` deletes the row and, once that worked,
-  // calls Drop; it takes the descriptor only then.
+  // calls Drop; it takes the descriptor only then. Each read waits for the
+  // disk, and another request may delete, link, open or forget the object
+  // meanwhile: what it says counts only if none did
+  // (//tools/parser_proof:retry_deletes_held_proof_test).
   void Retry(Request &request, absl::FunctionRef<bool(InodeId)> is_open,
              Retire retire) ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
@@ -64,13 +67,20 @@ class PendingDeletes {
 
   // Whether the row of `id` is still the one whose delete was refused.
   bool IsRowOf(InodeId id, const Refused &refused);
+  // Reads one of `unread_`, and lets go of it or moves it to `refused_`.
+  void RetryUnread(Request &request, InodeId id,
+                   absl::FunctionRef<bool(InodeId)> is_open)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Tries one again, unless the descriptor held on the object says that it has
-  // a name again (a link behind dcfs), or cannot say: then it waits.
-  void RetryRefused(Request &request, InodeId id, Retire retire)
+  // a name again (a link behind dcfs), or cannot say, or a request changes the
+  // object or opened it: then it waits.
+  void RetryRefused(Request &request, InodeId id,
+                    absl::FunctionRef<bool(InodeId)> is_open, Retire retire)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   Context &ctx_;
   absl::flat_hash_map<InodeId, Refused> refused_;
+  // With no descriptor while a request reads the object through it.
   absl::flat_hash_map<InodeId, FileDescriptor> unread_;
 };
 

@@ -51,7 +51,10 @@ void PendingDeletes::NoteUnread(InodeId id, FileDescriptor held) {
   unread_.insert_or_assign(id, std::move(held));
 }
 
-void PendingDeletes::Drop(InodeId id) { refused_.erase(id); }
+void PendingDeletes::Drop(InodeId id) {
+  refused_.erase(id);
+  unread_.erase(id);
+}
 
 void PendingDeletes::Forgotten(InodeId id) {
   if (auto refused = refused_.find(id); refused != refused_.end()) {
@@ -71,45 +74,72 @@ bool PendingDeletes::IsRowOf(InodeId id, const Refused &refused) {
 void PendingDeletes::Retry(Request &request,
                            absl::FunctionRef<bool(InodeId)> is_open,
                            Retire retire) {
-  for (InodeId id : SortedKeys(unread_)) {
-    auto unread = unread_.find(id);
-    // (Of an open one the last release sees to the row.)
-    if (!is_open(id)) {
-      absl::StatusOr<struct statx> stx =
-          StatHeld(ctx_, request, unread->second);
-      if (!stx.ok()) {
-        LogPhase3Failure("the retry of a removal", stx.status());
-        continue;
-      }
-      if (stx->stx_nlink == 0) {
-        NoteRefused(id, HeldFd(std::move(unread->second)));
-      }
-    }
-    unread_.erase(unread);
+  for (InodeId id : SortedKeys(unread_)) RetryUnread(request, id, is_open);
+  for (InodeId id : SortedKeys(refused_)) {
+    RetryRefused(request, id, is_open, retire);
   }
-  for (InodeId id : SortedKeys(refused_)) RetryRefused(request, id, retire);
 }
 
-void PendingDeletes::RetryRefused(Request &request, InodeId id, Retire retire) {
-  Refused &refused = refused_.at(id);
-  if (!IsRowOf(id, refused)) {
-    refused_.erase(id);
+void PendingDeletes::RetryUnread(Request &request, InodeId id,
+                                 absl::FunctionRef<bool(InodeId)> is_open) {
+  auto unread = unread_.find(id);
+  // (Another request may have seen to it since the walk began, or reads it.)
+  if (unread == unread_.end() || !unread->second.valid()) return;
+  // (Of an open one the last release sees to the row.)
+  if (is_open(id)) {
+    unread_.erase(unread);
     return;
   }
-  if (refused.held != nullptr) {
-    absl::StatusOr<struct statx> stx = StatHeld(ctx_, request, *refused.held);
+  FileDescriptor held = std::move(unread->second);
+  CacheFill before = BeginFill(ctx_);
+  absl::StatusOr<struct statx> stx = StatHeld(ctx_, request, held);
+  if (!stx.ok()) LogPhase3Failure("the retry of a removal", stx.status());
+  unread = unread_.find(id);
+  // (Forgotten meanwhile.)
+  if (unread == unread_.end()) return;
+  if (!stx.ok() || !NoMutationSince(ctx_, before, id)) {
+    unread->second = std::move(held);
+    return;
+  }
+  unread_.erase(unread);
+  if (stx->stx_nlink == 0 && !is_open(id)) {
+    NoteRefused(id, HeldFd(std::move(held)));
+  }
+}
+
+void PendingDeletes::RetryRefused(Request &request, InodeId id,
+                                  absl::FunctionRef<bool(InodeId)> is_open,
+                                  Retire retire) {
+  auto refused = refused_.find(id);
+  if (refused == refused_.end()) return;
+  if (!IsRowOf(id, refused->second)) {
+    refused_.erase(refused);
+    return;
+  }
+  CacheFill before = BeginFill(ctx_);
+  bool linked = false;
+  if (refused->second.held != nullptr) {
+    // (A share of its own: another request may take the table's away.)
+    HeldFd held = refused->second.held;
+    absl::StatusOr<struct statx> stx = StatHeld(ctx_, request, *held);
     if (!stx.ok()) {
       LogPhase3Failure("the retry of a refused delete", stx.status());
       return;
     }
     // Linked since, behind dcfs. (A directory cannot be, and its count may not
     // be 0 on every filesystem.)
-    if (!S_ISDIR(stx->stx_mode) && stx->stx_nlink != 0) {
-      refused_.erase(id);
-      return;
-    }
+    linked = !S_ISDIR(stx->stx_mode) && stx->stx_nlink != 0;
+    refused = refused_.find(id);
+    if (refused == refused_.end()) return;
   }
-  if (absl::Status retired = retire(id, refused.held); !retired.ok()) {
+  // No wait from here on until `retire` has deleted the row.
+  if (!NoMutationSince(ctx_, before, id)) return;
+  if (linked) {
+    refused_.erase(refused);
+    return;
+  }
+  if (is_open(id)) return;
+  if (absl::Status retired = retire(id, refused->second.held); !retired.ok()) {
     LOG(WARNING) << "could not delete the row of removed inode " << id
                  << " (tried again at the next removal and at the stop): "
                  << retired;

@@ -37540,6 +37540,198 @@ call_proof(
     deps = ["//dcfs:held"],
 )
 
+# The retry of refused deletes, while other requests run.
+cc_library(
+    name = "retry_ghost",
+    hdrs = ["retry_ghost.h"],
+    deps = [
+        "//dcfs:metadata_cache",
+        "//dcfs:pending_deletes",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "retry_stubs",
+    srcs = [
+        "proof_only/retry_stubs.cc",
+        "proof_only/runtime_stubs.cc",
+    ],
+    deps = [
+        ":io_ghost",
+        ":raw_answer",
+        ":retry_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:open_files",
+        "//dcfs:pending_deletes",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# What the tables have of the object, each a run of its own, and the mistakes
+# that show in it.
+[
+    call_proof(
+        name = "retry_deletes_" + name,
+        src = "pending_deletes.cc",
+        # (SortedKeys walks the tables' slots.)
+        asserts = False,
+        defines = ["LEFT=" + left],
+        parts = 6 if name == "unread_and_held" else 1,
+        plants = plants,
+        replaced = [
+            "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
+            "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNo" +
+            "nSooER" +
+            "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmm" +
+            "EEE",
+            "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_9CacheFillEl",
+            "_ZN4dcfs16LogPhase3FailureENSt3__117basic_string_viewIcNS0_11cha" +
+            "r_tra" +
+            "itsIcEEEERKN4absl12lts_202608176StatusE",
+            "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescr" +
+            "iptorE",
+            "_ZN4dcfs7GetAttrERNS_7ContextEl",
+            "_ZN4dcfs9BeginFillERKNS_7ContextE",
+            "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+        ] + LOG_STUBS + SORT_ONE_STUB,
+        source = "proof_only/harness_retry_deletes.cc",
+        stubs = [
+            "@bedrock//bedrock/proof:log_stubs",
+            ":retry_stubs",
+            ":small_table_stub",
+            ":sort_one_stub",
+        ],
+        deps = [
+            ":part",
+            ":retry_ghost",
+            ":xattr_context",
+            "//dcfs:context",
+            "//dcfs:metadata_cache",
+            "//dcfs:open_files",
+            "//dcfs:pending_deletes",
+            "//dcfs/testonly:assert_may_wait_for_disk",
+        ],
+    )
+    for name, left, plants in [
+        (
+            "held",
+            "kHeld",
+            [
+                (
+                    "a_settled_one_deleted_again",
+                    "deleted-twice",
+                    "    refused = refused_.find(id);\n" +
+                    "    if (refused == refused_.end()) return;\n",
+                    "    if (!refused_.contains(id)) NoteRefused(id, " +
+                    "HeldFd());\n" +
+                    "    refused = refused_.find(id);\n",
+                ),
+                (
+                    "a_link_passed_over",
+                    "deleted-though-named",
+                    "  if (!NoMutationSince(ctx_, before, id)) return;\n",
+                    "  static_cast<void>(before);\n",
+                ),
+                (
+                    "an_open_passed_over",
+                    "deleted-while-open",
+                    "  if (is_open(id)) return;\n",
+                    "  static_cast<void>(is_open);\n",
+                ),
+                (
+                    "a_failure_not_told",
+                    "unread-not-told",
+                    "      LogPhase3Failure(\"the retry of a refused " +
+                    "delete\", " +
+                    "stx.status());\n",
+                    "",
+                ),
+                (
+                    "read_through_the_tables_own",
+                    "closed-during-the-read",
+                    "    HeldFd held = refused->second.held;\n",
+                    "    const HeldFd &held = refused->second.held;\n",
+                ),
+            ],
+        ),
+        (
+            "not_held",
+            "kNotHeld",
+            [
+                (
+                    "another_objects_row_deleted",
+                    "another-row",
+                    "  if (!IsRowOf(id, refused->second)) {\n",
+                    "  if (!IsRowOf(id, refused->second) && id == 0) {\n",
+                ),
+                (
+                    "never_tried",
+                    "not-tried",
+                    "  if (is_open(id)) return;\n",
+                    "  if (is_open(id) || !linked) return;\n",
+                ),
+            ],
+        ),
+        (
+            "unread",
+            "kUnread",
+            [
+                (
+                    "an_unread_one_with_no_name_let_go",
+                    "let-go",
+                    "  if (stx->stx_nlink == 0 && !is_open(id)) ",
+                    "  if (stx->stx_nlink != 0 && !is_open(id)) ",
+                ),
+                (
+                    "an_unread_one_let_go_at_a_failure",
+                    "let-go",
+                    "    unread->second = std::move(held);\n",
+                    "    unread_.erase(unread);\n",
+                ),
+                (
+                    "an_unread_one_not_put_back",
+                    "left-with-no-descriptor",
+                    "    unread->second = std::move(held);\n",
+                    "",
+                ),
+            ],
+        ),
+        (
+            "unread_and_held",
+            "kUnreadAndHeld",
+            [],
+        ),
+        (
+            "unread_and_not_held",
+            "kUnreadAndNotHeld",
+            [],
+        ),
+        (
+            "read_by_another",
+            "kReadByAnother",
+            [
+                (
+                    "one_that_another_has_read_too",
+                    "read-through-no-descriptor",
+                    " || !unread->second.valid()) return;\n",
+                    ") return;\n",
+                ),
+                (
+                    "an_unread_one_kept_with_no_row",
+                    "deleted-and-tried-again",
+                    "  refused_.erase(id);\n" +
+                    "  unread_.erase(id);\n",
+                    "  refused_.erase(id);\n",
+                ),
+            ],
+        ),
+    ]
+]
+
 lines_of_proofs("reached_lines")
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only the

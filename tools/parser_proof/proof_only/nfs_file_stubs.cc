@@ -67,7 +67,7 @@ void RemoveHiddenNames(void *absl_nonnull, Request &, uint64_t ino) {
   Check(Any(!g_open.exists, g_open.links_there != 0, g_nfs_file.row_given_back),
         "file-lost-with-a-row");
   // The client gives a file that is open a name of its own instead.
-  Check(g_open.kernel.open <= g_nfs_file.may_be_open, "removed-while-open");
+  Check(g_open.kernel.open == 0, "removed-while-open");
   ++g_nfs_file.removals;
   if (!g_open.exists || Either("no-name-to-remove")) return;
   // Each is a mutation of the file too.

@@ -21,9 +21,6 @@ struct NfsFileGhost {
   bool forgotten = false;
   // How often it was asked for that the file's hidden names go.
   int removals = 0;
-  // How many descriptors of the file may be open then: those of removals that
-  // nobody could read.
-  int may_be_open = 0;
   // Whether a resolve gave the removed file its row back: that stays then, as
   // on any SOURCE, also if the name that it found has gone since.
   bool row_given_back = false;

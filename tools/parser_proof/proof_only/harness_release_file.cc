@@ -39,8 +39,8 @@
 //   the file has no link, and then always, unless the delete is refused, which
 //   is kept for another try, with the file's descriptor;
 // - a delete that was refused before is tried no more once the row is deleted,
-//   and is otherwise kept, as is the descriptor of a removal that nobody could
-//   read;
+//   nor is a removal that nobody could read looked at again; otherwise both are
+//   kept, with their descriptors;
 // - if the row is deleted and the kernel still knows the inode, a removed
 //   object's record has the descriptor to answer from; if it is not, a file
 //   that was written has a descriptor until the last FORGET, unless the reopen
@@ -67,9 +67,9 @@
 // name: all of that; the row also goes if it could be read before the release
 // and counted no link, though the file's read counts a name that the client
 // made; and once the row is gone, and the kernel does not know the inode, the
-// file's hidden names go, when no descriptor of it is left, but one of a
-// removal that nobody could read (hidden_change_of_a_file has their removal,
-// and what it logs is not in these stubs).
+// file's hidden names go, when no descriptor of it is left
+// (hidden_change_of_a_file has their removal, and what it logs is not in these
+// stubs).
 //
 // Assumed there: only dcfs changes the file's links. So not covered is a late
 // object (HiddenFiles::IsLate), whose links the last request of a killed run
@@ -435,7 +435,6 @@ void Prove(const Case &which) {
   g_open.begins = 0;
   g_open.unheld = g_open.no_reopen = 0;
 #ifdef NFS
-  g_nfs_file.may_be_open = open.unread_removal ? 1 : 0;
   // What is kept of a removed object goes at the kernel's last FORGET of it
   // (harness_forget.cc).
   Assume(!before.removed || open.known);
@@ -460,14 +459,15 @@ void Prove(const Case &which) {
         "write-descriptor");
   Check(OpenForWrite(fs).contains(kId) == (now.writable_refs > 0),
         "open-for-write");
+  // With the row goes what was to be read of the file for its sake.
+  bool unread_removal = open.unread_removal && !g_counts.deleted;
   Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) +
                                   (RemovedObjects(fs).Contains(kId) ? 1 : 0) +
                                   (Written(fs).Holds(kId) ? 1 : 0) +
                                   (RefusedHolds(fs) ? 1 : 0) +
-                                  (open.unread_removal ? 1 : 0),
+                                  (unread_removal ? 1 : 0),
         "descriptors");
-  Check(UnreadRemovals(fs).contains(kId) == open.unread_removal,
-        "unread-removal");
+  Check(UnreadRemovals(fs).contains(kId) == unread_removal, "unread-removal");
   Check(HeldCount(fs) == open.others_hold + (Written(fs).Holds(kId) ? 1 : 0),
         "held-count");
   bool writes_end = open.writable && now.writable_refs == 0;
