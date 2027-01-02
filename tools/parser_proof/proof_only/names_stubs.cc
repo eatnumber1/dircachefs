@@ -774,7 +774,10 @@ Mutation::~Mutation() {
   if (ctx_ != nullptr) End();
 }
 void Mutation::End() {
-  if (g_names.guards_only) {
+  if (!ids_.empty() && IsDerivedNodeid(ids_.front().first)) {
+    g_names.number_named = false;
+    ctx_ = nullptr;  // The destructor ends it no second time.
+  } else if (g_names.guards_only) {
     g_names.guards_only = false;
     ctx_ = nullptr;  // The destructor ends it no second time.
   } else {
@@ -884,7 +887,7 @@ absl::Status LinkAt(Context &, Request &, const Mutation &mutation,
   if (!g_names.done) return RefusedSyscall();
   return absl::OkStatus();
 }
-absl::Status RenameAt(Context &, Request &, const Mutation &mutation,
+absl::Status RenameAt(Context &ctx, Request &, const Mutation &mutation,
                       const Credentials &, InodeId parent,
                       std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags) {
@@ -894,6 +897,13 @@ absl::Status RenameAt(Context &, Request &, const Mutation &mutation,
   Check(flags == g_names.flags, "rename-flags");
   Check(g_names.transactions == 0 && g_names.in_flight, "rename-early");
   Check(!g_names.asked, "a-second-rename");
+  // A directory that it replaces is removed: before that, for the server may
+  // give the number to another at once.
+  bool removes = g_names.on_nfs && flags == 0 && g_names.holds[1] != 0 &&
+                 g_names.holds[1] != g_names.holds[0] &&
+                 g_names.objects[kDestination].is_dir;
+  Check(!removes || g_names.number_named || ctx.fills.all_inflight != 0,
+        "number-not-named");
   // An NFS client refuses each flag (fs/nfs/dir.c:nfs_rename, Linux v7.3-rc7).
   Assume(!g_names.on_nfs || flags == 0 ||
          (g_names.fails && !g_names.changes_though_it_fails));

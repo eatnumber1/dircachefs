@@ -950,8 +950,14 @@ absl::Status DirCacheFS::RemoveDirectory(
     Request &request, InodeId parent,
     absl::optional_ref<const FileLosingName> directory,
     absl::FunctionRef<absl::Status()> remove) {
+  if (!ctx_.hidden_files.has_value()) return remove();
+  if (!directory.has_value()) {
+    AllAnswerMark every(ctx_.fills);
+    return remove();
+  }
+  Mutation number =
+      BeginGuardsOnly(ctx_, {{GuardOfNumber(directory->before.backing_ino)}});
   absl::Status removed = remove();
-  if (!ctx_.hidden_files.has_value() || !directory.has_value()) return removed;
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   // A server may say either of a rename over it.
   if (CarriedErrno(removed) == ENOTEMPTY || CarriedErrno(removed) == EEXIST) {
@@ -1027,9 +1033,12 @@ absl::Status DirCacheFS::RenameName(
                  names.newparent, names.newname, flags));
   };
   // NFS refuses each flag.
-  if (!ctx_.hidden_files.has_value() || !dst.has_value() || flags != 0 ||
-      !plan.replaced) {
+  if (!ctx_.hidden_files.has_value() || flags != 0 || !plan.replaced) {
     return rename();
+  }
+  // It may be a directory.
+  if (!dst.has_value()) {
+    return RemoveDirectory(request, names.newparent, std::nullopt, rename);
   }
   absl::Cleanup ask = [&] {
     AskForNameOfClient(names.newparent, std::to_array({dst->id}));
