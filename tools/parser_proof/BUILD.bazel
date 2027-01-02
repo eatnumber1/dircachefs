@@ -12296,6 +12296,7 @@ call_proof(
     defines = ["NAME=Name::kDefaultAcl"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    parts = 4,
     plants = [
         (
             "the_access_acl_alone_dropped",
@@ -12321,6 +12322,7 @@ call_proof(
     defines = ["NAME=Name::kAcl"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    parts = 4,
     plants = [
         (
             "the_kernels_copy_kept",
@@ -12345,6 +12347,7 @@ call_proof(
         ),
     ],
     replaced = XATTR_READ_REPLACED,
+    shown_in = {"kept_where_nobody_can_say": 1},
     source = "proof_only/harness_xattr_get_request.cc",
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
@@ -12358,6 +12361,7 @@ call_proof(
     defines = ["NAME=Name::kMadeAcl"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    parts = 4,
     plants = [
         (
             "dropped_after_the_made_one",
@@ -12430,6 +12434,7 @@ call_proof(
         ),
     ],
     replaced = XATTR_READ_REPLACED,
+    shown_in = {"unknown_told_as_none": 1},
     source = "proof_only/harness_xattr_get_request.cc",
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
@@ -12441,6 +12446,7 @@ call_proof(
     defines = ["NAME=Name::kUserOfServer"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    parts = 4,
     plants = [
         (
             "nobody_asked",
@@ -12505,6 +12511,7 @@ call_proof(
         ),
     ],
     replaced = XATTR_READ_REPLACED,
+    shown_in = {"an_unread_acl_taken_for_none": 1},
     source = "proof_only/harness_xattr_get_request.cc",
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
@@ -12542,6 +12549,7 @@ call_proof(
     defines = ["NAME=Name::kDerived"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    parts = 4,
     plants = [
         (
             "the_server_asked",
@@ -12587,6 +12595,7 @@ call_proof(
     defines = ["NAME=Name::kOther"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    parts = 4,
     plants = [
         (
             "the_server_asked",
@@ -12715,6 +12724,11 @@ call_proof(
         ),
     ],
     replaced = XATTR_READ_REPLACED,
+    shown_in = {
+        "a_failure_of_the_cache_passed_over": 1,
+        "a_missing_stub_told_as_another_error": 2,
+        "another_error_told": 1,
+    },
     source = "proof_only/harness_xattr_get_request.cc",
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
@@ -12910,6 +12924,7 @@ call_proof(
     defines = ["NAME=Name::kTrusted"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    parts = 2,
     plants = [
         (
             "told_to_anyone",
@@ -12954,6 +12969,7 @@ call_proof(
         ),
     ],
     replaced = XATTR_READ_REPLACED,
+    shown_in = {"hidden_from_cap_sys_admin": 1},
     source = "proof_only/harness_xattr_list_request.cc",
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
@@ -12965,6 +12981,7 @@ call_proof(
     defines = ["NAME=Name::kOfServer"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    parts = 4,
     plants = [
         (
             "the_made_acl_told",
@@ -13177,6 +13194,7 @@ call_proof(
         ":log_ghost_stubs",
     ],
     not_inlined = GETATTR_NOT_INLINED,
+    parts = 4,
     plants = [
         (
             "another_inode_told",
@@ -13506,6 +13524,16 @@ call_proof(
          "ssIvvEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE" +
          "Lb0EEEvT1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
     ],
+    shown_in = {
+        "a_dead_mounts_kept": 2,
+        "a_read_error_told_as_eio": 1,
+        "another_errno_than_a_removed_ones": 2,
+        "another_inode_told": 3,
+        "another_modification_time": 3,
+        "bad_times_not_told": 3,
+        "not_a_time_kept": 3,
+        "one_not_known_to_be_outside_kept": 1,
+    },
     source = "proof_only/harness_getattr.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
@@ -13518,6 +13546,7 @@ call_proof(
     deps = [
         ":getattr_ghost",
         ":log_ghost",
+        ":part",
         ":xattr_read_request",
         ":xattr_request_ghost",
         "//dcfs:change_clock",

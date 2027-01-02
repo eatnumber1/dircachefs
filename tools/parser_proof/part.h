@@ -18,6 +18,16 @@ bool IsOfPart() {
   return next++ % kParts == kPart;
 }
 
+// The same of PART and PARTS, for a harness that a proof without `parts` has
+// too: its one run has each case.
+inline bool IsOfThisRun() {
+#ifdef PART
+  return IsOfPart<PART, PARTS>();
+#else
+  return true;
+#endif
+}
+
 }  // namespace dcfs
 
 #endif  // TOOLS_PARSER_PROOF_PART_H_
