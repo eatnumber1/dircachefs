@@ -327,8 +327,8 @@ DaemonCrashStep ==
     /\ bCur' = bCur /\ bSeq' = bSeq /\ dbCur' = dbCur /\ dbOpts' = dbOpts
 
 \* The stop asks once of each file it holds whether a program has it open
-\* (DirCacheFS::Destroy, right before the checkpoint), at some moment of mode
-\* "stop_ckpt", and does not wait. A program's close in that mode comes
+\* (DirCacheFS::Destroy, right before the clean flag), at some moment of mode
+\* "stop_flag", and does not wait. A program's close in that mode comes
 \* before the question or after it; every later one until the next start,
 \* after it. (One waiting in close(2) for its FLUSH lets go of F only once
 \* the connection's end has woken it, so it may well be after.) Asked before
@@ -339,13 +339,12 @@ LateCloses ==
     LET closes == fm'.dlive < fm.dlive IN
     /\ closedLate' \in
          IF IsCrash \/ (mode = "recover" /\ mode' = "start") THEN {FALSE}
-         ELSE IF closes /\ mode = "stop_ckpt" THEN {TRUE, closedLate}
+         ELSE IF closes /\ mode = "stop_flag" THEN {TRUE, closedLate}
          ELSE IF closes /\ dbCur.clean /\ mode \in {"down", "recover"} THEN {TRUE}
-         ELSE IF closes /\ mode = "stop_flag" THEN {TRUE}
          ELSE {closedLate}
-    /\ (mode = "stop_ckpt" /\ mode' = "stop_flag")
+    /\ (mode = "stop_flag" /\ mode' = "down" /\ ~IsCrash)
          => (~StopCanEndHold \/ closedLate)
-    /\ (mode = "stop_ckpt" /\ mode' = mode /\ closedLate)
+    /\ (mode = "stop_flag" /\ mode' = mode /\ closedLate)
          => dbCur'.fHeldMark = dbCur.fHeldMark
 
 NextS ==

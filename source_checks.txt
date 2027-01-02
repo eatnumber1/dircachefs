@@ -28,7 +28,7 @@ dcfs/backing_fault_test.cc | has the wrapper's call fail, and takes no number | 
 dcfs/backing_fault_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
 dcfs/backing_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 2
 dcfs/backing_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 4
-dcfs/backing_test.cc | written before the check came | step_numbers_in_comments | 6
+dcfs/backing_test.cc | written before the check came | step_numbers_in_comments | 5
 dcfs/backing_version_gate_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
 dcfs/context.h | written before the check came | step_numbers_in_comments | 1
 dcfs/coverage_baseline.txt | the coverage gate takes each line for data | shrink_only_markers | 1

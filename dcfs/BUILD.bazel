@@ -4805,6 +4805,7 @@ wrapped_qemu_cc_test(
         "//dcfs/testonly:list_and_probe",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
+        "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:any_invocable",
@@ -4836,6 +4837,7 @@ wrapped_qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@ringwork//ringwork:co",
+        "@sqlite//:sqlite3",
     ],
 )
 

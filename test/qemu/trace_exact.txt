@@ -21,7 +21,7 @@
 # shrink.
 # shrink-only: no
 
-crash kind Trace valid 6 events 289
+crash kind Trace valid 6 events 287
 crash kind RevalTrace valid 18 events 46
 crash kind LifetimeTrace valid 16 events 160
 crash kind IdentTrace valid 16 events 236
@@ -30,23 +30,23 @@ crash cut dir cross-directory-rename: a rename across directories at ? #1 after 
 crash cut dir dir-itself: a mutation of the directory itself at /d/sub #1 after 2
 crash cut dir link: a link into the directory at /d2 #1 after 14
 
-create kind Trace valid 7 events 470
+create kind Trace valid 7 events 458
 create kind RevalTrace valid 2 events 4
 create kind LifetimeTrace valid 15 events 147
 create kind IdentTrace valid 15 events 159
 create cut dir link: a link into the directory at / #1 after 88
 
-lifecycle kind Trace valid 15 events 388
+lifecycle kind Trace valid 15 events 368
 lifecycle kind RevalTrace valid 1 events 1
 lifecycle kind LifetimeTrace valid 18 events 61
 lifecycle kind IdentTrace valid 18 events 77
 
-power kind Trace valid 5 events 339
+power kind Trace valid 5 events 329
 power kind RevalTrace valid 8 events 15
 power kind LifetimeTrace valid 11 events 113
 power kind IdentTrace valid 11 events 140
 
-rename kind Trace valid 8 events 949
+rename kind Trace valid 8 events 947
 rename kind RevalTrace valid 3 events 6
 rename kind LifetimeTrace valid 24 events 697
 rename kind IdentTrace valid 24 events 735
@@ -58,12 +58,12 @@ rename cut dir dir-itself: a mutation of the directory itself at /e1 #1 after 47
 rename cut dir dir-itself: a mutation of the directory itself at /n1 #1 after 61
 rename cut dir link: a link into the directory at / #1 after 114
 
-setattr kind Trace valid 3 events 190
+setattr kind Trace valid 3 events 184
 setattr kind RevalTrace valid 1 events 2
 setattr kind LifetimeTrace valid 5 events 83
 setattr kind IdentTrace valid 5 events 136
 
-write kind Trace valid 4 events 463
+write kind Trace valid 4 events 455
 write kind RevalTrace valid 12 events 60
 write kind LifetimeTrace valid 15 events 257
 # Row F3014: 339 before 31d18312d; xf's listxattr and cap_write's getxattr
