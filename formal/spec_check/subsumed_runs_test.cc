@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// No proof, and none tried: a configuration is absl::btree_sets of std::string,
+// and a line is made of such strings; crux-llvm copies no std::string.
 #include "formal/spec_check/subsumed_runs.h"
 
 #include <algorithm>
@@ -118,17 +120,45 @@ TEST(SubsumedRunsTest, AnExpectedFailureNeedsTheSameChecksAndView) {
   EXPECT_FALSE(Stands(failing(Plain("a")), more));
 }
 
-TEST(ViewsWithoutEpochPropertyTest, AViewNeedsTheProperty) {
+TEST(ViewsWithoutTheirCheckTest, AViewOfDcfsNeedsTheProperty) {
   ConfiguredRun checked = Viewed("b");
   checked.properties.insert("EpochSnapshotCurrent");
   ConfiguredRun known_bug = Viewed("d");
   known_bug.run.config = "formal/known_bugs/d.cfg";
   EXPECT_THAT(
-      ViewsWithoutEpochProperty(
+      ViewsWithoutTheirCheck(
           {{Viewed("a"), Viewed("again"), checked, Plain("c"), known_bug}}),
       ElementsAre("formal/x.cfg has a VIEW and does not check "
                   "EpochSnapshotCurrent; fix: add EpochSnapshotCurrent to its "
                   "PROPERTIES; see formal/MC.tla, EpochView"));
+}
+
+ConfiguredRun ViewedOfAnother(std::string_view spec) {
+  ConfiguredRun run = Viewed("a");
+  run.run.spec = spec;
+  run.run.sources.clear();
+  run.properties.clear();
+  return run;
+}
+
+TEST(ViewsWithoutTheirCheckTest, AViewThatNobodyCountedIsRefused) {
+  ConfiguredRun plain = ViewedOfAnother("formal/other.tla");
+  plain.run.config = "formal/y.cfg";
+  plain.view = "";
+  EXPECT_THAT(
+      ViewsWithoutTheirCheck({{ViewedOfAnother("formal/other.tla"), plain}}),
+      ElementsAre(StartsWith("formal/x.cfg has a VIEW, and nothing shows that "
+                             "the view of formal/other.tla is exact; fix: ")));
+}
+
+TEST(ViewsWithoutTheirCheckTest, ACountedViewPassesWithNoTemporalProperty) {
+  ConfiguredRun counted = ViewedOfAnother("formal/nfs_removal.tla");
+  EXPECT_THAT(ViewsWithoutTheirCheck({{counted}}), IsEmpty());
+  counted.properties.insert("Live");
+  EXPECT_THAT(ViewsWithoutTheirCheck({{counted}}),
+              ElementsAre("formal/x.cfg has a VIEW and checks the temporal "
+                          "property Live; fix: check it in a configuration "
+                          "with no VIEW"));
 }
 
 }  // namespace
