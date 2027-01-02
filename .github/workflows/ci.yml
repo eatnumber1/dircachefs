@@ -305,7 +305,10 @@ on:
           read the profile tables. Nothing is saved because the caches are
           content addressed and keyed by commit: skipping the save leaves the
           warm entries and the 10 GB quota as they were, and the next warm
-          run restores them unchanged (a save would only add a copy).
+          run restores them unchanged (a save would only add a copy). The
+          shards of `presubmit` do not all fit their 180 minutes: with a disk
+          cache of another commit they took 122, 172 and more than 180 (run
+          53222470159, 2027-01-02).
         type: boolean
         default: false
   # The schedule exists only for what changes without a commit: OSV
