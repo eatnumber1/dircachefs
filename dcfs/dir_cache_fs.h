@@ -768,7 +768,9 @@ class DirCacheFS : private Bookkeeping {
   // `remove`, a call that removes `directory`, which `parent` holds. If the
   // server says that it is not empty, over the hidden names of removed files
   // alone, those go or move to `parent`, and it is called again
-  // (formal/nfs_removal.tla, rule 14).
+  // (formal/nfs_removal.tla, rule 14). Meanwhile no fill records a directory
+  // that it read before by the number of `directory`, or by any if that is not
+  // known: the server may give it to another (UpsertInode).
   absl::Status RemoveDirectory(
       Request &request, InodeId parent,
       absl::optional_ref<const FileLosingName> directory,

@@ -3114,6 +3114,8 @@ _RECORDS_AN_OBJECT = """  const uint64_t ino = stx.stx_ino;
 _SAME_GENERATION = "stored_gen == backing_gen || stored_gen == 0 || " + \
                    "backing_gen == 0;"
 
+_NUMBER_MOVED = "!NoMutationSince(ctx, snapshot, GuardOfNumber(ino))) {"
+
 _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
   }));
   if (ctx.hidden_files.has_value() &&
@@ -3131,7 +3133,8 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
     snapshot_proof(
         name = name,
         # On ext4 the sets of MountpointNames, absl's B-trees, are asked too.
-        asserts = "ON_EXT4" not in defines,
+        # And on NFS that of the late files.
+        asserts = "ON_EXT4" not in defines and "REMOVED" not in defines,
         defines = defines,
         # The generation of a row that is found is in a StatusOr that is moved.
         fill_locals = True,
@@ -3142,10 +3145,16 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
         ],
         source = "proof_only/harness_upsert_inode.cc",
         vacuity = ["refuse"] +
-                  (["accept"] if "EARLY_CALLS" not in defines else []),
+                  (["accept"] if "EARLY_CALLS" not in defines and
+                                 name != "upsert_inode_removed" else []),
         deps = [
             "//dcfs:file_handle",
             "//dcfs:handle_identity",
+            "//dcfs:hidden_name_notes",
+            "//dcfs:hidden_names",
+            "//dcfs:silly_renames",
+            "//tools/parser_proof:cleared",
+            "//tools/parser_proof:xattr_context",
         ],
     )
     for name, defines, plants in [
@@ -3304,6 +3313,43 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
                     "whether-it-is-made",
                     _SAME_GENERATION,
                     "stored_gen + 1 != backing_gen;",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_removed",
+            [
+                "REMOVED",
+                "REUSED",
+            ],
+            [
+                (
+                    "not_asked",
+                    "recorded-by-an-old-number",
+                    _NUMBER_MOVED,
+                    "ino == 0) {",
+                ),
+                (
+                    "asked_by_the_number_itself",
+                    "recorded-by-an-old-number",
+                    "snapshot, GuardOfNumber(ino))",
+                    "snapshot, static_cast<InodeId>(ino))",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_removed_and_made_here",
+            [
+                "MADE_HERE",
+                "REMOVED",
+                "REUSED",
+            ],
+            [
+                (
+                    "asked_of_a_create",
+                    "an-error-with-no-failure",
+                    "born == Born::kAnywhere && ctx.hidden_files",
+                    "born != Born::kHere && ctx.hidden_files",
                 ),
             ],
         ),
