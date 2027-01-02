@@ -512,7 +512,10 @@ Mutation::~Mutation() {
   if (ctx_ != nullptr) End();
 }
 void Mutation::End() {
-  if (g_removal.guards_only) {
+  if (!ids_.empty() && IsDerivedNodeid(ids_.front().first)) {
+    g_removal.number_named = false;
+    ctx_ = nullptr;  // The destructor ends it no second time.
+  } else if (g_removal.guards_only) {
     g_removal.guards_only = false;
     ctx_ = nullptr;  // The destructor ends it no second time.
   } else {
@@ -542,7 +545,7 @@ absl::Status CheckInterrupted(Context &, const Request &, InterruptionPoint) {
 // Phase 2. What the database says now is what a power cut leaves beside
 // whatever the syscall did. That this may do all that the kernel's unlinkat
 // does is proved (harness_unlink_step.cc).
-absl::Status UnlinkAt(Context &, Request &, const Mutation &mutation,
+absl::Status UnlinkAt(Context &ctx, Request &, const Mutation &mutation,
                       const Credentials &caller, InodeId parent,
                       std::string_view, int flags) {
   CheckMayRemove(mutation, caller.uid, parent);
@@ -554,6 +557,10 @@ absl::Status UnlinkAt(Context &, Request &, const Mutation &mutation,
   Check(caller.capabilities.ToKernel() == judged.ToKernel(),
         "unlink-capabilities");
   Check((flags != 0) == g_removal.is_dir, "unlink-flags");
+  // (Before the call: the server may give the number to another at once.)
+  Check(!g_removal.on_nfs || !g_removal.is_dir || g_removal.number_named ||
+            ctx.fills.all_inflight != 0,
+        "number-not-named");
   g_removal.backing.asked = true;
   const UnlinkChoice &choice = g_removal.unlink;
   g_removal.failed = g_removal.failed || choice.not_opened || choice.fails;
