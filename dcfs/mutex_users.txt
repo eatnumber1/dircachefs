@@ -14,6 +14,11 @@
 # what a log line was written of: held for one insert
 //dcfs:said_once
 
+# which rows' access times are not due: held while one note is copied. The
+# mutexes are in the second line's template, which takes none itself.
+//dcfs:atimes_not_due
+bedrock+//bedrock:sharded
+
 # the write lock, the one exception: held over SQL and the sync of a commit, on
 # purpose. Who waits for it wants to change the cache too, and SQLite has one
 # writer at a time. Nobody waits for a disk of the source with it: clang refuses

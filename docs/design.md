@@ -2652,7 +2652,7 @@ request to come at all, the kernel keeps no attributes of an object that looks
 unmapped: each stat of one is a request (`OwnerMayShowOtherwise`). A setting
 that is changed and changed back while one request is served is not noticed.
 While no row of the cache changes, a time that was
-not due is not asked for again (`Context::atime_not_due`). dcfs reads the
+not due is not asked for again (`Context::atimes_not_due`). dcfs reads the
 `+A` flag only where it has the directory open anyway, at a listing of the
 source and at a change of the flags, and keeps it in memory until the kernel's
 last `FORGET` of the directory (`Context::keeps_atime`): one listed from the

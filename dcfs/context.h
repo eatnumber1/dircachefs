@@ -28,6 +28,7 @@
 #include "bedrock/file_clock.h"
 #include "bedrock/proc_status.h"
 #include "bedrock/sqlite.h"
+#include "dcfs/atimes_not_due.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/cache.h"
 #include "dcfs/change_clock.h"
@@ -489,16 +490,8 @@ struct Context {
   // beside dcfs alone: dcfs forwards no ioctl that does it (InitRoot).
   bool source_nodiratime = false;
   bool source_subvolume_read_only = false;
-  // The last row whose access time was not due by the rule of relatime, how
-  // many rows the cache had changed until then (so that any change ends this),
-  // and the seconds of that time: a listing's later parts, and the reply to a
-  // READLINK (CachedReadlink), read no row for it until it is a day old
-  // (TouchAtime).
-  struct AtimeNotDue {
-    int64_t id = 0;
-    int64_t changes = 0;
-    int64_t atime = 0;
-  } atime_not_due = {};
+  // The rows whose access time is known not to be due (TouchAtime).
+  AtimesNotDue atimes_not_due = {};
   // Of the directories the kernel holds, those known to have the flag that
   // keeps their access time (chattr +A), learnt where dcfs has one open anyway,
   // a listing of the source or a change of its flags (LearnAtimeFlag). The last
