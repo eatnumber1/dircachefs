@@ -13,8 +13,9 @@
 # asks anew. A rule that is about nothing but requests that dcfs does not serve
 # and notifications it does not send (the row's `for=`) has no line. HOW is one
 # of:
-#   proof NAME        a proof of fusewire's proofs/, or reply_init or
-#                     request_lookup here, for every value
+#   proof NAME...     proofs of fusewire's proofs/, or those of this package that
+#                     reply_answers_test.cc names, which hold it together, each
+#                     for the values that it says
 #   test FILE TEST    a test that holds it
 #   of FUNC FUNC      it is asked of each part by these functions, whose own
 #                     lines answer
@@ -68,10 +69,10 @@ fs/fuse/dir.c:fuse_time_to_jiffies `sec || nsec` then goes on, else returns 0 | 
 fs/fuse/dir.c:fuse_valid_size `size <= LLONG_MAX` is what it says | from dcfs/dir_cache_fs.cc:StatOf | what the backing says of the object by statx: a type the VFS has, a size an off_t holds; or a directory of dcfs's own (a stub, a mountpoint)
 fs/fuse/dir.c:fuse_valid_type `S_ISREG(m) || S_ISDIR(m) || S_ISLNK(m) || S_ISCHR(m) || S_ISBLK(m) || S_ISFIFO(m) || S_ISSOCK(m)` is what it says | from dcfs/dir_cache_fs.cc:StatOf | what the backing says of the object by statx: a type the VFS has, a size an off_t holds; or a directory of dcfs's own (a stub, a mountpoint)
 fs/fuse/file.c:__fuse_copy_file_range `!err && outarg.size > len` then returns -EIO, else goes on | from dcfs/dir_cache_fs.cc:ReplyWrite | the count is what copy_file_range returned of the request's length, which the decoder holds in 32 bits for a kernel that reads 32
-fs/fuse/file.c:__fuse_copy_file_range `bytes_copied > len` then returns -EIO, else goes on | from dcfs/dir_cache_fs.cc:ReplyWrite | as the condition before
+fs/fuse/file.c:__fuse_copy_file_range `bytes_copied > len` then returns -EIO, else goes on | proof change_copy change_copy_two_files call_copy_file_range | dcfs answers the count that copy_file_range(2) told of the length that the request asks for, and the kernel copies no more than that
 fs/fuse/file.c:__fuse_copy_file_range `err == -ENOSYS` then returns -EOPNOTSUPP, else goes on | proof reply_header | the kernel would stop asking for good. ReplyError::IfError makes EOPNOTSUPP of an ENOSYS
-fs/fuse/file.c:fuse_send_write `!err && ia->write.out.size > count` then returns -EIO, else goes on | from dcfs/dir_cache_fs.cc:ReplyWrite | the count is what pwrite returned of the request's own bytes
-fs/fuse/file.c:fuse_send_write_pages `!err && ia->write.out.size > count` then returns -EIO, else goes on | from dcfs/dir_cache_fs.cc:ReplyWrite | the count is what pwrite returned of the request's own bytes
+fs/fuse/file.c:fuse_send_write `!err && ia->write.out.size > count` then returns -EIO, else goes on | proof change_write write_buffered write_back write_direct | dcfs answers the count that WriteFile tells (change_write), which is what the file took of the request's own bytes (the other three), and pwrite(2) takes no more than it is given
+fs/fuse/file.c:fuse_send_write_pages `!err && ia->write.out.size > count` then returns -EIO, else goes on | proof change_write write_buffered write_back write_direct | dcfs answers the count that WriteFile tells (change_write), which is what the file took of the request's own bytes (the other three), and pwrite(2) takes no more than it is given
 fs/fuse/file.c:fuse_write_update_attr `written > 0 && pos > inode->i_size` then returns 1, else returns 0 | meaning | the file has grown
 fs/fuse/fuse_i.h:fuse_stale_inode `inode->i_generation != generation || inode_wrong_type(inode, attr->mode)` is what it says | from dcfs/metadata_cache.cc:UpsertInode | a row's generation is drawn with it, at random, and a stub's is made of the subvolume's uuid: one object keeps both as long as the kernel may hold them. Another object has the same pair with probability 2^-32, where a node id is given again at all: a row lost with the power, a tree id of another btrfs (docs/design.md, "Generations"; formal/limitations/ident_subvol_generation_collision). An object never changes its type, and a mountpoint is a directory before dcfs serves it (dcfs/mountpoints.cc:CheckMountpointsOnBacking)
 fs/fuse/fuse_i.h:invalid_nodeid `!nodeid || nodeid == FUSE_ROOT_ID` is what it says | from dcfs/metadata_cache.h:kRootInode | a node id is the row id of its object, from 1 up, or for a stub 2^63 and the subvolume's tree id, or a placeholder's count (dcfs/subvolume.h). 1 is SOURCE's root alone, which has no name in the tree. DirCacheFS::ReplyEntry checks 0
@@ -112,7 +113,7 @@ fs/fuse/readdir.c:parse_dirplusfile `memchr(dirent->name, '/', dirent->namelen) 
 fs/fuse/readdir.c:parse_dirplusfile `reclen > nbytes` then returns 0, else returns -EIO or 0 | proof reply_readdirplus | an answer has whole entries alone: the proof is of names of up to 8 bytes, every length of padding; for longer ones fuse_wire_test, FuseWireDirentTest.SizesArePaddedToEightBytes, holds an entry's size alone, at every length up to 255
 fs/fuse/xattr.c:fuse_getxattr `ret == -ENOSYS` then returns -EOPNOTSUPP, else goes on | proof reply_header | the kernel would stop asking for good. ReplyError::IfError makes EOPNOTSUPP of an ENOSYS
 fs/fuse/xattr.c:fuse_listxattr `ret == -ENOSYS` then returns -EOPNOTSUPP, else goes on | proof reply_header | the kernel would stop asking for good. ReplyError::IfError makes EOPNOTSUPP of an ENOSYS
-fs/fuse/xattr.c:fuse_verify_xattr_list `!thislen || thislen == size || thislen > XATTR_NAME_MAX` then returns -EIO, else goes on | from dcfs/backing.cc:XattrListBytes | each name with its NUL, or the bytes of the backing's own listxattr: names the VFS took, of 1 to XATTR_NAME_MAX bytes
+fs/fuse/xattr.c:fuse_verify_xattr_list `!thislen || thislen == size || thislen > XATTR_NAME_MAX` then returns -EIO, else goes on | proof xattr_list xattr_list_local xattr_list_of_server | the list is the backing's names, each once and with its NUL, and the VFS takes no name that is empty or over XATTR_NAME_MAX bytes
 rule answer-to-a-request: the unique of an answer is that of a request that was read and is not answered; else the write of it is ENOENT | test test/qemu/guest/fuse_request_test.cc FuseRequestTest.ASecondReplyIsRefusedAndNotWritten | FuseRequest answers the unique it was made of, once
 rule backing-close-id: FUSE_DEV_IOC_BACKING_CLOSE has an id that BACKING_OPEN gave and no close took; else it is EINVAL or ENOENT | test dcfs/dir_cache_fs_open_test.cc DirCacheFSTest.OpenRepliesWithTheGrantedBackingIdAndReleaseClosesIt | a BackingId (dcfs/backing.h) is made of what the kernel gave alone, and its destructor closes it, once
 rule backing-open-depth: the file system of its fd is stacked less deep than the max_stack_depth of the answer to INIT; else it is ELOOP | declared docs/design.md#the-stack-depth-dcfs-declares | a refusal is ELOOP, and dcfs serves the file's I/O itself (docs/design.md, "The stack depth dcfs declares")

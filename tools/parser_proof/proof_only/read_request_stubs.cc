@@ -243,6 +243,7 @@ absl::Status FuseRequest::ReplyStatfs(const struct statvfs &stbuf) {
 }
 absl::Status FuseRequest::ReplyOpen(const OpenReply &open) {
   Check(!open.backing_id.has_value(), "a-directory-passed-through");
+  Check(!open.keep_listing, "a-kept-listing");
   g_own.opened = true;
   g_own.handle = open.fh;
   return Replies();
