@@ -587,6 +587,41 @@ cc_test(
     ],
 )
 
+# //dcfs:mutex_users (who has a mutex, and its way to SQL or a system call)
+# against dcfs/mutex_users.txt.
+cc_test(
+    name = "mutex_users_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["dependents_golden_test.cc"],
+    data = [
+        "//dcfs:mutex_users",
+        "//dcfs:mutex_users.txt",
+    ],
+    env = {
+        "GOLDEN": "$(rootpath //dcfs:mutex_users.txt)",
+        "GRAPH": "$(rootpath //dcfs:mutex_users)",
+        "MESSAGE": "a target that has an absl::Mutex is a deliberate edit of " +
+                   "dcfs/mutex_users.txt, and none may reach SQL or a system " +
+                   "call: whoever wants the mutex would wait for it; fix: " +
+                   "put the mutex and what it guards in a library of its own " +
+                   "(as dcfs/said_once.h); see " +
+                   "docs/rules/design/coroutine-ready-rules.md",
+        "NEVER_ALLOWED": "//dcfs:metadata_cache //dcfs:backing " +
+                         "//dcfs:dir_cache_fs",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # //dcfs:lifetime_table_deps (the rules the lifetime table depends on,
 # Abseil's left out) against dcfs/lifetime_table_deps.txt: the table makes no
 # system call, opens no database and reads no clock.
@@ -5686,6 +5721,7 @@ TREE_CHECKS = [
     "//tools:fd_raw_users_test",
     "//tools:whole_file_users_test",
     "//tools:flock_users_test",
+    "//tools:mutex_users_test",
     "//tools:duplicate_tests_test",
     "//tools:format_test",
     "//tools:google_stubs_current_test",
