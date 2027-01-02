@@ -2017,14 +2017,6 @@ void TraceRecorder::ShutdownBegin(Context &ctx) {
   After(ctx);
 }
 
-void TraceRecorder::Checkpointed(Context &ctx) {
-  Enter("Checkpointed");
-  for (auto &[dir, state] : dirs_) {
-    if (!state.dead) Emit(ctx, dir, nullptr, "checkpoint");
-  }
-  After(ctx);
-}
-
 void TraceRecorder::CleanShutdownRecorded(Context &ctx) {
   Enter("CleanShutdownRecorded");
   for (auto &[dir, state] : dirs_) {

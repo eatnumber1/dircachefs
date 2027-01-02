@@ -26,23 +26,23 @@ plain | write-32m | ms | 100
 plain | fsync-after-32m | ms | 80
 plain | write-fsync-32m | ms | 100
 plain | cold-read-32m | ms | 60
-plain | destroy-finishrun-500 | ms | 200
+plain | destroy-finishrun-500 | ms | 160
 plain | start-clean | ms | 180
 plain | start-after-crash-500-dirty | ms | 230
 plain | disk0-read | runs | 1550
 plain | disk0-read | bytes | 33223680
 plain | disk1-read | runs | 448
 plain | disk1-read | bytes | 46381056
-plain | disk0-write | runs | 3036
-plain | disk0-write | bytes | 211038208
-plain | disk0-flush | runs | 350
+plain | disk0-write | runs | 3019
+plain | disk0-write | bytes | 210907136
+plain | disk0-flush | runs | 338
 plain | disk0-flush | bytes | 0
 plain | disk1-write | runs | 796
 plain | disk1-write | bytes | 177188864
 plain | disk1-flush | runs | 66
 plain | disk1-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000010995166827
+plain | clock-at-end | ns | 1700000010915166827
 plain | rng-at-end | hash | 6247060885279664209
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)

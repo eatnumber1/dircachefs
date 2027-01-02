@@ -7792,15 +7792,18 @@ absl::Status FinishRun(Context &ctx, std::optional<uint32_t> gone_connection) {
   ctx.events->ShutdownBegin(ctx);
   RETURN_IF_ERROR(RecordFailures(ctx));
   ASSIGN_OR_RETURN(bool writer_left, WriterOutlivesTheStop(ctx));
-  RETURN_IF_ERROR(ctx.db.Checkpoint());
-  // Model: StopCkpt.
-  ctx.events->Checkpointed(ctx);
   if (writer_left) {
+    // No commit of the flag syncs the log here, and what the sync of SQLite's
+    // checkpoint at the close says is lost. StartRun's commits opened the log.
+    RETURN_IF_ERROR(ctx.db.MakeDurable());
     return FailedPreconditionErrorBuilder()
            << "A file is still open for writing through the mount; leaving "
               "the clean-shutdown flag unset, so the next start forgets "
               "what it may change";
   }
+  // No checkpoint comes before it: kSync puts every commit on the disk with
+  // this one, and refuses after a sync that failed. Another program that reads
+  // the cache would hold a checkpoint back. SQLite makes one when db closes.
   RETURN_IF_ERROR(ctx.db.Transaction(
       [&]() -> absl::Status {
         if (gone_connection.has_value()) {

@@ -124,7 +124,6 @@ ResolveCommit 45244
 ResolveProbe 22622
 Restart 2958
 StartRun 3356
-StopCkpt 10796
 StopFlag 5638
 SyncClearDirty 312246
 UnlinkDirStat 4986
