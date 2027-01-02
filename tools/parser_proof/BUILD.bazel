@@ -30449,7 +30449,7 @@ OPENING_STUBS = [
     "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenERNS_7RequestERKNS_10AnswerMarkElbNS0_7HoldRowE",
     "_ZN4dcfs10OpenFileAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedr" +
     "ock11CredentialsERKNS7_14FileDescriptorENSt3__117basic_string_viewIcNS" +
-    "E_11char_traitsIcEEEEi",
+    "E_11char_traitsIcEEEEib",
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
     "_ZN4dcfs8CreateAtERNS_7ContextERNS_7RequestERKNS_8MutationERKN7bedrock" +
@@ -30818,13 +30818,21 @@ MAKE_PLANTS = {
             "another-errno",
             "                return OpenFileAt(ctx_, state, mutation, " +
             "caller, parent_fd,\n" +
-            "                                  name, open_flags)\n" +
+            "                                  name, open_flags, " +
+            "request.kill_suidgid)\n" +
             "                    .status();\n",
             "                OpenFileAt(ctx_, state, mutation, caller, " +
             "parent_fd,\n" +
-            "                           name, open_flags)\n" +
+            "                           name, open_flags, " +
+            "request.kill_suidgid)\n" +
             "                    .IgnoreError();\n" +
             "                return status;\n",
+        ),
+        (
+            "the_callers_capability_not_told",
+            "open-what-is-there-kill",
+            "name, open_flags, request.kill_suidgid)\n",
+            "name, open_flags, false)\n",
         ),
         (
             "a_new_file_asked_for_and_another_opened",
