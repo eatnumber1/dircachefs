@@ -102,6 +102,15 @@ std::string ReadOrEmpty(const std::string &path) {
   return text.ok() ? *text : "";
 }
 
+// Whether `word` of a Bazel command is one that a listing of its tests has and
+// the run has not: nothing is built, no events go to BuildBuddy, and the event
+// file is read.
+bool IsListingFlag(std::string_view word) {
+  return word == "--nobuild" || word == "--bes_backend=" ||
+         word == "--bes_results_url=" ||
+         absl::StartsWith(word, "--build_event_json_file=");
+}
+
 class HistoryGateTest : public ::testing::Test {
  protected:
   // Makes `path` a program that does `lines` (scripted_program.cc) and then
@@ -381,7 +390,7 @@ class HistoryGateTest : public ::testing::Test {
 
   // Expects the listing of the coverage run (its last command in .listing)
   // and that run (its last in .coverage) to differ in nothing before `--`
-  // but the listing's `--nobuild` and event file: the flags of a listing are
+  // but what makes it a listing (IsListingFlag): the flags of a listing are
   // the run's own.
   void ExpectListingFlagsAreTheRuns() {
     auto flags = [](const std::string &log, bool run) {
@@ -392,10 +401,7 @@ class HistoryGateTest : public ::testing::Test {
       std::string line = lines.back();
       line = line.substr(0, line.find(" -- "));
       for (std::string_view word : absl::StrSplit(line, ' ')) {
-        if (word == "--nobuild" ||
-            absl::StartsWith(word, "--build_event_json_file=")) {
-          continue;
-        }
+        if (IsListingFlag(word)) continue;
         kept.emplace_back(word);
       }
       // The coverage log starts with the commit it ran at.
@@ -3736,6 +3742,7 @@ TEST_F(DiffCoverageTest, ATestIncompatibleUnderCoverageIsDroppedAndNamed) {
                 "--combined_report=lcov --skip_incompatible_explicit_targets "
                 "--test_summary=short --test_output=errors "
                 "--ui_event_filters=+info,+error,+warning --nobuild "
+                "--bes_backend= --bes_results_url= "
                 "--build_event_json_file="));
   EXPECT_THAT(Log(".listing"),
               HasSubstr(" -- //tools:host_only_test //tools:widget_test\n"));
@@ -5325,9 +5332,7 @@ class RunSetTest : public HistoryGateTest {
   static std::string WithoutListingFlags(std::string_view line) {
     std::vector<std::string> kept;
     for (std::string_view word : absl::StrSplit(line, ' ')) {
-      if (word == "--nobuild" ||
-          absl::StartsWith(word, "--build_event_json_file=") ||
-          absl::StartsWith(word, "--profile=")) {
+      if (IsListingFlag(word) || absl::StartsWith(word, "--profile=")) {
         continue;
       }
       kept.emplace_back(word);
