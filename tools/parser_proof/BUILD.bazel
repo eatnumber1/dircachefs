@@ -18489,10 +18489,10 @@ call_proof(
         (
             "written_file_not_held",
             "written-not-held",
-            "    held = HeldFd(file);\n" +
+            "    held = HeldFd(file->fd);\n" +
             "  } else {\n" +
             "    HoldUntilForget(request, mark, id, file->fd);\n",
-            "    held = HeldFd(file);\n" +
+            "    held = HeldFd(file->fd);\n" +
             "  } else {\n",
         ),
         (
@@ -18548,7 +18548,7 @@ call_proof(
             "  file.LetGo();\n" +
             "  open_files_.Erase(id);\n" +
             "  return held;\n",
-            "  if (!delete_row) std::move(file->fd).Leak();\n" +
+            "  if (!delete_row) new HeldFd(file->fd);\n" +
             "  file.LetGo();\n" +
             "  open_files_.Erase(id);\n" +
             "  return held;\n",
@@ -19304,13 +19304,13 @@ call_proof(
             "write_descriptor_kept",
             "asked-beside-its-own-open-file",
             "  file.DropWriterState();\n" +
-            "  file.fd = *std::move(path_fd);\n",
-            "  file.fd = *std::move(path_fd);\n",
+            "  file.fd = HeldFd(*std::move(path_fd));\n",
+            "  file.fd = HeldFd(*std::move(path_fd));\n",
         ),
         (
             "shared_descriptor_kept",
             "asked-beside-its-own-open-file",
-            "  file.fd = *std::move(path_fd);\n" +
+            "  file.fd = HeldFd(*std::move(path_fd));\n" +
             "  BackingCall(request, \"NoOpenFileLeft\");\n",
             "  BackingCall(request, \"NoOpenFileLeft\");\n",
         ),
@@ -19466,10 +19466,10 @@ call_proof(
         (
             "shared_descriptor_lost",
             "descriptors",
-            "  file.fd = *std::move(path_fd);\n" +
+            "  file.fd = HeldFd(*std::move(path_fd));\n" +
             "  BackingCall(request, \"NoOpenFileLeft\");\n",
-            "  std::move(file.fd).Leak();\n" +
-            "  file.fd = *std::move(path_fd);\n" +
+            "  new HeldFd(file.fd);\n" +
+            "  file.fd = HeldFd(*std::move(path_fd));\n" +
             "  BackingCall(request, \"NoOpenFileLeft\");\n",
         ),
         (
@@ -19784,7 +19784,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  // A hold that a failed record kept goes on: only a record " +
             "ends it.\n",
-            "  std::move(file->fd).Leak();\n" +
+            "  new HeldFd(file->fd);\n" +
             "  file.LetGo();\n" +
             "  open_files_.Erase(id);\n" +
             "  // A hold that a failed record kept goes on: only a record " +

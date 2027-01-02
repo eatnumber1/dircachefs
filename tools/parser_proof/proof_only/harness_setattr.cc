@@ -387,7 +387,7 @@ void ARemovedOne() {
                .ctime = absl::FromUnixSeconds(kChangedBefore)};
   row.st.st_mode = g_setattr.before.mode;
   row.st.st_nlink = 0;
-  static RawOpenFile descriptor;
+  static RawHeldFd descriptor;
   descriptor.fd = kRequestRemovedFd;
   g_removed_record.fd = &descriptor;
 }
@@ -537,7 +537,8 @@ void ProveRequest(const Case &c) {
   Storage<HeldBox<BackingFile>> open_file;
   BackingFile &file =
       std::construct_at(Cleared(open_file.value), BackingFile())->value;
-  *reinterpret_cast<int *>(&file.fd) = kRequestOpenFd;
+  RawHeldFd shared = {.fd = kRequestOpenFd};
+  *reinterpret_cast<RawHeldFd **>(&file.fd) = &shared;
   file.refs = 1;
   file.writable_refs = IsWriter(c) ? 1 : 0;
   file.capability_removed = c.capability_removed;

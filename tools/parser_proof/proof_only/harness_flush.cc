@@ -74,7 +74,7 @@ void Prove() {
   Opens(fs).emplace(kHandle, OpenFile{.ino = kId, .writable = writable});
   BackingFile &file = *BackingFiles(fs).find(kId)->second;
   const FileDescriptor *written_through =
-      file.write_fd.has_value() ? &*file.write_fd : &file.fd;
+      file.write_fd.has_value() ? &*file.write_fd : &*file.fd;
   SharedFd was = SharedFdOf(fs, kId);
   g_open.failed = false;
 
