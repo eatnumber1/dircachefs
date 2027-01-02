@@ -37,8 +37,10 @@
 // The invariant checker's own statements (InvariantChecker::kSqlMarker) are
 // left out: what is counted is what the daemon itself costs.
 //
-// Not thread-safe: dcfs serves one request at a time.
+// Not thread-safe, as dcfs serves one request at a time, but for what a
+// connection tells it: several connections of a database may do so at once.
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -172,8 +174,8 @@ class CostCounter final : public ProtocolEvents {
   // request's are not mixed with the start's.
   void CheckRunStarted(Context &ctx) override;
 
-  const Counts &counts() const { return counts_; }
-  void Reset() { counts_ = Counts(); }
+  Counts counts() const;
+  void Reset();
   // The counts as the lines written to the file.
   std::string Text() const;
 
@@ -193,7 +195,11 @@ class CostCounter final : public ProtocolEvents {
   std::string name_;
   std::string temp_name_;
   Publishing publishing_;
+  // But for the counts of the statements, which are the three below.
   Counts counts_;
+  std::atomic<int64_t> steps_ = 0;
+  std::atomic<int64_t> transactions_ = 0;
+  std::atomic<int64_t> durable_transactions_ = 0;
   // The bookkeeping of the request in progress (between CheckRequestBegin
   // and CheckRequestEnd; null otherwise), and the count its last end saw.
   const Bookkeeping *in_request_ = nullptr;

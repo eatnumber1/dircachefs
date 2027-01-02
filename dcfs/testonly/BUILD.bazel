@@ -812,6 +812,45 @@ qemu_cc_test(
     ],
 )
 
+# What a test sees of the statements on every connection of a database.
+cc_library(
+    name = "connection_watch",
+    srcs = ["connection_watch.cc"],
+    hdrs = ["connection_watch.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/log:check",
+        "@absl//absl/status",
+        "@bedrock//bedrock:sqlite",
+        "@bedrock//bedrock:status",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+qemu_cc_test(
+    name = "connection_watch_test",
+    size = "small",
+    srcs = ["connection_watch_test.cc"],
+    deps = [
+        ":connection_watch",
+        ":cost_counter",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:sqlite",
+        "@bedrock//bedrock:sqlite_database",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The testonly daemon's checker and counter (checking_observers.h).
 cc_library(
     name = "checking_observers",
@@ -969,6 +1008,7 @@ cc_library(
         ":assert_may_wait_for_disk",
         ":cache_rows",
         ":capabilities",
+        ":connection_watch",
         ":cost_counter",
         ":fs_faults",
         ":invariant_checker",

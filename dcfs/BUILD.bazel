@@ -2973,6 +2973,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs/testonly:own_request",
     "//dcfs/testonly:atime_fixture",
+    "//dcfs/testonly:connection_watch",
     "//dcfs/testonly:dir_cache_fs_test_fixture",
     "//dcfs/testonly:fs_faults",
     "//dcfs/testonly:restore_faults",

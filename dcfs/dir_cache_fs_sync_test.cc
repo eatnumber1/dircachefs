@@ -79,6 +79,7 @@
 #include "dcfs/sync_point.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/atime_fixture.h"
+#include "dcfs/testonly/connection_watch.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
@@ -3208,19 +3209,9 @@ void PointUnderFaultsTest::Change(int round, Changed &changed) {
 }
 
 void PointUnderFaultsTest::PointWithFault() {
+  AtEachStatement each(
+      watch_, [&](std::string_view) { return fault_.Now(Fails::kStatement); });
   ::sqlite3 *db = db_.Get();
-  ASSERT_EQ(
-      sqlite3_trace_v2(
-          db, SQLITE_TRACE_STMT,
-          [](unsigned /*event*/, void *absl_nonnull fault,
-             void *absl_nullable /*statement*/, void *absl_nullable /*sql*/) {
-            if (static_cast<Fault *>(fault)->Now(Fails::kStatement)) {
-              sqlite3_interrupt(HarnessDb());
-            }
-            return 0;
-          },
-          &fault_),
-      SQLITE_OK);
   sqlite3_commit_hook(
       db,
       [](void *absl_nonnull fault) {
@@ -3229,7 +3220,6 @@ void PointUnderFaultsTest::PointWithFault() {
       &fault_);
   EndSyncPoint();
   sqlite3_commit_hook(db, nullptr, nullptr);
-  ASSERT_EQ(sqlite3_trace_v2(db, 0, nullptr, nullptr), SQLITE_OK);
 }
 
 std::vector<InodeId> PointUnderFaultsTest::DurableByFsyncs(

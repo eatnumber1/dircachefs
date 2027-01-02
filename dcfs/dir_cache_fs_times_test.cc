@@ -42,7 +42,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
-#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -86,6 +85,7 @@
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/atime_fixture.h"
 #include "dcfs/testonly/cache_rows.h"
+#include "dcfs/testonly/connection_watch.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
@@ -1999,21 +1999,6 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
   EXPECT_EQ(attr.st.st_size, std::string_view("storedafter").size());
 }
 
-// SQLite's own work since the last call, in steps of its virtual machine, but
-// for the invariant checker's: a scan of a table is one step of its statement
-// (CostCounter), whatever it passes over.
-int64_t TakeVirtualMachineSteps(sqlite3::Connection &db) {
-  int64_t steps = 0;
-  for (sqlite3_stmt *absl_nullable stmt = sqlite3_next_stmt(db.Get(), nullptr);
-       stmt != nullptr; stmt = sqlite3_next_stmt(db.Get(), stmt)) {
-    int64_t of_this =
-        sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_VM_STEP, /*resetFlg=*/1);
-    std::string_view sql = sqlite3_sql(stmt);
-    if (!sql.starts_with(InvariantChecker::kSqlMarker)) steps += of_this;
-  }
-  return steps;
-}
-
 // A sync point holds none of the dirty set in memory (docs/rules/design/
 // bounded-memory.md), and reads a bounded part of it at each step, between two
 // requests, on a backing that cannot be synced too, whose dirty set grows at
@@ -2041,9 +2026,9 @@ TEST_F(ClockTest, AStepOfAFailingPointCostsTheSameWhateverTheDirtySetsSize) {
     ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
     clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
     int64_t most = 0;
-    TakeVirtualMachineSteps(db_);
+    CountsInstructions work(watch_, InvariantChecker::kSqlMarker);
     while (fs_->RunDueSyncPoint(request_)) {
-      most = std::max(most, TakeVirtualMachineSteps(db_));
+      most = std::max(most, work.Take());
     }
     dearest.push_back(most);
   }

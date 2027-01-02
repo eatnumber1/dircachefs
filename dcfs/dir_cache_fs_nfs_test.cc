@@ -79,6 +79,7 @@
 #include "dcfs/rename_plan.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
+#include "dcfs/testonly/connection_watch.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
@@ -1124,7 +1125,7 @@ class NamesBelowTest : public DirCacheFSTest {
     std::vector<std::string> list(names.begin(), names.end());
     ASSIGN_OR_RETURN(MountpointsOnBacking found,
                      CheckMountpointsOnBacking(ctx_.filesystem, source, list));
-    FailsAStatement failure(db_, start_fails_at_, start_fails_in_);
+    FailsAStatement failure(watch_, start_fails_at_, start_fails_in_);
     absl::Status started =
         Startup(ctx_, request_, std::move(source), boot_id, mount_id_,
                 /*dead_connection_lives=*/false, found);
@@ -3000,12 +3001,12 @@ class FailedReadAfter final : public ProtocolEvents {
 // Fails the `failing`th statement after the backing call `call`.
 class FailedStatementAfter final : public ProtocolEvents {
  public:
-  FailedStatementAfter(sqlite3::Connection &db, std::string_view call,
+  FailedStatementAfter(ConnectionWatch &watch, std::string_view call,
                        int failing)
-      : db_(db), call_(call), failing_(failing) {}
+      : watch_(watch), call_(call), failing_(failing) {}
   void BackingCall(Context & /*ctx*/, std::string_view what,
                    absl::SourceLocation /*loc*/) override {
-    if (what == call_) failure_.emplace(db_, failing_);
+    if (what == call_) failure_.emplace(watch_, failing_);
   }
   // Ends it. False if there was no such statement.
   bool End() {
@@ -3015,7 +3016,7 @@ class FailedStatementAfter final : public ProtocolEvents {
   }
 
  private:
-  sqlite3::Connection &db_;
+  ConnectionWatch &watch_;
   std::string call_;
   int failing_;
   std::optional<FailsAStatement> failure_;
@@ -3046,7 +3047,7 @@ TEST_F(LateRequestTest, AFailureLeavesOutTheNameOrFailsTheListing) {
   int failing = 0;
   bool failed = true;
   while (failed) {
-    FailedStatementAfter statement(ctx_.db, kReadsNames, ++failing);
+    FailedStatementAfter statement(watch_, kReadsNames, ++failing);
     observers_->Add(&statement);
     absl::StatusOr<ListingPart> part = ListPart(kRootInode, false, 0);
     observers_->Remove(&statement);
@@ -3146,7 +3147,7 @@ class FailedReadTest : public RenameAcrossTest {
   bool ReplaceAFileWithAFailedStatement(int failing) {
     InodeId id = MakeLinked({});
     WriteFile(Path("mp/a/b/from"));
-    FailedStatementAfter statement(db_, "renameat2", failing);
+    FailedStatementAfter statement(watch_, "renameat2", failing);
     observers_->Add(&statement);
     checker_->RecordViolations(true);
     EXPECT_EQ(Rename(below_.deep, "from", outside_.deep, "to").error, 0);
