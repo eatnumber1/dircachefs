@@ -2449,7 +2449,8 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
   // Review L7: deciding to keep it takes no write transaction (every read
   // OPEN asks): it works on a read-only connection.
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
-  ctx_.atime_not_due = {};
+  // Another count of changes than any, so the row is read.
+  ctx_.atimes_not_due.Keep({.id = r.id, .changes = -1}, 0);
   EXPECT_THAT(Touch(ctx_, r.id, later, Stamps),
               IsOkAndHolds(AtimeTouch::kNotDue));
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
@@ -2536,6 +2537,40 @@ TEST_F(MetadataCacheTest, ATimeThatIsNotDueIsNotAskedForAgain) {
   ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("target"));
   EXPECT_THAT(Touch(ctx_, link.id, kSecond, Stamps),
               IsOkAndHolds(AtimeTouch::kUnknownAttrs));
+}
+
+// Nor is the row of either read again where two are asked for in turn.
+// No proof, and none was tried: that no statement runs is SQLite's to say, of
+// which crux has none. What is kept of each is proved (harness_atimes_not_due).
+TEST_F(MetadataCacheTest, TimesNotDueAreKeptOfRowsInTurn) {
+  constexpr uint64_t kIno = 58;       // chosen
+  constexpr uint64_t kOtherIno = 59;  // chosen
+  constexpr struct timespec kFirst = {.tv_sec = kStxCtimeSeconds + 1,
+                                      .tv_nsec = 0};
+  constexpr struct timespec kSecond = {.tv_sec = kStxCtimeSeconds + 2,
+                                       .tv_nsec = 0};
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, BeginFill(ctx_), Handle("h58"), Stx(kIno, S_IFDIR), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult other,
+                       UpsertInode(ctx_, BeginFill(ctx_), Handle("h59"),
+                                   Stx(kOtherIno, S_IFDIR), 0));
+  for (InodeId id : {row.id, other.id}) {
+    ASSERT_THAT(Touch(ctx_, id, kFirst, Stamps),
+                IsOkAndHolds(AtimeTouch::kMoved));
+  }
+  for (InodeId id : {row.id, other.id}) {
+    ASSERT_THAT(Touch(ctx_, id, kSecond, Stamps),
+                IsOkAndHolds(AtimeTouch::kNotDue));
+  }
+  StepCount count;
+  db_.set_observer(&count);
+  for (InodeId id : {row.id, other.id}) {
+    EXPECT_THAT(Touch(ctx_, id, kSecond, Stamps),
+                IsOkAndHolds(AtimeTouch::kNotDue));
+  }
+  EXPECT_EQ(count.steps, 0);
+  db_.set_observer(nullptr);
 }
 
 // What is remembered of one is not said of another, whose time is due.

@@ -4679,12 +4679,13 @@ SqlOutcome TargetRead(const SqlDb &db, std::span<const SqlCell> args) {
 
 absl::StatusOr<std::vector<SqlCells>> RunCachedReadlink(
     Context &ctx, std::span<const SqlCell> args) {
-  ctx.atime_not_due = {};
+  // Of another count of changes than any: what is found after it is its own.
+  ctx.atimes_not_due.Keep({.id = Number(args[0]), .changes = -1}, 0);
   ASSIGN_OR_RETURN(std::string target, CachedReadlink(ctx, Number(args[0])));
   SqlCells row = {std::move(target), std::monostate{}};
-  if (ctx.atime_not_due.id == Number(args[0])) {
-    row[1] = ctx.atime_not_due.atime;
-  }
+  std::optional<int64_t> atime = ctx.atimes_not_due.Find(
+      {.id = Number(args[0]), .changes = ctx.db.TotalChanges()});
+  if (atime.has_value()) row[1] = *atime;
   return std::vector<SqlCells>{std::move(row)};
 }
 
