@@ -34,12 +34,14 @@ struct ConfiguredRun {
 // and VIEW stands for it. Different VIEWs and symmetries are not compared.
 std::vector<std::string> SubsumedRuns(std::span<const ConfiguredRun> runs);
 
-// A line for each configuration with a VIEW that does not check
-// EpochSnapshotCurrent. Every view of the dcfs.tla model forgets D's epoch and
-// the slots' snapshots of it, and that property is what makes it sound
-// (formal/MC.tla, EpochView). Not a known bug's: its model is not the code's,
-// and its test fails if the view hides the bug.
-std::vector<std::string> ViewsWithoutEpochProperty(
+// A line for each configuration whose VIEW nothing shows to be sound. One of
+// the dcfs.tla model has to check EpochSnapshotCurrent: its views forget D's
+// epoch and the slots' snapshots of it (formal/MC.tla, EpochView). Another
+// model has to be in kCountedViews (subsumed_runs.cc), and its configuration
+// may check no temporal property, which may tell apart states that the view
+// merges. Not a known bug's: its model is not the code's, and its test fails if
+// the view hides the bug.
+std::vector<std::string> ViewsWithoutTheirCheck(
     std::span<const ConfiguredRun> runs);
 
 }  // namespace dcfs
