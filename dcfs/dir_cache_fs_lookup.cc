@@ -109,6 +109,8 @@ absl::StatusOr<bool> DirCacheFS::RefusesTheWalk(Request &request,
   // The server's call was interrupted, or the directory is gone.
   int error = StatusToErrno(asked);
   if (error == EINTR || error == ESTALE) return asked;
+  // The backing has none so long, so the kernel was told of none.
+  if (name.size() > ctx_.name_max) return asked;
   // The kernel detaches every mount on a name that it holds, or below, at any
   // error of a LOOKUP but these two (docs/design.md, "Who gets in").
   // Pinned: FuseRevalidateFactsTest.AFailedLookupDetachesWhatIsMountedOnTheName
