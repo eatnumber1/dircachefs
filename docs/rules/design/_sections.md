@@ -3026,9 +3026,12 @@ Step 23.4.
   refresh or drop (`formal/README.md`, "What is modelled, and what is not");
   a trim discards the backing's free space, never that of dcfs's cache
   filesystem. Their arguments are the same for a 32-bit caller, whose are
-  forwarded. A reply has the bytes that the backing writes and no more
-  (`BytesWritten`): of a label ext4 writes 17, xfs 13 and btrfs the label
-  without its NUL, and of `FS_IOC_GETVERSION`'s long each writes an int. The
+  forwarded. A reply has the bytes that the backing writes and no more: of
+  `FS_IOC_GETVERSION`'s long each filesystem writes an int, and of a label ext4
+  writes 17, xfs 13 and btrfs the label without its NUL. No ioctl says how many
+  they were, so dcfs asks for a label twice, with its buffer full of one value
+  and then of another, and answers with the bytes before the first that differs
+  (`FilesystemIoctlFd`, `dcfs/backing.cc`). That holds for each type of filesystem. The
   kernel copies to the caller as many as the reply has
   (`fs/fuse/ioctl.c:fuse_do_ioctl`, Linux v6.18), and a caller's buffer may be
   no longer than what is written natively. Until 2027-01-01 dcfs answered with

@@ -26,15 +26,11 @@ enum class Forwarded : uint8_t {
 inline constexpr size_t kOutSize = 4;
 // FS_IOC_GETVERSION's number says a long (include/uapi/linux/fs.h).
 inline constexpr size_t kVersionSize = 8;
-// Of a label: the 17 bytes that ext4 writes (fs/ext4/ioctl.c:
-// ext4_ioctl_getlabel) and three more. The real one is of 256 (FSLABEL_MAX);
-// so many a string holds in itself (AnyOutput, ioctl_stubs.cc).
+// Of a label. The real one is of 256 (FSLABEL_MAX), which is the same to the
+// handler; so many a string holds in itself (AnyOutput, ioctl_stubs.cc).
 inline constexpr size_t kLabelSize = 20;
 using Input = std::array<char, kOutSize>;
 using Output = std::array<char, kLabelSize>;
-
-// The filesystems whose count of a label's bytes is known (ioctl_stubs.cc).
-enum class LabelOf : uint8_t { kExt4, kXfs, kBtrfs, kAnother };
 
 struct IoctlGhost {
   // The request, and the call that was made for it.
@@ -44,7 +40,6 @@ struct IoctlGhost {
   size_t in_size = 0;
   size_t out_size = 0;
   Forwarded forwarded = Forwarded::kNone;
-  LabelOf label_of = LabelOf::kAnother;
 
   // Whether the caller has CAP_SYS_ADMIN, and whether its capabilities were
   // read.
