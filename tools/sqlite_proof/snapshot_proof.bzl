@@ -299,8 +299,7 @@ def _run(
         sqlite = ":sqlite",
         asserts = True,
         fill_locals = False,
-        stop_at_first = False,
-        overrides = []):
+        stop_at_first = False):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -311,6 +310,7 @@ def _run(
             "//dcfs:context",
             "//dcfs:metadata_cache",
             "//dcfs:migrate",
+            "//dcfs/testonly:assert_may_wait_for_disk",
             "@bedrock//bedrock/proof:crucible",
             "@absl//absl/base:nullability",
             "@absl//absl/status",
@@ -324,8 +324,7 @@ def _run(
         name = name + "_bc",
         dep = ":" + name + "_lib",
         asserts = asserts,
-        overrides = [":cache_world", ":heap", ":os_stubs", sqlite] +
-                    overrides,
+        overrides = [":cache_world", ":heap", ":os_stubs", sqlite],
         flags = _FILL_LOCALS if fill_locals else [],
         only_needed = True,
         plants = plants,
@@ -349,8 +348,7 @@ def snapshot_proof(
         plants = [],
         deps = [],
         asserts = True,
-        fill_locals = False,
-        overrides = []):
+        fill_locals = False):
     """`source` proved: NAME_proof_test, and that the proof can fail.
 
     `memory_mb` is what one run of crux takes (its .measure), for Bazel not to
@@ -368,9 +366,6 @@ def snapshot_proof(
     use, so that a read of one that was not is no error: for a function that
     moves a string so short that it has its bytes in itself. libc++ moves all
     of them, also those after its end, which crux takes for a mistake.
-
-    `overrides` are stand-ins beside those that every proof has, in the setup
-    too: //tools/parser_proof:mutex_stubs, for a function that takes a lock.
     """
     _run(
         name,
@@ -380,7 +375,6 @@ def snapshot_proof(
         deps,
         asserts = asserts,
         fill_locals = fill_locals,
-        overrides = overrides,
     )
     verdict_test(name + "_proof_test", name, ["valid"])
     for side in vacuity:
@@ -393,7 +387,6 @@ def snapshot_proof(
             deps,
             asserts = asserts,
             fill_locals = fill_locals,
-            overrides = overrides,
             stop_at_first = True,
         )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
@@ -430,7 +423,6 @@ def snapshot_proof(
                 sqlite = ":" + run + "_plant_lib",
                 asserts = asserts,
                 fill_locals = fill_locals,
-                overrides = overrides,
                 stop_at_first = run not in _FOUND_LATER,
             )
         else:
@@ -453,7 +445,6 @@ def snapshot_proof(
                 plants = [":" + run + "_plant_lib"],
                 asserts = asserts,
                 fill_locals = fill_locals,
-                overrides = overrides,
                 stop_at_first = run not in _FOUND_LATER,
             )
         verdict_test(run + "_canary_test", run, ["found", what])

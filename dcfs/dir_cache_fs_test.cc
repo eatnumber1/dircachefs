@@ -91,6 +91,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/session_loop.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
@@ -2803,6 +2804,7 @@ class OverlapAfterSyscall : public ProtocolEvents {
  public:
   explicit OverlapAfterSyscall(InodeId id) : id_(id) {}
   void MutationSyscall(Context &ctx, const absl::Status & /*status*/) override {
+    AssertMayWaitForDisk();
     absl::StatusOr<Mutation> other = BeginAttrChange(ctx, id_);
     ASSERT_THAT(other, IsOk());
     other->End();
@@ -3750,6 +3752,7 @@ TEST_F(DirCacheFSTest, AForgetEndsLikeAnyRequest) {
 // crash on: the directory's trace ends ("gone") at the probe, and the kept
 // file's nodeid trace has its probe.
 TEST_F(DirCacheFSTest, CrashBetweenUnlinkAndPhase3LeavesNoRow) {
+  AssertMayWaitForDisk();
   WriteFile(Path("f"));
   WriteFile(Path("kept"));
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
@@ -3825,6 +3828,7 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterAFailedPhase3IsBornDirty) {
 // lookup of the name after it inserts the row, which must be born dirty
 // (formal/known_bugs/borndirty_fill_unmarked_after_crash).
 TEST_F(DirCacheFSTest, ARowAFillInsertsAfterACrashBeforePhase3IsBornDirty) {
+  AssertMayWaitForDisk();
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   {
@@ -4153,6 +4157,7 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWithAnotherLinkKeepsItsRowOnEstale) {
 // (a link whose phase 3 never ran: its phase 1 alone), the row stays (review
 // F2 of row F1513): that phase 1 counted the link
 TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
+  AssertMayWaitForDisk();
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -4176,6 +4181,7 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
 // that had two links keeps its row, and the name that is left leads to it. One
 // whose count was unknown may lose its last name, so it is hidden, and is held.
 TEST_F(DirCacheFSTest, EstaleOfAnUnheldFileKeepsTheRowUnlessItHadOneLink) {
+  AssertMayWaitForDisk();
   WriteFile(Path("two"));
   WriteFile(Path("unknown"));
   for (std::string_view name : {"two", "unknown"}) {

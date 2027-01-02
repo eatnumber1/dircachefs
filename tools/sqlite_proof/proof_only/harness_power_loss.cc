@@ -14,6 +14,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 #include "tools/sqlite_proof/proof_only/os_ghost.h"
 
@@ -55,6 +56,7 @@ void EndOfSetup() {
 namespace {
 
 void Prove() {
+  AssertMayWaitForDisk();
   Context &ctx = World();
   NoteWrites();
 #ifdef SYNC

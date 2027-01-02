@@ -63,6 +63,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -298,6 +299,7 @@ class State {
   }
 
   void Begin(std::span<const InodeId> ids) {
+    AssertMayWaitForDisk();
     ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginMutation(ctx_, ids, [] {
                            return absl::OkStatus();
                          }));
@@ -310,6 +312,7 @@ class State {
     rule_.Begin(ids);
   }
   void BeginFails(std::span<const InodeId> ids) {
+    AssertMayWaitForDisk();
     EXPECT_THAT(
         BeginMutation(ctx_, ids, [] { return ErrnoToStatus(EIO, "no"); }),
         ::testing::Not(IsOk()));

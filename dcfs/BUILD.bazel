@@ -4593,6 +4593,7 @@ cc_library(
     ],
     deps = [
         ":backing_filesystem",
+        ":cache",
         ":change_clock",
         ":context",
         ":disk_wait",
@@ -4665,6 +4666,7 @@ cc_test(
         ":metadata_cache",
         ":migrate",
         ":mount_fds",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "//dcfs/testonly:cache_rows",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",

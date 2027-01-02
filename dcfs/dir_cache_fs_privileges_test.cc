@@ -64,6 +64,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
@@ -389,6 +390,7 @@ TEST_F(AskedAsTheCallerTest, WhatIsSureIsNotAsked) {
 // Attributes that are marked unknown, as after a chown whose outcome could not
 // be read, settle nothing: the owner may be another.
 TEST_F(AskedAsTheCallerTest, UnknownAttributesSettleNothing) {
+  AssertMayWaitForDisk();
   constexpr uid_t kOldOwner = 1000;
   WriteFile(Path("f"));
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf("v"), 0), IsOk());

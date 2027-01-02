@@ -61,6 +61,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/subvolume.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
@@ -116,6 +117,7 @@ class EstaleParentTest : public DirCacheFSTest {
   // `parent`: the caller does what the syscall would have.
   absl::Status CrashInRemoval(InodeId parent, std::string_view name,
                               InodeId id) {
+    AssertMayWaitForDisk();
     RETURN_IF_ERROR(SetCleanShutdown(db_, false));
     ASSIGN_OR_RETURN(Mutation phase1, BeginRemove(ctx_, parent, name, id));
     phase1.End();  // In memory only: the database keeps phase 1 alone.
@@ -1011,6 +1013,7 @@ TEST_F(GoneRowsTest, ARowWhoseProbeFailedIsDecidedLater) {
 // after its phase 1. If the link never happened, the row goes at the next
 // start, as before the LINK; if it did, the row stays.
 TEST_F(GoneRowsTest, ACutLinkOfAnUnnamedFileLeavesNoRowOfAGoneOne) {
+  AssertMayWaitForDisk();
   Start();
   Created unnamed = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(unnamed.reply.error, 0);

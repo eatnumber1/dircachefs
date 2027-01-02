@@ -22,6 +22,7 @@
 #include "bedrock/proof/crucible.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 #include "tools/sqlite_proof/proof_only/os_ghost.h"
 
@@ -127,6 +128,7 @@ void CheckInode(bool after) {
 // xattrs that a change can only remove; the names forgotten that it gives back;
 // and an open transaction.
 void Prove() {
+  AssertMayWaitForDisk();
   Context &ctx = World();
   // As after a sync point, so that what sets it is seen.
   ctx.dirty.any = false;

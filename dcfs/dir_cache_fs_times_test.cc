@@ -648,6 +648,7 @@ TEST_F(AtimeTest, ACleanReleaseKeepsTheRowsOwnMark) {
 // and is not clean all the same: no copy, nothing to compare (FindsTheCopy
 // asks for a valid one). A sync point clears the mutation's mark first.
 TEST_F(AtimeTest, ALastReleaseOfAHoldWithNoCopyIsNotClean) {
+  AssertMayWaitForDisk();
   MakeOldFile();
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -4312,6 +4313,7 @@ TEST_F(ClockTest, AFailedAtimeSetThatTheBackingTookDropsTheStamp) {
 // does not have. The overlap begins and ends at the setattr's phase-3 statx,
 // the first statx after the backing took the new time.
 TEST_F(ClockTest, AnOverlappedAtimeSetStillDropsTheStamp) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));

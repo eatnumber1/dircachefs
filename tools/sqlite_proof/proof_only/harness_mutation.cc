@@ -18,6 +18,7 @@
 #include "bedrock/proof/crucible.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 #include "tools/sqlite_proof/proof_only/os_ghost.h"
 
@@ -101,6 +102,7 @@ void CheckNothingBegun(const Context &ctx, const absl::Status &error) {
 // log that was synced, or of one whose sync failed, which may have all of the
 // phase 1 though it said an error.
 void Prove() {
+  AssertMayWaitForDisk();
   Context &ctx = World();
   // As after a sync point, so that what sets it is seen.
   ctx.dirty.any = false;
@@ -125,6 +127,7 @@ void Prove() {
 // With DIRTY_BEFORE an earlier mutation of both, which has ended, and left what
 // is known of them.
 void EndOfSetup() {
+  AssertMayWaitForDisk();
   if (!kDirtyBefore) return;
   constexpr std::array<InodeId, 2> kIds = {kParent.id, kChild.id};
   absl::StatusOr<Mutation> begun =

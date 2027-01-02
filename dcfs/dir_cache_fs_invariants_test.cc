@@ -62,6 +62,7 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
@@ -244,6 +245,7 @@ std::string ChangingAtPhase1(std::string_view op) {
 }
 
 TEST_F(NoPhase1RefusalDeathTest, EntriesChangingAtAnUnlinksPhase1) {
+  AssertMayWaitForDisk();
   WriteFile(Path("a"));
   Start();
   ASSERT_THAT(Id("a"), IsOk());
@@ -257,6 +259,7 @@ TEST_F(NoPhase1RefusalDeathTest, EntriesChangingAtAnUnlinksPhase1) {
 }
 
 TEST_F(NoPhase1RefusalDeathTest, EntriesChangingAtARenamesPhase1) {
+  AssertMayWaitForDisk();
   WriteFile(Path("a"));
   Start();
   ASSERT_THAT(Id("a"), IsOk());

@@ -57,6 +57,7 @@
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/session_loop.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
@@ -155,6 +156,7 @@ TEST_F(DirCacheFSTest, ASourceThatCannotBeReadIsAnError) {
 // root's and the three files'), the ones gone (f, which something else has
 // open), those whose handle says ESTALE and the ones that could not be probed.
 TEST_F(DirCacheFSTest, RecoveryLogsItsProbeSummary) {
+  AssertMayWaitForDisk();
   WriteFile(Path("f"));
   WriteFile(Path("kept"));
   WriteFile(Path("stale"));
@@ -191,6 +193,7 @@ TEST_F(DirCacheFSTest, RecoveryLogsItsProbeSummary) {
 // counted as gone, with the lifetime model's probe (formal/lifetime.tla's
 // ProbeRow) told so.
 TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
+  AssertMayWaitForDisk();
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(
@@ -592,6 +595,7 @@ TEST_F(DirCacheFSTest, AFailedCheckpointAtStartFailsTheStart) {
 // trace_tests/recover_crash.log keeps the root's), the first start dies in
 // RecoverDirty, the second's probe of the row fails, and the third's does it.
 TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("f"));
   WriteFile(Path("g"));

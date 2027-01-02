@@ -40,6 +40,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/cache.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
@@ -2526,11 +2527,14 @@ absl::Status ForgetEachSide(Context &ctx, std::span<const InodeId> ids) {
 
 }  // namespace
 
-absl::StatusOr<Mutation> BeginMutation(Context &ctx,
-                                       std::span<const InodeId> ids,
-                                       absl::FunctionRef<absl::Status()> body,
-                                       DirtyNeeds needs,
-                                       std::span<const InodeId> crossing) {
+// BeginMutation under the caller's write lock, through its `db`: what is known
+// of the marks holds until they are committed, and the mutation is in flight
+// before another transaction asks CanFill.
+absl::StatusOr<Mutation> BeginLocked(Context &ctx, sqlite3::Connection &db,
+                                     std::span<const InodeId> ids,
+                                     absl::FunctionRef<absl::Status()> body,
+                                     DirtyNeeds needs = DirtyNeeds::kChanged,
+                                     std::span<const InodeId> crossing = {}) {
   bool known = crossing.empty() && absl::c_all_of(ids, [&ctx](InodeId id) {
                  return ctx.dirty.durable.contains(id);
                });
@@ -2551,7 +2555,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
   auto each_id = [&](absl::FunctionRef<void(InodeId)> each) {
     for (InodeId id : ids) each(id);
   };
-  absl::Status committed = ctx.db.Transaction(
+  absl::Status committed = db.Transaction(
       [&]() -> absl::Status {
         RETURN_IF_ERROR(body());
         RETURN_IF_ERROR(ForgetEachSide(ctx, crossing));
@@ -2576,6 +2580,15 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
   // same step).
   ctx.events->MutationBegun(ctx, each_id, !known);
   return mutation;
+}
+
+absl::StatusOr<Mutation> BeginMutation(Context &ctx,
+                                       std::span<const InodeId> ids,
+                                       absl::FunctionRef<absl::Status()> body,
+                                       DirtyNeeds needs,
+                                       std::span<const InodeId> crossing) {
+  WriteLock lock(ctx.cache);
+  return BeginLocked(ctx, lock.db(), ids, body, needs, crossing);
 }
 
 Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids) {
@@ -2719,10 +2732,11 @@ absl::StatusOr<std::vector<InodeId>> RowsOfNumber(Context &ctx, uint64_t ino) {
 
 absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory,
                                  uint64_t ino) {
+  WriteLock lock(ctx.cache);
   ASSIGN_OR_RETURN(std::vector<InodeId> ids, RowsOfNumber(ctx, ino));
   // (Over the transaction: the name is known already.)
   Mutation links_of_before = BeginGuardsOnly(ctx, ids);
-  return ctx.db.Transaction([&]() -> absl::Status {
+  return lock.db().Transaction([&]() -> absl::Status {
     for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     ids.push_back(directory);
     return MarkDirty(ctx, ids);
@@ -2731,9 +2745,10 @@ absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory,
 
 absl::StatusOr<Mutation> BeginHiddenNameChange(
     Context &ctx, std::span<const InodeId> directories, uint64_t ino) {
+  WriteLock lock(ctx.cache);
   ASSIGN_OR_RETURN(std::vector<InodeId> ids, RowsOfNumber(ctx, ino));
   ids.insert(ids.end(), directories.begin(), directories.end());
-  return BeginMutation(ctx, ids, [&]() -> absl::Status {
+  return BeginLocked(ctx, lock.db(), ids, [&]() -> absl::Status {
     for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     return absl::OkStatus();
   });

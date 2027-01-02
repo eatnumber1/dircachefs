@@ -69,6 +69,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sync_point.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/own_request.h"
@@ -510,6 +511,7 @@ void RetryCounter::NameResolved(Context & /*ctx*/, Ino /*parent*/,
 }
 
 void MutateWhilePopulating::PopulateStarted(Context &ctx, Ino dir) {
+  AssertMayWaitForDisk();
   if (!every_time_ && std::exchange(done_, true)) return;
   absl::StatusOr<Mutation> mutation = BeginAttrChange(ctx, dir);
   ASSERT_THAT(mutation, IsOk());
@@ -519,6 +521,7 @@ void MutateWhilePopulating::PopulateStarted(Context &ctx, Ino dir) {
 void MutateAfterTheProbe::ResolveProbed(Context &ctx, Ino parent,
                                         std::string_view /*name*/,
                                         const NameProbe & /*probe*/) {
+  AssertMayWaitForDisk();
   absl::StatusOr<Mutation> mutation = BeginAttrChange(ctx, parent);
   ASSERT_THAT(mutation, IsOk());
   mutation->End();

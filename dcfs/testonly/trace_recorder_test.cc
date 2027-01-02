@@ -50,6 +50,7 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -260,6 +261,7 @@ TEST_F(TraceRecorderTest, ForgottenInodeInATransactionHidesNothing) {
 // ended since its snapshot: one that records after a mutation is
 // unexplained.
 TEST_F(TraceRecorderTest, SilentRefreshThatRecordsOverAMutationIsUnexplained) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
@@ -297,6 +299,7 @@ TEST_F(TraceRecorderTest, SilentRefreshWithNothingMeanwhileIsSilent) {
 // (MutationSyscallStarting, which checks that phase 1 came first) is
 // unexplained: the check is not skippable by leaving the call out.
 TEST_F(TraceRecorderTest, ASyscallWithNoStartEventIsUnexplained) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
@@ -313,6 +316,7 @@ TEST_F(TraceRecorderTest, ASyscallWithNoStartEventIsUnexplained) {
 // although a mutation of the child ran since the fill's snapshot is
 // unexplained (not a stutter over valid attributes).
 TEST_F(TraceRecorderTest, ChildRowFilledAgainstTheGuardIsUnexplained) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
@@ -342,6 +346,7 @@ TEST_F(TraceRecorderTest, ChildRowFilledAgainstTheGuardIsUnexplained) {
 // CanFill agree with a fill that the model's whole getattr, snapshotted at
 // the event, does not allow.
 TEST_F(TraceRecorderTest, ChildRowFilledWithALateSnapshotIsUnexplained) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
@@ -385,6 +390,7 @@ TEST_F(TraceRecorderTest, ChildRowFilledWithoutItsSnapshotEventIsUnexplained) {
 // event (ParentLookupStarted): with no mutation since, a child_fill line;
 // with one since, unexplained.
 TEST_F(TraceRecorderTest, ParentRowFilledIsCheckedFromParentLookupStarted) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   ASSERT_OK_AND_ASSIGN(InodeId e, MakeDir(d, "e", 11));
   StartTrace();
@@ -415,6 +421,7 @@ TEST_F(TraceRecorderTest, ParentRowFilledIsCheckedFromParentLookupStarted) {
 // A mutation of the directory in flight at the fill (its phase 1 before the
 // snapshot event, its end after the fill) makes recording unexplained too.
 TEST_F(TraceRecorderTest, ParentRowFilledOverAMutationInFlightIsUnexplained) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   ASSERT_OK_AND_ASSIGN(InodeId e, MakeDir(d, "e", 11));
   StartTrace();
@@ -465,6 +472,7 @@ TEST_F(TraceRecorderTest, AListedRowsBeginLineSaysWhetherItsParentWasMarked) {
 // one of its names to d; otherwise it is unexplained (a wrong id passed to
 // a Begin* function would otherwise just cut d).
 TEST_F(TraceRecorderTest, DirectoryNamedByAnUnresolvedRequestIsUnexplained) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
@@ -479,6 +487,7 @@ TEST_F(TraceRecorderTest, DirectoryNamedByAnUnresolvedRequestIsUnexplained) {
 }
 
 TEST_F(TraceRecorderTest, DirectoryNamedByTheRequestsResolveIsCut) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
@@ -514,6 +523,7 @@ RenamePlan PlanInRoot(InodeId src) {
 // with the syscall's status.
 void RenameInRoot(Context &ctx, InodeId src, unsigned int flags,
                   const absl::Status &syscall) {
+  AssertMayWaitForDisk();
   RequestScope request(*ctx.events, ctx,
                        {.op = Op::kRename,
                         .ino = kRootInode,
@@ -588,6 +598,7 @@ TEST_F(TraceRecorderTest, RenameRefusedByItsSyscallIsReplied) {
 }
 
 TEST_F(TraceRecorderTest, RenameReplyingAnotherErrnoThanItsSyscallIsCut) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
   ASSERT_THAT(LinkDentry(ctx_, kRootInode, "a", a), IsOk());
   StartTrace();
@@ -620,6 +631,7 @@ TEST_F(TraceRecorderTest, RenameReplyingAnotherErrnoThanItsSyscallIsCut) {
 // attribute change of D (step 12.11): its phase 1, syscall (which names no
 // name) and End are lines of an "attrchange" request.
 TEST_F(TraceRecorderTest, IoctlOfADirectoryIsAGetattrOrAnAttributeChange) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
@@ -798,6 +810,7 @@ TEST_F(TraceRecorderTest, AnInterruptedListingHasProbedTheNamesBefore) {
 // A mutation has no interruption point in the model, so an interrupt that is
 // seen amid it is no line.
 TEST_F(TraceRecorderTest, AnInterruptAmidAMutationIsNoLine) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
@@ -866,6 +879,7 @@ TEST_F(TraceRecorderTest, ReplyLineCarriesTheErrnoSent) {
 // out-of-band change can do it): its trace is cut there, not ended with a
 // reply line that ReplyObservable would reject (step 12.7b).
 TEST_F(TraceRecorderTest, CreateWhoseNewNameVanishedIsCut) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {

@@ -72,6 +72,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/atime_fixture.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
@@ -1584,6 +1585,7 @@ TEST_F(StopStartTest, ACrashOfARunThatWroteNothingRecoversNothing) {
 // The same crash after the run marked one of the carried objects again
 // (known_bugs/carry_touched_row): that row is recovered, the others are not.
 TEST_F(StopStartTest, ACrashRecoversTheCarriedRowsItsRunTouched) {
+  AssertMayWaitForDisk();
   InodeId made[] = {new_};
   ASSERT_THAT(MarkDirty(ctx_, made), IsOk());
   ASSERT_THAT(EndRun(), IsOk());

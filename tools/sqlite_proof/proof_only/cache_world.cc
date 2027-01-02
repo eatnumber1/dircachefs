@@ -22,6 +22,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
@@ -33,6 +34,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/sql_statements.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 
 namespace dcfs {
 namespace {
@@ -126,6 +128,7 @@ bool ReadsHolds(Context &ctx) {
 // Prepares what begins the writes of a file: of one that is not dirty, and of
 // one that is.
 bool BeginsWrites(Context &ctx) {
+  AssertMayWaitForDisk();
   constexpr std::array<InodeId, 1> kIds = {kGoneAgain};
   auto nothing = [] { return absl::OkStatus(); };
   return BeginMutation(ctx, kIds, nothing).ok() &&
@@ -280,6 +283,10 @@ constexpr std::string_view kRows =
 // NOLINTNEXTLINE(misc-use-internal-linkage): native_half.cc calls it.
 void ProofPrefix() __asm__("proof_prefix");
 void ProofPrefix() {
+  AssertMayWaitForDisk();
+  // With asserts absl looks for deadlocks at each lock, in memory that it maps
+  // itself, which the setup has none of.
+  absl::SetMutexDeadlockDetectionMode(absl::OnDeadlockCycle::kIgnore);
   g_world = Opened(g_world_place);
   Check(Migrate(g_world->db, RootOf(kSource)).ok(), "setup: migrate");
   Check(g_world->db.ExecScript(kRows).ok(), "setup: rows");

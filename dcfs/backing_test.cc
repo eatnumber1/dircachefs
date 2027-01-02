@@ -996,6 +996,7 @@ class ChangeAtTheFirstProbe final : public ProtocolEvents {
 
 // Nor are the xattrs that a lookup read of a file while one of them changed.
 TEST_F(BackingTest, ALookupRecordsNoXattrsAMutationOvertook) {
+  AssertMayWaitForDisk();
   ASSERT_TRUE(xattrs_supported_);
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   std::string names[] = {"file"};
@@ -1083,6 +1084,7 @@ TEST_F(BackingTest, ListingReconcilesARowWithAnUnknownBirthTime) {
 // --- Durability: sync points and recovery (step 4.10) -----------------------
 
 TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {
+  AssertMayWaitForDisk();
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId hl1, Id("hl1"));
@@ -1111,6 +1113,7 @@ TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {
 // The time is for a line of the log alone: without a clock, from the beginning
 // or by the end, the sync is made all the same.
 TEST_F(BackingTest, SyncBackingNeedsNoClock) {
+  AssertMayWaitForDisk();
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   for (const std::vector<ClockReading> &reads :
@@ -1157,6 +1160,7 @@ TEST_F(BackingTest, AStartGoesOnWithTheLastRunsDirtyClock) {
 // under coroutines, where a sync point can run while a request waits on
 // its syscall.)
 TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
+  AssertMayWaitForDisk();
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
   ASSERT_THAT(SyncBacking(ctx_, request_), IsOk());
   ASSERT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
@@ -1318,6 +1322,7 @@ TEST_F(BackingTest, StartRunNeedsTheNamesThatItForgets) {
 }
 
 TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
@@ -1416,6 +1421,7 @@ void FailWritesTo(sqlite3::Connection &db, int which_file) {
 }
 
 TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(StartRun(ctx_, request_, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
@@ -1480,6 +1486,7 @@ TEST_F(BackingTest, AWrittenFileOfARunThatDiedNeedsWhatAFailedOneDoes) {
 // SQLite's own checkpoint, at the close of the last connection, fails.
 // No proof: none was tried, as the log is SQLite's, and so is what reads it.
 TEST_F(BackingTest, TheNextStartReadsTheLogThatAStopLeft) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   for (bool is_read : {true, false}) {
     SCOPED_TRACE(is_read);
@@ -1572,6 +1579,7 @@ class StoppedExt4Test : public BackingTest {
 // of the filesystem (a new unique mount id), recovers the rows
 // (known_bugs/start_trusts_new_instance).
 TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRemountRecoversIt) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(StartRun(ctx_, request_, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
@@ -1592,6 +1600,7 @@ TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRemountRecoversIt) {
 // across failures, it grows by every inode a phase 1 marks for as long as
 // the backing cannot be synced, with no bound (row F150).
 TEST_F(StoppedExt4Test, AFailedSyncPointEmptiesTheKnownDurableRows) {
+  AssertMayWaitForDisk();
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(StartRun(ctx_, request_, "boot-1", kMountId), IsOk());
@@ -1809,6 +1818,7 @@ TEST_F(BackingTest, ACloneOfARemovedSourceFails) {
 // that name, not relist the whole directory. A sibling whose attributes
 // are unknown shows whether it was re-probed.
 TEST_F(BackingTest, ReresolvingOneUnknownNameProbesOnlyThatName) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
@@ -2706,6 +2716,7 @@ TEST(FlushFdTest, TellsTheErrorOfTheDup) {
 // xattrs on a backing descriptor and then writes SQLite; crux-llvm has no
 // stand-in for those syscalls or the cache database.
 TEST_F(BackingTest, ANamedRemovedFilesXattrsAskTheFill) {
+  AssertMayWaitForDisk();
   if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        BackingOpenat(DirFd::kCwd, Path("file"), O_RDONLY));

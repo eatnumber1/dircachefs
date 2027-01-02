@@ -2910,6 +2910,7 @@ TEST_F(MetadataCacheTest, ForgetUnnamedRowsSearchesTheUnlinkedIndex) {
 // The names a phase 1 reports forgotten are its own: a vector given again
 // for another phase 1 holds that one's names, not both.
 TEST_F(MetadataCacheTest, APhase1ReportsOnlyTheNamesItForgot) {
+  AssertMayWaitForDisk();
   constexpr uint64_t kIno = 73;
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(kIno));
   std::string_view changed[] = {"user.a"};
@@ -2931,6 +2932,7 @@ TEST_F(MetadataCacheTest, APhase1ReportsOnlyTheNamesItForgot) {
 // which GetXattr refuses) fails the phase 1 whole, BeginAttrChange's and
 // BeginAtimeSet's alike, recording nothing (no dirty row).
 TEST_F(MetadataCacheTest, APhase1WhoseRemovedXattrCannotBeReadFails) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(72));
   ASSERT_THAT(ForgetXattr(ctx_, g.id, "security.capability"), IsOk());
   ASSERT_THAT(db_.Exec("PRAGMA ignore_check_constraints = 1"), IsOk());
@@ -2952,6 +2954,7 @@ TEST_F(MetadataCacheTest, APhase1WhoseRemovedXattrCannotBeReadFails) {
 // ... and a forget that the database refuses (a constraint's ABORT: the
 // cache's FAILED_PRECONDITION) fails it too.
 TEST_F(MetadataCacheTest, APhase1WhoseForgetIsRefusedFails) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(73));
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
                        "xattrs WHEN NEW.state = 'unknown' "
@@ -3273,6 +3276,7 @@ TEST_F(MetadataCacheTest, AnXattrSqliteHasNoMemoryForIsNotEmpty) {
 // and writes afterwards: with no such value it must record nothing, not what
 // comes after the read alone.
 TEST_F(MetadataCacheTest, APhase1WithNoMemoryForAnXattrRecordsNothing) {
+  AssertMayWaitForDisk();
   constexpr uint64_t kSomeIno = 70;
   // Longer than any real capability, so that its copy is the most that phase 1
   // asks for: with room for the rest, there is a limit that refuses it alone.
@@ -3665,6 +3669,7 @@ TEST_F(MetadataCacheTest, XattrOpsOnMissingInode) {
 // a Setxattr/Removexattr makes just that one name unknown, and phase 3
 // makes it present or absent, without ever clearing completeness.
 TEST_F(MetadataCacheTest, XattrStatesArePerName) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(71));
   const std::vector<std::pair<std::string, std::string>> all = {
       {"user.a", "1"}, {"user.b", "2"}};
@@ -3709,6 +3714,7 @@ TEST_F(MetadataCacheTest, XattrStatesArePerName) {
 // removexattr's phase 3 needs no refresh to answer a later getxattr), and a
 // name with no row is unknown.
 TEST_F(MetadataCacheTest, XattrAbsentIsKnownWhileTheSetIsIncomplete) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(72));
   ASSERT_THAT(BeginXattrChange(ctx_, r.id, "user.a"), IsOk());
   ASSERT_THAT(CachedRemoveXattr(ctx_, r.id, "user.a"), IsOk());
@@ -3792,6 +3798,7 @@ constexpr int kSynchronousNormal = 1;
 constexpr int kSynchronousFull = 2;
 
 TEST_F(MetadataCacheTest, BeginMutationIsDurableUntilIdsAreKnownDirty) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(31));
   ctx_.dirty = {};
@@ -3856,6 +3863,7 @@ TEST_F(MetadataCacheTest, BeginMutationIsDurableUntilIdsAreKnownDirty) {
 // Phase 1 of every mutation kind names exactly the inodes it changes, and
 // marks their state unknown, durably.
 TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId a, MakeDir(kRootInode, "a", 20));
   ASSERT_OK_AND_ASSIGN(InodeId b, MakeDir(kRootInode, "b", 21));
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
@@ -4033,6 +4041,7 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
 // the caller resolved, nor for one still in flight, which only takes away
 // their phase 3's ownership.
 TEST_F(MetadataCacheTest, BeginRenameAndBeginRemoveRefuseNothing) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult x, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult y, Make(31));
@@ -4063,6 +4072,7 @@ TEST_F(MetadataCacheTest, BeginRenameAndBeginRemoveRefuseNothing) {
 // A LINK's phase 1 counts its link before it happens, so that the row's count
 // is never below the object's (row F3078; schema.sql, inodes.nlink).
 TEST_F(MetadataCacheTest, ALinkIsCountedBeforeItHappens) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(70));
   ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, f.id));
   ASSERT_THAT(BeginLink(ctx_, f.id, kRootInode, "m"), IsOk());
@@ -4074,6 +4084,7 @@ TEST_F(MetadataCacheTest, ALinkIsCountedBeforeItHappens) {
 // A phase 1 fails, whole, if the object has no row or the row cannot be
 // written: no syscall follows one that did not say so.
 TEST_F(MetadataCacheTest, APhaseOneThatCannotSayWhatItKnowsFails) {
+  AssertMayWaitForDisk();
   constexpr InodeId kNoSuchRow = 999;
   EXPECT_THAT(BeginRemove(ctx_, kRootInode, "n", kNoSuchRow),
               StatusIs(absl::StatusCode::kNotFound));
@@ -4162,6 +4173,7 @@ TEST_F(MetadataCacheTest, ClearDirtyPutsBackTheKeptRowsInInodeOrder) {
 // at any moment between BeginSync (just before the syncfs) and ClearDirty,
 // or if it was added after BeginSync.
 TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatChangedDuringTheSync) {
+  AssertMayWaitForDisk();
   constexpr uint64_t kFirst = 30;
   constexpr uint64_t kInodes = 7;  // The names below.
   std::vector<InodeId> ids;
@@ -4225,6 +4237,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatChangedDuringTheSync) {
 //    even if the snapshot did not list the open, and a fill snapshot from
 //    before the release cannot record anything.
 TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatWasOpenForWritingDuringTheSync) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(31));
   ASSERT_THAT(SyncClear(), IsOk());
@@ -4266,6 +4279,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatWasOpenForWritingDuringTheSync) {
 // kept. Kept: `keep`, and what was open for writing at BeginSync; not
 // added: a `keep` inode that was not dirty.
 TEST_F(MetadataCacheTest, ClearDirtyWhenNothingMovedIsExact) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(31));
   ASSERT_OK_AND_ASSIGN(UpsertResult h, Make(32));
@@ -4295,6 +4309,7 @@ TEST_F(MetadataCacheTest, ClearDirtyWhenNothingMovedIsExact) {
 // BeginSync moves nothing during the syncfs, but its syscall may come
 // after it, so its row stays.
 TEST_F(MetadataCacheTest, ClearDirtyKeepsAMutationInFlightWhenNothingMoved) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult m, Make(31));
   ASSERT_THAT(SyncClear(), IsOk());
@@ -4317,6 +4332,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsAMutationInFlightWhenNothingMoved) {
 // rule keeps it: every insert stamps its row past the snapshot
 // (Context::dirty.seq).
 TEST_F(MetadataCacheTest, ClearDirtyKeepsARowMarkedAfterTheSnapshot) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult n, Make(31));
   ASSERT_THAT(SyncClear(), IsOk());
@@ -4335,6 +4351,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsARowMarkedAfterTheSnapshot) {
 // all. A small prune bound (FillGuards::max_touched) gets there with three
 // mutations instead of 65536.
 TEST_F(MetadataCacheTest, ClearDirtyKeepsEverythingPastTheFloor) {
+  AssertMayWaitForDisk();
   ctx_.fills.max_touched = 2;
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(31));
@@ -4480,6 +4497,7 @@ TEST_F(MetadataCacheTest, ARecoveryThatCannotForgetTheCapabilityIsUndone) {
 // reader) between phase 1 and phase 3 of a mkdir: the parent's pre-create
 // attributes must not be served as current.
 TEST_F(MetadataCacheTest, BeginCreateMarksTheParentsAttributesUnknown) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 20));
   ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, d));
   ASSERT_TRUE(before.valid);
@@ -4495,6 +4513,7 @@ TEST_F(MetadataCacheTest, BeginCreateMarksTheParentsAttributesUnknown) {
 // sibling s, then phase 3. "s" -- which exists -- must stay unknown, not
 // become absent.
 TEST_F(MetadataCacheTest, PhaseThreeDoesNotUndoAnotherInvalidation) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult s, Make(21));
   ASSERT_THAT(LinkDentry(ctx_, d, "s", s.id), IsOk());
@@ -4525,6 +4544,7 @@ TEST_F(MetadataCacheTest, PhaseThreeDoesNotUndoAnotherInvalidation) {
 // caller uses it (the backing layer's fills all take the snapshot before
 // their first syscall).
 TEST_F(MetadataCacheTest, FillAfterACompletedMutationDoesNotOverwrite) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   // The fill snapshots, then (suspended in its statx) reads the old mode.
   CacheFill fill = BeginFill(ctx_);
@@ -4552,6 +4572,7 @@ TEST_F(MetadataCacheTest, FillAfterACompletedMutationDoesNotOverwrite) {
 }
 
 TEST_F(MetadataCacheTest, FillDuringAMutationDoesNotCache) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(31));
   ASSERT_OK_AND_ASSIGN(Mutation setxattr,
                        BeginXattrChange(ctx_, f.id, "user.k"));
@@ -4579,6 +4600,7 @@ TEST_F(MetadataCacheTest, FillDuringAMutationDoesNotCache) {
 }
 
 TEST_F(MetadataCacheTest, OverlappingMutationsDoNotOwnTheirPhase3) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(33));
   ASSERT_OK_AND_ASSIGN(Mutation first, BeginXattrChange(ctx_, f.id, "user.k"));
   ASSERT_OK_AND_ASSIGN(Mutation second, BeginAttrChange(ctx_, f.id));
@@ -4592,6 +4614,7 @@ TEST_F(MetadataCacheTest, OverlappingMutationsDoNotOwnTheirPhase3) {
 }
 
 TEST_F(MetadataCacheTest, FillWithNoConcurrentMutationCaches) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(34));
   {
     // A mutation that ended before the fill's snapshot does not matter.
@@ -4617,6 +4640,7 @@ TEST_F(MetadataCacheTest, FillWithNoConcurrentMutationCaches) {
 // that name unknown, leaving the directory's other names -- including the
 // ones known absent because the listing is complete -- as they were.
 TEST_F(MetadataCacheTest, PhaseOneMarksOnlyItsOwnNameUnknown) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult x, Make(21));
   ASSERT_THAT(LinkDentry(ctx_, d, "x", x.id), IsOk());
@@ -4648,6 +4672,7 @@ TEST_F(MetadataCacheTest, PhaseOneMarksOnlyItsOwnNameUnknown) {
 // with a new rowid: a rename over an existing name, or a failed rmdir
 // (phase 1 marks the name unknown, the failure path resolves it again).
 TEST_F(MetadataCacheTest, ListDirCursorSurvivesRenameOverAndFailedRemove) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult a, Make(21));
   ASSERT_OK_AND_ASSIGN(UpsertResult b, Make(22));
@@ -4741,6 +4766,7 @@ TEST_F(MetadataCacheTest, ARelinkThatCannotMakeItsRowDirtyFails) {
 // that cannot be written the mutation is not begun: its row keeps what it
 // needed.
 TEST_F(MetadataCacheTest, AMutationRaisesItsRowsNeedsOrFailsWithoutBeginning) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(31));
   InodeId both[] = {f.id, g.id};
@@ -4777,6 +4803,7 @@ TEST_F(MetadataCacheTest, AMutationRaisesItsRowsNeedsOrFailsWithoutBeginning) {
 // A file that a program has open for writing may be stored to with no request,
 // so its row needs the file written out, whatever the change needs itself.
 TEST_F(MetadataCacheTest, AChangeOfAFileOpenForWritingNeedsItWritten) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   absl::flat_hash_set<int64_t> open_for_write = {f.id};
   ctx_.open_for_write = &open_for_write;
@@ -4868,6 +4895,7 @@ TEST_F(MetadataCacheTest, AStartKeepsAFailureByHowTheLastRunEnded) {
 // The start of a write makes the attributes unknown, and when that cannot
 // be written no mutation begins and no row is made dirty.
 TEST_F(MetadataCacheTest, AWriteThatCannotMakeTheAttributesUnknownFails) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_THAT(SyncClear(), IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_unknown BEFORE UPDATE ON "
@@ -4883,6 +4911,7 @@ TEST_F(MetadataCacheTest, AWriteThatCannotMakeTheAttributesUnknownFails) {
 
 // Which rows a hidden name's file has is read before anything is marked.
 TEST_F(MetadataCacheTest, AHiddenNameWhoseRowsCannotBeReadChangesNothing) {
+  AssertMayWaitForDisk();
   // The statement can be refused as well as any step of it.
   ASSERT_THAT(db_.Exec("ALTER TABLE inodes RENAME COLUMN backing_ino TO moved"),
               IsOk());
@@ -5101,6 +5130,7 @@ TEST_F(ANodeidComesBackTest, OnlyTheSameDirectoryIsAtAMountpointsName) {
 // fill guards.
 TEST_F(MetadataCacheTest,
        RecordNamedAfterACompletedMutationLeavesAttributesUnknown) {
+  AssertMayWaitForDisk();
   ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(kUnnamedIno));
   ASSERT_THAT(LinkDentry(ctx_, kRootInode, "n", made.id), IsOk());
   ctx_.unnamed_rows = true;

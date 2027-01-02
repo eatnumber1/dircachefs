@@ -724,6 +724,7 @@ TEST_F(DirCacheFSTest, AnotherErrorOfTheRootIsNotTheObjects) {
 // (//tools/parser_proof:xattr_for_client_proof_test) over stubs of its calls.
 // It cannot run the kernel's own, with the request and the reply, as here.
 TEST_F(DirCacheFSTest, AnUnknownXattrIsReadThoughItChangesMeanwhile) {
+  AssertMayWaitForDisk();
   constexpr uint32_t kRoom = 64;
   WriteFile(Path("f"));
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf("v"), 0), IsOk());

@@ -519,6 +519,7 @@ class LateRequestTest : public LeftHiddenNamesTest {
 
   // Killed in a rename of "old", and started again on `boot_id`.
   void KillInTheRename(std::string_view boot_id = "boot") {
+    AssertMayWaitForDisk();
     InodeId old = static_cast<InodeId>(Lookup(d_, "old").second.nodeid);
     EndSession(se_);
     se_ = nullptr;
@@ -2452,6 +2453,7 @@ TEST_F(NamesBelowTest, AWalkGoesOnAndTakesNoOtherObject) {
 // While a change of a directory is under way nothing is recorded of it, so on
 // which side it is stays unknown, and is an error.
 TEST_F(NamesBelowTest, ADirectoryThatIsBeingChangedHasNoSideYet) {
+  AssertMayWaitForDisk();
   ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
   ASSERT_THAT(ForgetSides(ctx_, {{e_}}), IsOk());
   InodeId changed[] = {e_};

@@ -1148,6 +1148,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["trace_recorder_test.cc"],
     deps = [
+        ":assert_may_wait_for_disk",
         ":seeded_bitgen",
         ":trace_recorder",
         "//dcfs:backing_filesystem",

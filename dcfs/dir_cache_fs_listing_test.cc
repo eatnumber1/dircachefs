@@ -66,6 +66,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/session_loop.h"
 #include "dcfs/sql_statements.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
@@ -108,6 +109,7 @@ using ::testing::UnorderedElementsAre;
 // and is still in flight (its unlinkat has not run) when the old code built
 // the listing.
 TEST_F(DirCacheFSTest, ReaddirplusListsWhatWasCompleteWhenChecked) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/x"));
   WriteFile(Path("d/y"));
@@ -134,6 +136,7 @@ TEST_F(DirCacheFSTest, ReaddirplusListsWhatWasCompleteWhenChecked) {
 // Readdir of a directory whose own dentry is unknown resolves ".." from the
 // backing filesystem (ParentOf): a suspension point too.
 TEST_F(DirCacheFSTest, ReaddirListsWhatWasCompleteWhenChecked) {
+  AssertMayWaitForDisk();
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/x"));
   WriteFile(Path("d/y"));
@@ -186,6 +189,7 @@ TEST_F(DirCacheFSTest, ARowParentOfInsertsIsBornDirty) {
 // resolve of its name finds cannot be recorded, so no listing gives it; after
 // one resolve the request fails with EAGAIN (TODO(coroutines): wait instead).
 TEST_F(DirCacheFSTest, ReaddirplusIsNotServedWhileAMutationIsInFlight) {
+  AssertMayWaitForDisk();
   WriteFile(Path("a"));
   WriteFile(Path("b"));
   Start();
@@ -583,6 +587,7 @@ TEST_F(DirCacheFSTest, AnUnidentifiedNameOfAListingNotRecordedIsNotAbsent) {
 // So too with a probe beside a change of its directory: each answer is what the
 // probe read, and is not recorded.
 TEST_F(DirCacheFSTest, AProbeNotRecordedAnswersForItsName) {
+  AssertMayWaitForDisk();
   WriteFile(Path("f"));
   Start();
   absl::StatusOr<Mutation> other = BeginCreate(ctx_, kRootInode, "other");
@@ -2211,6 +2216,7 @@ class ReadingInPartsTest : public DirCacheFSTest {
   // The same while d changes, so that nothing read is recorded.
   void ReadAPartAmidAChange() {
     ReadAPartAmidAChange([&] {
+      AssertMayWaitForDisk();
       ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, d_, {}));
       mutation.End();
     });
@@ -2529,6 +2535,7 @@ TEST_F(ReadingInPartsTest, ATinyBufferReadsNoFurther) {
 // lookup is answered all the same. No proof, and none tried: it takes a
 // mutation in flight, with SQLite's rows of both.
 TEST_F(ReadingInPartsTest, ALookupThatCannotRecordItIsAnswered) {
+  AssertMayWaitForDisk();
   Build();
   std::string name = LongName(0);
   ASSERT_OK_AND_ASSIGN(Mutation other, BeginCreate(ctx_, d_, "other"));

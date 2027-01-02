@@ -6285,6 +6285,7 @@ std::vector<SqlTuple> UnlinkedTuples() {
 
 // The entries of the links group.
 std::vector<SqlEntry> MakeLinkEntries() {
+  AssertMayWaitForDisk();
   std::vector<SqlEntry> entries;
   entries.push_back(
       SqlEntry{.name = "EnsureDirectory",

@@ -16,6 +16,7 @@
 #include "bedrock/proof/crucible.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "sqlite3.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 #include "tools/sqlite_proof/proof_only/os_ghost.h"
@@ -57,6 +58,7 @@ void CheckRowsAre(bool after) {
 // Not covered: what harness_get_row.cc does not; a number that no row has, or
 // several have; rows that are dirty before; and an open transaction.
 void Prove() {
+  AssertMayWaitForDisk();
   Context &ctx = World();
   CacheFill before = BeginFill(ctx);
   // (Nothing else is dirty that a sync point could clear.)

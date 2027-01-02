@@ -882,8 +882,8 @@ class Mutation {
   void End();
 
  private:
-  friend absl::StatusOr<Mutation> BeginMutation(
-      Context &ctx, std::span<const InodeId> ids,
+  friend absl::StatusOr<Mutation> BeginLocked(
+      Context &ctx, sqlite3::Connection &db, std::span<const InodeId> ids,
       absl::FunctionRef<absl::Status()> body, DirtyNeeds needs,
       std::span<const InodeId> crossing);
   friend Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids);
@@ -955,7 +955,8 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        absl::FunctionRef<absl::Status()> body,
                                        DirtyNeeds needs = DirtyNeeds::kChanged,
-                                       std::span<const InodeId> crossing = {});
+                                       std::span<const InodeId> crossing = {})
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // A Mutation of `ids` that only moves the fill guards: no transaction and
 // no dirty row, so it cannot fail. Right when the object has no row, when
@@ -976,7 +977,8 @@ Mutation BeginGuardsOnly(Context &ctx, std::span<const InodeId> ids);
 // nlink, are about to change). Dirty: parent. (The new child's row is
 // created, and made dirty, by phase 3: RecordNewChild.)
 absl::StatusOr<Mutation> BeginCreate(Context &ctx, InodeId parent,
-                                     std::string_view name);
+                                     std::string_view name)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // Unlink/Rmdir of (parent, name) -> child: marks `name` unknown, and both
 // attribute sets unknown. Dirty: parent, child.
 //
@@ -986,7 +988,8 @@ absl::StatusOr<Mutation> BeginCreate(Context &ctx, InodeId parent,
 // it, could change what `name` holds. So phase 1 verifies nothing and
 // refuses nothing; it fails only if the database does.
 absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
-                                     std::string_view name, InodeId child);
+                                     std::string_view name, InodeId child)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // Rename of (parent, name) to (newparent, newname), planned (PlanRename) from
 // what the two names hold: marks both names unknown, and the attributes of
 // what the plan says the rename changes. Dirty: the same (plan.changed).
@@ -1000,12 +1003,14 @@ absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
                                      std::string_view name, InodeId newparent,
                                      std::string_view newname,
                                      const RenamePlan &plan,
-                                     std::span<const InodeId> crossing = {});
+                                     std::span<const InodeId> crossing = {})
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // Link of src as (newparent, newname): marks `newname` unknown, and the
 // attributes of newparent and src unknown. Dirty: newparent, src.
 absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,
                                    std::string_view newname,
-                                   std::span<const InodeId> crossing = {});
+                                   std::span<const InodeId> crossing = {})
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // The side-effect xattrs an attribute change's phase 1 makes unknown
 // (DirCacheFS's side-effect xattrs). `changed`, which the change may give
 // any value, are forgotten; `removed`, which it can only take away, unless
@@ -1025,35 +1030,41 @@ struct SideEffectXattrs {
 // are unknown: a make-unknown write, which then holds whatever phase 3
 // does (row F1513, review F3: a drop in phase 3 rolls back with it).
 absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
-                                       const SideEffectXattrs &xattrs = {});
+                                       const SideEffectXattrs &xattrs = {})
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // Setattr, fallback Write, Fallocate and CopyFileRange of `id`: marks its
 // attributes unknown, and its side-effect `xattrs` as SideEffectXattrs
 // says. Dirty: id.
 absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
-                                         const SideEffectXattrs &xattrs = {});
+                                         const SideEffectXattrs &xattrs = {})
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // A listing or a probe of `directory` found a hidden name of the file with the
 // inode number `ino` that an earlier run left: marks the attributes of the
 // file's row, if any, unknown, whose count may have the name, and has CanFill
 // refuse what was read of the file before, which may too. Dirty: both. It is no
 // change: what the caller read of the directory is recorded as it would be
 // without.
-absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory, uint64_t ino);
+absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory, uint64_t ino)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // A change that dcfs makes for itself to a hidden name of the file with the
 // inode number `ino` in `directories` (dcfs/hidden_names.h): marks their
 // attributes and the file's, if it has a row, unknown. Dirty: the same.
 absl::StatusOr<Mutation> BeginHiddenNameChange(
-    Context &ctx, std::span<const InodeId> directories, uint64_t ino);
+    Context &ctx, std::span<const InodeId> directories, uint64_t ino)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // A writable open of `id` (DirCacheFS::BeginWriting): BeginAttrChange, and
 // in the same phase 1 the copy in its held_inodes row, if any, forgotten
 // (formal/dcfs_atime.tla, FOpenW): the writes move the attributes, so the
 // last release must not find them unchanged. Dirty: id.
 absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
-                                     const SideEffectXattrs &xattrs);
+                                     const SideEffectXattrs &xattrs)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 // Setxattr/Removexattr of `name` on `id`: ForgetXattr(name) (only that
 // name unknown) and marks the attributes unknown (the syscall bumps
 // ctime). Dirty: id.
 absl::StatusOr<Mutation> BeginXattrChange(Context &ctx, InodeId id,
-                                          std::string_view name);
+                                          std::string_view name)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
 // Adds `ids` to the dirty set at the default durability, inside the
 // caller's transaction if any, a new row stamped with the next value of

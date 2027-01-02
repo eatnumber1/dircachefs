@@ -221,12 +221,14 @@ cc_library(
         "//dcfs:migrate",
         "//dcfs:mount_fds",
         "//dcfs:sql_statements",
+        "//dcfs/testonly:assert_may_wait_for_disk",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/synchronization",
         "@absl//absl/time",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:sqlite",
@@ -3154,9 +3156,6 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
         # The generation of a row that is found is in a StatusOr that is moved.
         fill_locals = True,
         memory_mb = 15000,
-        # Its setup opens the notes, which takes the write lock.
-        overrides = (["//tools/parser_proof:mutex_stubs"] if "REMOVED" in
-                                                             defines else []),
         plants = [
             (plant, what, "//dcfs:metadata_cache.cc", old, new)
             for plant, what, old, new in plants
@@ -3172,7 +3171,6 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
             "//dcfs:hidden_name_notes",
             "//dcfs:hidden_names",
             "//dcfs:silly_renames",
-            "//dcfs/testonly:assert_may_wait_for_disk",
             "//tools/parser_proof:cleared",
             "//tools/parser_proof:xattr_context",
         ],
@@ -3644,7 +3642,6 @@ _ANOTHER_BOOT = '\\"fedcba98-7654-3210-fedc-ba9876543210\\"'
         name = "hidden_notes_" + name,
         defines = defines or [name.upper()],
         memory_mb = 15000,
-        overrides = ["//tools/parser_proof:mutex_stubs"],
         plants = [
             (plant, what, "//dcfs:hidden_name_notes.cc", old, new)
             for plant, what, old, new in plants
@@ -3659,7 +3656,6 @@ _ANOTHER_BOOT = '\\"fedcba98-7654-3210-fedc-ba9876543210\\"'
             "//dcfs:file_handle",
             "//dcfs:hidden_name_notes",
             "//dcfs:hidden_names",
-            "//dcfs/testonly:assert_may_wait_for_disk",
             "@bedrock//bedrock:sqlite",
             "@bedrock//bedrock:status",
         ],
@@ -3823,7 +3819,6 @@ snapshot_proof(
     # A B-tree's asserts ask how addresses are aligned.
     asserts = False,
     memory_mb = 7500,
-    overrides = ["//tools/parser_proof:mutex_stubs"],
     plants = [
         (
             "by_the_number_alone",
@@ -3852,7 +3847,6 @@ snapshot_proof(
         "//dcfs:hidden_names",
         "//dcfs:silly_renames",
         "//dcfs:sql_statements",
-        "//dcfs/testonly:assert_may_wait_for_disk",
         "//tools/parser_proof:cleared",
         "//tools/parser_proof:xattr_context",
     ],
