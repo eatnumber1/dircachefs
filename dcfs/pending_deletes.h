@@ -13,6 +13,7 @@
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 
 namespace dcfs {
 
@@ -31,7 +32,7 @@ class PendingDeletes {
   // the descriptor held on the object, if any: it may be all that keeps the
   // object, which the row's handle reaches until the retry, and a removed
   // record after it.
-  void NoteRefused(InodeId id, std::optional<FileDescriptor> held);
+  void NoteRefused(InodeId id, HeldFd held);
   // One of the names of `id` is gone, and nobody could read the object since:
   // whether it has a name is read through `held` at the next Retry. Until then
   // `held` keeps the object for its row's handle.
@@ -43,8 +44,7 @@ class PendingDeletes {
   // refused delete stays.
   void Forgotten(InodeId id);
 
-  using Retire =
-      DiskRef<absl::Status(InodeId, std::optional<FileDescriptor> &)>;
+  using Retire = DiskRef<absl::Status(InodeId, HeldFd &)>;
 
   // Reads the unread objects again, then tries the refused deletes again, each
   // once. `is_open` says whether a program has the object open: its last
@@ -58,7 +58,7 @@ class PendingDeletes {
   // row's: with no descriptor the object's inode number, and with it the
   // nodeid, may be another object's by the retry.
   struct Refused {
-    std::optional<FileDescriptor> held;
+    HeldFd held;
     int64_t fuse_gen = -1;
   };
 

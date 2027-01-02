@@ -38,6 +38,7 @@
 #include "fusewire/proc_dir.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/open_file_slot.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/setattr_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
