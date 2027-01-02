@@ -3059,8 +3059,29 @@ it the root (18 + 1 and 8 + 1 + 18). A directory's delegation stayed
 listed after a drop with a file below it held, so the check of nfsd's
 list leaves directories out. The platform `qemu-nfs-7_3` of the table has
 the rows, the same in 10 runs and in 10 more with a pause of 6 s before
-`forget-after-write` (a measurement, not a part of the test). They record
-a wake-up of the export's disk that is not accepted yet (row F4071).
+`forget-after-write` (a measurement, not a part of the test).
+
+They are accepted, as plain NFS does the same. Measured on 7.3.9 (2027-01-01,
+not a part of the test): the scenario through dcfs, and its writes, walks and
+forgets through the NFS mount with dcfs idle, 3 runs each, the same in all 3.
+The export's disk saw, with the closing sync (5 writes, 5 flushes):
+
+| Window | Through | Reads | Writes | Flushes | DELEGRETURN |
+| --- | --- | --- | --- | --- | --- |
+| `forget-after-burst` | dcfs | 3 | 52 | 50 | 18 |
+| `forget-after-burst` | NFS | 2 | 52 | 50 | 22 |
+| `forget-after-write` | dcfs | 3 | 30 | 28 | 27 |
+| `forget-after-write` | NFS | 2 | 32 | 30 | 12 |
+
+The test's lease of 3600 s keeps the delegations until the forget. At nfsd's
+default of 90 s the client returned the write delegations of the burst by
+itself after 111 to 113 s, through dcfs and through NFS, on 6.18 and 7.3 (3
+runs each): one that was not used between two renewals of the lease goes back
+(`fs/nfs/delegation.c:nfs_expire_unreferenced_delegations`). On 7.3 that
+return wrote the disk (20 writes and 18 flushes, once 22 and 20), and the
+forget after it did not (5 and 5). dcfs does not hold that up: what it keeps
+of a written file is an `O_PATH` descriptor, which is no open to NFS.
+
 Before 6.17 nfsd gives no delegation for an open that only writes, and dcfs
 holds a written file by such a descriptor: `forget-after-burst` returns the 6
 of the files it also opened to read, for an xattr, and all else is as on 6.18
