@@ -6579,36 +6579,59 @@ below that violate `NoPlainLoss`.
 
 ### Configurations
 
-Distinct states and TLC's time on a remote executor (3 workers, 2026-12-25;
+Distinct states and TLC's time on a remote executor (3 workers, 2027-01-02;
 the programs are symmetric).
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_nfs_removal.cfg` | two programs, a file to rename over, a second name, one crash or power loss; every property | 4,727,599 | 127 s |
-| `MC_nfs_removal_path.cfg` | with holders of `O_PATH` descriptors; nothing to rename over | 2,785,181 | 83 s |
-| `MC_nfs_removal_path_replace.cfg` | the same with a file to rename over, and one program | 16,728,690 | 405 s |
-| `MC_nfs_removal_apart.cfg` | with the second name in another directory, and one program | 9,200,995 | 191 s |
-| `MC_nfs_removal_twice.cfg` | two crashes or power losses, and one program; a copy may take the place of a name left behind | 8,219,597 | 197 s |
-| `MC_nfs_removal_replace_apart.cfg` | as `_apart` with two programs, and no `O_PATH` descriptor | 17,993,304 | 534 s |
-| `MC_nfs_removal_times_apart.cfg` | the second name in another directory; two programs, which set the times; nothing to rename over | 4,190,229 | 207 s |
-| `MC_nfs_removal_refused.cfg` | a server that refuses calls | 9,062,348 | 374 s |
-| `MC_nfs_removal_times.cfg` | programs that set the directory's times | 7,648,443 | 163 s |
-| `MC_nfs_removal_preserved.cfg` | with a server that keeps open files whose name is removed | 4,692,299 | 192 s |
-| `MC_nfs_removal_served.cfg` | without passthrough: dcfs's descriptor is all that an open has | 4,258,019 | 126 s |
-| `MC_nfs_removal_rmdir.cfg` | one name, so that the directory is removed, and two crashes | 167,267 | 5 s |
-| `MC_nfs_removal_rmdir_apart.cfg` | the second name in another directory, so that the directory is removed while the file has a name; programs that set the times | 6,016,212 | 275 s |
-| `MC_nfs_removal_overtaken.cfg` | with `RELEASE`s that are passed | 2,447,755 | 66 s |
-| `MC_nfs_removal_key_lost.cfg` | two crashes or power losses, and a start with an empty cache, with the notes or without; nothing to rename over | 1,864,171 | 44 s |
-| `MC_nfs_removal_lost_apart.cfg` | the second name in another directory; two crashes or power losses, and an empty cache after them; nothing to rename over | 5,714,254 | 138 s |
-| `MC_nfs_removal_note.cfg` | dcfs cannot write a note, and an empty cache after a crash; also that no program loses a file (`NoPlainLoss`) | 2,298,482 | 58 s |
-| `MC_nfs_removal_note_replace.cfg` | the same with a file to rename over, and no second name | 24,062,792 | 587 s |
-| `MC_nfs_removal_in_flight.cfg` | a `READ` or a `WRITE` of the client's may hold a dentry after the last close; one program | 8,132,334 | 166 s |
-| `MC_nfs_removal_in_flight_rmdir.cfg` | the same with one name and nothing to rename over, so that the directory is removed; two programs | 51,328 | 3 s |
-| `MC_nfs_removal_mount_stays.cfg` | a dead mount may stay with no program on it; programs that set the times, and an empty cache | 1,776,482 | 38 s |
-| `MC_nfs_removal_mount_stays_twice.cfg` | the same with a second name, two crashes or power losses, and nothing to rename over | 741,330 | 18 s |
-| `MC_nfs_removal_overtaken_served.cfg` | `RELEASE`s that are passed, without passthrough; one name, so that the directory is removed, and two crashes | 32,112 | 2 s |
-| `MC_nfs_removal_times_refused.cfg` | programs that set the times, and a server that refuses calls | 77,601 | 5 s |
-| `MC_nfs_removal_restore_refused.cfg` | programs that set the times, a file to rename over, and a server that refuses calls | 7,871,722 | 166 s |
+| `MC_nfs_removal.cfg` | two programs, a file to rename over, a second name, one crash or power loss; every property | 2,233,377 | 64 s |
+| `MC_nfs_removal_path.cfg` | with holders of `O_PATH` descriptors; nothing to rename over | 1,115,095 | 32 s |
+| `MC_nfs_removal_path_replace.cfg` | the same with a file to rename over, and one program | 1,417,948 | 42 s |
+| `MC_nfs_removal_apart.cfg` | with the second name in another directory, and one program | 4,500,483 | 111 s |
+| `MC_nfs_removal_twice.cfg` | two crashes or power losses, and one program; a copy may take the place of a name left behind | 2,878,263 | 83 s |
+| `MC_nfs_removal_replace_apart.cfg` | as `_apart` with two programs, and no `O_PATH` descriptor | 2,964,486 | 106 s |
+| `MC_nfs_removal_times_apart.cfg` | the second name in another directory; two programs, which set the times; nothing to rename over | 2,989,501 | 152 s |
+| `MC_nfs_removal_refused.cfg` | a server that refuses calls | 2,503,587 | 109 s |
+| `MC_nfs_removal_times.cfg` | programs that set the directory's times | 2,056,411 | 45 s |
+| `MC_nfs_removal_preserved.cfg` | with a server that keeps open files whose name is removed | 2,201,379 | 101 s |
+| `MC_nfs_removal_served.cfg` | without passthrough: dcfs's descriptor is all that an open has | 777,799 | 27 s |
+| `MC_nfs_removal_rmdir.cfg` | one name, so that the directory is removed, and two crashes | 64,996 | 2 s |
+| `MC_nfs_removal_rmdir_apart.cfg` | the second name in another directory, so that the directory is removed while the file has a name; programs that set the times | 1,767,600 | 85 s |
+| `MC_nfs_removal_overtaken.cfg` | with `RELEASE`s that are passed | 1,110,992 | 29 s |
+| `MC_nfs_removal_key_lost.cfg` | two crashes or power losses, and a start with an empty cache, with the notes or without; nothing to rename over | 680,758 | 18 s |
+| `MC_nfs_removal_lost_apart.cfg` | the second name in another directory; two crashes or power losses, and an empty cache after them; nothing to rename over | 1,603,888 | 42 s |
+| `MC_nfs_removal_note.cfg` | dcfs cannot write a note, and an empty cache after a crash; also that no program loses a file (`NoPlainLoss`) | 1,958,407 | 53 s |
+| `MC_nfs_removal_note_replace.cfg` | the same with a file to rename over, and no second name | 2,344,666 | 128 s |
+| `MC_nfs_removal_in_flight.cfg` | a `READ` or a `WRITE` of the client's may hold a dentry after the last close; one program | 4,141,689 | 101 s |
+| `MC_nfs_removal_in_flight_rmdir.cfg` | the same with one name and nothing to rename over, so that the directory is removed; two programs | 50,821 | 3 s |
+| `MC_nfs_removal_mount_stays.cfg` | a dead mount may stay with no program on it; programs that set the times, and an empty cache | 1,050,273 | 45 s |
+| `MC_nfs_removal_mount_stays_twice.cfg` | the same with a second name, two crashes or power losses, and nothing to rename over | 639,605 | 17 s |
+| `MC_nfs_removal_overtaken_served.cfg` | `RELEASE`s that are passed, without passthrough; one name, so that the directory is removed, and two crashes | 30,602 | 2 s |
+| `MC_nfs_removal_times_refused.cfg` | programs that set the times, and a server that refuses calls | 75,890 | 5 s |
+| `MC_nfs_removal_restore_refused.cfg` | programs that set the times, a file to rename over, and a server that refuses calls | 2,411,324 | 68 s |
+
+#### What the large configurations leave out
+
+`MC_nfs_removal_path_replace.cfg`, `_note_replace` and `_replace_apart` have a
+`VIEW`: TLC takes two states for one that differ only in what no later step and
+no invariant reads. After the last crash or power loss that a configuration
+allows, that is most of what the disk and the notes have: they are for the next
+run, and none comes. `View`'s comments say of each part what could read it.
+
+It is exact. Without it, counting the values of `View`, TLC finds as many as it
+finds states with it (2027-01-02, both without `SYMMETRY`, since TLC picks a
+state of the symmetric ones before it applies the view):
+
+| Configuration | States without the view | Values of `View` in them | States with it |
+|---|---|---|---|
+| `_path_replace` | 3,901,229 | 1,417,948 | 1,417,948 |
+| `_note_replace` | 14,611,089 | 2,344,666 | 2,344,666 |
+| `_replace_apart` | 14,625,626 | 5,241,080 | 5,241,080 |
+
+A new variable, or a step that reads one that `View` leaves out, needs that
+count again. The same number of states with one worker and with three is needed
+too, but does not show it: a view may hide what an invariant reads. No
+configuration with a `VIEW` may check a temporal property.
 
 A handle that dcfs read in another directory (`SubtreeCheck`) is tried in eight
 of them, `_path`, `_path_replace`, `_rmdir`, `_rmdir_apart`, `_times`,

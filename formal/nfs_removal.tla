@@ -491,7 +491,8 @@ VARIABLES
     disk,     \* the commit of it that a power loss leaves
     (* The run's bound, and what the checks look at.                       *)
     downs,    \* crashes and power losses so far
-    excused,  \* "b" may be missing: "gone": it was unlinked; "yes": a
+    excused,  \* (only if HasSource)
+              \* "b" may be missing: "gone": it was unlinked; "yes": a
               \* program holds the file by it, or did until a moment ago, and
               \* NFS itself has the gap; "hid": the same, but dcfs hides it
               \* first and mends the gap, rule 4; "ours": so it does, where
@@ -521,7 +522,8 @@ VARIABLES
     plain,    \* a plain unlink or rename took a file's last name while a
               \* program had it by an O_PATH descriptor alone
     aged,     \* the hidden names that a power loss left, while they are
-    raised,   \* the entries that an rmdir has moved to a parent
+    raised,   \* the entries that an rmdir has moved to a parent (only if
+              \* SetsTimes)
     blind     \* a crash inside a replacement left a hidden name whose
               \* directory dcfs could not note, and the cache was deleted
 
@@ -800,7 +802,7 @@ Begin(e, step) ==
 BeginUnlink(e) ==
     /\ ReadyToChange /\ dir # "gone" /\ name[e] \in Served
     /\ Begin(e, "u_hold")
-    /\ excused' = IF name[e] = "b" THEN "gone" ELSE excused
+    /\ excused' = IF HasSource /\ name[e] = "b" THEN "gone" ELSE excused
 
 (* rename(a, b).                                                           *)
 Links == HasLinks /\ ~BugNoLink
@@ -1248,7 +1250,7 @@ RmdirMove(e) ==
     /\ pc' = IF pc \in {"over", "over_moved"} THEN "over_moved"
              ELSE "rmdir_moved"
     /\ moved' = moved \cup {e} /\ mine' = mine \cup {e} /\ prior' = prior
-    /\ raised' = raised \cup {e}
+    /\ raised' = IF SetsTimes THEN raised \cup {e} ELSE raised
     /\ \/ /\ noted' = noted \cup {"P"}
           /\ synced' = IF Linked(e) THEN synced \cup {"P"} ELSE synced
        \/ /\ BugMoveNotNoted \/ "note" \in Refusals
@@ -1778,6 +1780,44 @@ Next ==
     \/ Flush \/ SyncPoint \/ Over
 
 Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+(* The states that TLC takes for one in the configurations that are large  *)
+(* without this (VIEW): they differ only in what no later step and no      *)
+(* invariant reads, so the same can follow on them. No configuration that  *)
+(* has a VIEW checks a temporal property. README.md, "What the large       *)
+(* configurations leave out", has the proof that it is exact.              *)
+
+(* No crash and no power loss can come any more, and no start: `downs` is  *)
+(* spent, and only these three (Stopped, Start) read what is for the next  *)
+(* run. They are PowerLoss's `disk`, `synced` and `before`, and Start's    *)
+(* `begun`, `noted` and `before`.                                          *)
+LastRun == downs = MaxDowns /\ pc # "down"
+
+(* All that an invariant reads of `disk`: CountIsABound, LeftoverIsMarked. *)
+Bound(d) == <<d.count, d.dirty, d.file = "retired">>
+(* A row that the next thing to read is a start, which makes all of it     *)
+(* unknown if it is dirty (Recovered), but for these. Until then the       *)
+(* invariants of a row's values ask nothing (Runs), or read Bound.         *)
+Row(d) == IF d.dirty /\ ~BugCountKept THEN <<Bound(d), d.listed, d.doubts>>
+          ELSE <<d>>
+
+View ==
+    <<name, late, reading, dir, asked, old, ust, uat, by, known, ending,
+      serving, held, connected, kernelVars, pc, cur, mine, waits, suspect,
+      unsearched, downs, excused, off, set, mtime, lied, ghostVars,
+      \* Where a name was that is gone: a start lists that directory.
+      IF LastRun THEN {e \in moved : name[e] # "none"} ELSE moved,
+      \* Used is asked of a name that is shown or hidden. One that is gone or
+      \* the client's becomes neither again before a FORGET empties this.
+      {e \in used : e # Nameless /\ name[e] \in Served \cup {"hidden"}},
+      \* Free and RemovedIsGone read it with Connected, which only the end of
+      \* a run makes true; and ReapWith reads it for `set`.
+      IF LastRun /\ ~Connected /\ ~SetsTimes THEN {} ELSE prior,
+      \* List reads `noted` of the directories that are yet to be listed.
+      IF LastRun THEN <<earlier, intent, noted \cap unsearched>> ELSE marks,
+      IF pc = "down" THEN Row(db) ELSE <<db>>,
+      IF downs = MaxDowns THEN Bound(disk) ELSE Row(disk)>>
 
 (* The programs are alike (every property is an invariant).                *)
 UsersAlike == Permutations(Users)
