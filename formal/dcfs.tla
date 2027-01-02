@@ -793,7 +793,7 @@ StopEndsUnreached == [][~StopEndsHold]_vars
 \* (MC_atime_mapping_reach_lostrelease.cfg, expected violated): a stop with
 \* F open for writing, as far as the daemon knows, may be clean.
 WriterStopCleanUnreached ==
-    [][~(/\ mode = "up" /\ mode' = "stop_ckpt" /\ fm.writers > 0
+    [][~(/\ mode = "up" /\ mode' = "stop_flag" /\ fm.writers > 0
          /\ ~StopKeepsF(dbCur'))]_vars
 \* F3029's (MC_atime_reach_keptname.cfg, expected violated): a recovery
 \* forgets what is known of an F that was only read, and keeps its name.

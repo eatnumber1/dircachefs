@@ -964,11 +964,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Shutdown order matters: the connection ends first, so that nothing can
   // send a request any more (a caller of the mount gets ENOTCONN), then the
   // session (DirCacheFS::Destroy, which keeps the open files' holds), and only
-  // after that the WAL is checkpointed, the shutdown marked clean and the
-  // cache database closed: nothing should still be able to write to it once
-  // we start closing it. The backing filesystem is not synced (FinishRun).
-  // The mount stays, dead, until umount, which is said. A poisoned cache gets
-  // no clean shutdown, and stays as it is (RecordIfFailed).
+  // after that the shutdown is marked clean and the cache database closed:
+  // nothing should still be able to write to it once we start closing it. The
+  // backing filesystem is not synced (FinishRun). The mount stays, dead, until
+  // umount, which is said. A poisoned cache gets no clean shutdown, and stays
+  // as it is (RecordIfFailed).
   fs.EndPassthrough();
   AbortConnection(device, request.dirs.dev_null);
   // Blocked from here to the exit, so that no termination signal ends dcfs, or
@@ -993,7 +993,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   SayHowTheMountIsLeft(request.dirs.proc.fd(), request.canonical_mountpoint,
                        daemon_lock->device);
   // DirCacheFS::Destroy, if the INIT was answered. As late as the stop can,
-  // right before the checkpoint: it asks once of each file whether a program
+  // right before the clean flag: it asks once of each file whether a program
   // still has it (EndOpensNoProgramHas), and the connection's end woke the
   // ones waiting in a close(2) for their FLUSH, which let go of theirs only
   // then.
@@ -1008,8 +1008,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                    << finish_status;
     }
   }
-  // FinishRun's own fsyncs (its checkpoint, its kSync commit) may have
-  // failed too: read after it.
+  // FinishRun's own fsync may have failed too: read after it.
   absl::Status poisoned = db.StorageFailure();
   std::move(record_if_failed).Invoke();
   absl::Status close_status = db.Close();

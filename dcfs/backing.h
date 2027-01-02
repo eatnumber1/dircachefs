@@ -1699,9 +1699,9 @@ absl::Status Startup(Context &ctx, Request &request, FileDescriptor source_fd,
                      const MountpointsOnBacking &mountpoints = {});
 
 // The orderly stop, once no more requests can arrive: no request to the
-// backing device (no sync: the dirty set stays), a WAL checkpoint, and,
-// unless a writer may still change a dirty row's object through a dead
-// mount, records clean_shutdown 1 durably. Any failure is returned, and
+// backing device (no sync: the dirty set stays). Puts every commit on the
+// disk, and, unless a writer may still change a dirty row's object through a
+// dead mount, records clean_shutdown 1 with them. Any failure is returned, and
 // leaves clean_shutdown 0, so the next start recovers. `gone_connection` is
 // this run's own FUSE connection if its superblock is proven gone (dcfs/
 // superblock_probe.h): its held_mounts row then goes in the flag's commit, as

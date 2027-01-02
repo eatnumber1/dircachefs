@@ -15,19 +15,19 @@
 plain | ls-sigint-reads | count | 48
 plain | find-sigkill-reads | count | 49
 plain | full-listing-reads | count | 1394
-plain | disk0-read | runs | 349
-plain | disk0-read | bytes | 10155008
+plain | disk0-read | runs | 350
+plain | disk0-read | bytes | 10163200
 plain | disk1-read | runs | 280
 plain | disk1-read | bytes | 6572032
-plain | disk0-write | runs | 2520
-plain | disk0-write | bytes | 121561088
-plain | disk0-flush | runs | 175
+plain | disk0-write | runs | 2512
+plain | disk0-write | bytes | 121495552
+plain | disk0-flush | runs | 169
 plain | disk0-flush | bytes | 0
 plain | disk1-write | runs | 1321
 plain | disk1-write | bytes | 198520832
 plain | disk1-flush | runs | 49
 plain | disk1-flush | bytes | 0
-plain | clock-at-end | ns | 1700000007815166827
+plain | clock-at-end | ns | 1700000007775166827
 plain | rng-at-end | hash | 8018956148983932801
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
