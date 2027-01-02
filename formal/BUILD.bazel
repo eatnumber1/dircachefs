@@ -2485,7 +2485,8 @@ tlc_test(
 ]
 
 # Not the plan: each clears a row whose object is not durable, in a phase
-# only its own trace has. (Module, configuration.)
+# only its own trace has. (Module, configuration.) Four of them have 1.5 to 4
+# million states before it.
 [
     tlc_test(
         name = "known_bug_writeback_%s_test" % config,
@@ -2494,7 +2495,12 @@ tlc_test(
         srcs = ["writeback.tla"] + WRITEBACK,
         config = "known_bugs/writeback_%s.cfg" % config,
         expect_violation = "Invariant ClearedMeansSynced is violated",
-        resources = "small",
+        resources = "default" if config in [
+            "range_error_dropped",
+            "range_error_dropped_ext4",
+            "syncfs_failure_held",
+            "syncfs_failure_unmarked",
+        ] else "small",
         spec = "known_bugs/writeback_%s.tla" % module,
     )
     for module, config in [
