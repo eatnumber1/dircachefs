@@ -232,8 +232,9 @@ void Prove() {
   ctx.value.removed = &removed.value;
   ctx.value.now = Clock;
   bool warned = Either("warned-within-the-minute");
-  ctx.value.last_uncached_warning =
-      Clock() - absl::Seconds(warned ? kMinute - 1 : kMinute);
+  // In WarningTicks (backing.cc).
+  ctx.value.last_uncached_warning = -int64_t{warned ? kMinute - 1 : kMinute} *
+                                    Context::kWarningTicksPerSecond;
   ctx.value.dead_held.insert(dead_id);
   ctx.value.events = &events;
   ctx.value.files_unseen = Either("files-unseen");
