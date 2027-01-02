@@ -1136,6 +1136,7 @@ qemu_cc_test(
     deps = [
         ":seeded_bitgen",
         ":trace_recorder",
+        "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:device_id",
         "//dcfs:file_handle",
@@ -1336,6 +1337,7 @@ cc_library(
     deps = [
         ":assert_may_wait_for_disk",
         ":sql_exhaustive_api",
+        "//dcfs:backing_filesystem",
         "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:device_id",
@@ -1623,6 +1625,7 @@ cc_test(
     srcs = ["matching_rows_test.cc"],
     deps = [
         ":seeded_bitgen",
+        "//dcfs:backing_filesystem",
         "//dcfs:change_clock",
         "//dcfs:context",
         "//dcfs:file_handle",
@@ -1697,6 +1700,7 @@ cc_test(
         ":fake_bookkeeping",
         ":forget_list",
         ":seeded_bitgen",
+        "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:file_handle",
         "//dcfs:metadata_cache",

@@ -28,6 +28,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/change_clock.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
@@ -200,7 +201,8 @@ class FreshCache {
     }
     ASSIGN_OR_RETURN(UpsertResult made,
                      UpsertInode(ctx_, BeginFill(ctx_), HandleOf(given),
-                                 StxWithBtime(ino, stored.btime), stored.gen));
+                                 StxWithBtime(ino, stored.btime), stored.gen,
+                                 StatOnDisk::kNotKnownToDiffer));
     if (handle.type == kOutOfRangeType) {
       RETURN_IF_ERROR(SetHandle(made.id, handle));
     } else if (!stored.handle.has_value()) {
@@ -282,7 +284,8 @@ absl::StatusOr<UpsertResult> Upsert(FreshCache &cache,
                                     const ProbedObject &probe) {
   return UpsertInode(cache.ctx(), BeginFill(cache.ctx()),
                      HandleOf(probe.handle),
-                     StxWithBtime(kObjectIno, probe.btime), probe.gen);
+                     StxWithBtime(kObjectIno, probe.btime), probe.gen,
+                     StatOnDisk::kNotKnownToDiffer);
 }
 
 using Rows = std::vector<std::pair<InodeId, StoredObject>>;

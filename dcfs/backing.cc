@@ -89,6 +89,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/cache.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/change_clock.h"
@@ -827,6 +828,9 @@ struct ChildRecord {
   struct statx stx{};
   uint64_t hidden_links = 0;  // those that `stx` was read without
   uint64_t backing_gen = 0;
+  // Asked of a directory's child alone (ProbeChild): what dcfs has just made is
+  // born dirty.
+  StatOnDisk on_disk = StatOnDisk::kNotKnownToDiffer;
   // Nullopt: not a symlink, or one whose target the cache holds already.
   std::optional<std::string> symlink_target;
   // Nullopt: not read whole (see ProbeObject).
@@ -1031,6 +1035,54 @@ absl::StatusOr<bool> IsHiddenFile(Context &ctx, const FileDescriptor &dir_fd,
   return true;
 }
 
+// A descriptor to ask xfs about an inode through: SOURCE's root, or one on
+// another mount of the filesystem where SOURCE's is idmapped, which xfs answers
+// nothing on.
+absl::StatusOr<const FileDescriptor *> ToAskXfs(
+    Context &ctx, const ProcDir *absl_nullable proc) {
+  ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());
+  if (!ctx.mounts.source_is_idmapped()) return source;
+  if (ctx.mounts.unmapped().has_value()) return &*ctx.mounts.unmapped();
+  if (proc == nullptr) {
+    return FailedPreconditionErrorBuilder() << "no /proc to find its mount in";
+  }
+  ASSIGN_OR_RETURN(FileDescriptor unmapped,
+                   OpenUnmapped(*proc, *source, MountFor::kReading));
+  return &ctx.mounts.SetUnmapped(std::move(unmapped));
+}
+
+absl::StatusOr<StatOnDisk> AskWithStatOf(Context &ctx, Request &request,
+                                         const struct statx &stx)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  // (btrfs looks in the tree of the subvolume that it is asked through, on an
+  // idmapped mount too: fs/btrfs/ioctl.c:btrfs_ioctl_tree_search, Linux v6.18.)
+  // Read, not pinned: else a sound file is read once more after a reboot, which
+  // NewCacheRebootTest shows through dcfs.
+  ASSIGN_OR_RETURN(const FileDescriptor *root,
+                   ctx.filesystem.disk_record == DiskRecord::kXfsBulkstat
+                       ? ToAskXfs(ctx, ctx.proc)
+                       : ctx.mounts.Get());
+  BackingCall(ctx, request, "AskTheDisk");
+  return AskTheDisk(ctx.filesystem, *root, stx);
+}
+
+// What the disk has of what the kernel showed just now as `stx`, for the row
+// that it is to get. A file that is not answered for is taken to differ: it is
+// then read once more after the next boot, and never believed for nothing.
+StatOnDisk CompareWithDisk(Context &ctx, Request &request,
+                           const struct statx &stx)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk) {
+  if (!ctx.filesystem.disk_record.has_value() || !S_ISREG(stx.stx_mode)) {
+    return StatOnDisk::kNotKnownToDiffer;
+  }
+  absl::StatusOr<StatOnDisk> asked = AskWithStatOf(ctx, request, stx);
+  if (asked.ok()) return *asked;
+  LOG(WARNING) << "SOURCE's filesystem did not say what the disk has of inode "
+               << stx.stx_ino << ", which is read again after the next reboot: "
+               << asked.status();
+  return StatOnDisk::kDiffers;
+}
+
 // Reads everything the cache stores about child `name` of `dir_fd`
 // (InodeId `dir`). nullopt if the child vanished before it could be opened
 // (ENOENT racing the listing) or if it is a subvolume boundary
@@ -1092,6 +1144,7 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
   on_read(ProbeOf(stx));
 
   ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, *child, name, stx));
+  record.on_disk = CompareWithDisk(ctx, request, stx);
   record.held = *std::move(child);
   return record;
 }
@@ -3550,8 +3603,9 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, CacheFill snapshot,
     ASSIGN_OR_RETURN(CachedAttr cached, GetAttr(ctx, *known));
     RETURN_IF_ERROR(ReconcileAttrs(ctx, snapshot, *known, cached, child.stx));
   }
-  ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, snapshot, child.handle,
-                                                 child.stx, child.backing_gen));
+  ASSIGN_OR_RETURN(UpsertResult row,
+                   UpsertInode(ctx, snapshot, child.handle, child.stx,
+                               child.backing_gen, child.on_disk));
   if (row.created) {
     // A killed create may have made it, whose client sets its attributes with a
     // request of its own (fs/nfs/nfs4proc.c:_nfs4_do_open, Linux v6.18).
@@ -4087,7 +4141,8 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx, Request &request,
   AnswerMark mountpoint_mark = ctx.MarkMountpointRow(stx.stx_ino);
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row,
-                     UpsertInode(ctx, snapshot, handle, stx, gen));
+                     UpsertInode(ctx, snapshot, handle, stx, gen,
+                                 StatOnDisk::kNotKnownToDiffer));
     ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, row.id, stx));
     found.filled = CanFill(ctx, snapshot, row.id) && !may_change &&
                    StatxTimesAreTimes(stx);
@@ -4116,19 +4171,6 @@ absl::Status NoSuchObject(InodeId id, std::string_view why) {
   return ErrnoToStatus(ESTALE, absl::StrCat("Nodeid ", id, " ", why));
 }
 
-// A descriptor to ask xfs about an inode through: SOURCE's root, or one on
-// another mount of the filesystem where SOURCE's is idmapped, which xfs answers
-// nothing on.
-absl::StatusOr<const FileDescriptor *> ToAskXfs(Context &ctx,
-                                                const ProcDir &proc) {
-  ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());
-  if (!ctx.mounts.source_is_idmapped()) return source;
-  if (ctx.mounts.unmapped().has_value()) return &*ctx.mounts.unmapped();
-  ASSIGN_OR_RETURN(FileDescriptor unmapped,
-                   OpenUnmapped(proc, *source, MountFor::kReading));
-  return &ctx.mounts.SetUnmapped(std::move(unmapped));
-}
-
 // Whether SOURCE, whose root has the inode number `root_ino`, is the whole
 // filesystem (of btrfs, the whole subvolume): then no file of it is outside.
 absl::StatusOr<bool> IsWholeFilesystem(Context &ctx, const ProcDir &proc,
@@ -4136,7 +4178,7 @@ absl::StatusOr<bool> IsWholeFilesystem(Context &ctx, const ProcDir &proc,
   if (ctx.filesystem.root_ino.has_value()) {
     return root_ino == *ctx.filesystem.root_ino;
   }
-  ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, proc));
+  ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, &proc));
   ASSIGN_OR_RETURN(uint64_t of_filesystem, XfsRootInode(*asked));
   return root_ino == of_filesystem;
 }
@@ -4148,6 +4190,7 @@ struct FoundByNumber {
   FileHandle handle;
   struct statx stx = {};
   uint64_t backing_gen = 0;
+  StatOnDisk on_disk = StatOnDisk::kNotKnownToDiffer;
   // A file that may be outside SOURCE.
   bool unnamed = false;
 };
@@ -4170,7 +4213,7 @@ absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, Request &request,
   // No database access below.
   BackingCall(ctx, request, "open_by_handle_at, statx, openat");
   if (format == HandleFormat::kXfs) {
-    ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, proc));
+    ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, &proc));
     absl::StatusOr<uint32_t> generation = XfsGeneration(*asked, wanted.ino);
     int error = ErrnoOf(generation.status());
     if (error == ENOENT || error == EINVAL) {
@@ -4193,6 +4236,7 @@ absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, Request &request,
                    GenerationOf(ctx.filesystem, found.handle, fd,
                                 static_cast<mode_t>(found.stx.stx_mode)));
   RET_CHECK_EQ(found.stx.stx_ino, wanted.ino);
+  found.on_disk = CompareWithDisk(ctx, request, found.stx);
   if (S_ISDIR(found.stx.stx_mode)) {
     // Through the clone, a parent outside its root is ENOENT.
     // Pinned: HandleBytesTest.ADirectoryOutsideABindMountHasNoParentOnIt
@@ -4423,9 +4467,9 @@ absl::Status RecordByNumber(Context &ctx, Request &request, const ProcDir &proc,
   std::optional<AllAnswerMark> all;
   if (found.unnamed && !ctx.unnamed_rows) all.emplace(ctx.answers);
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(
-        UpsertResult row,
-        UpsertInode(ctx, snapshot, found.handle, found.stx, found.backing_gen));
+    ASSIGN_OR_RETURN(UpsertResult row,
+                     UpsertInode(ctx, snapshot, found.handle, found.stx,
+                                 found.backing_gen, found.on_disk));
     RET_CHECK_EQ(row.id, id);
     // Born dirty, as ParentOf's.
     if (row.created) RETURN_IF_ERROR(MarkDirty(ctx, {{row.id}}));
@@ -4865,7 +4909,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, Request &request,
     bool below = ctx.mountpoints.Below(parent);
     ASSIGN_OR_RETURN(UpsertResult row,
                      UpsertInode(ctx, snapshot, record.handle, record.stx,
-                                 record.backing_gen,
+                                 record.backing_gen, record.on_disk,
                                  below ? Born::kHereBelow : Born::kHere));
     created = row.created;
     RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx, parent, row.id));
@@ -5076,7 +5120,7 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row,
                      UpsertInode(ctx, snapshot, record.handle, record.stx,
-                                 record.backing_gen));
+                                 record.backing_gen, record.on_disk));
     RETURN_IF_ERROR(RecordXattrs(ctx, snapshot, row.id, record));
     // Dirty as a created row is (RecordNewChild): a power loss that keeps
     // this transaction and loses the file must not serve its attributes.
@@ -7874,9 +7918,10 @@ absl::Status NoteMountpoints(Context &ctx,
         RowOfBackingObject(ctx, on_backing->handle, on_backing->backing_gen,
                            on_backing->stx));
     if (!id.has_value()) {
-      ASSIGN_OR_RETURN(UpsertResult row,
-                       UpsertInode(ctx, snapshot, on_backing->handle,
-                                   on_backing->stx, on_backing->backing_gen));
+      ASSIGN_OR_RETURN(
+          UpsertResult row,
+          UpsertInode(ctx, snapshot, on_backing->handle, on_backing->stx,
+                      on_backing->backing_gen, StatOnDisk::kNotKnownToDiffer));
       RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
       id = row.id;
     }

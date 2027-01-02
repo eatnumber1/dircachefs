@@ -38,6 +38,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
@@ -239,7 +240,7 @@ class NfsSourceTest : public DcfsCthon04Test {
     ASSIGN_OR_RETURN(ClientObject child,
                      ObjectAt(absl::StrCat(source, "/", child_)));
     return UpsertInode(ctx, BeginFill(ctx), child.handle, child.stx,
-                       /*backing_gen=*/0)
+                       /*backing_gen=*/0, StatOnDisk::kNotKnownToDiffer)
         .status();
   }
 

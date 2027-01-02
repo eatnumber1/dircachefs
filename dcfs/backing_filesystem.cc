@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/backing_filesystem.h"
 
+#include <endian.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>  // BTRFS_FIRST_FREE_OBJECTID
@@ -8,14 +9,18 @@
 #include <linux/fs.h>
 #include <linux/magic.h>
 #include <linux/mount.h>
+#include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (fspick, fsconfig)
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -42,6 +47,7 @@
 #include "dcfs/handle_identity.h"
 #include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/subvolume.h"
+#include "dcfs/xfs_generation.h"
 
 namespace dcfs {
 namespace {
@@ -136,6 +142,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.inode_answers_from_memory = true;
       fs.flushes_at_close = false;
       fs.sync_scheme = SyncScheme::kOneCommit;
+      fs.disk_record = DiskRecord::kBtrfsItem;
       fs.xattrs_of_flags = kBtrfsXattrsOfFlags;
       fs.label_bytes = std::nullopt;
       fs.has_own_choices = true;
@@ -158,6 +165,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
       fs.sync_scheme = SyncScheme::kEachObjectAndAsk;
+      fs.disk_record = DiskRecord::kXfsBulkstat;
       fs.two_named_xattrs = kXfsAclNames;
       fs.label_bytes = kXfsLabelBytes;
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
@@ -290,6 +298,54 @@ absl::Status AskForFailedWrites(const BackingFilesystem &filesystem,
   if (errors == "0") return started;
   return DataLossErrorBuilder()
          << "it has counted " << errors << " errors since its last e2fsck";
+}
+
+namespace {
+
+// The item of the inode `ino` in the tree of `root`'s subvolume.
+absl::StatusOr<struct btrfs_inode_item> BtrfsItemOf(const FileDescriptor &root,
+                                                    uint64_t ino) {
+  struct btrfs_ioctl_search_args args = {};
+  args.key.min_objectid = ino;
+  args.key.max_objectid = ino;
+  args.key.min_type = BTRFS_INODE_ITEM_KEY;
+  args.key.max_type = BTRFS_INODE_ITEM_KEY;
+  args.key.max_offset = UINT64_MAX;
+  args.key.max_transid = UINT64_MAX;
+  args.key.nr_items = 1;
+  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_TREE_SEARCH>(root, &args).status());
+  if (args.key.nr_items != 1) return NotFoundErrorBuilder() << "no inode item";
+  std::array<char, sizeof(struct btrfs_inode_item)> bytes = {};
+  std::ranges::copy(
+      std::span(args.buf)
+          .subspan<sizeof(struct btrfs_ioctl_search_header), sizeof(bytes)>(),
+      bytes.begin());
+  return std::bit_cast<struct btrfs_inode_item>(bytes);
+}
+
+bool IsTime(const struct btrfs_timespec &on_disk,
+            const struct statx_timestamp &shown) {
+  return static_cast<int64_t>(le64toh(on_disk.sec)) == shown.tv_sec &&
+         le32toh(on_disk.nsec) == shown.tv_nsec;
+}
+
+}  // namespace
+
+absl::StatusOr<StatOnDisk> AskTheDisk(const BackingFilesystem &filesystem,
+                                      const FileDescriptor &root,
+                                      const struct statx &shown) {
+  bool same = false;
+  if (filesystem.disk_record == DiskRecord::kXfsBulkstat) {
+    ASSIGN_OR_RETURN(uint64_t size, XfsSizeOnDisk(root, shown.stx_ino));
+    same = size == shown.stx_size;
+  } else {
+    ASSIGN_OR_RETURN(struct btrfs_inode_item item,
+                     BtrfsItemOf(root, shown.stx_ino));
+    same = le64toh(item.size) == shown.stx_size &&
+           IsTime(item.mtime, shown.stx_mtime) &&
+           IsTime(item.ctime, shown.stx_ctime);
+  }
+  return same ? StatOnDisk::kNotKnownToDiffer : StatOnDisk::kDiffers;
 }
 
 std::string GenericWayWarning(int64_t f_type) {

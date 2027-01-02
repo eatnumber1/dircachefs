@@ -573,12 +573,34 @@ PendAfter(k) ==
     THEN pend \ (RowsOf(k) \cup IF "F" \in RowsOf(k) THEN Ended ELSE {})
     ELSE pend
 
+\* The configurations MC_writeback_new_cache_FS.cfg turn these two on. dcfs
+\* stopped or dead, the cache is deleted, and the next start makes one anew on
+\* the same boot: nothing known, no row. First it makes the sync that it owes
+\* (SyncIfOwed), which writes what can still be written. One that hears of a
+\* failure fails the start; the next may hear nothing (one step for both), or
+\* fails for as long as the filesystem does. (Not while F may be stored to
+\* with no request: its hold goes with the cache, cache_facts.txt, H6.)
+Deletes == FALSE
+\* Whether the filesystem is asked what the disk has of a file, when its row is
+\* made: xfs's bulkstat and btrfs's tree have the size of the disk, while the
+\* kernel shows the one that a failed write gave it (AskTheDisk in
+\* dcfs/backing_filesystem.cc). known_bugs/writeback_new_file_trusted overrides
+\* it.
+AsksTheDisk == FS \in {"xfs", "btrfs"}
+\* A change of F needs its row, which a new cache makes when F is looked up,
+\* and then asks the filesystem (Fills); a create is in the place of an F that
+\* was looked up and removed.
+LookedUp(k) ==
+    Deletes /\ AsksTheDisk /\ "F" \in RowsOf(k)
+      => db.hold \/ "F" \in db.known \cup db.rows
+
 \* Phase 1: the rows dirty and the records unknown, durably. An open for
 \* writing also takes F's hold (its held_inodes row).
 Phase1 ==
     /\ at = "idle" /\ MayChange /\ chg' = Counted
     /\ \E k \in Changes :
          /\ Possible(k) /\ (k = "create" => unseen = "no")
+         /\ LookedUp(k)
          /\ k = "open" => unseen \in {"no", "map"}
          /\ Commit([db EXCEPT
                       !.rows = @ \cup RowsOf(k), !.known = @ \ RowsOf(k),
@@ -1186,19 +1208,11 @@ SweepsCreated ==
 -----------------------------------------------------------------------------
 (* A new cache.                                                            *)
 
-\* The configurations MC_writeback_new_cache_FS.cfg turn these two on. dcfs
-\* stopped or dead, the cache is deleted, and the next start makes one anew on
-\* the same boot: nothing known, no row. First it makes the sync that it owes
-\* (SyncIfOwed), which writes what can still be written. One that hears of a
-\* failure fails the start; the next may hear nothing (one step for both), or
-\* fails for as long as the filesystem does. (Not while F may be stored to
-\* with no request: its hold goes with the cache, cache_facts.txt, H6.)
-Deletes == FALSE
 \* Whether the new cache is to be doubted after this boot. An ext4 is asked: a
 \* change finds its aborted journal. It says nothing of F's data. xfs, btrfs and
 \* a type that dcfs does not know tell nothing of that either, and no cache is
-\* doubted for it, as every sound one would start cold
-\* (limitations/writeback_new_cache_*.cfg).
+\* doubted for it, as every sound one would start cold: xfs and btrfs are asked
+\* of each file (AsksTheDisk; limitations/writeback_new_cache_*.cfg).
 MayHaveFailed == FS = "ext4" /\ ab # "ok"
 NewCache ==
     /\ Deletes /\ at \in {"idle", "down"} /\ unseen = "no"
@@ -1212,12 +1226,16 @@ NewCache ==
     /\ flight' = "no"
     /\ UNCHANGED <<unseen, rest, diskVars>>
 \* A read of an object that the cache knows nothing of records what the kernel
-\* shows.
+\* shows; of a file that the disk has otherwise, as one that no fsync proves.
 Fills ==
     /\ Deletes /\ at = "idle"
     /\ \E r \in Rows \ (db.known \cup db.rows) :
          /\ r = "F" => unseen = "no" /\ ~db.hold
-         /\ Commit([db EXCEPT !.known = @ \cup {r}], FALSE)
+         /\ LET differs == r = "F" /\ AsksTheDisk /\ LostSeen # "no"
+            IN Commit([db EXCEPT
+                         !.known = @ \cup {r},
+                         !.rows = IF differs THEN @ \cup {"F"} ELSE @,
+                         !.need = IF differs THEN "failed" ELSE @], FALSE)
          /\ lost' = IF r = "F" THEN LostSeen ELSE lost
     /\ UNCHANGED <<st, names, born, ab, told, ferr, unseen, at, op, left, pend,
                    flight, rest, diskVars>>
@@ -1265,11 +1283,14 @@ Synced(r) ==
 \* dirty has nothing of its object's not durable, but for an F the row says
 \* nothing of, with its hold there to say so (dcfs.tla, ClearedMeansSynced,
 \* WrittenHeld), and but for a fresh cache, which says it of every object
-\* (CrashSafe has what that is good for).
+\* (CrashSafe has what that is good for). Nor does a new cache say anything of
+\* an F that it has no row of, and the filesystem is asked when it makes one
+\* (Fills).
 ClearedMeansSynced ==
     \A d \in dbOpts : \A r \in Rows \ d.rows :
         \/ Synced(r) \/ (r = "F" /\ d.hold /\ "F" \notin d.known)
         \/ d.fresh
+        \/ r = "F" /\ Deletes /\ AsksTheDisk /\ "F" \notin d.known
 
 \* What the recovered cache knows after a power loss is what the backing
 \* kept, whatever part of what was not durable that is.
