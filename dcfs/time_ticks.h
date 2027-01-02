@@ -15,6 +15,10 @@ inline constexpr int64_t kTicksPerSecond = 1 << 20;
 // `time` as a number that is greater for a later time: its whole seconds since
 // 1970, and below them its microseconds. Not the microseconds alone: crux does
 // not get through a comparison of two products by a million.
+//
+// Takes for given that the second of `time` is from -2^43 to less than 2^43,
+// some 278,000 years from 1970 either way: the product by kTicksPerSecond has
+// room for no other, so absl::InfinitePast() must not come here.
 inline int64_t TimeTicks(absl::Time time) {
   int64_t seconds = absl::ToUnixSeconds(time);
   return (seconds * kTicksPerSecond) +
