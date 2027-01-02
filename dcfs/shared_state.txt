@@ -153,6 +153,7 @@ dcfs::FileHolds::writing_|written|holds for all requests: it needs a guard
 dcfs::FillGuards::guards_only|written|holds for all requests: it needs a guard
 dcfs::HandleWalks::children_|written|holds for all requests: it needs a guard
 dcfs::HandleWalks::open_|written|holds for all requests: it needs a guard
+dcfs::Held<const dcfs::BackingFile>::box_|written|a local variable of this type is written
 dcfs::Held<dcfs::BackingFile>::box_|written|a local variable of this type is written
 dcfs::HiddenFiles::File::id|written|holds for all requests: it needs a guard
 dcfs::HiddenFiles::File::names|written|holds for all requests: it needs a guard
@@ -221,7 +222,6 @@ dcfs::OpenFiles::files_|written|holds for all requests: it needs a guard
 dcfs::OpenFiles::next_handle_|written|holds for all requests: it needs a guard
 dcfs::OpenFiles::opens_|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::Refused::fuse_gen|written|holds for all requests: it needs a guard
-dcfs::PendingDeletes::Refused::held|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::refused_|written|holds for all requests: it needs a guard
 dcfs::PendingDeletes::unread_|written|holds for all requests: it needs a guard
 dcfs::PeriodicSync::failed_at_seq_|written|holds for all requests: it needs a guard

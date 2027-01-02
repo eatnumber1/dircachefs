@@ -12,8 +12,8 @@
 
 #include "absl/base/nullability.h"
 #include "bedrock/capability_set.h"
-#include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_wire.h"
+#include "tools/parser_proof/open_file_slot.h"
 
 namespace dcfs {
 
@@ -88,13 +88,7 @@ struct SetattrGhost {
 };
 extern SetattrGhost g_setattr __asm__("proof_setattr");
 
-// The record of a removed object, as it lies in dcfs's table.
-struct RemovedSlot {
-  InodeId id = 0;
-  CachedAttr row;
-  int fd = -1;
-  uint32_t named = 0;
-};
+// The record of the removed object.
 extern RemovedSlot g_removed_record __asm__("proof_removed_record");
 // The open file's, which the harness makes.
 extern void *absl_nullable g_open_record __asm__("proof_open_record");

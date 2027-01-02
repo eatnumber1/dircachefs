@@ -3858,11 +3858,11 @@ NFS_REMOVE_FILE_PLANTS = [
     (
         "kept_and_removed",
         "needed-file-lost",
-        ".fd = *std::move(held)});\n" +
+        ".fd = std::move(held)});\n" +
         "    return;\n" +
         "  }\n" +
         "  NoteHeldGeneration",
-        ".fd = *std::move(held)});\n" +
+        ".fd = std::move(held)});\n" +
         "  }\n" +
         "  NoteHeldGeneration",
     ),
@@ -10293,7 +10293,7 @@ cc_library(
     name = "setattr_ghost",
     hdrs = ["setattr_ghost.h"],
     deps = [
-        "//dcfs:metadata_cache",
+        ":open_file_slot",
         "@absl//absl/base:nullability",
         "@bedrock//bedrock:capability_set",
         "@fusewire//fusewire:fuse_wire",
@@ -10317,6 +10317,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":io_ghost",
+        ":open_file_slot",
         ":raw_answer",
         ":setattr_ghost",
         ":xattr_ghost",
@@ -12680,12 +12681,12 @@ call_proof(
             "reads",
             "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
             "                      co_await CoStatFd(ctx_, request, " +
-            "removed.fd));\n",
+            "*removed.fd));\n",
             "  CO_RETURN_IF_ERROR((co_await CoStatFd(ctx_, request, " +
-            "removed.fd)).status());\n" +
+            "*removed.fd)).status());\n" +
             "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
             "                      co_await CoStatFd(ctx_, request, " +
-            "removed.fd));\n",
+            "*removed.fd));\n",
         ),
         (
             "a_failed_record_not_noted",
@@ -12820,10 +12821,10 @@ call_proof(
             "another-errno",
             "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
             "                      co_await CoStatFd(ctx_, request, " +
-            "removed.fd));\n",
+            "*removed.fd));\n",
             "  CO_ASSIGN_OR_RETURN(struct statx stx,\n" +
             "                      co_await CoStatFd(ctx_, request, " +
-            "removed.fd),\n" +
+            "*removed.fd),\n" +
             "                      absl::InternalError(\"\"));\n",
         ),
         (
@@ -14883,8 +14884,8 @@ call_proof(
         (
             "a_removed_one_in_the_cache",
             "asked-of-another",
-            "  co_return co_await ReadSymlinkFd(ctx_, request, " +
-            "removed_.Find(id)->second.fd);\n",
+            "  co_return co_await ReadSymlinkFd(ctx_, request,\n" +
+            "                                   *removed_.Find(id)->second.fd);\n",
             "  co_return CachedReadlink(ctx_, id);\n",
         ),
         (
@@ -15118,18 +15119,18 @@ call_proof(
         (
             "a_removed_one_not_durable",
             "answered-before-durable",
-            "    RETURN_IF_ERROR(FsyncDirFd(it->second.fd, " +
+            "    RETURN_IF_ERROR(FsyncDirFd(*it->second.fd, " +
             "request.datasync));\n" +
             "    RETURN_IF_ERROR(MakeCacheDurable(ctx_));\n",
-            "    RETURN_IF_ERROR(FsyncDirFd(it->second.fd, " +
+            "    RETURN_IF_ERROR(FsyncDirFd(*it->second.fd, " +
             "request.datasync));\n",
         ),
         (
             "a_removed_ones_failure_passed_over",
             "durable-too-early",
-            "    RETURN_IF_ERROR(FsyncDirFd(it->second.fd, " +
+            "    RETURN_IF_ERROR(FsyncDirFd(*it->second.fd, " +
             "request.datasync));\n",
-            "    FsyncDirFd(it->second.fd, " +
+            "    FsyncDirFd(*it->second.fd, " +
             "request.datasync).IgnoreError();\n",
         ),
         (
@@ -18051,6 +18052,7 @@ call_proof(
     name = "release_file",
     src = "dir_cache_fs.cc",
     last = [":log_ghost_stubs"],
+    parts = 9,
     plants = [
         (
             "a_failed_ends_hold_let_go",
@@ -18378,7 +18380,7 @@ call_proof(
             "refused_delete_lets_the_file_go",
             "refused-without-a-descriptor",
             "      deletes_.NoteRefused(id, std::move(held));\n",
-            "      deletes_.NoteRefused(id, std::nullopt);\n",
+            "      deletes_.NoteRefused(id, HeldFd());\n",
         ),
         (
             "earlier_refusal_dropped",
@@ -18427,9 +18429,15 @@ call_proof(
             "  // Its held descriptor",
         ),
         (
+            "removed_object_still_registered",
+            "registration-left",
+            "    backing_file.backing_id.reset();\n",
+            "",
+        ),
+        (
             "removed_object_not_held",
             "removed-without-a-descriptor",
-            "    held = std::move(backing_file.fd);\n" +
+            "    held = HeldFd(found.file);\n" +
             "  } else {\n" +
             "    HoldUntilForget(state, marked, id, backing_file.fd);\n",
             "  } else {\n" +
@@ -18438,10 +18446,10 @@ call_proof(
         (
             "written_file_not_held",
             "written-not-held",
-            "    held = std::move(backing_file.fd);\n" +
+            "    held = HeldFd(found.file);\n" +
             "  } else {\n" +
             "    HoldUntilForget(state, marked, id, backing_file.fd);\n",
-            "    held = std::move(backing_file.fd);\n",
+            "    held = HeldFd(found.file);\n",
         ),
         (
             "one_written_file_held_at_most",
@@ -18542,6 +18550,36 @@ call_proof(
         ),
     ],
     replaced = OPEN_STUBS + RELEASE_FILE_STUBS + NO_SQLITE_STUBS,
+    # The run that shows each, by kCases, where the first does not.
+    shown_in = {
+        "a_failed_records_hold_let_go": 3,
+        "a_readers_hold_not_told": 6,
+        "a_written_files_row_written_again": 6,
+        "another_line_told": 7,
+        "attributes_read_though_a_reader_is_left": 6,
+        "handle_left": 7,
+        "hold_written_at_each_release": 7,
+        "last_writer_taken_for_the_last_open": 6,
+        "no_sync_point_for_a_store": 6,
+        "note_of_a_row_given_back_lost": 8,
+        "open_not_counted_off": 7,
+        "others_hold_ended": 7,
+        "removed_object_read": 8,
+        "removed_objects_error_noted_at_the_last": 8,
+        "snapshot_after_the_xattrs": 6,
+        "unread_xattrs_taken_for_none": 6,
+        "unrecorded_not_told": 3,
+        "unrecorded_release_noted": 2,
+        "unrecorded_xattrs_not_told": 6,
+        "unwritten_data_not_told": 6,
+        "unwritten_hold_told_each_time": 6,
+        "writer_not_counted_off": 6,
+        "writers_descriptor_left": 6,
+        "writes_end_with_the_last_open": 6,
+        "xattrs_after_the_writes_ended": 6,
+        "xattrs_filled_by_a_new_snapshot": 6,
+        "xattrs_read_twice": 6,
+    },
     source = "proof_only/harness_release_file.cc",
     stubs = [
         ":no_sqlite_stubs",
@@ -18552,6 +18590,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":log_ghost",
+        ":part",
         ":release_counts_ghost",
         "@absl//absl/base:nullability",
     ],
@@ -18564,6 +18603,7 @@ call_proof(
     defines = ["NFS"],
     last = [":log_ghost_stubs"],
     not_inlined = NFS_FILE_MEMBERS,
+    parts = 9,
     plants = [
         (
             "a_clients_name_counted",
@@ -18575,7 +18615,7 @@ call_proof(
         (
             "closed_after_its_names",
             "removed-while-open",
-            "  held.reset();\n  RemoveHiddenNames(",
+            "  held = HeldFd();\n  RemoveHiddenNames(",
             "  RemoveHiddenNames(",
         ),
         (
@@ -18589,14 +18629,19 @@ call_proof(
             "a_needed_files_name_lost",
             "names-of-a-closed-file",
             "    removed_.Keep(mark, id, RemovedFile{.row = *row, " +
-            ".fd = *std::move(held)});\n",
+            ".fd = std::move(held)});\n",
             "    removed_.Keep(mark, id, RemovedFile{.row = *row, " +
-            ".fd = *std::move(held)});\n" +
+            ".fd = std::move(held)});\n" +
             "    RemoveHiddenNames(request, row->backing_ino);\n",
         ),
     ],
     replaced = NFS_FILE_STUBS + OPEN_STUBS + RELEASE_FILE_STUBS +
                NO_SQLITE_STUBS,
+    # The run that shows each, by kCases, where the first does not.
+    shown_in = {
+        "closed_after_its_names": 1,
+        "hidden_name_left": 1,
+    },
     source = "proof_only/harness_release_file.cc",
     stubs = [
         ":nfs_file_stubs",
@@ -18608,6 +18653,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":log_ghost",
+        ":part",
         ":release_counts_ghost",
         "@absl//absl/base:nullability",
     ],
@@ -20076,14 +20122,14 @@ call_proof(
             "failed-ones-row",
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
-            "      deletes_.NoteRefused(child.id, std::nullopt);\n" +
+            "      deletes_.NoteRefused(child.id, HeldFd());\n" +
             "    }\n",
             "",
         ),
         (
             "refused_delete_dropped",
             "refused-delete-not-kept",
-            "      deletes_.NoteRefused(child.id, std::nullopt);\n",
+            "      deletes_.NoteRefused(child.id, HeldFd());\n",
             "",
         ),
         (
@@ -20091,7 +20137,7 @@ call_proof(
             "refused-delete-not-kept",
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
-            "    deletes_.NoteRefused(child.id, std::nullopt);\n" +
+            "    deletes_.NoteRefused(child.id, HeldFd());\n" +
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
         ),
@@ -20117,7 +20163,7 @@ call_proof(
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
-            "  deletes_.NoteRefused(child.id, std::nullopt);\n" +
+            "  deletes_.NoteRefused(child.id, HeldFd());\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -20465,14 +20511,14 @@ call_proof(
         (
             "refused_deletes_descriptor_left",
             "descriptor-left",
-            "    refused->second.held.reset();\n",
+            "    refused->second.held = HeldFd();\n",
             "",
             "pending_deletes.cc",
         ),
         (
             "refused_delete_forgotten",
             "refused-delete-forgotten",
-            "    refused->second.held.reset();\n",
+            "    refused->second.held = HeldFd();\n",
             "    refused_.erase(refused);\n",
             "pending_deletes.cc",
         ),
@@ -28109,13 +28155,13 @@ call_proof(
             "    if (auto it = removed_.Find(id); it != removed_.end()) {\n" +
             "      BackingCall(request, \"ReopenFd\");\n" +
             "      ASSIGN_OR_RETURN(\n" +
-            "          opened, ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK " +
+            "          opened, ReopenFd(*it->second.fd, O_RDONLY | O_NONBLOCK " +
             "| O_NOCTTY));\n",
             "    if (auto it = removed_.Find(id); it != removed_.end() && " +
             "flags != 0) {\n" +
             "      BackingCall(request, \"ReopenFd\");\n" +
             "      ASSIGN_OR_RETURN(\n" +
-            "          opened, ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK " +
+            "          opened, ReopenFd(*it->second.fd, O_RDONLY | O_NONBLOCK " +
             "| O_NOCTTY));\n",
         ),
     ],
@@ -28639,8 +28685,7 @@ NAMES_STUBS = LOG_STUBS + MUTEX_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
     "_ZN4dcfs12RemovedFiles4KeepERKNS_10AnswerMarkElNS_11RemovedFileE",
-    "_ZN4dcfs14PendingDeletes11NoteRefusedElNSt3__18optionalIN7bedrock14Fil" +
-    "eDescriptorEEE",
+    "_ZN4dcfs14PendingDeletes11NoteRefusedElNS_6HeldFdE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs10LinkDentryERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEEl",
@@ -29843,7 +29888,9 @@ LINK_PLANTS = {
 cc_library(
     name = "link_removed_ghost",
     hdrs = ["link_removed_ghost.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":open_file_slot",
         ":xattr_request_ghost",
         "//dcfs:kernel_cache",
         "//dcfs:metadata_cache",
@@ -33802,7 +33849,7 @@ call_proof(
             "    if (absl::Status forgotten = ForgetRemoved(child.id); " +
             "!forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
-            "      deletes_.NoteRefused(child.id, std::nullopt);\n" +
+            "      deletes_.NoteRefused(child.id, HeldFd());\n" +
             "    }\n",
             "",
         ),
@@ -35759,6 +35806,7 @@ DISPATCH_PLANTS = {
             "//dcfs:interrupts",
             "//dcfs:lifetime",
             "//dcfs:mount_fds",
+            "//dcfs:open_files",
             "//dcfs:protocol_events",
             "@absl//absl/random",
             "@absl//absl/time",
@@ -35871,6 +35919,7 @@ READLINK_DEPS = [
     "//dcfs/testonly:assert_may_wait_for_disk",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
+    "//dcfs:open_files",
     "//dcfs:removed_files",
     "@bedrock//bedrock:sqlite",
     "@bedrock//bedrock:status",
@@ -35981,10 +36030,10 @@ call_proof(
         (
             "a_removed_one_stamped",
             "stamps",
-            "  co_return co_await ReadSymlinkFd(ctx_, request, " +
-            "removed_.Find(id)->second.fd);\n",
+            "  co_return co_await ReadSymlinkFd(ctx_, request,\n" +
+            "                                   *removed_.Find(id)->second.fd);\n",
             """  absl::StatusOr<std::string> target =
-      co_await ReadSymlinkFd(ctx_, request, removed_.Find(id)->second.fd);
+      co_await ReadSymlinkFd(ctx_, request, *removed_.Find(id)->second.fd);
   CO_RETURN_IF_ERROR(target.status());
   StampAtime(request, id);
   co_return target;
