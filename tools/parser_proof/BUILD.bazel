@@ -24613,6 +24613,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/synchronization",
         "@absl//absl/time",
         "@bedrock//bedrock:sqlite",
     ],
@@ -24629,6 +24630,7 @@ PERIODIC_SYNC_DEPS = [
     "//dcfs:metadata_cache",
     "//dcfs:periodic_sync",
     "//dcfs:protocol_events",
+    "//dcfs:sync_failures",
     "//dcfs:sync_point",
     "@absl//absl/base:nullability",
     "@absl//absl/random",
@@ -24639,6 +24641,7 @@ PERIODIC_SYNC_DEPS = [
 ]
 
 PERIODIC_SYNC_STUB_LIBRARIES = [
+    ":mutex_stubs",
     "@bedrock//bedrock/proof:log_stubs",
     ":status_text_stub",
 ]
@@ -24650,7 +24653,7 @@ PERIODIC_SYNC_LAST = [
 ]
 
 # The symbols that those define.
-PERIODIC_SYNC_STUBS = LOG_STUBS + [
+PERIODIC_SYNC_STUBS = LOG_STUBS + MUTEX_STUBS + [
     "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd",
     "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
     "_ZN4dcfs10SetDrivingERNS_7ContextERKNS_11OldestDirtyE",
@@ -24864,8 +24867,8 @@ call_proof(
         (
             "a_success_as_old_as_the_point",
             "the-last-success",
-            "  if (synced.ok()) last_good_sync_ = now;\n",
-            "  if (synced.ok()) last_good_sync_ = last_sync_;\n",
+            "    failures_.Succeeded(now);\n",
+            "    failures_.Succeeded(last_sync_);\n",
         ),
         (
             "kept_after_its_end",
@@ -25103,33 +25106,35 @@ call_proof(
         (
             "a_failure_not_told",
             "failure-not-said",
-            "  if (!synced.ok()) WarnFailedSync(now, synced);\n" +
-            "  if (synced.ok()) last_good_sync_ = now;\n",
-            "  if (synced.ok()) last_good_sync_ = now;\n",
+            "    WarnFailedSync(now, synced);\n  }\n",
+            "  }\n",
         ),
         (
             "the_last_points_age_told",
             "another-age-said",
-            "absl::FormatDuration(now - *last_good_sync_)",
+            "absl::FormatDuration(now - *line->last_good)",
             "absl::FormatDuration(now - last_sync_)",
         ),
         (
             "a_success_not_noted",
             "a-success",
-            "  if (synced.ok()) last_good_sync_ = now;\n",
-            "",
+            "  last_good_ = now;\n",
+            "  static_cast<void>(now);\n",
+            "sync_failures.cc",
         ),
         (
             "a_failure_not_noted",
             "a-failure",
-            "std::nullopt : std::optional(point_began_at_seq_);\n",
-            "std::nullopt : failed_at_seq_;\n",
+            "  last_failed_ = true;\n",
+            "",
+            "sync_failures.cc",
         ),
         (
             "a_told_errno_not_noted",
             "the-last-lines-errno",
-            "  last_sync_warning_errno_ = err;\n",
+            "  last_errno_ = err;\n",
             "",
+            "sync_failures.cc",
         ),
         (
             "a_failed_object_passed_over",
@@ -25234,10 +25239,8 @@ call_proof(
         (
             "a_failed_sync_answered_ok",
             "answer",
-            "  RETURN_IF_ERROR(synced);\n" +
-            "  last_good",
-            "  if (!synced.ok()) return absl::OkStatus();\n" +
-            "  last_good",
+            "    return synced;\n",
+            "    return absl::OkStatus();\n",
         ),
         (
             "an_undurable_cache_answered_ok",
@@ -25250,15 +25253,15 @@ call_proof(
         (
             "the_period_begun_anew",
             "last-sync",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n",
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n" +
             "  last_sync_ = now;\n",
         ),
         (
             "synced_twice",
             "synced",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n",
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n" +
             "  SyncBacking(ctx_, request, " +
             "SyncPointLog::kVerbose).IgnoreError();\n",
         ),
@@ -25271,17 +25274,15 @@ call_proof(
         (
             "a_point_run_beside_it",
             "a-point-begins",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n",
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n" +
             "  static_cast<void>(RunDueSyncPoint(request, now, DiskRef<void()>([] {})));\n",
         ),
         (
             "another_errno_answered",
             "another-errno",
-            "  RETURN_IF_ERROR(synced);\n" +
-            "  last_good",
-            "  if (!synced.ok()) return absl::InternalError(\"\");\n" +
-            "  last_good",
+            "    return synced;\n",
+            "    return absl::InternalError(\"\");\n",
         ),
         (
             "ok_without_a_clock",
@@ -25296,34 +25297,29 @@ call_proof(
         (
             "another_line_told",
             "another-line",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n",
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n" +
             "  LOG(WARNING) << \"a program syncs\";\n",
         ),
         (
             "a_failure_not_told",
             "failure-not-said",
-            "    WarnFailedSync(now, synced);\n" +
-            "    failed_at_seq_ = seq_before;\n",
-            "    failed_at_seq_ = seq_before;\n",
+            "    WarnFailedSync(now, synced);\n    return",
+            "    return",
         ),
         (
             "a_failure_not_noted",
             "a-failure",
-            "    WarnFailedSync(now, synced);\n" +
-            "    failed_at_seq_ = seq_before;\n",
-            "    WarnFailedSync(now, synced);\n" +
-            "    failed_at_seq_ = failed_at_seq_.has_value() ? " +
-            "std::optional(seq_before)\n" +
-            "                                                 : " +
-            "std::nullopt;\n",
+            "  last_failed_ = true;\n",
+            "",
+            "sync_failures.cc",
         ),
         (
             "a_success_not_noted",
             "a-failure",
-            "  last_good_sync_ = now;\n" +
-            "  failed_at_seq_ = std::nullopt;\n",
-            "  last_good_sync_ = now;\n",
+            "  last_failed_ = false;\n",
+            "",
+            "sync_failures.cc",
         ),
         (
             "undurable_not_told",
@@ -25346,8 +25342,8 @@ call_proof(
         (
             "the_cache_first",
             "durable-before-the-end",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n",
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n" +
             "  MakeCacheDurable(ctx_).IgnoreError();\n",
         ),
         (
@@ -25377,21 +25373,23 @@ call_proof(
         (
             "a_failure_told_each_time",
             "failure-not-said",
-            "kFailedSyncWarningInterval = absl::Minutes(1)",
-            "kFailedSyncWarningInterval = absl::Seconds(1)",
+            "kInterval = absl::Minutes(1)",
+            "kInterval = absl::Seconds(1)",
+            "sync_failures.cc",
         ),
         (
             "another_errno_held_back",
             "failure-not-said",
-            "  bool repeat = failed_at_seq_.has_value() && err == " +
-            "last_sync_warning_errno_;\n",
-            "  bool repeat = failed_at_seq_.has_value();\n",
+            "  bool repeat = last_failed_ && err == last_errno_;\n",
+            "  bool repeat = last_failed_;\n",
+            "sync_failures.cc",
         ),
         (
             "held_back_after_a_success",
             "failure-not-said",
-            "  bool repeat = failed_at_seq_.has_value() && err",
+            "  bool repeat = last_failed_ && err",
             "  bool repeat = err",
+            "sync_failures.cc",
         ),
         (
             "another_count_told",
@@ -25408,8 +25406,9 @@ call_proof(
         (
             "a_told_failure_not_noted",
             "the-last-line",
-            "  last_sync_warning_ = now;\n",
+            "  last_line_ = now;\n",
             "",
+            "sync_failures.cc",
         ),
         (
             "the_first_period_from_never",
@@ -25444,10 +25443,9 @@ call_proof(
         (
             "a_clock_set_back_holds_lines",
             "failure-not-said",
-            "  if (now >= last && now - last < interval) return " +
-            "false;\n",
-            "  if (now - last < interval) return false;\n",
-            "backing.cc",
+            "repeat && now >= last_line_ && now",
+            "repeat && now",
+            "sync_failures.cc",
         ),
         (
             "kept_rows_not_told",
@@ -25481,8 +25479,8 @@ call_proof(
         (
             "a_point_ended_by_a_program",
             "point-kept",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n",
-            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n",
+            "  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());\n" +
             "  sync_point_.reset();\n",
         ),
     ],

@@ -943,6 +943,7 @@ exports_files(
         "startup_channel.cc",
         "stats.cc",
         "stats_test.cc",
+        "sync_failures.cc",
         "sync_point.cc",
         "time_convert.cc",
         "time_convert_test.cc",
@@ -2466,6 +2467,20 @@ cc_library(
     ],
 )
 
+# What the lines about failed sync points go by.
+cc_library(
+    name = "sync_failures",
+    srcs = ["sync_failures.cc"],
+    hdrs = ["sync_failures.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+        "@absl//absl/time",
+        "@bedrock//bedrock:not_held",
+    ],
+)
+
 # When the daemon syncs the backing filesystem and the cache (F3167).
 cc_library(
     name = "periodic_sync",
@@ -2478,6 +2493,7 @@ cc_library(
         ":disk_wait",
         ":metadata_cache",
         ":protocol_events",
+        ":sync_failures",
         ":sync_point",
         "@absl//absl/base:core_headers",
         "@absl//absl/container:flat_hash_set",

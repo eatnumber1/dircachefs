@@ -2348,12 +2348,6 @@ void LogPhase3Failure(std::string_view op, const absl::Status &status) {
              << "in the cache failed; leaving it unknown: " << status;
 }
 
-bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last) {
-  if (now >= last && now - last < interval) return false;
-  last = now;
-  return true;
-}
-
 namespace {
 
 // `time` as a number that is greater for a later time: its whole seconds since
@@ -2379,7 +2373,7 @@ bool MayWarnAgain(Context &ctx, std::atomic<int64_t> &last) {
   if (!now.ok()) return true;
   int64_t at = WarningTicks(*now);
   int64_t before = last.load(std::memory_order_relaxed);
-  // A clock that was set back allows one at once, as in MayLogAgain.
+  // A clock that was set back allows one at once.
   if (at >= before && at < before + kUncachedWarningInterval) return false;
   // Of the requests that find the minute over at once, one logs.
   return last.compare_exchange_strong(before, at, std::memory_order_relaxed);

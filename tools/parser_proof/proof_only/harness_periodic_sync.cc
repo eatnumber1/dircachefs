@@ -59,8 +59,7 @@
 // Not covered: what a step does and which rows are old enough, and when a timer
 // is wanted (the harnesses of the sync points; dcfs/dirty_ages_test.cc); the
 // cache's poison after a failed durable point; two objects that may be gone
-// (one is met twice); the number of the last row as a point that failed began,
-// which nothing reads; a fraction of a second in the clock and the settings;
+// (one is met twice); a fraction of a second in the clock and the settings;
 // that the daemon goes on calling, and sets the timer that it is asked for.
 
 #include <array>
@@ -83,6 +82,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/sync_failures.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "tools/parser_proof/cleared.h"
@@ -99,24 +99,27 @@ template <typename Tag, auto kMember>
 struct Expose {
   friend constexpr auto MemberOf(Tag) { return kMember; }
 };
+struct FailuresTag {};
+constexpr auto MemberOf(FailuresTag);
+template struct Expose<FailuresTag, &PeriodicSync::failures_>;
 struct LastGoodTag {};
 constexpr auto MemberOf(LastGoodTag);
-template struct Expose<LastGoodTag, &PeriodicSync::last_good_sync_>;
-struct LastWarningTag {};
-constexpr auto MemberOf(LastWarningTag);
-template struct Expose<LastWarningTag, &PeriodicSync::last_sync_warning_>;
+template struct Expose<LastGoodTag, &SyncFailures::last_good_>;
+struct LastLineTag {};
+constexpr auto MemberOf(LastLineTag);
+template struct Expose<LastLineTag, &SyncFailures::last_line_>;
 struct LastErrnoTag {};
 constexpr auto MemberOf(LastErrnoTag);
-template struct Expose<LastErrnoTag, &PeriodicSync::last_sync_warning_errno_>;
+template struct Expose<LastErrnoTag, &SyncFailures::last_errno_>;
+struct FailedTag {};
+constexpr auto MemberOf(FailedTag);
+template struct Expose<FailedTag, &SyncFailures::last_failed_>;
 struct SaidGoneTag {};
 constexpr auto MemberOf(SaidGoneTag);
 template struct Expose<SaidGoneTag, &PeriodicSync::said_may_be_gone_>;
 struct LastSyncTag {};
 constexpr auto MemberOf(LastSyncTag);
 template struct Expose<LastSyncTag, &PeriodicSync::last_sync_>;
-struct FailedTag {};
-constexpr auto MemberOf(FailedTag);
-template struct Expose<FailedTag, &PeriodicSync::failed_at_seq_>;
 struct PointTag {};
 constexpr auto MemberOf(PointTag);
 template struct Expose<PointTag, &PeriodicSync::sync_point_>;
@@ -296,18 +299,21 @@ void AnyState(Context &ctx, PeriodicSync &sync) {
   sync.*MemberOf(LastSyncTag()) = At(before.last);
   before.succeeded = Either("succeeded");
   before.last_good = AnySeconds("last-good");
-  if (before.succeeded) sync.*MemberOf(LastGoodTag()) = At(before.last_good);
+  SyncFailures &failures = sync.*MemberOf(FailuresTag());
+  if (before.succeeded) {
+    failures.*MemberOf(LastGoodTag()) = At(before.last_good);
+  }
   before.warned = Either("warned");
   before.last_warning = AnySeconds("last-warning");
   before.last_errno = static_cast<int>(Any32("last-errno"));
   if (before.warned) {
-    sync.*MemberOf(LastWarningTag()) = At(before.last_warning);
-    sync.*MemberOf(LastErrnoTag()) = before.last_errno;
+    failures.*MemberOf(LastLineTag()) = At(before.last_warning);
+    failures.*MemberOf(LastErrnoTag()) = before.last_errno;
   } else {
     before.last_errno = 0;
   }
   before.failed = Either("failed");
-  if (before.failed) sync.*MemberOf(FailedTag()) = Any64("failed-at");
+  failures.*MemberOf(FailedTag()) = before.failed;
   before.gone_said = Either("gone-said");
   if (before.gone_said) (sync.*MemberOf(SaidGoneTag())).insert(kGoneObject);
   before.timer_wanted = AnySeconds("timer-wanted");
@@ -355,24 +361,24 @@ void CheckDurableLine(Line line, bool said) {
 // What the next failure's line goes by.
 void CheckMemory(const PeriodicSync &sync, bool ran, uintptr_t failed) {
   const Before &before = g_before;
-  const std::optional<absl::Time> &good = sync.*MemberOf(LastGoodTag());
+  const SyncFailures &failures = sync.*MemberOf(FailuresTag());
+  const std::optional<absl::Time> &good = failures.*MemberOf(LastGoodTag());
   bool now_good = ran && failed == 0;
   Check(good.has_value() == (now_good || before.succeeded), "a-success");
   Check(!good.has_value() ||
             *good == At(now_good ? before.now : before.last_good),
         "the-last-success");
-  Check((sync.*MemberOf(FailedTag())).has_value() ==
-            (ran ? failed != 0 : before.failed),
+  Check(failures.*MemberOf(FailedTag()) == (ran ? failed != 0 : before.failed),
         "a-failure");
   bool said = LineOf(kFailed).times > 0;
-  Check(said || (sync.*MemberOf(LastErrnoTag()) == before.last_errno &&
-                 sync.*MemberOf(LastWarningTag()) ==
+  Check(said || (failures.*MemberOf(LastErrnoTag()) == before.last_errno &&
+                 failures.*MemberOf(LastLineTag()) ==
                      (before.warned ? At(before.last_warning)
                                     : absl::InfinitePast())),
         "the-last-line");
   if (!said || failed == 0) return;
-  Check(sync.*MemberOf(LastWarningTag()) == At(before.now), "the-last-line");
-  Check(sync.*MemberOf(LastErrnoTag()) ==
+  Check(failures.*MemberOf(LastLineTag()) == At(before.now), "the-last-line");
+  Check(failures.*MemberOf(LastErrnoTag()) ==
             StatusToErrno(*reinterpret_cast<const absl::Status *>(&failed)),
         "the-last-lines-errno");
 }

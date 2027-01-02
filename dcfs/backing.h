@@ -437,13 +437,6 @@ void LogPhase3Failure(std::string_view op, const absl::Status &status);
 // Whether LogPhase3Failure logs `status`: a failure, but not NotFound.
 bool IsPhase3Failure(const absl::Status &status);
 
-// Whether a line limited to one per `interval` may be logged at `now`,
-// `last` being when the last one was (InfinitePast: none yet); if so,
-// records `now` as the last. A clock set back since the last line (the
-// real clock is the wall clock) allows one at once, rather than none until
-// it catches up.
-bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last);
-
 // Whether a warning that dcfs served something uncached may be logged now,
 // by the one limit for the whole daemon (kUncachedWarningInterval, by
 // Context::now); true counts it as logged.

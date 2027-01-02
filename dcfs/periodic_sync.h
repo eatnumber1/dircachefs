@@ -16,6 +16,7 @@
 #include "dcfs/context.h"
 #include "dcfs/disk_wait.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/sync_failures.h"
 #include "dcfs/sync_point.h"
 
 namespace dcfs {
@@ -97,24 +98,15 @@ class PeriodicSync {
   void SetSyncTimer(absl::Time now);
   // What is left to sync after it.
   absl::Status CountLeft(const SyncPoint &point, bool ended);
-  // RunDueSyncPoint's WARNING for a sync point that failed at `now` with
-  // `failed`, before failed_at_seq_ records it: how many dirty rows are
-  // kept and how long since the last sync point that succeeded (or the
-  // start). The first failure after a success, or of the run, is logged,
-  // and one whose errno differs from the last line's; a later one at most
-  // once kFailedSyncWarningInterval.
+  // Notes that a sync point failed at `now` with `failed`, and logs it at
+  // WARNING if failures_ gives it a line: how many dirty rows are kept and how
+  // long since the last sync point that succeeded (or the start).
   void WarnFailedSync(absl::Time now, const absl::Status &failed);
 
   Context &ctx_;
   // When the daemon started, for WarnFailedSync's "since the start".
   absl::Time started_;
-  // When the last sync point that ran a syncfs succeeded; none yet at
-  // first (WarnFailedSync).
-  std::optional<absl::Time> last_good_sync_;
-  // When WarnFailedSync last logged, and the errno of the failure it
-  // logged (StatusToErrno); none yet at first.
-  absl::Time last_sync_warning_ = absl::InfinitePast();
-  int last_sync_warning_errno_ = 0;
+  SyncFailures failures_;
   // What SayWhatMayBeGone has said.
   absl::flat_hash_set<int64_t> said_may_be_gone_;
   // When the last sync point ran (or was attempted); see RunDueSyncPoint.
@@ -122,13 +114,7 @@ class PeriodicSync {
   // without one would let commits older than one period wait
   // (formal/known_bugs/durability_sync_point_skips_checkpoint.tla).
   absl::Time last_sync_;
-  // The dirty table's clock (Context::dirty.seq) when the last sync
-  // point's failed syncfs began, nullopt if it did not fail: with no
-  // period and an expiry of zero, RunDueSyncPoint runs none again until a row
-  // is added.
-  std::optional<uint64_t> failed_at_seq_;
-  // The sync point under way, if it syncs any object and not the cache alone;
-  // and Context::dirty.seq when the last began.
+  // The sync point under way, if it syncs any object and not the cache alone.
   std::optional<SyncPoint> sync_point_;
   // The sync timer, if the daemon has given one: when it is set for, by
   // Context::now, or never; and whether it has come since the last point
@@ -140,7 +126,6 @@ class PeriodicSync {
   std::optional<SyncPoint> unproved_;
   // sync_point_ was that one, and goes on.
   bool point_was_proved_ = false;
-  uint64_t point_began_at_seq_ = 0;
 };
 
 }  // namespace dcfs
