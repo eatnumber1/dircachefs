@@ -27,15 +27,15 @@ op/release 6631728
 op/readlink 868749
 op/lookup_watched 1965428
 op/getattr_watched 1098367
-op/create_watched 47021646
-op/write4k_watched 9374960
-op/fsync_watched 1279384
+op/create_watched 46303558
+op/write4k_watched 8671466
+op/fsync_watched 577740
 op/readdir100_watched 79734053
-op/rename_watched 54158398
-op/unlink_watched 39849460
-op/release_watched 7588965
+op/rename_watched 53459775
+op/unlink_watched 39152996
+op/release_watched 6891891
 op/readlink_watched 930414
-op/look 1098800
+op/look 485500
 fn/lookup	402836	sqlite3VdbeExec
 fn/lookup	102900	sqlite3_column_int64
 fn/lookup	65208	sqlite3VdbeRecordCompareWithSkip
@@ -276,37 +276,35 @@ fn/getattr_watched	13900	dcfs::DirCacheFS::EntryForAttr(dcfs::Request&, long, dc
 fn/getattr_watched	13500	getPageNormal
 fn/getattr_watched	13000	vdbeCommit
 fn/getattr_watched	12600	walTryBeginRead
-fn/create_watched	7466888	sqlite3VdbeExec
+fn/create_watched	7466834	sqlite3VdbeExec
 fn/create_watched	3829422	__memset_avx2_unaligned_erms
 fn/create_watched	3756830	walChecksumBytes
-fn/create_watched	1540722	__memcpy_avx_unaligned_erms
-fn/create_watched	1179192	_int_malloc
+fn/create_watched	1539067	__memcpy_avx_unaligned_erms
+fn/create_watched	1166272	_int_malloc
 fn/create_watched	1057856	pthread_mutex_lock
-fn/create_watched	1042745	free
+fn/create_watched	1042773	free
 fn/create_watched	751536	sqlite3Malloc
 fn/create_watched	727276	__pthread_mutex_unlock_usercnt
 fn/create_watched	665866	malloc
-fn/create_watched	658161	sqlite3GetVarint
+fn/create_watched	658104	sqlite3GetVarint
 fn/create_watched	611751	sqlite3BtreeInsert
 fn/create_watched	591354	memjrnlWrite
 fn/create_watched	581127	releaseMemArray
 fn/create_watched	540008	sqlite3VdbeHalt
 fn/create_watched	509809	sqlite3VdbeRecordCompareWithSkip
-fn/create_watched	506716	sqlite3BtreeTableMoveto
+fn/create_watched	506647	sqlite3BtreeTableMoveto
 fn/create_watched	491874	sqlite3BtreeIndexMoveto
-fn/create_watched	462675	walIndexAppend
+fn/create_watched	462615	walIndexAppend
 fn/create_watched	445066	sqlite3_step
 fn/write4k_watched	1721400	__memset_avx2_unaligned_erms
-fn/write4k_watched	1227967	sqlite3VdbeExec
-fn/write4k_watched	435200	absl::lts_20260817::ByAnyChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
+fn/write4k_watched	1227979	sqlite3VdbeExec
 fn/write4k_watched	315900	bedrock::ParseProcStatus(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-fn/write4k_watched	312500	dcfs::ParseDiskStat(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
 fn/write4k_watched	260926	_int_malloc
 fn/write4k_watched	203300	free
-fn/write4k_watched	196412	__memcpy_avx_unaligned_erms
+fn/write4k_watched	194712	__memcpy_avx_unaligned_erms
 fn/write4k_watched	185600	pthread_mutex_lock
-fn/write4k_watched	163700	absl::lts_20260817::numbers_internal::safe_strtou64_base(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long*, int)
 fn/write4k_watched	158800	absl::lts_20260817::ByChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
+fn/write4k_watched	143700	dcfs::ParseDiskStat(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
 fn/write4k_watched	130400	sqlite3BtreeInsert
 fn/write4k_watched	127600	__pthread_mutex_unlock_usercnt
 fn/write4k_watched	127302	malloc
@@ -316,26 +314,28 @@ fn/write4k_watched	107100	sqlite3Malloc
 fn/write4k_watched	106300	__memchr_avx2
 fn/write4k_watched	95900	btreeBeginTrans
 fn/write4k_watched	88755	getPageNormal
-fn/fsync_watched	403530	absl::lts_20260817::ByAnyChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
-fn/fsync_watched	310934	dcfs::ParseDiskStat(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-fn/fsync_watched	139896	absl::lts_20260817::numbers_internal::safe_strtou64_base(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long*, int)
+fn/write4k_watched	86300	sqlite3_step
+fn/write4k_watched	85300	sqlite3VdbeHalt
+fn/fsync_watched	143816	dcfs::ParseDiskStat(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
 fn/fsync_watched	52042	absl::lts_20260817::Duration::operator-=(absl::lts_20260817::Duration)
 fn/fsync_watched	41800	dcfs::SpinupEstimate::History::Use(absl::lts_20260817::Time)
+fn/fsync_watched	38400	absl::lts_20260817::numbers_internal::safe_strtou64_base(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long*, int)
 fn/fsync_watched	32000	free
-fn/fsync_watched	25200	absl::lts_20260817::strings_internal::SplitIterator<absl::lts_20260817::strings_internal::Splitter<absl::lts_20260817::ByAnyChar, absl::lts_20260817::SkipEmpty, std::__1::basic_string_view<char, std::...
 fn/fsync_watched	24200	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(char const*, unsigned long)
 fn/fsync_watched	21600	dcfs::SpinupEstimate::DisksUsed(absl::lts_20260817::Time, absl::lts_20260817::Time)
 fn/fsync_watched	20200	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm24EEE10__dispatchB9nqn230108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs12FuseDispatch5ServeERKNSB_14Decod...
 fn/fsync_watched	19000	malloc
 fn/fsync_watched	14300	dcfs::DecodeDeviceMessage(std::__1::span<char const, 18446744073709551615ul>, dcfs::SessionState)
 fn/fsync_watched	12551	sqlite3_file_control
-fn/fsync_watched	12012	__memcpy_avx_unaligned_erms
+fn/fsync_watched	10312	__memcpy_avx_unaligned_erms
 fn/fsync_watched	9100	dcfs::SessionLoop::ServeMessage(std::__1::span<char const, 18446744073709551615ul>)
 fn/fsync_watched	7600	dcfs::SpinupMonitor::LookIsOld(absl::lts_20260817::Time)
 fn/fsync_watched	7500	dcfs::PeriodicSync::RunDueSyncPoint(dcfs::Request&, bedrock::ClockReading, dcfs::DiskRef<void ()>)
 fn/fsync_watched	6900	dcfs::DiskCounters::Read() const
 fn/fsync_watched	6512	absl::lts_20260817::Mutex::unlock()
 fn/fsync_watched	6400	dcfs::(anonymous namespace)::ReadInHeader(std::__1::span<char const, 18446744073709551615ul>)
+fn/fsync_watched	6400	dcfs::DirCacheFS::SyncOpenFile(dcfs::Request&, dcfs::OpenFiles::Found const&, bool)
+fn/fsync_watched	6300	dcfs::DirCacheFS::Fsync(dcfs::Request&, dcfs::FuseRequest&, long, dcfs::FsyncRequest const&)
 fn/readdir100_watched	30523851	sqlite3VdbeExec
 fn/readdir100_watched	11476143	sqlite3_column_int64
 fn/readdir100_watched	4340138	sqlite3VdbeSerialGet
@@ -356,11 +356,11 @@ fn/readdir100_watched	804900	sqlite3VdbeRecordCompareWithSkip
 fn/readdir100_watched	646200	sqlite3VdbeMemGrow
 fn/readdir100_watched	633676	sqlite3_step
 fn/readdir100_watched	631258	bedrock::sqlite3::Statement::Step()
-fn/rename_watched	7764421	sqlite3VdbeExec
+fn/rename_watched	7764565	sqlite3VdbeExec
 fn/rename_watched	6806305	__memset_avx2_unaligned_erms
 fn/rename_watched	3251710	walChecksumBytes
 fn/rename_watched	1647644	_int_malloc
-fn/rename_watched	1593881	__memcpy_avx_unaligned_erms
+fn/rename_watched	1592179	__memcpy_avx_unaligned_erms
 fn/rename_watched	1402498	sqlite3VdbeRecordCompareWithSkip
 fn/rename_watched	1273344	pthread_mutex_lock
 fn/rename_watched	1172295	free
@@ -372,17 +372,17 @@ fn/rename_watched	738598	malloc
 fn/rename_watched	605000	releaseMemArray
 fn/rename_watched	555100	sqlite3VdbeHalt
 fn/rename_watched	552918	memjrnlWrite
-fn/rename_watched	537644	walIndexAppend
-fn/rename_watched	503448	sqlite3GetVarint
-fn/rename_watched	500090	sqlite3BtreeTableMoveto
+fn/rename_watched	536720	walIndexAppend
+fn/rename_watched	503163	sqlite3GetVarint
+fn/rename_watched	499880	sqlite3BtreeTableMoveto
 fn/rename_watched	465302	getPageNormal
-fn/unlink_watched	6057520	sqlite3VdbeExec
-fn/unlink_watched	4753548	__memset_avx2_unaligned_erms
+fn/unlink_watched	6057679	sqlite3VdbeExec
+fn/unlink_watched	4753541	__memset_avx2_unaligned_erms
 fn/unlink_watched	2500795	walChecksumBytes
 fn/unlink_watched	1019364	_int_malloc
-fn/unlink_watched	975384	__memcpy_avx_unaligned_erms
+fn/unlink_watched	973692	__memcpy_avx_unaligned_erms
 fn/unlink_watched	920256	pthread_mutex_lock
-fn/unlink_watched	877222	sqlite3VdbeRecordCompareWithSkip
+fn/unlink_watched	877266	sqlite3VdbeRecordCompareWithSkip
 fn/unlink_watched	864209	free
 fn/unlink_watched	680495	sqlite3BtreeIndexMoveto
 fn/unlink_watched	632676	__pthread_mutex_unlock_usercnt
@@ -392,18 +392,16 @@ fn/unlink_watched	546215	malloc
 fn/unlink_watched	487800	allocateCursor
 fn/unlink_watched	478064	sqlite3BtreeInsert
 fn/unlink_watched	458975	walIndexAppend
-fn/unlink_watched	432200	absl::lts_20260817::ByAnyChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
 fn/unlink_watched	403900	releaseMemArray
 fn/unlink_watched	401800	sqlite3_column_int64
 fn/unlink_watched	398400	btreeCursor
-fn/release_watched	1278875	sqlite3VdbeExec
+fn/unlink_watched	379100	sqlite3VdbeFreeCursorNN
+fn/release_watched	1278777	sqlite3VdbeExec
 fn/release_watched	455510	walChecksumBytes
-fn/release_watched	401400	absl::lts_20260817::ByAnyChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
-fn/release_watched	307100	dcfs::ParseDiskStat(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-fn/release_watched	206613	__memcpy_avx_unaligned_erms
+fn/release_watched	204913	__memcpy_avx_unaligned_erms
 fn/release_watched	177024	sqlite3GetVarint
 fn/release_watched	169517	sqlite3BtreeTableMoveto
-fn/release_watched	141600	absl::lts_20260817::numbers_internal::safe_strtou64_base(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long*, int)
+fn/release_watched	144100	dcfs::ParseDiskStat(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
 fn/release_watched	137967	free
 fn/release_watched	118100	btreeBeginTrans
 fn/release_watched	104400	sqlite3VdbeHalt
@@ -415,7 +413,9 @@ fn/release_watched	91215	getPageNormal
 fn/release_watched	88200	releaseMemArray
 fn/release_watched	85540	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, st...
 fn/release_watched	82240	pthread_mutex_lock
-fn/release_watched	80952	sqlite3VdbeSerialGet
+fn/release_watched	81076	sqlite3VdbeSerialGet
+fn/release_watched	80037	malloc
+fn/release_watched	68214	sqlite3BtreeIndexMoveto
 fn/readlink_watched	172200	sqlite3VdbeExec
 fn/readlink_watched	67716	sqlite3GetVarint
 fn/readlink_watched	46944	sqlite3BtreeTableMoveto
@@ -436,23 +436,23 @@ fn/readlink_watched	12600	sqlite3VdbeHalt
 fn/readlink_watched	12300	releaseMemArray
 fn/readlink_watched	12000	absl::lts_20260817::Duration::operator-=(absl::lts_20260817::Duration)
 fn/readlink_watched	11700	sqlite3VdbeMemGrow
-fn/look	365400	absl::lts_20260817::ByAnyChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
-fn/look	253100	dcfs::ParseDiskStat(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-fn/look	170400	absl::lts_20260817::numbers_internal::safe_strtou64_base(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long*, int)
+fn/look	148700	dcfs::ParseDiskStat(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
 fn/look	106300	dcfs::SharedEstimate::Take(absl::lts_20260817::Time)
 fn/look	73700	absl::lts_20260817::Mutex::unlock()
 fn/look	46200	absl::lts_20260817::Mutex::lock()
+fn/look	45600	absl::lts_20260817::numbers_internal::safe_strtou64_base(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long*, int)
 fn/look	19200	free
-fn/look	14400	absl::lts_20260817::strings_internal::SplitIterator<absl::lts_20260817::strings_internal::Splitter<absl::lts_20260817::ByAnyChar, absl::lts_20260817::SkipEmpty, std::__1::basic_string_view<char, std::...
 fn/look	11100	malloc
 fn/look	6900	dcfs::DiskCounters::Read() const
 fn/look	5900	dcfs::SharedEstimate::Looked(std::__1::optional<absl::lts_20260817::Time>, absl::lts_20260817::Time)
 fn/look	5700	dcfs::(anonymous namespace)::ReadStart(bedrock::FileDescriptor const&)
 fn/look	4800	absl::lts_20260817::Duration::operator*=(long)
-fn/look	4614	__memcpy_avx_unaligned_erms
 fn/look	4400	dcfs::SpinupMonitor::Begins(bedrock::ClockReading)
 fn/look	4200	__memset_avx2_unaligned_erms
 fn/look	4100	dcfs::SpinupMonitor::LookAtDisks(absl::lts_20260817::Time)
 fn/look	4000	absl::lts_20260817::Duration::operator-=(absl::lts_20260817::Duration)
 fn/look	3000	operator new(unsigned long)
+fn/look	2914	__memcpy_avx_unaligned_erms
 fn/look	2900	sched_getcpu
+fn/look	2800	bedrock::syscalls::pread(bedrock::FileDescriptor const&, void*, unsigned long, long)
+fn/look	2700	dcfs::SpinupMonitor::LookIsOld(absl::lts_20260817::Time)

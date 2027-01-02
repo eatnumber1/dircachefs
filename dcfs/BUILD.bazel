@@ -1541,6 +1541,7 @@ cc_test(
         ":disk_counters",
         "//tools/parser_proof:disk_stat_refused_named",
         "//tools/parser_proof:disk_stat_sum_named",
+        "//tools/parser_proof:disk_stat_too_large_named",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
