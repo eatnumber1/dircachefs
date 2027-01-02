@@ -4750,7 +4750,7 @@ absl::Status DirCacheFS::OpenInode(Request &state, FuseRequest &req, InodeId id,
       // The open is failing, so no Release will ever come for it.
       file.LetGo();
       GiveBackFailedOpen(state, mark, id, writable, HoldRow::kNotWritten);
-      return status;
+      return req.ReplyErrno(0);
     }
     // The kernel keeps the attributes it cached at a writable open
     // (fs/fuse/file.c:fuse_open, Linux v7.3-rc7), and a writable MAP_SHARED
