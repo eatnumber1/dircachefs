@@ -310,6 +310,11 @@ constexpr char kDiffCoverageTool[] = "diff_coverage/check";
 // How many errors of a failed analysis its refusal quotes: chosen, enough to
 // show the cause, not the hundreds a broken macro makes.
 constexpr size_t kErrorsShown = 3;
+// What makes a command a listing (ListTests). It sends no events to BuildBuddy:
+// nobody reads the page of a listing, and a listing of the tree took 5 s and
+// its 178 MB of events 21 s more (2027-01-01).
+constexpr std::array<std::string_view, 3> kListingFlags = {
+    "--nobuild", "--bes_backend=", "--bes_results_url="};
 // The error line with which Bazel ends an analysis that succeeded under
 // --nobuild (the coverage analysis stage).
 constexpr char kNothingToRun[] =
@@ -3327,7 +3332,7 @@ absl::StatusOr<absl::btree_set<std::string>> ReadListing(
 
 // The tests Bazel lists for `argv`, a `bazel test` or `bazel coverage` command
 // through BASE's tools/bazel (BazelTestArguments, RunCoverage's own), with
-// `--nobuild` and a build event file added before its `--`: Bazel's own
+// kListingFlags and a build event file added before its `--`: Bazel's own
 // analysis decides what is a test and what it skips as incompatible with the
 // platform (TestsInEvents). `where` names the checkout in a refusal. An
 // analysis, or an event file, that fails is no verdict.
@@ -3337,8 +3342,11 @@ bool Gate::ListTests(std::vector<std::string> argv, const std::string &where,
   // checkout left would be read as this one's if Bazel wrote none.
   std::string events =
       absl::StrCat(scratch_, "/events_", where, "_", ++listings_, ".jsonl");
+  for (std::string_view flag : kListingFlags) {
+    argv.emplace(std::ranges::find(argv, "--"), flag);
+  }
   argv.insert(std::ranges::find(argv, "--"),
-              {"--nobuild", absl::StrCat("--build_event_json_file=", events)});
+              absl::StrCat("--build_event_json_file=", events));
   Pairs environment = {{"BAZEL_REAL", ""}};
   std::string output;
   absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
