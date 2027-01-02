@@ -1002,8 +1002,8 @@ _AFTER_THE_SETUP = "(sqlite3_total_changes(db_) > 0)"
                 (
                     "never_ended",
                     "left-open",
-                    _ENDS_IT,
-                    "if (status.ok()) " + _ENDS_IT,
+                    "status.Update(EndRead());",
+                    "if (status.ok()) status.Update(EndRead());",
                 ),
                 (
                     "a_write_kept",

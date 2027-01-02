@@ -18,6 +18,8 @@ bedrock::OverflowIds::gid|written|a local variable of this type is written
 bedrock::OverflowIds::uid|written|a local variable of this type is written
 bedrock::TerminationFlag::signals_|written|set before or after all requests: it could be const
 bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sqlite.cc::(base)|opaque|set before or after all requests: it could be const
+bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sqlite.cc::commits|written|of the connection's KeptLocks, which only who has the connection writes: it needs a guard
+bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sqlite.cc::number|written|of the connection's KeptLocks, which only who has the connection writes: it needs a guard
 bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sqlite.cc::of_file|pointer|set before or after all requests: it could be const
 bedrock::sqlite3::(anonymous namespace)::KeptLocks@external/bedrock+/bedrock/sqlite.cc::of_file|written|set before or after all requests: it could be const
 bedrock::sqlite3::Connection::db_|opaque|set before or after all requests: it could be const
