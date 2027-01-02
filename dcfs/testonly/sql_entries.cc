@@ -49,6 +49,7 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/clock_reading.h"
+#include "bedrock/ret_check.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/change_clock.h"
@@ -67,6 +68,7 @@
 #include "dcfs/testonly/assert_may_wait_for_disk.h"
 #include "dcfs/testonly/sql_exhaustive.h"
 #include "gtest/gtest.h"
+#include "sqlite3.h"
 
 namespace dcfs {
 namespace {
@@ -6934,6 +6936,23 @@ std::vector<SqlEntry> MakeStartEntries() {
 constexpr std::string_view kShownPath = "PATH";
 constexpr size_t kMostNamedByFsck = 3;
 
+// What a file of the database has, in WAL mode, which a read-only open cannot
+// give it. A copy that SQLite makes is synced, for a power loss, and that took
+// most of the time of this check.
+absl::StatusOr<std::string> FileOf(sqlite3::Connection &db) {
+  // source: https://sqlite.org/fileformat2.html#file_format_version_numbers
+  constexpr size_t kVersions = 18;
+  constexpr std::string_view kWal = "\2\2";
+  sqlite3_int64 size = 0;
+  unsigned char *image = sqlite3_serialize(db.Get(), "main", &size, 0);
+  RET_CHECK(image != nullptr) << "no memory for a copy of the database";
+  absl::Cleanup free_image = [&] { sqlite3_free(image); };
+  std::string file(reinterpret_cast<const char *>(image),
+                   static_cast<size_t>(size));
+  file.replace(kVersions, kWal.size(), kWal);
+  return file;
+}
+
 // CheckCacheDatabase, of a copy of the database in a file: its status, then
 // its lines, which name the file as kShownPath.
 absl::StatusOr<std::vector<SqlCells>> RunFsck(Context &ctx,
@@ -6943,19 +6962,17 @@ absl::StatusOr<std::vector<SqlCells>> RunFsck(Context &ctx,
       MakeTempDirectory(testing::TempDir(), "sql_exhaustive_fsck"));
   absl::Cleanup remove = [&] { RemoveAll(directory); };
   std::string path = absl::StrCat(directory, "/cache.db");
-  RETURN_IF_ERROR(ctx.db.ExecScript(absl::StrCat("VACUUM INTO '", path, "'")));
-  // The copy is in no WAL mode, which a read-only open cannot give it.
-  {
-    ASSIGN_OR_RETURN(sqlite3::Connection copy,
-                     sqlite3::ConnectionFactory{.path = path}.Open());
-    // The shutdown scopes generate ids from 2. Run them both as they
-    // are and with a root. The root scope supplies its own.
-    if (Number(args[0]) != 0) {
-      RETURN_IF_ERROR(copy.ExecScript(
-          "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen) "
-          "VALUES (1, 1, 0, 0)"));
-    }
+  // The shutdown scopes generate ids from 2. Run them both as they are and with
+  // a root, which only the copy has. The root scope supplies its own.
+  RETURN_IF_ERROR(ctx.db.ExecScript("SAVEPOINT root"));
+  if (Number(args[0]) != 0) {
+    RETURN_IF_ERROR(ctx.db.ExecScript(
+        "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen) "
+        "VALUES (1, 1, 0, 0)"));
   }
+  ASSIGN_OR_RETURN(std::string file, FileOf(ctx.db));
+  RETURN_IF_ERROR(ctx.db.ExecScript("ROLLBACK TO root; RELEASE root"));
+  RETURN_IF_ERROR(WriteStringToFile(path, file));
   CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
   std::vector<SqlCells> rows = {{int64_t{report.status}}};
   for (const std::string &line : report.lines) {
@@ -7347,8 +7364,8 @@ SqlEntry MakeFsckEntry() {
       .equivalent = FsckEquivalents(),
       .schema = "PRAGMA ignore_check_constraints = ON",
       .own_database =
-          "fsck.dcfs reads a file, and VACUUM INTO, which makes "
-          "it, runs in no transaction"};
+          "its scopes give cache_state rows, and a shared "
+          "database has one"};
 }
 
 }  // namespace
