@@ -29,19 +29,20 @@ namespace dcfs {
 // (SyncScheme::kOneCommit).
 class SyncPoint {
  public:
-  // Of the rows that are `old` enough. `unproved`, if there is one, is an
-  // earlier point that waits for its proof (AwaitsProof), whose rows need no
-  // other commit; it must outlive this one's walk of them, its first part.
-  explicit SyncPoint(const DirtyBounds &old,
-                     const SyncPoint *absl_nullable unproved = nullptr)
-      : old_(old), unproved_(unproved) {}
+  // Of the rows that are `old` enough. `beside_unproved`: an earlier point
+  // waits for its proof (AwaitsProof), whose rows need no other commit. Each
+  // Step is given it.
+  explicit SyncPoint(const DirtyBounds &old, bool beside_unproved = false)
+      : old_(old), beside_unproved_(beside_unproved) {}
 
   // Does the next piece of the point: whether there was one. An object whose
   // open or fsync fails keeps its row, and the point goes on past it
   // (object_failure); a written file's is marked (MarkSyncFailed). Fails if the
   // backing filesystem has stopped (CheckStillRunning) or the cache's database
-  // does; the caller then ends the point.
-  absl::StatusOr<bool> Step(Context &ctx, Request &request)
+  // does; the caller then ends the point. `unproved` is the earlier point that
+  // waits, if there is one.
+  absl::StatusOr<bool> Step(Context &ctx, Request &request,
+                            const SyncPoint *absl_nullable unproved = nullptr)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
 
   // Whether it has done all it can until a change of dcfs's own proves that
@@ -56,7 +57,7 @@ class SyncPoint {
   // (docs/rules/style/no-retry-loops.md) until something has changed.
   const DirtyBounds &Tried() const { return old_; }
   // Whether rows wait for a proof, this one's or an earlier one's.
-  bool SomeWait() const { return AwaitsProof() || unproved_ != nullptr; }
+  bool SomeWait() const { return AwaitsProof() || beside_unproved_; }
   bool Proved(const Context &ctx) const {
     return ctx.dirty.proved_at > committed_at_.seq;
   }
@@ -100,11 +101,13 @@ class SyncPoint {
   enum class Looked { kNothingLeft, kPassedOne, kSynced };
 
   // Whether there is more after this step's share.
-  absl::StatusOr<bool> LookOn(Context &ctx, Request &request)
+  absl::StatusOr<bool> LookOn(Context &ctx, Request &request,
+                              const SyncPoint *absl_nullable unproved)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // Does the next piece of the part it is in, a walk's next `most` rows, or
   // goes on to the next part.
-  absl::StatusOr<Looked> Look(Context &ctx, Request &request, int most)
+  absl::StatusOr<Looked> Look(Context &ctx, Request &request,
+                              const SyncPoint *absl_nullable unproved, int most)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   // What a part's walk does with a row: kPassedOne or kSynced.
   using LookAtRow = DiskRef<absl::StatusOr<Looked>(const DirtyRow &)>;
@@ -129,6 +132,7 @@ class SyncPoint {
   bool NeedsOwnFsync(const DirtyRow &row) const;
   void NoteLeft(const DirtyRow &row);
   absl::StatusOr<Looked> WriteOut(Context &ctx, Request &request,
+                                  const SyncPoint *absl_nullable unproved,
                                   const DirtyRow &row)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(kMayWaitForDisk);
   absl::StatusOr<bool> WriteData(Context &ctx, Request &request,
@@ -206,7 +210,9 @@ class SyncPoint {
   absl::flat_hash_set<InodeId> tried_;
   // The files fsynced whose rows wait for the syncfs.
   absl::flat_hash_set<InodeId> fsynced_;
-  const SyncPoint *absl_nullable unproved_;
+  // Whether an earlier point waits for its proof, whose rows no commit of this
+  // one has covered.
+  bool beside_unproved_;
   // The guards' clock when the commit returned.
   CacheFill committed_at_ = {};
   // As the walk began, and the oldest rows it met that it has to leave to a

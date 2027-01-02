@@ -32,6 +32,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -121,11 +122,12 @@ uint64_t InoOf(const std::string &path) {
   return st.ok() ? st->st_ino : 0;
 }
 
-absl::Status EndPoint(Context &ctx, SyncPoint &point) {
+absl::Status EndPoint(Context &ctx, SyncPoint &point,
+                      const SyncPoint *absl_nullable unproved) {
   OwnRequest request;
   constexpr int kMostSteps = 1000;  // Chosen: more than any test has objects.
   for (int steps = 0; steps < kMostSteps; ++steps) {
-    ASSIGN_OR_RETURN(bool more, point.Step(ctx, request));
+    ASSIGN_OR_RETURN(bool more, point.Step(ctx, request, unproved));
     if (!more) return RecountDirty(ctx);
   }
   return InternalErrorBuilder() << "a sync point that does not end";

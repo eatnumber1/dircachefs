@@ -309,6 +309,7 @@ dcfs::StatxTimeSet::ctime|written|a local variable of this type is written
 dcfs::StatxTimeSet::mtime|written|a local variable of this type is written
 dcfs::SyncPoint::after_|written|the session loop's own
 dcfs::SyncPoint::asked_backing_|written|the session loop's own
+dcfs::SyncPoint::beside_unproved_|written|the session loop's own
 dcfs::SyncPoint::changes_|written|the session loop's own
 dcfs::SyncPoint::cleared_|written|the session loop's own
 dcfs::SyncPoint::covered_|written|the session loop's own
@@ -321,7 +322,6 @@ dcfs::SyncPoint::object_failure_|written|the session loop's own
 dcfs::SyncPoint::part_|written|the session loop's own
 dcfs::SyncPoint::times_held_back_|written|the session loop's own
 dcfs::SyncPoint::tried_|written|the session loop's own
-dcfs::SyncPoint::unproved_|written|the session loop's own
 dcfs::WriteError::count_|written|holds for all requests: it needs a guard
 dcfs::WriteError::error_|written|holds for all requests: it needs a guard
 dcfs::WriteError::told_|written|holds for all requests: it needs a guard

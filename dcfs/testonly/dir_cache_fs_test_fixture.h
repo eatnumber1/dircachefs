@@ -214,8 +214,10 @@ class AtLookupEnd final : public ProtocolEvents {
   absl::AnyInvocable<void()> run_;
 };
 
-// The rest of `point`. One that tries what fails again and again never ends.
-absl::Status EndPoint(Context &ctx, SyncPoint &point);
+// The rest of `point`, beside the earlier one `unproved`, if one waits for its
+// proof. One that tries what fails again and again never ends.
+absl::Status EndPoint(Context &ctx, SyncPoint &point,
+                      const SyncPoint *absl_nullable unproved = nullptr);
 
 // A whole sync point of every row there is, whatever its age; one that waits
 // for a change to prove it goes on as if one had.

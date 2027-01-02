@@ -2977,12 +2977,14 @@ TEST_F(Ext4SyncPointTest, AYoungWrittenFileHasItsOwnPoint) {
   ASSERT_OK_AND_ASSIGN(OldestDirty left, first.Left(ctx_));
   EXPECT_GT(left.mutation, old);
   TakeCalls();
-  SyncPoint idle({.mutation = old, .atime = old}, &first);
-  ASSERT_THAT(EndPoint(ctx_, idle), IsOk());
+  SyncPoint idle({.mutation = old, .atime = old}, /*beside_unproved=*/true);
+  ASSERT_THAT(EndPoint(ctx_, idle, &first), IsOk());
   EXPECT_FALSE(idle.AwaitsProof());
+  EXPECT_TRUE(idle.SomeWait()) << "the rows of the first one do";
   EXPECT_THAT(TakeCalls(), IsEmpty());
-  SyncPoint second({.mutation = ctx_.dirty.seq, .atime = 0}, &first);
-  ASSERT_THAT(EndPoint(ctx_, second), IsOk());
+  SyncPoint second({.mutation = ctx_.dirty.seq, .atime = 0},
+                   /*beside_unproved=*/true);
+  ASSERT_THAT(EndPoint(ctx_, second, &first), IsOk());
   EXPECT_THAT(TakeCalls(), ElementsAre("sync_file_range", "fsync"));
   MadeDir("proof");
   ASSERT_TRUE(second.Proved(ctx_));
