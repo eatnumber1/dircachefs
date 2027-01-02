@@ -1279,6 +1279,35 @@ absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(Request &request,
   return entry;
 }
 
+absl::Status DirCacheFS::LookupInMountpoint(Request &state, FuseRequest &req,
+                                            InodeId id, std::string_view name) {
+  // Inside an empty directory: its "." and "..", nothing else.
+  if (name == ".") {
+    ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(state, id));
+    return ReplyEntry(state, req, entry);
+  }
+  if (name == "..") {
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(state, kRootInode));
+    return ReplyEntry(state, req, entry);
+  }
+  // (Nothing below a stub is ever found.)
+  if (!IsStub(id)) {
+    ASSIGN_OR_RETURN(bool refused, RefusesTheWalk(state, req, id, name));
+    if (refused) return absl::OkStatus();
+  }
+  // A child that the kernel holds, by the name it found it at. (If the name
+  // leads to another object now, that one was not opened by handle.)
+  if (std::optional<Ino> held = walks_.ChildAt(static_cast<Ino>(id), name);
+      held.has_value()) {
+    ASSIGN_OR_RETURN(EntryReply entry, EntryBelow(state, id, name));
+    // (An Ino, as a subvolume's nodeid is negative there.)
+    if (held == static_cast<Ino>(entry.nodeid) && KernelHolds(entry)) {
+      return ReplyEntry(state, req, entry);
+    }
+  }
+  return req.ReplyErrno(ENOENT);
+}
+
 absl::Status DirCacheFS::ServeMountpoint(Request &state, FuseRequest &req,
                                          const ProtocolRequest &request,
                                          std::string_view name,
@@ -1313,28 +1342,8 @@ absl::Status DirCacheFS::ServeMountpoint(Request &state, FuseRequest &req,
     case Op::kListxattr:
     case Op::kStatfs:
       return handler();
-    case Op::kLookup: {
-      // A child that the kernel holds, by the name it found it at. (If the
-      // name leads to another object now, that one was not opened by handle.)
-      if (std::optional<Ino> held = walks_.ChildAt(request.ino, request.name);
-          held.has_value()) {
-        ASSIGN_OR_RETURN(EntryReply entry, EntryBelow(state, id, request.name));
-        // (An Ino, as a subvolume's nodeid is negative there.)
-        if (held == static_cast<Ino>(entry.nodeid) && KernelHolds(entry)) {
-          return ReplyEntry(state, req, entry);
-        }
-      }
-      // Inside an empty directory: its "." and "..", nothing else.
-      if (request.name == ".") {
-        ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(state, id));
-        return ReplyEntry(state, req, entry);
-      }
-      if (request.name == "..") {
-        ASSIGN_OR_RETURN(EntryReply entry, EntryFor(state, kRootInode));
-        return ReplyEntry(state, req, entry);
-      }
-      return req.ReplyErrno(ENOENT);
-    }
+    case Op::kLookup:
+      return LookupInMountpoint(state, req, id, request.name);
     case Op::kGetattr: {
       ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(state, id));
       return req.ReplyAttr(entry.attr, entry.attr_timeout);

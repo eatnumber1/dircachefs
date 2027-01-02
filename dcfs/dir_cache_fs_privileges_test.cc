@@ -209,6 +209,31 @@ TEST_F(AskedAsTheCallerTest, AWalkIsAskedAboutWhereTheKernelMayBeWrong) {
   EXPECT_EQ(look_up_as(kStranger, closed, "none"), -ESTALE);
 }
 
+// So is a walk through a mountpoint that nothing is mounted over, and its
+// listing, though it is served as empty (row F4230).
+// No proof, and none was tried: the names of the mountpoints are a B-tree, and
+// the proofs of whole requests leave mountpoints out (harness_read_request.cc).
+TEST_F(AskedAsTheCallerTest, AnUncoveredMountpointIsAskedAboutToo) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0700), IsOk());
+  ctx_.mountpoints.names.insert("mp");
+  Start();
+  ctx_.filesystem.nfs4_acls = true;
+  ctx_.filesystem.checks_the_requester = true;
+  ASSERT_OK_AND_ASSIGN(InodeId mp, Id("mp"));
+  auto look_up_as = [&](uid_t uid) {
+    return Send(FUSE_LOOKUP, static_cast<uint64_t>(mp), NameBody("none"), uid,
+                uid)
+        .error;
+  };
+  EXPECT_EQ(look_up_as(0), -ENOENT);
+  EXPECT_EQ(look_up_as(kStranger), -EACCES);
+  EXPECT_EQ(As(kStranger, FUSE_OPENDIR, mp, fuse_open_in{}), -EACCES);
+  // Neither the server nor the directory answers: the kernel may hold the name,
+  // and would detach what is mounted there at any other error.
+  OpenByHandleFailures() = {EIO, EIO};
+  EXPECT_EQ(look_up_as(kStranger), -ENOMEM);
+}
+
 // The kernel let the caller through, by what the server does not know of; the
 // file is dcfs's to open, and in the cache.
 TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
