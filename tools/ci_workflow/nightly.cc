@@ -14,6 +14,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -87,7 +88,7 @@ constexpr auto kIndependentJobs = std::to_array<JobRule>({
 
 constexpr auto kNightlyJobs = std::to_array<std::string_view>(
     {"kernels-nightly", "kernels-sanitizers-nightly", "manual-nightly",
-     "formal-nightly"});
+     "formal-nightly", "released-nightly"});
 constexpr auto kWeeklyJobs = std::to_array<std::string_view>(
     {"noisy", "sanitizers-weekly", "xfstests-sanitizers-weekly",
      "sibylfs-weekly"});
@@ -604,6 +605,27 @@ Problems ModelsProblems(const Workflow &workflow) {
           "the test step is not the driver on the daily suite", problems);
   Require(suite->condition == "${{ matrix.models == 'others' }}",
           "the daily suite does not run for `others`", problems);
+  return problems;
+}
+
+Problems ReleasedProblems(const Workflow &workflow) {
+  constexpr std::string_view kName = "released-nightly";
+  if (JobBlock(workflow, kName).empty()) return {"no job released-nightly"};
+  Problems problems;
+  const WorkflowStep *step =
+      OneStepWith(workflow, kName, "//test/qemu/...", problems);
+  if (step == nullptr) return problems;
+  Require(absl::StripAsciiWhitespace(step->script) ==
+              "tools/bazel test --keep_going --test_output=errors "
+              "--//test/qemu:release_daemon //test/qemu/...",
+          "the test step is not every guest test on the release's daemon",
+          problems);
+  Require(absl::c_any_of(JobSteps(workflow, kName),
+                         [](const WorkflowStep *absl_nonnull other) {
+                           return absl::StrContains(other->script,
+                                                    "common --config=remote ");
+                         }),
+          "the tests run on the runner, not on BuildBuddy", problems);
   return problems;
 }
 

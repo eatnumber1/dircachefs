@@ -6,6 +6,7 @@ load("@bedrock//tools/shared_state:shared_state.bzl", "shared_state_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_cc//cc/toolchains:fdo_profile.bzl", "fdo_profile")
 load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUBJECTS", "DIR_CACHE_FS_TRACED_SUITES")
+load("//dcfs/testonly:io_counts_wraps.bzl", "RELEASED_WRAPS")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:cc_test.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
@@ -5118,7 +5119,6 @@ IO_COUNTS_WRAPS = select({
         "-Wl,--wrap=" + call
         for call in [
             "pread64",
-            "preadv64",
             "pwrite64",
             "pwritev64",
             "pwritev64v2",
@@ -5132,7 +5132,27 @@ IO_COUNTS_WRAPS = select({
             "copy_file_range",
         ]
     ],
+}) + select({
+    "@bedrock//tools/build_settings:asan_build": [],
+    "@bedrock//tools/build_settings:ubsan_build": [],
+    "@bedrock//tools/build_settings:msan_build": [],
+    "@bedrock//tools/build_settings:tsan_build": [],
+    # With link time optimization, glibc's check of the buffer's size takes the
+    # place of a pread, and preadv, which the daemon never calls, is gone.
+    ":released": ["-Wl,--wrap=" + call for call in RELEASED_WRAPS],
+    "//conditions:default": ["-Wl,--wrap=preadv64"],
 })
+
+# What release_binary builds (//tools:release_build.bzl), without a sanitizer.
+config_setting(
+    name = "released",
+    flag_values = {"@bedrock//tools/build_settings:sanitizer": ""},
+    values = {
+        "compilation_mode": "opt",
+        "copt": "-flto=thin",
+    },
+    visibility = ["//dcfs/testonly:__pkg__"],
+)
 
 # Each of those calls is counted (F4076): the linker says nothing of a name in
 # the list that no code calls.
@@ -5225,6 +5245,15 @@ cc_binary(
         "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["//dcfs/testonly:io_counts_wraps"],
     }),
+)
+
+# :main_static_checked, built as the release is, for the guests that wait on
+# its counters.
+release_binary(
+    name = "main_static_checked_release",
+    testonly = True,
+    binary = ":main_static_checked",
+    visibility = ["//test/qemu:__pkg__"],
 )
 
 # The daemon of the rename crash tests (test/qemu/guest/rename_crash_test.cc):

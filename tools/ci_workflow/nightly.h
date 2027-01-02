@@ -72,6 +72,10 @@ Problems ManualTestsProblems(const Workflow &workflow);
 // What is wrong with the nightly run of the models that run nowhere else.
 Problems ModelsProblems(const Workflow &workflow);
 
+// What is wrong with the nightly run of the guest tests on the daemon built as
+// the release is.
+Problems ReleasedProblems(const Workflow &workflow);
+
 // The jobs that deal their tests over a matrix and do not run every shard.
 // A part of the tests is then run by nothing, and every job is green.
 Problems ShardProblems(const Workflow &workflow);
