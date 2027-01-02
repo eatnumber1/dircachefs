@@ -69,12 +69,12 @@ class RingDispatch final : public fusewire::RequestServer {
         interrupts_(interrupts),
         forgets_first_(handler.ForgetsFirst()) {}
 
-  co::Co<absl::StatusOr<size_t>> Serve(fusewire::RingSlot &slot) override;
+  co::Co<absl::StatusOr<size_t>> Serve(fusewire::SlotRequest &slot) override;
   co::Co<absl::Status> Forget(std::span<const ForgetOne> forgets) override;
   // As the handler said at the end of its last turn, since it may be in one
   // now. That is late for no request: the kernel forgets a file that a turn
   // made the handler wait for only after that turn's reply.
-  bool ForgetsFirst(const fusewire::RingSlot & /*slot*/) const override {
+  bool ForgetsFirst(const fusewire::SlotRequest & /*slot*/) const override {
     return forgets_first_;
   }
   // Makes the turns, until it is cancelled: the connection has ended then. A
