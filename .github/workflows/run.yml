@@ -50,3 +50,15 @@ jobs:
       - run: xargs tools/bazel <<<"${COMMAND:?no command was given}"
         env:
           COMMAND: ${{ matrix.command }}
+      # What each run of crux took, the largest memory and the longest first.
+      - if: always()
+        run: |
+          cd "$(tools/bazel info bazel-bin)"
+          find . -name '*.measure' -print0 | xargs -0 -r awk '{ print FILENAME, $0 }' >/tmp/all.txt
+          wc -l </tmp/all.txt
+          echo "== the largest (maxrss_kb)"
+          sort -k3,3nr /tmp/all.txt | head -60
+          echo "== the longest (wall_s)"
+          sort -k7,7nr /tmp/all.txt | head -60
+          echo "== all"
+          sort /tmp/all.txt
