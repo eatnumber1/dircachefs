@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "dcfs/metadata_cache.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/names_ghost.h"
 
 namespace dcfs {
@@ -35,6 +36,8 @@ struct NfsDirectory {
   bool settled = false;
   // Whether a modification time is kept for it, which is then given back to it.
   bool time_kept = false;
+
+  bool operator==(const NfsDirectory &) const = default;
 };
 
 // What comes of a rename over a directory that has hidden names alone, once it
@@ -96,6 +99,8 @@ struct NfsNamesGhost {
   // Whether what dcfs knows of the opens of the file that moved is of its new
   // name.
   bool opens_follow = false;
+
+  bool operator==(const NfsNamesGhost &) const = default;
 };
 extern NfsNamesGhost g_nfs_names __asm__("proof_nfs_names_ghost");
 
@@ -104,7 +109,9 @@ extern NfsNamesGhost g_nfs_names __asm__("proof_nfs_names_ghost");
 // is a mutation as BeginMutation's stub has it. Whether it was made.
 bool ChangedByDcfs(InodeId directory, std::optional<size_t> file);
 
-// After a request that may have changed what `name` holds.
+// That `name` is ready for a change of what it holds.
+void EachClauseOfTheReady(size_t name, ClauseSink says);
+// After a request that may have changed that.
 void CheckNameWasPrepared(size_t name);
 // After a request, of the directory of `name`.
 void CheckTimeIsTheServers(size_t name);
