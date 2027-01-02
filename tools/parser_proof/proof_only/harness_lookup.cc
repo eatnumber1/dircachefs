@@ -19,7 +19,8 @@
 //   is noted before its entry is read;
 // - a caller who may not walk through a directory that the kernel cannot judge
 //   is told the server's errno; but ENOMEM if the kernel may hold what the name
-//   leads to, or if that cannot be told, unless the errno is EINTR or ESTALE;
+//   leads to, or if that cannot be told, unless the errno is EINTR or ESTALE,
+//   or the name is longer than the backing takes;
 // - a directory whose attributes cannot be read is answered with those of its
 //   row, or as empty if a mountpoint covers it, which the kernel is not to
 //   keep, but not after EINTR or ENOMEM, or an ESTALE of one that is gone, or
@@ -43,9 +44,11 @@
 
 #include <asm-generic/errno.h>
 #include <linux/btrfs_tree.h>
+#include <linux/limits.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -81,6 +84,10 @@ constexpr InodeId kPlaceholder = kFirstPlaceholderStub + 9;
 constexpr std::string_view kDot = ".";
 constexpr std::string_view kDotDot = "..";
 constexpr std::string_view kName = "name";
+// By one longer than the backing takes (Context::name_max, here the default).
+constexpr std::array<char, NAME_MAX + 1> kLongName = {};
+constexpr std::string_view kTooLong(kLongName.data(), kLongName.size());
+constexpr std::string_view kLongest = kTooLong.substr(1);
 
 // The longest name that libc++ keeps inside the string (harness_getattr.cc).
 constexpr size_t kMountpointName = 22;
@@ -315,7 +322,8 @@ void ProveMayNotWalk(Case c) {
   Check(g_lookup.asked == 1 && g_lookup.entry_of == 0, "not-asked");
   bool passes = g_lookup.error == EINTR || g_lookup.error == ESTALE;
   bool may_be_held =
-      g_lookup.unresolved || (c.leads_to != Kind::kNegative && g_lookup.held);
+      c.name != kTooLong &&
+      (g_lookup.unresolved || (c.leads_to != Kind::kNegative && g_lookup.held));
   if (passes || !may_be_held) {
     CheckTold(c, answer, g_lookup.error);
     return;
@@ -418,6 +426,8 @@ void ProveNames() {
     }
     ProveAbsent({.directory = directory});
     ProveMayNotWalk({.directory = directory, .leads_to = Kind::kNegative});
+    ProveMayNotWalk({.directory = directory, .name = kTooLong});
+    ProveMayNotWalk({.directory = directory, .name = kLongest});
   }
   ProveFails({.directory = kRootInode}, LookupStep::kNote);
   Case made = {.directory = kRootInode,

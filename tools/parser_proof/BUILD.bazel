@@ -13577,6 +13577,18 @@ call_proof(
             "  if (error == ESTALE) return asked;\n",
         ),
         (
+            "one_too_long_as_held",
+            "answer",
+            "  if (name.size() > ctx_.name_max) return asked;\n",
+            "",
+        ),
+        (
+            "the_longest_as_too_long",
+            "answer",
+            "  if (name.size() > ctx_.name_max) return asked;\n",
+            "  if (name.size() >= ctx_.name_max) return asked;\n",
+        ),
+        (
             "a_held_one_unmounted",
             "answer",
             "  if (!may_be_held) return asked;\n",
